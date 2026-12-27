@@ -1,4 +1,9 @@
-import { AlertCircle, ShieldAlert, TriangleAlert } from "lucide-react";
+import {
+  AlertCircle,
+  RefreshCw,
+  ShieldAlert,
+  TriangleAlert,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Sheet } from "../app/ui";
@@ -10,10 +15,12 @@ import { useTask } from "./context";
  */
 export function NoticeBar({
   tone,
+  label = "Account notice",
   text,
   children,
 }: {
-  tone: "attention" | "problem";
+  tone: "attention" | "problem" | "update";
+  label?: string;
   text: string;
   children: ReactNode;
 }) {
@@ -35,16 +42,18 @@ export function NoticeBar({
       ref={ref}
       className={`ac-notice is-${tone}`}
       data-tone={tone}
-      aria-label="Account notice"
+      aria-label={label}
     >
       <div className="ac-notice-inner">
         <div className="ac-notice-copy">
           {tone === "problem" ? (
             <ShieldAlert size={16} strokeWidth={2.1} aria-hidden />
+          ) : tone === "update" ? (
+            <RefreshCw size={16} strokeWidth={2.1} aria-hidden />
           ) : (
             <TriangleAlert size={16} strokeWidth={2.1} aria-hidden />
           )}
-          <p>{text}</p>
+          <p role={tone === "update" ? "status" : undefined}>{text}</p>
         </div>
         <div className="ac-notice-actions">{children}</div>
       </div>

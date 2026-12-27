@@ -116,6 +116,24 @@ async function launch(event) {
   return newest;
 }
 
+/**
+ * Puts the newest version in use for a window that is about to reload, unless
+ * another window is open. Safari does not say which navigations are reloads or
+ * where they come from, so launch() would take that window for a second one.
+ */
+async function openNewest(source) {
+  const all = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  if (all.some(({ id, url }) => url.startsWith(scope) && id !== source.id))
+    return "busy";
+  const [newest] = await versions();
+  if (newest)
+    await (await caches.open(SERVING)).put(scope, new Response(newest));
+  return "ready";
+}
+
 /** Vary is ignored because each version stores one response per URL. */
 async function find(name, href) {
   if (name) return (await caches.open(name)).match(href, { ignoreVary: true });
@@ -138,6 +156,16 @@ async function respondToFile(request, href) {
 
 self.addEventListener("install", (event) => event.waitUntil(install()));
 self.addEventListener("activate", (event) => event.waitUntil(activate()));
+
+// Also arrives while this worker waits. Pages cope with no answer.
+self.addEventListener("message", (event) => {
+  if (event.data !== "open-newest") return;
+  event.waitUntil(
+    openNewest(event.source).then((answer) =>
+      event.ports[0].postMessage(answer),
+    ),
+  );
+});
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;

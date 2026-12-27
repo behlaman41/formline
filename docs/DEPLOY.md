@@ -156,7 +156,7 @@ A restore brings the switch back as it was in the backup, and a backup from befo
 
 On `main`, **Deploy to Fly.io** follows only after every job and shard passes and the volume exists. Fly builds the image on its own builder (reusing cached `npm` and frontend build layers when those inputs have not changed) and must see `/healthz` answer before the release succeeds. The workflow then polls the public site every 2 seconds until it reports the new commit and confirms `/api/session` answers `401` with no database degradation. Runs on `main` wait for each other, so two deploys never overlap.
 
-People with the app installed get the new version the next time they open it after it has downloaded. An open workout is never interrupted.
+Installed apps look for a deploy when they come back into view and every 15 minutes while on screen. `src/register.ts` finds the update, and `src/app/update.ts` holds the rule for opening it without asking. An open workout is never interrupted.
 
 To deploy by hand, use the same command as the workflow. It deploys the files in your working directory, so commit first.
 

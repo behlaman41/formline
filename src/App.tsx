@@ -27,6 +27,7 @@ import { go, parseRoute, useRoute } from "./app/route";
 import { createSaver } from "./app/saver";
 import type { SaveStatus } from "./app/saver";
 import { Sheet } from "./app/ui";
+import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
 import {
@@ -291,15 +292,6 @@ export default function App() {
   }, [load.kind]);
 
   useEffect(() => {
-    const ready = () =>
-      setNotice({
-        text: "An update is ready. It opens the next time you launch Formline.",
-      });
-    addEventListener("formline:update-ready", ready);
-    return () => removeEventListener("formline:update-ready", ready);
-  }, []);
-
-  useEffect(() => {
     if (status.kind === "saved") return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     addEventListener("beforeunload", warn);
@@ -526,6 +518,34 @@ export default function App() {
       }),
     );
 
+  const making = useSyncExternalStore(
+    accounts.subscribe,
+    () => accounts.view.entering,
+  );
+  /** Setup keeps its answers on screen only. */
+  const planning =
+    load.kind === "ready"
+      ? !entering &&
+        !undecided &&
+        (!state || (!state.active && ["new", "edit"].includes(route.page)))
+      : startingOver;
+  const update = (reload: () => Promise<void>) => {
+    const once = async () => {
+      // A set that was just logged is stored within moments.
+      for (let i = 0; i < 100 && !saver.idle(); i++)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      if (saver.idle()) await reload();
+    };
+    if (planning)
+      setQuestion({
+        title: "Update now?",
+        body: "What you’ve entered here isn’t saved yet, and updating clears it. You can finish first and update later.",
+        action: "Update now",
+        onConfirm: () => void once(),
+      });
+    else void once();
+  };
+
   let view: ReactNode;
   if (load.kind === "loading") view = <Loading />;
   else if (load.kind === "failed" && !startingOver)
@@ -648,6 +668,28 @@ export default function App() {
           onExport={backup}
         />
       )}
+      <UpdateNotice
+        look={() => {
+          const { running, link } = accounts.engine.view;
+          const field = document.activeElement;
+          return {
+            // The address can be ahead of the last render.
+            page: parseRoute(location.hash).page,
+            ready: load.kind === "ready" && !!state && !entering && !undecided,
+            workout: !!latest.current?.active,
+            occupied:
+              notice !== null ||
+              !!document.querySelector("dialog[open]") ||
+              !!field?.matches("input, textarea, select, [contenteditable]"),
+            account:
+              accounts.view.entering ||
+              ["ask", "account", "claim"].includes(link.paused?.kind ?? ""),
+            writing: running || !saver.idle(),
+          };
+        }}
+        hidden={status.kind === "failed" || load.kind === "loading" || making}
+        onUpdate={update}
+      />
       <Guard
         resetKey={`${route.page}/${route.id}`}
         onExport={state ? backup : undefined}

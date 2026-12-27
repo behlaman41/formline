@@ -32,6 +32,31 @@
   min-height: 0;
 }
 
+#root.ac-has-notice > .fl-alone {
+  width: 100%;
+}
+
+/* The workout scrolls as a page on wide and very short screens. */
+@media (max-width: 839px) and (min-height: 501px) {
+  #root.ac-has-notice > .workout {
+    flex: 1 1 0;
+    min-height: 0;
+    height: auto;
+  }
+}
+
+/* The notice already clears the status bar. */
+@media (max-width: 839px) {
+  #root.ac-has-notice > .fl-app .fl-scroll {
+    padding-top: 0;
+  }
+
+  #root.ac-has-notice > .workout > .wk-nav,
+  #root.ac-has-notice > .fs .fs-nav {
+    margin-top: 0;
+  }
+}
+
 .ac-notice {
   position: sticky;
   z-index: 50;
@@ -134,6 +159,20 @@
   color: var(--ac-danger);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* An app update: nothing is wrong. */
+.ac-notice.is-update {
+  background: var(--moss-wash);
+  color: var(--moss-ink);
+}
+
+.ac-notice.is-update .ac-notice-copy {
+  flex-basis: 140px;
+}
+
+.ac-notice.is-update button {
+  color: var(--moss-ink);
 }
 
 /* Focus styles for account inputs, links, and standalone screens. */
@@ -1212,6 +1251,10 @@
     background: rgba(124, 42, 25, 0.08);
   }
 
+  .ac-notice.is-update button:hover {
+    background: rgba(56, 86, 72, 0.08);
+  }
+
   .ac-choice:hover:not(:disabled) {
     border-color: var(--moss-soft);
     background: var(--moss-tint);
@@ -1250,6 +1293,19 @@
   .ac-notice {
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
+  }
+
+  /* One row, so a workout keeps its sets in view. */
+  .ac-notice.is-update .ac-notice-copy {
+    flex-basis: 120px;
+  }
+
+  .ac-notice.is-update .ac-notice-copy > svg {
+    display: none;
+  }
+
+  .ac-notice.is-update button {
+    padding: 0 8px;
   }
 
   .fl-alone.ac-enter {

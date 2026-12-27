@@ -73,6 +73,19 @@ function worker(
       );
       return page?.text();
     },
+    /** What window `id` hears when it asks to reload into the newest version. */
+    async openNewest(id: string) {
+      const postMessage = vi.fn();
+      let work: unknown;
+      listeners.message({
+        data: "open-newest",
+        source: { id },
+        ports: [{ postMessage }],
+        waitUntil: (value: unknown) => (work = value),
+      });
+      await work;
+      return postMessage.mock.calls[0]?.[0];
+    },
     /** Undefined when the worker leaves the request to the browser. */
     async fetch(
       url: string,
@@ -161,6 +174,26 @@ describe("offline worker", () => {
     const linked = await sw.fetch("/app/", { mode: "navigate" }, "b");
     expect(await linked?.text()).toBe("shell 1");
     expect(await sw.launch("b")).toBe("shell 2");
+  });
+
+  // Safari reports a reload as a plain navigation from nowhere.
+  it("opens an update on a reload it cannot recognise, once asked", async () => {
+    const { browser, sw } = await installed();
+    expect(await sw.launch()).toBe("shell 1");
+    browser.open("a");
+    const next = worker("2", v2, browser);
+    await next.send("install");
+    expect(await sw.launch()).toBe("shell 1");
+    // The new worker answers while the old one still serves the pages.
+    browser.open("b");
+    expect(await next.openNewest("a")).toBe("busy");
+    expect(await sw.launch()).toBe("shell 1");
+    browser.windows.pop();
+    expect(await next.openNewest("a")).toBe("ready");
+    expect(await sw.launch()).toBe("shell 2");
+    // Whatever launches before that reload gets the same version.
+    browser.open("b");
+    expect(await sw.launch()).toBe("shell 2");
   });
 
   it("does not switch versions under an open window on activation", async () => {

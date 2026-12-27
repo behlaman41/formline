@@ -275,6 +275,7 @@ try {
   pass(`${handoffs} further updates each opened on the first reload`);
 
   // A deployment where one file does not match the rest.
+  await page.evaluate(() => (window.updateReady = false));
   const sw = readFileSync(join(broken, "sw.js"), "utf8");
   const asset = sw.match(/\.\/(assets\/[^"]+\.js)/)[1];
   appendFileSync(join(broken, asset), "\n// changed");
@@ -290,11 +291,19 @@ try {
         check();
       });
   });
+  // Coming back into view compares what is stored, and finds nothing either.
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  });
+  assert.equal(await page.evaluate(() => window.updateReady), false);
   await offline();
   await page.reload();
   assert.equal(await version(page), 2);
   assert.equal((await cacheNames("app/")).length, 2);
-  pass("a half-deployed update is rejected and the working version stays");
+  pass(
+    "a half-deployed update is rejected, is not offered, and the working version stays",
+  );
 
   assert.deepEqual(errors, []);
   assert.deepEqual(outside, []);

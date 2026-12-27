@@ -281,3 +281,17 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 | Regression | `npm run check` clean. `npx vitest run` passed 1,736 tests. `npm run test:pwa`, `research/programming-v3/check.mjs` (421 plans), `research/volume/check.mjs` and `research/swaps/check.mjs` passed. | Pass |
 | Browser | `npx playwright test` with local WebKit 2359 and the V1, V2 and V3 builds: 267 passed, 47 skipped, none failed. | Pass |
 | A real phone | Not run. Timings on a real iPhone or Android phone are unknown. | Untested |
+
+## Automatic updates
+
+28 December 2026. Local runs on one Mac. Synthetic data only.
+
+| Check | Expected and observed result | Result |
+|---|---|---|
+| Finding an update | Checked on return to the app and every 15 minutes on screen. One that finished in the background is still found. A half-deployed one is not offered. | Pass |
+| Opening by itself | On return to a resting screen, or after an idle minute, the same screen reopens on the new version. Never during a workout, in setup or with a sheet open. | Pass |
+| Asking | The notice stays until answered. Later lasts until the next return. Update now during a workout keeps logged and typed sets. | Pass |
+| Safari reloads | WebKit does not tell a worker that a navigation is a reload, so a reload alone kept the old version. The page now asks the new version's worker first. | Fixed |
+| Two windows | Neither reloads, and the notice names the other window. After it closes, Update now works. | Pass |
+| Layout | The notice covers nothing on Today and in a workout at 320, 390 and 1024 px, with 44 px targets. | Pass |
+| An installed app on a real iPhone or Android phone | Not run. | Untested |

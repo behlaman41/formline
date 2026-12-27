@@ -275,6 +275,7 @@
 
 /* Native inputs stay in place for keyboard and touch, with the drawing on top. */
 .fs-goal input,
+.fs-vol-option input,
 .fs-switch-row input,
 .fs-check-row input,
 label.fs-tile input,
@@ -834,6 +835,186 @@ label.fs-tile input,
 .fs-cost b {
   display: block;
   color: var(--ink);
+}
+
+/* Training volume */
+.fs-vol-option {
+  position: relative;
+  min-height: 92px;
+  padding: 14px 16px;
+  display: block;
+  transition: background 150ms var(--ease);
+}
+.fs-vol-option + .fs-vol-option {
+  border-top: 1px solid var(--hairline-soft);
+}
+.fs-vol-option.is-logged {
+  border-top: 1px solid var(--hairline);
+}
+.fs-vol-option:has(input:checked) {
+  background: var(--moss-wash);
+}
+.fs-vol-option:has(input:focus-visible) {
+  outline: 2px solid var(--moss);
+  outline-offset: -3px;
+  border-radius: 17px;
+}
+.fs-vol-body {
+  display: block;
+  min-width: 0;
+}
+.fs-vol-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.fs-vol-head {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.fs-vol-head b {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.fs-vol-tag {
+  padding: 2px 8px;
+  border: 1px solid var(--moss-soft);
+  border-radius: 999px;
+  background: var(--moss-tint);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--moss-ink);
+  max-width: 100%;
+}
+.fs-vol-option:has(input:checked) .fs-vol-tag {
+  background: var(--paper);
+}
+.fs-vol-check {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 1.5px solid #9ca19c;
+  display: grid;
+  place-items: center;
+  color: transparent;
+}
+.fs-vol-option:has(input:checked) .fs-vol-check {
+  background: var(--moss);
+  border-color: var(--moss);
+  color: #fff;
+}
+.fs-vol-metrics {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+}
+.fs-vol-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+.fs-vol-stat strong {
+  font-family: var(--font-num);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+.fs-vol-stat span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+.fs-vol-fit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.fs-vol-fit > svg {
+  position: relative;
+  top: 0.5px;
+}
+.fs-vol-fit.is-fits {
+  color: var(--moss-ink);
+}
+.fs-vol-fit.is-short {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+.fs-vol-desc {
+  display: block;
+  margin-top: 7px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+.fs-vol-option:has(input:checked) .fs-vol-desc {
+  color: var(--ink-secondary);
+}
+.fs-vol-caution {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--amber-wash);
+}
+.fs-vol-caution .nt-list.is-caution {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+.fs-vol-fixes {
+  margin-top: 12px;
+  display: grid;
+  gap: 8px;
+}
+.fs .fs-vol-fix {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px 10px 14px;
+  border: 1px solid rgba(132, 84, 12, 0.24);
+  border-radius: 12px;
+  background: var(--paper);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  transition: background 140ms var(--ease);
+}
+.fs .fs-vol-fix > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fs .fs-vol-fix > svg {
+  color: var(--amber);
+}
+.fs-meta-volume {
+  margin-top: 0;
 }
 .fs-choice-alert {
   margin: 0 0 14px;
@@ -1540,6 +1721,9 @@ label.fs-tile input,
   .fs .fs-link-row:hover,
   .fs .fs-pick:hover:enabled {
     background: rgba(24, 32, 27, 0.03);
+  }
+  .fs .fs-vol-fix:hover {
+    background: var(--stone-soft);
   }
 }
 @media (max-width: 370px) {

@@ -28,7 +28,7 @@ test("a focused week survives an offline substitution and returns to the planned
   await capture("review");
   const [day] = await editor.read();
   expect(day.name).toBe("Push");
-  expect(day.lifts).toHaveLength(6);
+  expect(day.lifts).toHaveLength(5);
   await app.button("Accept plan").click();
   await expect(app.button("Start Push")).toBeVisible();
   await capture("today");

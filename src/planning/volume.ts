@@ -1,16 +1,16 @@
 import { volumeLevels } from "../model";
-import type { Muscle, Plan, Profile, VolumeLevel } from "../model";
-import { dayMinutes, defaultVolume, generatePlan } from "../planner";
+import type { Muscle, Profile, VolumeLevel } from "../model";
 import {
   ORDER,
-  eligibleExercises,
+  dayMinutes,
+  priorityOf,
+  recentOf,
   setsByMuscle,
   sum,
-  targetSets,
 } from "./dose";
-
-const STEP = 5;
-const LONGEST = 120;
+import { fitOf } from "./fit";
+import type { Cause } from "./fit";
+import { defaultVolume } from "./levels";
 
 export interface VolumeOption {
   level: VolumeLevel;
@@ -28,66 +28,52 @@ export interface VolumeOption {
   /**
    * More minutes per workout, in steps of five, until everything fits. 0 when
    * it already does. Null when no workout length up to 120 minutes is enough,
-   * so only another day or a lower level helps.
+   * so only another day, other equipment or a lower level helps.
    */
   extraMinutes: number | null;
   /** Muscles below their starting sets, in the app's usual order. */
-  short: { muscle: Muscle; planned: number; target: number }[];
+  short: {
+    muscle: Muscle;
+    planned: number;
+    target: number;
+    /** What would fix it: time, another training day, or other exercises. */
+    cause?: Cause;
+  }[];
+  /**
+   * Growing muscles whose sets come from recent training, in the app's usual
+   * order. The level does not change them, so say so when options look alike.
+   */
+  fixedByRecent?: Muscle[];
 }
 
-function shortfall({ profile, days }: Plan): VolumeOption["short"] {
-  const totals = setsByMuscle(days);
-  return ORDER.flatMap((muscle) => {
-    const target = eligibleExercises(profile, muscle).length
-      ? targetSets(profile, muscle)
-      : 0;
-    const planned = totals[muscle] ?? 0;
-    return planned < target ? [{ muscle, planned, target }] : [];
-  });
-}
-
-const longer = (profile: Profile, extra: number): Profile => ({
-  ...profile,
-  minutes: Math.min(LONGEST, profile.minutes + extra),
-  ...(profile.schedule && {
-    schedule: profile.schedule.map((d) => ({
-      ...d,
-      minutes: Math.min(LONGEST, d.minutes + extra),
-    })),
-  }),
-});
-
-/** What one level means for this profile. Builds real plans, so it is exact. */
+/** What one level means for this profile. Builds the real week, so it is exact. */
 export function volumeOption(input: Profile, level: VolumeLevel): VolumeOption {
-  const profile = { ...input, volume: level };
-  const plan = generatePlan(profile);
-  const short = shortfall(plan);
-  const minutes = plan.days.map(dayMinutes);
-  const planned = sum(Object.values(setsByMuscle(plan.days)));
-  const shortest = Math.min(
-    ...(profile.schedule?.map((d) => d.minutes) ?? [profile.minutes]),
-  );
-  let extraMinutes: number | null = short.length ? null : 0;
-  for (
-    let extra = STEP;
-    extraMinutes === null && shortest + extra <= LONGEST;
-    extra += STEP
-  )
-    if (!shortfall(generatePlan(longer(profile, extra))).length)
-      extraMinutes = extra;
+  const { solved, extraMinutes, causes } = fitOf({ ...input, volume: level });
+  const { days, short } = solved;
+  const minutes = days.map(dayMinutes);
+  const planned = sum(Object.values(setsByMuscle(days)));
   return {
     level,
-    isDefault: level === defaultVolume(profile.experience),
+    isDefault: level === defaultVolume(input.experience),
     sets: planned + sum(short.map((x) => x.target - x.planned)),
     planned,
     dayMinutes: minutes,
     longestDay: Math.max(0, ...minutes),
     fits: !short.length,
     extraMinutes,
-    short,
+    short: short.map((x) => ({ ...x, cause: causes.get(x.muscle) })),
+    fixedByRecent: fixedByRecent(input),
   };
 }
 
-/** All three levels, lean first. Pure. Memoize it on the profile in the UI. */
+/** Growing muscles that start from recent sets, so no level changes them. */
+export const fixedByRecent = (profile: Profile): Muscle[] =>
+  ORDER.filter(
+    (m) =>
+      ["grow", "emphasize"].includes(priorityOf(profile, m)) &&
+      recentOf(profile, m) !== undefined,
+  );
+
+/** All three levels, lean first. Pure, and quick to repeat for one profile. */
 export const volumeOptions = (profile: Profile): VolumeOption[] =>
   volumeLevels.map((level) => volumeOption(profile, level));

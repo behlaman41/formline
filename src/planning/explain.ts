@@ -21,6 +21,7 @@ import {
   THIGHS,
   TORSO,
   byId,
+  askedSets,
   capital,
   dayMinutes,
   eligibleExercises,
@@ -33,6 +34,7 @@ import {
   recentOf,
   setMinutes,
   setsByMuscle,
+  shortfall,
   sum,
   targetSets,
   validSets,
@@ -40,6 +42,8 @@ import {
 } from "./dose";
 import { dayCap, levelOf } from "./levels";
 import { FOCUSED_DAY_MUSCLES } from "./focused";
+import { anotherDayHelps, fitOf } from "./fit";
+import { isFocused } from "./solve";
 import { MAIN_PATTERNS } from "./search";
 import type { Criterion } from "./search";
 
@@ -69,7 +73,7 @@ const known = (day: Day) =>
 const trains = (day: Day, m: Muscle) =>
   known(day).some((s) => muscleOf(s.exerciseId) === m);
 
-export const isFocused = (profile: Profile) => profile.splitStyle === "focused";
+export { isFocused };
 
 /** Push, pull or legs only when true, then anything that visits that day. */
 function focusedName(present: Muscle[]): string {
@@ -289,8 +293,56 @@ const ONE_EXERCISE: [string, string][] = [
   ["calf_raise", "calf"],
 ];
 
+/** Whether a day could hold two more sets of a lift it may already have. */
+function hasRoom(plan: Plan, day: Day, id: string): boolean {
+  const m = muscleOf(id)!;
+  const sets = setsByMuscle([day])[m] ?? 0;
+  // Curls do not suit a push day, or triceps a pull day.
+  const [press, pull] = [trains(day, "chest"), trains(day, "back")];
+  if (
+    press !== pull &&
+    !(press ? PUSH : PULL).includes(m) &&
+    m !== "side_delts"
+  )
+    return false;
+  const small = [...ARMS, ...DELTS].includes(m);
+  const most = small ? MAX_SLOT_SETS : dayCap(plan.profile);
+  const change = known(day).some((s) => muscleOf(s.exerciseId) === m) ? 0 : 1;
+  return (
+    sets + 2 <= most &&
+    dayMinutes(day) + change + 2 * setMinutes(id) <= dayLimit(plan, day)
+  );
+}
+
+/** Arms or shoulders on a leg day, and why. Older plans never had this note. */
+function legGuests(plan: Plan): string[] {
+  const { profile, days } = plan;
+  if (!profile.volume) return [];
+  const legs = (day: Day) => THIGHS.some((m) => trains(day, m));
+  const others = days.filter((d) => !legs(d));
+  return days.filter(legs).flatMap((day) => {
+    const slots = known(day).filter((s) =>
+      [...ARMS, ...DELTS].includes(muscleOf(s.exerciseId)!),
+    );
+    if (!slots.length) return [];
+    const names = [
+      ...new Set(slots.map((s) => label(muscleOf(s.exerciseId)!))),
+    ];
+    const free = others.filter((d) =>
+      slots.some((s) => hasRoom(plan, d, s.exerciseId)),
+    );
+    const why = !others.length
+      ? "Every day this week trains legs."
+      : free.length
+        ? `${list(free.map((d) => d.name))} ${free.length > 1 ? "have" : "has"} room if you want legs on their own.`
+        : "No other day suits that work and has room for it.";
+    return [`${day.name} puts ${list(names)} on a leg day. ${why}`];
+  });
+}
+
 /** Where the week, as it stands, falls short of one clear job per day. */
-function focusedCompromises(profile: Profile, days: Day[]): string[] {
+function focusedCompromises(plan: Plan): string[] {
+  const { profile, days } = plan;
   const warnings = days.flatMap((day) => {
     const slots = known(day);
     const today = ORDER.filter((m) => trains(day, m));
@@ -325,6 +377,7 @@ function focusedCompromises(profile: Profile, days: Day[]): string[] {
       }),
     ];
   });
+  warnings.push(...legGuests(plan));
   const all = (group: Muscle[]) =>
     days.some((day) => group.some((m) => trains(day, m)));
   if (days.length === 2 && all(["chest"]) && all(["back"]) && all(THIGHS))
@@ -332,6 +385,72 @@ function focusedCompromises(profile: Profile, days: Day[]): string[] {
       "Two days can’t give push, pull and legs a day each, so some work shares a day. A third day would separate them.",
     );
   return warnings;
+}
+
+/** What falls short and only the changes that would really help. */
+function shortNote({ profile, days }: Plan): string[] {
+  const short = shortfall(profile, days);
+  if (!short.length) return [];
+  const amounts = short.map(
+    (x) => `${label(x.muscle)} ${x.planned} of ${x.target}`,
+  );
+  const { extraMinutes, causes, solved } = fitOf(profile);
+  const level = levelOf(profile);
+  const lower = {
+    high: "standard",
+    standard: "lean",
+    lean: undefined,
+  } as const;
+  const down = lower[level];
+  const say = (text: string) => [
+    `Below your starting sets: ${amounts.join(", ")}. ${text}`,
+  ];
+  // The planner has room for everything, so an edit left these out.
+  if (extraMinutes === 0)
+    return say(
+      "They fit in your time, so you can add sets, ask for a new suggestion or keep this plan.",
+    );
+  const day = anotherDayHelps(profile);
+  const easier =
+    down && !fitOf({ ...profile, volume: down }).solved.short.length;
+  const also = [
+    ...(day ? ["another training day"] : []),
+    ...(easier ? [`the ${down} volume level`] : []),
+  ];
+  if (extraMinutes)
+    return say(
+      `About ${extraMinutes} more min per workout would fit them all.${also.length ? ` You can also try ${list(also, "or")}, or keep this plan.` : " You can also keep this plan."}`,
+    );
+  const by = (cause: string) =>
+    solved.short
+      .filter((x) => causes.get(x.muscle) === cause)
+      .map((x) => x.muscle);
+  const names = (found: Muscle[]) => capital(list(found.map(label)));
+  const many = (found: Muscle[]) =>
+    found.length > 1 || label(found[0]).endsWith("s");
+  const [time, full, exercises] = ["time", "days", "exercises"].map(by);
+  return say(
+    [
+      ...(full.length
+        ? [
+            `${names(full)} ${many(full) ? "are" : "is"} limited by the days that suit ${many(full) ? "them" : "it"}, not by time.`,
+          ]
+        : []),
+      ...(exercises.length
+        ? [
+            `${names(exercises)} ${many(exercises) ? "need" : "needs"} more exercises than your equipment allows.`,
+          ]
+        : []),
+      ...(time.length
+        ? [
+            `Longer workouts would help ${list(time.map(label))}, but would not fit everything.`,
+          ]
+        : []),
+      also.length
+        ? `Try ${list(also, "or")}, or keep this plan.`
+        : "You can lower a goal or keep this plan.",
+    ].join(" "),
+  );
 }
 
 /** Trade-offs in the plan as it stands. Safe to call after any edit. */
@@ -343,9 +462,12 @@ export function planWarnings(plan: Plan): string[] {
   const blocked = wanted.filter(
     (m) => !totals[m] && !eligibleExercises(profile, m).length,
   );
-  const short = wanted.filter(
-    (m) => !blocked.includes(m) && (totals[m] ?? 0) < targetSets(profile, m),
-  );
+  const short = profile.volume
+    ? shortfall(profile, days).map((x) => x.muscle)
+    : wanted.filter(
+        (m) =>
+          !blocked.includes(m) && (totals[m] ?? 0) < targetSets(profile, m),
+      );
   const focus = withPriority(profile, "emphasize");
 
   if (!wanted.length)
@@ -357,7 +479,9 @@ export function planWarnings(plan: Plan): string[] {
       `No available exercise for ${list(blocked.map(label))}. Add equipment, allow an exercise, or choose no direct work.`,
     );
   warnings.push(...blocked.map((m) => restore(profile, m)));
-  if (short.length) {
+  if (profile.volume) warnings.push(...shortNote(plan));
+  // Plans from before volume levels keep the note they were saved with.
+  else if (short.length) {
     const minutes = sum(
       short.map(
         (m) =>
@@ -368,25 +492,11 @@ export function planWarnings(plan: Plan): string[] {
     const amounts = short.map(
       (m) => `${label(m)} ${totals[m] ?? 0} of ${targetSets(profile, m)}`,
     );
-    const level = levelOf(profile);
-    if (level !== "lean") {
-      const limits = profile.schedule?.map((d) => d.minutes) ?? [
-        profile.minutes,
-      ];
-      const fixes = [
-        ...(limits.some((x) => x < 120) ? ["more minutes per workout"] : []),
-        ...(profile.days < 6 ? ["another training day"] : []),
-        "a lower volume level",
-      ];
-      warnings.push(
-        `Below your starting sets: ${amounts.join(", ")}. The ${level} volume level needs about ${minutes} more min of work than this week holds. Try ${list(fixes, "or")}, or keep this plan.`,
-      );
-    } else
-      warnings.push(
-        isFocused(profile)
-          ? `Below your starting sets: ${amounts.join(", ")}. Focused days limit sets per muscle. Try another training day, lower a goal or choose Flexible.`
-          : `Below your starting sets: ${amounts.join(", ")}. The rest needs about ${minutes} more min. Add time or a day, lower a goal, or keep this plan.`,
-      );
+    warnings.push(
+      isFocused(profile)
+        ? `Below your starting sets: ${amounts.join(", ")}. Focused days limit sets per muscle. Try another training day, lower a goal or choose Flexible.`
+        : `Below your starting sets: ${amounts.join(", ")}. The rest needs about ${minutes} more min. Add time or a day, lower a goal, or keep this plan.`,
+    );
   }
   for (const day of days) {
     const minutes = dayMinutes(day);
@@ -435,7 +545,7 @@ export function planWarnings(plan: Plan): string[] {
       }
     }
   }
-  if (isFocused(profile)) warnings.push(...focusedCompromises(profile, days));
+  if (isFocused(profile)) warnings.push(...focusedCompromises(plan));
   warnings.push(...missingMovements(plan), ...tightDays(plan));
   const once = wanted.filter(
     (m) =>
@@ -749,8 +859,18 @@ function volume(profile: Profile, days: Day[], usual?: Plan): string[] {
       const full = targetSets({ ...profile, keepOtherVolume: true }, m);
       return targetSets(profile, m) <= Math.round(full * 0.8);
     });
+  const who = all
+    ? "Your other growth muscles"
+    : capital(list(reduced.map(label)));
+  const many = all || reduced.length > 1 || label(reduced[0]).endsWith("s");
+  // Where time ran out, the cut is bigger than the focus alone explains.
+  const short = shortfall(profile, days).map((x) => x.muscle);
+  if (profile.volume && reduced.some((m) => short.includes(m)))
+    return [
+      `${who} ${many ? "get" : "gets"} fewer sets than usual to make room for your focus, and not all of them fit.`,
+    ];
   return [
-    `${all ? "Your other growth muscles" : capital(list(reduced.map(label)))} ${all || reduced.length > 1 || label(reduced[0]).endsWith("s") ? "start" : "starts"} with ${even ? "about" : "up to"} 20% fewer sets than usual to make room for your focus.`,
+    `${who} ${many ? "start" : "starts"} with ${even ? "about" : "up to"} 20% fewer sets than usual to make room for your focus.`,
   ];
 }
 
@@ -793,15 +913,26 @@ function practical(
       : `Workouts take about ${low === high ? low : `${low}–${high}`} min with warm-up and rest.`,
   );
   const recent = trained.filter((m) => recentOf(profile, m) !== undefined);
+  const level = levelOf(profile);
+  const growing = trained.filter((m) => priorityOf(profile, m) !== "maintain");
+  const fixed = growing.filter((m) => recent.includes(m));
   reasons.push(
     recent.length === trained.length
-      ? "Starting sets use your recent training. Everything is editable."
+      ? `Starting sets use your recent training${profile.volume && fixed.length ? ", so the volume level does not change them" : ""}. Everything is editable.`
       : `${recent.length ? "Recent training sets the start where you entered it. The rest are" : "Starting sets are"} estimates for ${profile.experience === "beginner" ? "a beginner" : `an ${profile.experience} lifter`}. Everything is editable.`,
   );
-  const level = levelOf(profile);
   if (level !== "lean" && recent.length < trained.length)
     reasons.push(
-      `This plan uses the ${level} volume level. It is an editable starting assumption, not a limit your body sets.`,
+      `This plan uses the ${level} volume level${fixed.length ? `, except for ${list(fixed.map(label))}, which ${fixed.length > 1 || label(fixed[0]).endsWith("s") ? "follow" : "follows"} your recent training` : ""}. This is a starting point. Change it if you recover well or poorly.`,
+    );
+  // One set less than the level asks is not worth a line.
+  const held = growing.filter((m) => {
+    const on = days.filter((d) => trains(d, m)).length;
+    return askedSets(profile, m, on) < targetSets(profile, m) - 1;
+  });
+  if (held.length)
+    reasons.push(
+      `${capital(list(held.map(label)))} ${held.length > 1 || label(held[0]).endsWith("s") ? "stop" : "stops"} at ${dayCap(profile)} sets, the most Formline puts in one day. More training days would leave room for more.`,
     );
   return reasons;
 }

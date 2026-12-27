@@ -5,7 +5,14 @@ import {
   Search,
   TriangleAlert,
 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   equipment,
   exercises,
@@ -14,8 +21,10 @@ import {
   type Muscle,
   type Priority,
   type Profile,
+  type VolumeLevel,
 } from "../model";
 import { eligibleExercises } from "../planner";
+import type { RecentTraining } from "../planning/recent";
 import {
   canAllowCutAdditions,
   clearCutOptIn,
@@ -37,6 +46,8 @@ import {
 import OtherVolume from "./OtherVolume";
 import { GoalGlyph, Segments, Sheet } from "./parts";
 import { seedSchedule, withoutSchedule } from "./schedule";
+import { applyExtraMinutes } from "./volume";
+import VolumePicker from "./VolumePicker";
 import WeekFields from "./WeekFields";
 
 const goals: { id: Profile["goal"]; name: string; text: string }[] = [
@@ -107,16 +118,20 @@ const Field = ({
   title,
   aside,
   note,
+  headingRef,
   children,
 }: {
   title: string;
   aside?: ReactNode;
   note?: string;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
   children: ReactNode;
 }) => (
   <section className="fs-field">
     <div className="fs-field-head">
-      <h2>{title}</h2>
+      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {title}
+      </h2>
       {aside && <span className="fs-field-value">{aside}</span>}
     </div>
     {children}
@@ -525,8 +540,14 @@ const steps = [
 
 export default function Goals({
   startStep = 0,
+  startSection,
   profile,
   confirmed,
+  logged,
+  usingLogged,
+  manualRecent,
+  onPickVolume,
+  onPickLogged,
   reuseWeights,
   onReuseWeights,
   onChange,
@@ -539,8 +560,14 @@ export default function Goals({
   onRestore,
 }: {
   startStep?: number;
+  startSection?: "volume";
   profile: Profile;
   confirmed: Confirmed;
+  logged: RecentTraining | null;
+  usingLogged: boolean;
+  manualRecent: Profile["recent"];
+  onPickVolume: (level: VolumeLevel) => void;
+  onPickLogged: () => void;
   reuseWeights?: boolean;
   onReuseWeights: (on: boolean) => void;
   onChange: (p: Profile) => void;
@@ -559,11 +586,18 @@ export default function Goals({
   const [checking, setChecking] = useState(false);
   const [cleared, setCleared] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const volumeHeading = useRef<HTMLHeadingElement>(null);
   const first = useRef(step);
   useEffect(() => {
     if (first.current !== step) heading.current?.focus();
     first.current = -1;
   }, [step]);
+  useEffect(() => {
+    if (startSection === "volume" && step === 3 && volumeHeading.current) {
+      volumeHeading.current.scrollIntoView({ block: "start" });
+      volumeHeading.current.focus({ preventScroll: true });
+    }
+  }, [startSection, step]);
   const set = (patch: Partial<Profile>) => onChange({ ...profile, ...patch });
 
   /** Weekdays belong to a day count, so a new count starts them over. */
@@ -893,7 +927,10 @@ export default function Goals({
                   <button
                     type="button"
                     className="fs-link-row"
-                    onClick={() => setAvoiding(true)}
+                    onClick={(event) => {
+                      event.currentTarget.focus({ preventScroll: true });
+                      setAvoiding(true);
+                    }}
                   >
                     <span>
                       <b>Exercises to avoid</b>
@@ -922,6 +959,31 @@ export default function Goals({
                   </p>
                 )}
               </Field>
+              {!problem &&
+                (profile.goal === "maintain" ? (
+                  <Field
+                    title="Training volume"
+                    headingRef={volumeHeading}
+                    note="Maintenance holds your muscle with the same lower volume at every level."
+                  >
+                    {null}
+                  </Field>
+                ) : (
+                  <Field title="Training volume" headingRef={volumeHeading}>
+                    <VolumePicker
+                      profile={profile}
+                      manualRecent={manualRecent}
+                      logged={logged}
+                      usingLogged={usingLogged}
+                      onSelectLevel={onPickVolume}
+                      onSelectLogged={onPickLogged}
+                      onApplyMinutes={(extra) =>
+                        onChange(applyExtraMinutes(profile, extra))
+                      }
+                      onEditTime={() => setStep(2)}
+                    />
+                  </Field>
+                ))}
               {profile.goal === "specialize" && !problem && (
                 <Field title="Other muscles">
                   <OtherVolume

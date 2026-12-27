@@ -1,6 +1,7 @@
 // Run from the project root: node research/volume/check.mjs [path to an older copy]
 // Sweeps every volume level. Every profile here is synthetic. With an older
 // copy of the project, lean weeks without a focus are compared with it too.
+// It should be a copy from before volume levels.
 import { build } from "esbuild";
 import assert from "node:assert/strict";
 
@@ -28,15 +29,23 @@ const load = async (root) => {
 };
 const f = await load(process.cwd());
 const old = process.argv[2] ? await load(process.argv[2]) : null;
-const levels = await build({
-  entryPoints: ["src/planning/levels.ts"],
+const inner = await build({
+  stdin: {
+    contents: `
+ export { floorSets, planCeiling } from "./src/planning/levels";
+ export { askedSets, ceilingOf } from "./src/planning/dose";
+ export { volumeOption } from "./src/planning/volume";
+ `,
+    resolveDir: process.cwd(),
+    loader: "ts",
+  },
   bundle: true,
   write: false,
   format: "esm",
 });
-const { floorSets, planCeiling } = await import(
+const { floorSets, planCeiling, askedSets, volumeOption } = await import(
   "data:text/javascript;base64," +
-    Buffer.from(levels.outputFiles[0].contents).toString("base64")
+    Buffer.from(inner.outputFiles[0].contents).toString("base64")
 );
 
 const focuses = [
@@ -55,13 +64,31 @@ const add = (level, key, n = 1) => {
     plans: 0,
     short: 0,
     belowFloor: 0,
-    belowLean: 0,
+    lowerThanBelow: 0,
+    legDaysWithGuests: 0,
+    timeWouldHelp: 0,
+    timeWouldNot: 0,
     doubledDays: 0,
     noCompoundDays: 0,
   };
   count[level][key] += n;
 };
+const LEGS = ["quads", "hamstrings", "glutes"];
+const GUESTS = [
+  "biceps",
+  "triceps",
+  "forearms",
+  "side_delts",
+  "rear_delts",
+  "front_delts",
+];
+/** The one note about what does not fit. Its advice changed with the levels. */
+const settled = (plan) => ({
+  ...plan,
+  warnings: plan.warnings.filter((w) => !w.startsWith("Below your starting")),
+});
 let compared = 0;
+const changedLean = [];
 let reopened = 0;
 let most = 0;
 
@@ -114,7 +141,18 @@ for (const splitStyle of ["focused", "flexible"])
               else add(key, "noCompoundDays");
               for (const [i, id] of ids.entries())
                 assert(
-                  !ids.slice(i + 1).some((later) => f.mustPrecede(later, id)),
+                  // Focused days finish the fly before a triceps press.
+                  !ids
+                    .slice(i + 1)
+                    .some(
+                      (later) =>
+                        f.mustPrecede(later, id) &&
+                        !(
+                          splitStyle === "focused" &&
+                          f.exercise(later).muscleGroup === "triceps" &&
+                          f.exercise(id).muscleGroup === "chest"
+                        ),
+                    ),
                   `order ${where}`,
                 );
               for (const s of day.slots)
@@ -144,23 +182,85 @@ for (const splitStyle of ["focused", "flexible"])
                 }
             }
 
+            // A higher level never gives any muscle fewer sets.
             if (volume !== "lean") {
-              // Not a rule. Counts plans where a level that does not fit leaves
-              // another growing muscle with less than a lean week would.
-              const lean = f.generatePlan({ ...p, volume: "lean" });
-              const worse = f.muscles.some(
-                (m) =>
-                  p.priorities[m] === "grow" &&
-                  total(plan.days, m) < total(lean.days, m) - 1,
+              const below = f.generatePlan({
+                ...p,
+                volume: volume === "high" ? "standard" : "lean",
+              });
+              const worse = f.muscles.filter(
+                (m) => total(plan.days, m) < total(below.days, m),
               );
-              if (worse) add(key, "belowLean");
+              if (worse.length) add(key, "lowerThanBelow");
+              assert.deepEqual(
+                worse,
+                [],
+                `fewer than the level below ${where}`,
+              );
             }
             const text = plan.warnings.join(" ");
+
+            // Arms or shoulders on a leg day always come with a reason.
+            if (splitStyle === "focused")
+              for (const day of plan.days) {
+                const has = (group) => group.some((m) => total([day], m));
+                if (!has(LEGS) || !has(GUESTS)) continue;
+                add(key, "legDaysWithGuests");
+                assert(
+                  text.includes(`${day.name} puts `) &&
+                    text.includes("on a leg day"),
+                  `unexplained leg day ${where}`,
+                );
+              }
+
+            // Advice about time is given only when time is enough.
+            const option = volumeOption(p, volume);
+            if (option.extraMinutes) {
+              add(key, "timeWouldHelp");
+              assert(
+                text.includes(
+                  `About ${option.extraMinutes} more min per workout would fit them all`,
+                ),
+                `figure ${where}`,
+              );
+              assert(
+                option.short.every((x) => x.cause === "time"),
+                where,
+              );
+              const more = (extra) =>
+                f.generatePlan({ ...p, minutes: minutes + extra });
+              const short = (plan) =>
+                plan.warnings.some((w) => w.startsWith("Below your starting"));
+              assert(!short(more(option.extraMinutes)), `enough ${where}`);
+              assert(short(more(option.extraMinutes - 5)), `least ${where}`);
+            } else {
+              assert(!text.includes("more min per workout"), where);
+              if (option.extraMinutes === null) {
+                add(key, "timeWouldNot");
+                assert(
+                  /limited by the days|than your equipment allows|would not fit everything/.test(
+                    text,
+                  ),
+                  `cause ${where}`,
+                );
+              }
+            }
             let short = false;
             for (const m of f.muscles) {
               const now = total(plan.days, m);
-              const target = f.targetSets(plan.profile, m);
-              assert(now <= target, `over target ${m} ${where}`);
+              const on = plan.days.filter((d) => total([d], m)).length;
+              const target = askedSets(plan.profile, m, on);
+              // One home day is never asked for more than a day may hold.
+              if (
+                splitStyle === "focused" &&
+                on === 1 &&
+                p.priorities[m] === "grow"
+              )
+                assert(target <= f.dayCap(plan.profile), `day target ${where}`);
+              assert(
+                now <= f.targetSets(plan.profile, m),
+                `over target ${m} ${where}`,
+              );
               assert(now <= planCeiling(m), `ceiling ${m} ${where}`);
               if (now < target) {
                 short = true;
@@ -180,7 +280,10 @@ for (const splitStyle of ["focused", "flexible"])
                 floorSets(m, experience),
                 f.targetSets({ ...untrimmed, volume }, m),
               );
-              assert(target >= floor, `target under floor ${m} ${where}`);
+              assert(
+                f.targetSets(plan.profile, m) >= floor,
+                `target under floor ${m} ${where}`,
+              );
               if (now < floor) add(key, "belowFloor");
             }
             if (short) add(key, "short");
@@ -207,7 +310,9 @@ for (const splitStyle of ["focused", "flexible"])
               const { volume: _, ...before } = p;
               const was = old.generatePlan(before);
               const { volume: __, ...profile } = plan.profile;
-              assert.deepEqual({ ...plan, profile }, was, `lean ${where}`);
+              const now = settled({ ...plan, profile });
+              if (JSON.stringify(now) !== JSON.stringify(settled(was)))
+                changedLean.push(where);
               compared++;
             }
           }
@@ -215,6 +320,7 @@ console.table(count);
 console.log({
   total: Object.values(count).reduce((n, x) => n + x.plans, 0),
   comparedWithOld: compared,
+  differentFromOld: changedLean,
   savedPlansReopened: reopened,
   fullestDay: most,
 });

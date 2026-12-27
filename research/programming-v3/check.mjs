@@ -70,7 +70,17 @@ function check(extra, days, times, options = {}) {
       }
     }
     for (const [i, id] of ids.entries())
-      assert(!ids.slice(i + 1).some((later) => f.mustPrecede(later, id)));
+      assert(
+        !ids.slice(i + 1).some(
+          (later) =>
+            f.mustPrecede(later, id) &&
+            // Chest finishes, fly included, before a triceps press.
+            !(
+              f.exercise(later).muscleGroup === "triceps" &&
+              f.exercise(id).muscleGroup === "chest"
+            ),
+        ),
+      );
   }
   const missed = focus.filter(
     (m) =>

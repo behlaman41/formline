@@ -138,15 +138,27 @@ function pickExercises(
   };
 }
 
-/** Candidate weeks repeat the same choices, so remember them for one plan. */
-function picker(profile: Profile, pool: Pool): Picker {
-  const known = Object.fromEntries(
-    ORDER.map((m) => [m, new Map<number, Picks>()]),
-  ) as Record<Muscle, Map<number, Picks>>;
+/** Exercise choices by muscle and sets. They are the same at every level. */
+export type Known = Map<Muscle, Map<number, Picks>>;
+/** One digit per day, since no level puts this many sets in a day. */
+const DIGIT = 16;
+
+/** The leading digit keeps weeks of different lengths apart. */
+function rowKey(sets: number[], main: boolean): number {
+  let key = main ? 2 : 1;
+  for (const n of sets) key = key * DIGIT + n;
+  return key;
+}
+
+/** Candidate weeks repeat the same choices, so remember them. */
+function picker(profile: Profile, pool: Pool, shared: Known): Picker {
+  for (const m of ORDER) if (!shared.has(m)) shared.set(m, new Map());
+  const known = Object.fromEntries(shared) as Record<
+    Muscle,
+    Map<number, Picks>
+  >;
   return (muscle, sets, main = false) => {
-    // One digit per day, since a day holds at most dayCap sets for a muscle.
-    let key = main ? 1 : 0;
-    for (const n of sets) key = key * (dayCap(profile) + 1) + n;
+    const key = rowKey(sets, main);
     let found = known[muscle].get(key);
     if (!found)
       known[muscle].set(
@@ -261,11 +273,20 @@ export interface Search {
   /** Best first. A practical comparison of layouts, not every possible week. */
   candidates: Candidate[];
   build: (candidate: Candidate) => Day[];
+  /** Every first attempt, when a quick look found no week that holds it all. */
+  tried?: Candidate[];
 }
 
 export function search(
   profile: Profile,
   schedule: TrainingDay[] | undefined,
+  /** A lower level's week. No muscle may end with fewer sets than it has. */
+  lower?: Candidate,
+  known: Known = new Map(),
+  /** Stop at the first split that holds every set, or return no candidates. */
+  quick = false,
+  /** What a quick look at the same profile already worked out. */
+  tried?: Candidate[],
 ): Search {
   const size = profile.days;
   const limits = Array.from(
@@ -275,7 +296,7 @@ export function search(
   const pool = Object.fromEntries(
     ORDER.map((m) => [m, eligibleExercises(profile, m)]),
   ) as Pool;
-  const pick = picker(profile, pool);
+  const pick = picker(profile, pool, known);
   const target = Object.fromEntries(
     ORDER.map((m) => [m, pool[m].length ? targetSets(profile, m) : 0]),
   ) as Record<Muscle, number>;
@@ -293,22 +314,43 @@ export function search(
     levelOf(profile) === "lean" || !grow.includes(m)
       ? 0
       : Math.min(target[m], floorSets(m, profile.experience));
+  const bound = (m: Muscle) => (lower ? sum(lower.week[m]) : 0);
   const chosen = (week: Week, m: Muscle) =>
     pick(m, week[m], week.main?.includes(m));
   const placed = (week: Week, m: Muscle) => sum(week[m]);
 
+  const works = new WeakMap<Week, number[]>();
+  /** Minutes of lifts on each day, without the warm-up. */
+  function workOf(week: Week): number[] {
+    let found = works.get(week);
+    if (!found) {
+      found = limits.map(() => 0);
+      for (const m of active) {
+        const { minutes } = chosen(week, m);
+        for (let d = 0; d < size; d++) found[d] += minutes[d];
+      }
+      works.set(week, found);
+    }
+    return found;
+  }
+  /** The same with a new row for one muscle in place of its old one. */
+  function workWith(week: Week, m: Muscle, row: number[]): number[] {
+    const old = chosen(week, m).minutes;
+    const { minutes } = pick(m, row, week.main?.includes(m));
+    return workOf(week).map((n, d) => n + minutes[d] - old[d]);
+  }
+  const within = (work: number[]) =>
+    work.every((n, d) => !n || n + WARM_UP <= limits[d]);
+  /** A week with one new row, whose work is already known. */
+  function withRow(week: Week, m: Muscle, row: number[], work: number[]): Week {
+    const next = { ...week, [m]: row };
+    works.set(next, work);
+    return next;
+  }
   // Same total as dayMinutes, without building the days.
-  const lengths = (week: Week) => {
-    const totals = limits.map(() => 0);
-    for (const m of active)
-      chosen(week, m).minutes.forEach((x, i) => (totals[i] += x));
-    return totals.map((x) => (x ? x + WARM_UP : 0));
-  };
-  const fits = (week: Week) => lengths(week).every((x, i) => x <= limits[i]);
-  const change = (week: Week, m: Muscle, day: number, delta: number): Week => ({
-    ...week,
-    [m]: week[m].map((n, i) => (i === day ? n + delta : n)),
-  });
+  const lengths = (week: Week) =>
+    workOf(week).map((x) => (x ? x + WARM_UP : 0));
+  const fits = (week: Week) => within(workOf(week));
 
   /**
    * Add one step of work for a muscle, moving another if that makes room.
@@ -326,8 +368,12 @@ export function search(
     const load = lengths(week);
     const room = (d: number) => limits[d] - load[d];
     const at = (d: number, x: Muscle) => week[x][d];
-    const allowed = (x: Muscle) =>
-      layout.flatMap((day, i) => (day.includes(x) ? [i] : []));
+    const allowed = (x: Muscle) => allowedIn(layout)[x];
+    const moved = (x: Muscle, ...steps: [day: number, delta: number][]) => {
+      const row = [...week[x]];
+      for (const [day, delta] of steps) row[day] += delta;
+      return row;
+    };
     const distance = (day: number) =>
       Math.min(
         7,
@@ -356,28 +402,48 @@ export function search(
       desiredDays(profile, target[m], m)
         ? [...opens, ...grows]
         : [...grows, ...opens];
-    for (const [day, sets] of moves) {
-      const next = change(week, m, day, sets);
-      if (fits(next)) return next;
-    }
+    const added = moves.map(([day, sets]) => {
+      const row = moved(m, [day, sets]);
+      return { day, row, total: workWith(week, m, row) };
+    });
+    for (const { row, total } of added)
+      if (within(total)) return withRow(week, m, row, total);
     // Nothing fits directly, so see whether moving one other muscle helps.
-    for (const [day, sets] of moves)
+    for (const { day, row, total } of added)
       for (const other of active) {
         const here = at(day, other);
         if (other === m || !here) continue;
+        const old = chosen(week, other).minutes;
+        // Even without this muscle the day would be too long.
+        if (total[day] - old[day] + WARM_UP > limits[day]) continue;
+        const main = !!week.main?.includes(other);
+        const key = rowKey(week[other], main);
+        const last = limits.length - 1;
         for (const to of allowed(other)) {
           if (to === day) continue;
           const there = at(to, other);
           const shift = there ? (here > 2 ? 1 : 0) : here;
           if (!shift || there + shift > cap(other)) continue;
-          const moved = change(
-            change(week, other, day, -shift),
-            other,
-            to,
-            shift,
-          );
-          const next = change(moved, m, day, sets);
-          if (fits(next)) return next;
+          // This runs most often, so look the new row up before building it.
+          const next =
+            known
+              .get(other)!
+              .get(
+                key -
+                  shift * DIGIT ** (last - day) +
+                  shift * DIGIT ** (last - to),
+              ) ?? pick(other, moved(other, [day, -shift], [to, shift]), main);
+          let fine = true;
+          for (let d = 0; fine && d < limits.length; d++) {
+            const n = total[d] + next.minutes[d] - old[d];
+            fine = !n || n + WARM_UP <= limits[d];
+          }
+          if (fine)
+            return {
+              ...week,
+              [m]: row,
+              [other]: moved(other, [day, -shift], [to, shift]),
+            };
         }
       }
     return null;
@@ -411,6 +477,22 @@ export function search(
         return !!next;
       });
     return week;
+  }
+
+  const allowedDays = new WeakMap<Layout, Record<Muscle, number[]>>();
+  /** Training positions open to each muscle, worked out once per layout. */
+  function allowedIn(layout: Layout) {
+    let found = allowedDays.get(layout);
+    if (!found) {
+      found = Object.fromEntries(
+        ORDER.map((m) => [
+          m,
+          layout.flatMap((day, i) => (day.includes(m) ? [i] : [])),
+        ]),
+      ) as Record<Muscle, number[]>;
+      allowedDays.set(layout, found);
+    }
+    return found;
   }
 
   const usedDays = (week: Week) =>
@@ -501,7 +583,9 @@ export function search(
       sum(picks.map(([, p]) => p.days[i].length)),
     );
     return [
-      sum(grow.map((m) => Math.max(0, least(m) - placed(week, m)))),
+      // Sets a lower level already fitted come first, then the minimums.
+      sum(active.map((m) => 1000 * Math.max(0, bound(m) - placed(week, m)))) +
+        sum(grow.map((m) => Math.max(0, least(m) - placed(week, m)))),
       focusShort,
       // A missing main movement outweighs one more accessory set, but it is
       // not worth leaving another muscle with nothing.
@@ -557,7 +641,6 @@ export function search(
     let score = rate(week);
     const training = layout.flatMap((day, i) => (day.length ? [i] : []));
     const consider = (next: Week) => {
-      if (!fits(next)) return;
       const found = rate(next);
       if (compare(found, score) < 0) [week, score] = [next, found];
     };
@@ -568,8 +651,10 @@ export function search(
         const days = LARGE.includes(m)
           ? training.filter((d) => layout[d].includes(m))
           : training;
-        for (const row of spreads(week, days, m))
-          consider({ ...week, [m]: row });
+        for (const row of spreads(week, days, m)) {
+          const work = workWith(week, m, row);
+          if (within(work)) consider(withRow(week, m, row, work));
+        }
       }
       for (const [a, b] of combinations(training, 2)) {
         const swapped = { ...week };
@@ -578,7 +663,7 @@ export function search(
             i === a ? week[m][b] : i === b ? week[m][a] : n,
           );
         const held = score;
-        consider(swapped);
+        if (fits(swapped)) consider(swapped);
         if (score !== held) {
           layout = [...layout];
           [layout[a], layout[b]] = [layout[b], layout[a]];
@@ -590,11 +675,20 @@ export function search(
   }
 
   type Filled = Candidate & { layout: Layout; family: number };
-  function fill(start: Layout, span: number, family: number): Filled {
+  function fill(
+    start: Layout,
+    span: number,
+    family: number,
+    from?: Week,
+  ): Filled {
     let layout = start;
-    let week: Week = Object.fromEntries(
-      ORDER.map((m) => [m, limits.map(() => 0)]),
-    ) as Record<Muscle, number[]>;
+    let week: Week =
+      from ??
+      (Object.fromEntries(ORDER.map((m) => [m, limits.map(() => 0)])) as Record<
+        Muscle,
+        number[]
+      >);
+    if (lower) week = round(week, layout, span, active, bound);
     week = round(week, layout, span, grow, least);
     week = round(week, layout, span, focus, 1);
     week = round(week, layout, span, [...grow, ...maintain], 0.5);
@@ -622,9 +716,8 @@ export function search(
   });
 
   /** Filled weeks for every split, placed by date or by queue position. */
-  function attempts(dates: TrainingDay[] | undefined): Filled[] {
+  function* attempts(dates: TrainingDay[] | undefined): Generator<Filled> {
     const seen = new Set<string>();
-    const result: Filled[] = [];
     // Largest day count first, so ties keep the days the user asked for.
     for (let count = size; count >= Math.min(2, size); count--) {
       const choices = dates
@@ -638,23 +731,58 @@ export function search(
               return at < 0 ? [] : turn[at];
             });
             const key = layout.map((day) => day.join()).join("|");
-            if (!seen.has(key))
-              result.push(fill(layout, dates ? 0 : count, family));
+            if (!seen.has(key)) yield fill(layout, dates ? 0 : count, family);
             seen.add(key);
           }
     }
-    return result;
   }
 
   const best = (items: Filled[]) =>
     items.sort((a, b) => compare(a.score, b.score));
-  const filled = best(attempts(schedule));
+  const build = ({ week, used }: Candidate): Day[] =>
+    used.map((position, i) =>
+      sequenceDay(
+        {
+          id: `day-${i + 1}`,
+          name: "",
+          slots: active.flatMap((m) =>
+            chosen(week, m).days[position].map(({ exercise, sets }) => ({
+              id: `day-${i + 1}-${exercise.id}`,
+              exerciseId: exercise.id,
+              sets,
+            })),
+          ),
+        },
+        profile,
+      ),
+    );
+
+  const everything = sum(Object.values(target));
+  if (quick) {
+    const tried: Filled[] = [];
+    for (const found of attempts(schedule)) {
+      if (found.total === everything) return { candidates: [found], build };
+      tried.push(found);
+    }
+    return { candidates: [], tried, build };
+  }
+  const filled = (tried as Filled[] | undefined)?.map((x) => ({ ...x })) ?? [
+    ...attempts(schedule),
+  ];
+  // Adding to the lower level's own week always works, so no muscle can lose
+  // sets even when none of the layouts keeps them all.
+  if (lower && active.length)
+    filled.push(
+      fill(
+        limits.map(() => active),
+        schedule ? 0 : size,
+        -1,
+        lower.week,
+      ),
+    );
+  best(filled);
   // When time is short, spreading by date can strand a set. Try it both ways.
-  if (
-    schedule &&
-    active.length &&
-    filled[0].total < sum(Object.values(target))
-  ) {
+  if (schedule && active.length && filled[0].total < everything) {
     filled.push(...attempts(undefined));
     best(filled);
   }
@@ -680,22 +808,5 @@ export function search(
     best(filled);
   }
 
-  const build = ({ week, used }: Candidate): Day[] =>
-    used.map((position, i) =>
-      sequenceDay(
-        {
-          id: `day-${i + 1}`,
-          name: "",
-          slots: active.flatMap((m) =>
-            chosen(week, m).days[position].map(({ exercise, sets }) => ({
-              id: `day-${i + 1}-${exercise.id}`,
-              exerciseId: exercise.id,
-              sets,
-            })),
-          ),
-        },
-        profile,
-      ),
-    );
   return { candidates: filled, build };
 }

@@ -26,17 +26,17 @@ test("specialization builds a focused week, restores the grouped order and keeps
     "Chest",
     "Chest",
     "Triceps",
-    "Triceps",
     "Side delts",
   ]);
   expect(push.lifts[0].name).toMatch(/Incline/);
   for (const day of days) {
     for (const movement of [/Lateral Raise/, /Calf Raise/, /Curl/]) {
-      expect(
-        day.lifts.filter(
-          (l) => l.muscle !== "Hamstrings" && movement.test(l.name),
-        ).length,
-      ).toBeLessThanOrEqual(1);
+      const same = day.lifts.filter(
+        (l) => l.muscle !== "Hamstrings" && movement.test(l.name),
+      );
+      // A second one is only for more than the six sets one lift may hold.
+      if (same.length > 1)
+        expect(same.reduce((n, l) => n + l.sets, 0)).toBeGreaterThan(6);
     }
   }
   const sheet = await editor.openDay(push.name);

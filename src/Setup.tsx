@@ -1,21 +1,17 @@
-import { useEffect, useState } from "react";
-import type { Muscle, Plan, Profile, SetupProps } from "./model";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { Context } from "./app/context";
+import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
 import {
   defaultProfile,
+  defaultVolume,
   generatePlan,
   keepWorkouts,
   targetSets,
-  withExperience,
 } from "./planner";
+import { recentFromHistory } from "./planning/recent";
 import "./setup.css";
-import {
-  clearOtherVolume,
-  EDITED_REASON,
-  muscleNames,
-  newId,
-  same,
-} from "./setup/edit";
+import { EDITED_REASON, muscleNames, newId, same } from "./setup/edit";
 import {
   applySetup,
   confirmedFrom,
@@ -27,16 +23,7 @@ import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
 import PlanEditor, { refresh } from "./setup/PlanEditor";
 import { withoutSchedule } from "./setup/schedule";
-
-/** Recent sets only count for muscles that are still being trained. */
-const cleaned = (profile: Profile): Profile => ({
-  ...clearOtherVolume(profile),
-  recent: Object.fromEntries(
-    Object.entries(profile.recent).filter(
-      ([m]) => profile.priorities[m as keyof Profile["priorities"]] !== "off",
-    ),
-  ),
-});
+import { cleanedProfile, hasActiveRecent } from "./setup/volume";
 
 const named = (list: Muscle[]) => {
   const names = list.map((m, i) =>
@@ -54,6 +41,11 @@ export default function Setup({
   onCancel,
   onRestore,
 }: SetupProps) {
+  const app = useContext(Context);
+  const logged = useMemo(
+    () => (app ? recentFromHistory(app.state) : null),
+    [app],
+  );
   const [reuseWeights, setReuseWeights] = useState(false);
   const [confirmed, setConfirmed] = useState<Confirmed>(() =>
     confirmedFrom(initial?.profile),
@@ -62,11 +54,32 @@ export default function Setup({
   const [profile, setProfile] = useState<Profile>(
     () => initial?.profile ?? applySetup(defaultProfile(), {}),
   );
+  // Lives in setup draft only: distinguishes a deliberate pick from an untouched default.
+  const [volumeChosen, setVolumeChosen] = useState(
+    () =>
+      !!initial?.profile.volume &&
+      initial.profile.volume !== defaultVolume(initial.profile.experience),
+  );
+  const [usingLogged, setUsingLogged] = useState(
+    () =>
+      !!initial &&
+      !!logged &&
+      hasActiveRecent(initial.profile, logged.sets) &&
+      same(
+        cleanedProfile(initial.profile).recent,
+        cleanedProfile({ ...initial.profile, recent: logged.sets }).recent,
+      ),
+  );
+  const [manualRecent, setManualRecent] = useState<Profile["recent"]>(() =>
+    usingLogged ? {} : { ...(initial?.profile.recent ?? {}) },
+  );
   const [plan, setPlan] = useState<Plan | null>(initial ?? null);
   const [origin, setOrigin] = useState<Plan | null>(initial ?? null);
   const [editing, setEditing] = useState(!!initial);
   /** The question to open first when someone returns to their goals. */
-  const [entry, setEntry] = useState(0);
+  const [entry, setEntry] = useState<{ step: number; section?: "volume" }>({
+    step: 0,
+  });
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
@@ -76,7 +89,8 @@ export default function Setup({
   );
 
   const edited = !!plan && !same(plan, origin);
-  const pending = !!plan && !same(cleaned(profile), cleaned(plan.profile));
+  const pending =
+    !!plan && !same(cleanedProfile(profile), cleanedProfile(plan.profile));
   const unsaved = !!plan && !same(plan, initial ?? null);
 
   useEffect(() => {
@@ -107,7 +121,7 @@ export default function Setup({
   const suggest = () => {
     setChoosing(false);
     try {
-      const next = generatePlan(cleaned(profile));
+      const next = generatePlan(cleanedProfile(profile));
       if (!next.days.length || next.days.some((d) => !d.slots.length))
         throw new Error("Incomplete plan");
       // Generated IDs are positional. Replacing the split inside a block must
@@ -143,7 +157,7 @@ export default function Setup({
   const keep = () => {
     if (!plan) return;
     // The plan's own days win. The other goals are updated around them.
-    const next = { ...cleaned(profile), days: plan.profile.days };
+    const next = { ...cleanedProfile(profile), days: plan.profile.days };
     const { schedule } = newDays ? plan.profile : profile;
     change(
       keepWorkouts(
@@ -170,6 +184,25 @@ export default function Setup({
     else show(gap.plan);
   };
 
+  const pickVolume = (level: VolumeLevel) => {
+    setError(null);
+    setVolumeChosen(true);
+    if (usingLogged) {
+      setUsingLogged(false);
+      setProfile({ ...profile, volume: level, recent: { ...manualRecent } });
+    } else {
+      setProfile({ ...profile, volume: level });
+    }
+  };
+
+  const pickLogged = () => {
+    if (!logged) return;
+    setError(null);
+    if (!usingLogged) setManualRecent({ ...profile.recent });
+    setUsingLogged(true);
+    setProfile({ ...profile, recent: { ...logged.sets } });
+  };
+
   return (
     <main className="fs">
       {editing && plan ? (
@@ -179,17 +212,23 @@ export default function Setup({
           saveLabel={initial ? "Save changes" : "Accept plan"}
           onChange={change}
           onSave={save}
-          onGoals={(step = 0) => {
-            setEntry(step);
+          onGoals={(step = 0, section) => {
+            setEntry({ step, section });
             setEditing(false);
           }}
           onCancel={onCancel}
         />
       ) : (
         <Goals
-          startStep={entry}
+          startStep={entry.step}
+          startSection={entry.section}
           profile={profile}
           confirmed={confirmed}
+          logged={logged}
+          usingLogged={usingLogged}
+          manualRecent={manualRecent}
+          onPickVolume={pickVolume}
+          onPickLogged={pickLogged}
           reuseWeights={hasHistory ? reuseWeights : undefined}
           onReuseWeights={setReuseWeights}
           onChange={(next) => {
@@ -202,15 +241,18 @@ export default function Setup({
               profile.goal !== "specialize"
             )
               next = { ...next, splitStyle: "focused" };
-            // A volume level nobody changed follows the experience it came from.
+            // An untouched default follows experience; a deliberate choice stays.
             if (
               next.experience !== profile.experience &&
-              next.volume === profile.volume
+              !volumeChosen &&
+              next.volume !== undefined
             )
-              next = {
-                ...next,
-                volume: withExperience(profile, next.experience).volume,
-              };
+              next = { ...next, volume: defaultVolume(next.experience) };
+            // Manual recent-set edits leave logged-training mode.
+            if (!same(next.recent, profile.recent)) {
+              setUsingLogged(false);
+              setManualRecent({ ...next.recent });
+            }
             // Assumptions follow the equipment until someone answers for themselves.
             setProfile(
               next.accessories && !same(next.equipment, profile.equipment)
@@ -286,7 +328,7 @@ export default function Setup({
                 className="fs-secondary"
                 onClick={() => {
                   setGap(null);
-                  setEntry(0);
+                  setEntry({ step: 0 });
                   setEditing(false);
                 }}
               >

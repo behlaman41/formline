@@ -77,13 +77,18 @@ A returning lifter can review a focused split, start today's workout, read the l
 
 | ID | User-visible check |
 |---|---|
-| AC-019 | A new plan without a chosen level starts lean for beginners, standard for intermediate and high for advanced lifters, and records the level. Recent weekly sets for a muscle win over the level. |
+| AC-019 | A new plan without a chosen level starts lean for beginners and standard for intermediate and advanced lifters, and records the level. High is only used when chosen. Recent weekly sets for a muscle win over the level. |
 | AC-020 | A plan or backup saved without a level opens, edits, continues and restores with the same numbers as before. An unknown level is rejected. |
 | AC-021 | In a specialization no other growing muscle is asked for less than its minimum. Back stays at 10 sets for an intermediate lifter. |
 | AC-022 | No day exceeds its minutes, or 8, 10 or 12 direct sets per muscle for lean, standard and high. Ten to twelve chest sets become two presses and a fly. |
-| AC-023 | A focused day has a second lateral raise, curl or calf raise only above lean, and only when six sets on every day open to that muscle cannot hold the week. |
-| AC-024 | When a level does not fit, the plan names each muscle that falls short and suggests more minutes, another day or a lower level, whichever are possible. |
-| AC-025 | Formline does not offer an extra set that takes a muscle past the top of its weekly range, and says why. |
-| AC-026 | With at least two completed normal weeks, usual weekly sets can be read from the log. Lighter weeks, skipped sets and single sides are left out. |
+| AC-023 | A push day has at most one lateral raise. Any other focused day has a second lateral raise, curl or calf raise only above lean, and only when six sets on every day open to that muscle cannot hold the week. |
+| AC-024 | When a level does not fit, the plan names each muscle that falls short and why: time, days or exercises. It suggests more minutes or another day only when that helps, with the same number of minutes the volume options give. |
+| AC-025 | Formline does not offer an extra set that takes a muscle past the top of its weekly range, and says why. A focus has a higher top than other muscles, except on a cut or when the others keep their full volume. |
+| AC-026 | With at least two completed normal weeks, usual weekly sets can be read from the log. Lighter weeks, weeks with less than 80% of their planned sets, skipped sets and single sides are left out. |
+| AC-027 | In a focused week, arms and shoulders go on a leg day only when no other day suits them and has room. The plan then names the day and says why. |
+| AC-028 | For the same inputs, no muscle gets fewer sets at a higher level than at a lower one. |
+| AC-029 | A growing muscle with one suitable day in a focused week is asked for no more than that day may hold. One set over the cap never adds a day. |
+| AC-030 | When recent weekly sets decide a muscle, the notes say so and say the level does not change it. |
+| AC-031 | Above lean, for intermediate and advanced lifters, a push day opens its triceps work with a close-grip press or dip when it has two triceps lifts, fewer than three heavy presses before it, and time for the rests. Chest work, fly included, comes first. |
 
 AC-024 and AC-026 describe the engine. Choosing a level and starting from logged training in setup are a separate task.

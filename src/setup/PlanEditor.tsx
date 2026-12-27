@@ -44,6 +44,7 @@ import {
   weekOf,
   withoutSchedule,
 } from "./schedule";
+import { volumeSummary } from "./volume";
 import { MinutesSelect } from "./WeekFields";
 
 type View =
@@ -271,7 +272,7 @@ export default function PlanEditor({
   onChange: (plan: Plan, exact?: boolean) => void;
   onSave: () => void;
   /** Returns to the goal questions, at a given step when one is asked for. */
-  onGoals: (step?: number) => void;
+  onGoals: (step?: number, section?: "volume") => void;
   onCancel?: () => void;
 }) {
   const [view, setView] = useState<View | null>(null);
@@ -395,8 +396,11 @@ export default function PlanEditor({
     </>
   );
   const better = day && suggestedOrder(day, plan.profile);
-  const tiring = day && orderNote(day);
+  // Only for an order someone changed. The suggested order can also put a
+  // lift before one it tires, on purpose.
+  const tiring = day && better && orderNote(day);
   const movingDay = plan.days.find((d) => d.id === moving);
+  const volumeLine = volumeSummary(plan);
 
   return (
     <div className="fs-page is-plan">
@@ -449,6 +453,19 @@ export default function PlanEditor({
                 Change
               </button>
             </div>
+            {volumeLine && (
+              <div className="fs-meta fs-meta-volume">
+                <p>{volumeLine}</p>
+                <button
+                  type="button"
+                  className="fs-text-btn"
+                  aria-label="Change training volume"
+                  onClick={() => onGoals(3, "volume")}
+                >
+                  Change
+                </button>
+              </div>
+            )}
           </div>
 
           <button

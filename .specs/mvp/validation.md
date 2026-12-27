@@ -192,17 +192,22 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 
 ## Volume levels (engine)
 
-27 December 2026. Synthetic data only. Setup has no control for the level yet. See the [notes and full numbers](../../research/volume/01-volume-levels.md).
+27 December 2026. Synthetic data only. Revised the same day after an independent review found eleven problems. The setup control is built and checked separately. See the [notes and full numbers](../../research/volume/01-volume-levels.md).
 
 | Check | Expected and observed result | Result |
 |---|---|---|
-| AC-019 | New plans record lean, standard or high by experience, or the chosen level. Recent sets give the same target at every level. | Pass |
+| AC-019 | New plans record lean for beginners and standard for the rest, or the chosen level. Recent sets give the same target at every level. | Pass |
 | AC-020 | 672 plans made by the earlier engine kept the same targets and notes when reopened without a level. Save, reload, export and restore keep a level and never add one. Three invalid values were rejected. | Pass |
 | AC-021 | The floor held for every target. Back is 10 sets in a lean specialization, up from 8. | Pass |
-| AC-022, AC-023 | `node research/volume/check.mjs` covered 2,016 plans. None went over its minutes, day cap or weekly ceiling. Every second raise or curl followed the rule. | Pass |
-| AC-024 | Every shortfall in the sweep was named in the notes. The suggested extra minutes were enough and five fewer were not in the tested case. | Pass |
-| AC-025 | Accepting every offer for eight weeks stayed inside the range and day cap. The hold names the weekly total. | Pass |
-| AC-026 | One week gives nothing. Two to four completed weeks give averages without lighter weeks, skipped sets or single sides. | Pass, engine only |
-| Regression | `npm run check` clean. `npx vitest run` passed 1,120 tests in 30 files. `node research/programming-v3/check.mjs` covered 421 profiles, 191 of them short of a focus target at the new defaults. `check-plans.mjs` passed cases A–H, 588 scheduled profiles at lean and high, and the 15,120-profile matrix at all three levels. | Pass |
-| Browser | `npx playwright test --project=chrome`: 86 passed. Earlier runs failed on three expectations about the old default week, which were updated. | Pass |
+| AC-022, AC-023 | `node research/volume/check.mjs` covered 2,016 plans. None went over its minutes, day cap or weekly ceiling. Every second raise or curl followed the rule. No push day had two raises. | Pass |
+| AC-024 | Every shortfall in the sweep was named with its cause. Suggested minutes matched `extraMinutes`, were enough, and five fewer were not. No plan suggested minutes that could not help. | Pass |
+| AC-025 | Accepting every offer for eight weeks stayed inside the range and day cap. A focus uses the higher ceiling, and a cut or full volume elsewhere removes it. The hold names the weekly total. | Pass |
+| AC-026 | One week gives nothing. Two to four completed weeks give averages without lighter weeks, weeks under 80% done, skipped sets or single sides. | Pass, engine only |
+| AC-027 | 79 leg days in 1,008 focused plans hold arm or shoulder work, down from 416. Every one has the note. | Pass |
+| AC-028 | 0 of 1,344 level pairs give a muscle fewer sets at the higher level, down from 439. | Pass |
+| AC-029 to AC-031 | Unit tests cover the capped target, the recent training note, and the triceps press with its conditions. | Pass |
+| Known cost of AC-028 | Flexible Standard and High now leave 130 muscles each under their minimum in the sweep, up from 0 and 1. They keep Lean's focus-first sets when time is short. The notes name each shortfall. | Accepted, see limits |
+| Speed | `volumeOptions` on one Mac, 576 profiles: median 31 ms, worst 480 ms. One profile was over the 400 ms goal: Flexible, six short uneven days, all 14 muscles growing. The owner's cases took 12–43 ms. | Partly met |
+| Regression | `npm run check` clean. `npx vitest run` passed 1,607 tests in 45 files. `node research/programming-v3/check.mjs` covered 421 profiles, 234 of them short of a focus target. `check-plans.mjs` passed at its default level. | Pass |
+| Browser | `npx playwright test --project=chrome`: 107 passed, 2 skipped, 4 failed. Three failures are in the accounts tests, still being written. One is `volume-setup.spec.ts`, which expects advanced lifters to start on high. | Open |
 | WebKit, production build, offline upgrade, phone speed of `volumeOptions`, real training | Not run for this change. | Untested |

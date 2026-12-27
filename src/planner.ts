@@ -1,21 +1,18 @@
-import { muscles } from "./model";
-import type { Muscle, Plan, Priority, Profile } from "./model";
-import { dayName, readSchedule } from "./planning/calendar";
+import type { Plan, Profile } from "./model";
+import { dayName } from "./planning/calendar";
 import { ORDER, setsByMuscle } from "./planning/dose";
 import {
   cutGuidance,
   describe,
   describeFocused,
-  isFocused,
   isGeneratedName,
   nameDays,
   planName,
   planWarnings,
   shapeName,
 } from "./planning/explain";
-import { focusedWeek } from "./planning/focused";
-import { defaultVolume } from "./planning/levels";
-import { decisive, search } from "./planning/search";
+import { decisive } from "./planning/search";
+import { prepare, solve } from "./planning/solve";
 
 export {
   MAX_SLOT_SETS,
@@ -67,39 +64,11 @@ export function keepWorkouts(plan: Plan, profile: Profile): Plan {
  * because schedule entries belong to plan positions.
  */
 export function generatePlan(input: Profile): Plan {
-  const limit = (value: number, low: number, high: number, fallback: number) =>
-    Number.isFinite(value)
-      ? Math.min(high, Math.max(low, Math.floor(value)))
-      : fallback;
-  // Setup requests 2–6 days. An accepted plan may only need one of them.
-  const single = input.days === 1 && readSchedule(input, 1);
-  const days = limit(input.days, single ? 1 : 2, 6, 4);
-  const schedule = readSchedule(input, days);
-  const { schedule: _, ...rest } = input;
-  const profile: Profile = {
-    ...rest,
-    ...(schedule && { schedule }),
-    ...(input.accessories && { accessories: [...input.accessories] }),
-    days,
-    minutes: limit(input.minutes, 20, 120, 60),
-    equipment: [...input.equipment],
-    excluded: [...input.excluded],
-    priorities: Object.fromEntries(
-      muscles.map((m) => [m, input.priorities[m] ?? "off"]),
-    ) as Record<Muscle, Priority>,
-    recent: { ...input.recent },
-    // The one place a default level is applied. Saved plans without a level
-    // never pass through here, so opening or editing them changes nothing.
-    volume: input.volume ?? defaultVolume(input.experience),
-  };
-
-  const focused = isFocused(profile) ? focusedWeek(profile, schedule) : null;
-  const found = focused ? null : search(profile, schedule);
-  const used = focused?.used ?? found!.candidates[0].used;
-  const week = nameDays(
-    profile,
-    focused?.days ?? found!.build(found!.candidates[0]),
-  );
+  const { profile, schedule } = prepare(input);
+  const { days } = profile;
+  const { days: solved, used, focused, found } = solve({ profile, schedule });
+  // A solved week is shared, so this plan gets its own copy to edit.
+  const week = nameDays(profile, structuredClone(solved));
   let free: string[] = [];
   if (schedule && week.length && week.length < days) {
     free = schedule.flatMap((d, i) =>

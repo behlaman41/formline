@@ -24,7 +24,9 @@ import {
   WARM_UP,
   eligibleExercises,
   muscleOf,
+  dayMinutes,
   setMinutes,
+  settlesForDay,
   sum,
   targetSets,
   withPriority,
@@ -84,15 +86,36 @@ const THIRD: Partial<Record<Muscle, number>> = {
 };
 /**
  * One lateral raise, curl or calf raise a day. Above lean, a day may take a
- * second one, but only when MAX_SLOT_SETS on every day that accepts the muscle
- * cannot hold its week. DOUBLED is what that costs against other weeks.
+ * second one, but only when MAX_SLOT_SETS on every day that suits the muscle
+ * cannot hold its week. DOUBLED is what that costs against other weeks. Push
+ * days never take a second raise, because it would crowd out the chest.
  */
 const DOUBLES: Muscle[] = ["side_delts", "biceps", "calves"];
 const DOUBLED = 15;
 /** Added to each missing set, so it outweighs another set for a focus. */
 const BELOW_FLOOR = 60;
-/** Above lean, rows and pulldowns should still bring curls along. */
-const PULL_WITHOUT_CURLS = 12;
+/** Added to each set a lower volume level already found room for. */
+const BELOW_LOWER = 10_000;
+/**
+ * Sets above what one full day holds, squared, when a second day is an option.
+ * One set is not worth another day. Four are.
+ */
+const PAST_ONE_DAY = 4;
+/** Scores closer than this are the same score. */
+const TIE = 1e-9;
+/** Sets of themes worth working out in full. */
+const SHORTLIST = 10;
+/** Heavy presses a day may have before triceps open with another one. */
+const MOST_PRESSES = 3;
+/** Above lean, pulls should still bring curls along, and presses triceps. */
+const WITHOUT_ARMS = 12;
+const TORSO_DAY = 8;
+/** Both in one day costs more than a set or two left out. */
+const CHEST_AND_BACK = 40;
+const PAIRS: Record<string, [big: Muscle, arm: Muscle]> = {
+  pull: ["back", "biceps"],
+  push: ["chest", "triceps"],
+};
 
 const kindOf = (id: string) =>
   id.startsWith("incline-") && pattern(id) === "horizontal_push"
@@ -190,6 +213,13 @@ interface Theme {
 }
 /** Overflow is for sets that fit nowhere better. */
 const OVERFLOW = 12;
+/**
+ * Arms and shoulders join a leg day last. Missing a few sets is better, or only
+ * about two in a short week, which has no other day to give them.
+ */
+const ON_LEGS = 120;
+const ON_LEGS_SHORT_WEEK = 55;
+const FOCUS_ON_LEGS = 200;
 
 function themes(profile: Profile, active: Muscle[]) {
   const focus = withPriority(profile, "emphasize").filter((m) =>
@@ -218,11 +248,12 @@ function themes(profile: Profile, active: Muscle[]) {
     );
   const small: Muscle[] = [...ARMS, ...DELTS, "traps"];
   const upper = [...new Set([...PUSH, ...PULL])];
+  const onLegs = profile.days <= 3 ? ON_LEGS_SHORT_WEEK : ON_LEGS;
   const legGuests = {
-    ...visit(small, 9),
+    ...Object.fromEntries(
+      small.map((m) => [m, focus.includes(m) ? FOCUS_ON_LEGS : onLegs]),
+    ),
     abs: 0,
-    // With three days or fewer, worth about two curl sets to keep legs whole.
-    ...(profile.days <= 3 && !focus.includes("biceps") && { biceps: 55 }),
   };
   return {
     // Never curls or calves on push, and never triceps on pull.
@@ -265,6 +296,16 @@ const combinations = <T>(items: T[], size: number): T[][] =>
     : items.flatMap((item, i) =>
         combinations(items.slice(i + 1), size - 1).map((x) => [item, ...x]),
       );
+
+const chosenDays = new Map<number, number[][]>();
+/** Combinations of up to six day positions, remembered. */
+function choices(days: number[], size: number): number[][] {
+  let key = size;
+  for (const d of days) key += 8 << d;
+  let found = chosenDays.get(key);
+  if (!found) chosenDays.set(key, (found = combinations(days, size)));
+  return found;
+}
 
 /** Sets of day themes for a week, most familiar first. */
 function templates(
@@ -319,12 +360,26 @@ function placements(themes: Theme[], size: number): (Theme | null)[][] {
 // --- Weeks -----------------------------------------------------------------
 
 type Week = Record<Muscle, number[]>;
+type Themes = (Theme | null)[];
+interface Load {
+  count: number[];
+  minutes: number[];
+}
+/** The finished week on the dates offered, for the next level to build on. */
+export interface FocusedWeek {
+  days: Day[];
+  used: number[];
+  week?: Week;
+  layout?: Themes;
+}
 const core = new Set(["push", "pull", "legs", "upper"]);
 
 export function focusedWeek(
   profile: Profile,
   schedule: TrainingDay[] | undefined,
-): { days: Day[]; used: number[] } {
+  /** A lower level's week. No muscle may end with fewer sets than it has. */
+  lower?: FocusedWeek,
+): FocusedWeek {
   const size = profile.days;
   const limits = Array.from(
     { length: size },
@@ -375,11 +430,12 @@ export function focusedWeek(
       ),
     ]),
   ) as Record<Muscle, number[]>;
-  const most = size <= 2 ? MOST_MUSCLES_SHORT_WEEK : MOST_MUSCLES;
+  const crowded = size <= 2 ? MOST_MUSCLES_SHORT_WEEK : MOST_MUSCLES;
 
   const lean = levelOf(profile) === "lean";
   const least = (m: Muscle) =>
     lean ? 0 : Math.min(target[m], floorSets(m, profile.experience));
+  const bound = (m: Muscle) => (lower?.week ? sum(lower.week[m]) : 0);
 
   /** Ways a muscle can fall short, worked out once because rate runs often. */
   const facts = active.map((m) => {
@@ -401,28 +457,78 @@ export function focusedWeek(
       small: !SECOND[m],
       // Above lean, extra focus sets wait until the others have their minimum.
       least: isGrow ? least(m) : 0,
+      bound: bound(m),
+      // Lean weeks are small enough to look for a second day first.
+      oneDay:
+        !lean && settlesForDay(profile, m)
+          ? Math.min(target[m], dayCap(profile))
+          : target[m],
       minutes: cost[m],
     };
   });
+  type Fact = (typeof facts)[number];
+  const factOf: Partial<Record<Muscle, Fact>> = Object.fromEntries(
+    facts.map((x) => [x.m, x]),
+  );
 
-  function rate(week: Week, layout: (Theme | null)[], room: number[]): number {
+  // The week's score is a sum over muscles and over days, so moving one muscle
+  // only needs its own terms and the days it touches.
+
+  /** How far one muscle is from its goal, in sets and in days. */
+  function rateMuscle(fact: Fact, done: number, exposures: number): number {
+    const { goal, square, each, untrained, often, wanted, least } = fact;
+    let bad = 0;
+    const enough = exposures === 1 ? fact.oneDay : goal;
+    const gap = enough - done;
+    if (gap > 0) bad += each * gap + square * gap * gap;
+    if (enough < goal) bad += PAST_ONE_DAY * (goal - enough) ** 2;
+    if (done < least) bad += BELOW_FLOOR * (least - done);
+    if (done < fact.bound) bad += BELOW_LOWER * (fact.bound - done);
+    if (!done) bad += untrained;
+    if (exposures < wanted) bad += often * (wanted - exposures);
+    return bad;
+  }
+
+  /** What n sets of one muscle do to a day's theme. */
+  function rateVisit({ m, small }: Fact, theme: Theme | null, n: number) {
+    if (!n) return 0;
+    let bad = theme?.cost[m] ?? 0;
+    if (small && n > TIDY_SETS) bad += n - TIDY_SETS;
+    if (small && n > MAX_SLOT_SETS) bad += DOUBLED;
+    return bad;
+  }
+
+  /** A day as a whole: how many muscles, and how long. */
+  function rateDay(
+    theme: Theme | null,
+    room: number,
+    count: number,
+    minutes: number,
+    setsOf: (m: Muscle) => number,
+  ): number {
+    // Growth uses the days on offer. Maintenance gives them back.
+    if (!count) return growing ? 8 : 0;
+    let bad = growing ? 0 : 8;
+    // Above lean, chest and back together is a weaker theme than another push or pull.
+    if (!lean && theme?.id === "torso")
+      bad += setsOf("chest") && setsOf("back") ? CHEST_AND_BACK : TORSO_DAY;
+    const pair = lean || !theme ? undefined : PAIRS[theme.id];
+    if (pair && target[pair[1]] && setsOf(pair[0]) && !setsOf(pair[1]))
+      bad += WITHOUT_ARMS;
+    bad += 15 * Math.max(0, count - FOCUSED_DAY_MUSCLES);
+    if (theme && ["focus", "arms", "torso"].includes(theme.id))
+      bad += 5 * Math.max(0, count - 3);
+    bad += Math.max(0, Math.min(25, room) - minutes) * 0.4;
+    return bad + minutes * minutes * 0.004;
+  }
+
+  function rate(week: Week, layout: Themes, room: number[]): number {
     let bad = 0;
     for (const fact of facts) {
-      const { m, goal, square, each, untrained, often, wanted, least } = fact;
-      let done = 0;
-      let exposures = 0;
-      for (const n of week[m]) {
-        done += n;
-        if (n) exposures++;
-      }
-      const gap = goal - done;
-      if (gap > 0) bad += each * gap + square * gap * gap;
-      if (done < least) bad += BELOW_FLOOR * (least - done);
-      if (!done) bad += untrained;
-      if (exposures < wanted) bad += often * (wanted - exposures);
+      const row = week[fact.m];
+      bad += rateMuscle(fact, sum(row), row.filter(Boolean).length);
     }
     for (let d = 0; d < layout.length; d++) {
-      const theme = layout[d];
       let count = 0;
       let minutes = WARM_UP;
       for (const fact of facts) {
@@ -430,23 +536,9 @@ export function focusedWeek(
         if (!n) continue;
         count++;
         minutes += fact.minutes[n];
-        bad += theme?.cost[fact.m] ?? 0;
-        if (fact.small && n > TIDY_SETS) bad += n - TIDY_SETS;
-        if (fact.small && n > MAX_SLOT_SETS) bad += DOUBLED;
+        bad += rateVisit(fact, layout[d], n);
       }
-      if (!count) {
-        // Growth uses the days on offer. Maintenance gives them back.
-        bad += growing ? 8 : 0;
-        continue;
-      }
-      if (!growing) bad += 8;
-      if (!lean && theme?.id === "pull" && week.back[d] && !week.biceps[d])
-        bad += target.biceps ? PULL_WITHOUT_CURLS : 0;
-      bad += 15 * Math.max(0, count - FOCUSED_DAY_MUSCLES);
-      if (theme && ["focus", "arms", "torso"].includes(theme.id))
-        bad += 5 * Math.max(0, count - 3);
-      bad += Math.max(0, Math.min(25, room[d]) - minutes) * 0.4;
-      bad += minutes * minutes * 0.004;
+      bad += rateDay(layout[d], room[d], count, minutes, (m) => week[m][d]);
     }
     return bad;
   }
@@ -456,66 +548,119 @@ export function focusedWeek(
     week: Week,
     m: Muscle,
     goal: number,
-    layout: (Theme | null)[],
+    layout: Themes,
     room: number[],
+    /** Muscles and minutes on each day already, this muscle included. */
+    load: Load,
   ): Week {
-    const others = active.filter((x) => x !== m);
-    const hosts = layout.filter((t) => t?.cost[m] !== undefined).length;
+    const fact = factOf[m]!;
+    // Legs only take arms and shoulders as a last resort, so they do not count
+    // as a day that could hold a curl or a raise.
+    const hosts = layout.filter(
+      (t) => (t?.cost[m] ?? ON_LEGS) < ON_LEGS_SHORT_WEEK,
+    );
     const daily =
-      DOUBLES.includes(m) && target[m] <= MAX_SLOT_SETS * hosts
+      DOUBLES.includes(m) && target[m] <= MAX_SLOT_SETS * hosts.length
         ? Math.min(cap(m), MAX_SLOT_SETS)
         : cap(m);
-    const caps = layout.map((theme, d) => {
-      if (!theme || theme.cost[m] === undefined) return 0;
-      const today = others.filter((x) => week[x][d]);
-      if (today.length >= most) return 0;
-      if (
+    /** Most sets of this muscle each day can take. */
+    const most: number[] = [];
+    /** What n sets change about each day's score, worked out when needed. */
+    const gains: number[][] = [];
+    const without: { count: number; minutes: number; score: number }[] = [];
+    const dayScore = (d: number, n: number) =>
+      rateVisit(fact, layout[d], n) +
+      rateDay(
+        layout[d],
+        room[d],
+        without[d].count + (n ? 1 : 0),
+        without[d].minutes + (n ? fact.minutes[n] : 0),
+        (x) => (x === m ? n : week[x][d]),
+      );
+    const gain = (d: number, n: number) =>
+      n ? (gains[d][n] ??= dayScore(d, n) - without[d].score) : 0;
+    for (const [d, theme] of layout.entries()) {
+      const own = week[m][d];
+      const count = load.count[d] - (own ? 1 : 0);
+      const minutes = load.minutes[d] - (own ? fact.minutes[own] : 0);
+      without.push({ count, minutes, score: 0 });
+      without[d].score = dayScore(d, 0);
+      gains.push([]);
+      let n = daily;
+      if (!theme || theme.cost[m] === undefined || count >= crowded) n = 0;
+      else if (
         curlClash &&
         ((m === "biceps" && week.forearms[d]) ||
           (m === "forearms" && week.biceps[d]))
       )
-        return 0;
-      const left =
-        room[d] - WARM_UP - sum(today.map((x) => cost[x][week[x][d]]));
-      let n = daily;
-      while (n && cost[m][n] > left) n--;
-      return n;
-    });
+        n = 0;
+      if (m === "side_delts" && theme?.id === "push")
+        n = Math.min(n, MAX_SLOT_SETS);
+      while (n && fact.minutes[n] > room[d] - minutes) n--;
+      most.push(n);
+    }
     const opening = Math.min(2, target[m]);
-    const open = caps.flatMap((n, d) => (n >= opening ? [d] : []));
-    let best = { ...week, [m]: layout.map(() => 0) };
-    let score = rate(best, layout, room);
+    const open = most.flatMap((n, d) => (n >= opening ? [d] : []));
+    let best = layout.map(() => 0);
+    let score = rateMuscle(fact, 0, 0);
+    if (lower) {
+      // Building on a lower level never gives back sets that already fit.
+      const row = week[m];
+      let now = rateMuscle(fact, sum(row), row.filter(Boolean).length);
+      row.forEach((n, d) => (now += gain(d, n)));
+      if (now < score - TIE) [best, score] = [row, now];
+    }
+    const sets: number[] = [];
     for (let count = 1; count <= Math.min(4, open.length); count++) {
       if (count * opening > goal) break;
-      for (const on of combinations(open, count)) {
-        const row = layout.map(() => 0);
-        for (const d of on) row[d] = opening;
-        for (let left = goal - count * opening; left > 0; left--) {
-          const free = on.filter((d) => row[d] < caps[d]);
-          if (!free.length) break;
-          row[free.reduce((a, b) => (row[b] < row[a] ? b : a))]++;
+      for (const on of choices(open, count)) {
+        // Deal the sets out evenly, up to what each day can take.
+        const share = Math.floor(goal / count);
+        let even = true;
+        for (let i = 0; i < count; i++) {
+          sets[i] = share + (i < goal % count ? 1 : 0);
+          if (sets[i] > most[on[i]]) even = false;
         }
-        const next = { ...week, [m]: row };
-        const found = rate(next, layout, room);
-        if (found < score) [best, score] = [next, found];
+        let done = goal;
+        if (!even) {
+          for (let i = 0; i < count; i++) sets[i] = opening;
+          done = count * opening;
+        }
+        for (; done < goal; done++) {
+          let least = -1;
+          for (let i = 0; i < count; i++)
+            if (sets[i] < most[on[i]] && (least < 0 || sets[i] < sets[least]))
+              least = i;
+          if (least < 0) break;
+          sets[least]++;
+        }
+        let found = rateMuscle(fact, done, count);
+        for (let i = 0; i < count; i++) found += gain(on[i], sets[i]);
+        if (found >= score - TIE) continue;
+        score = found;
+        best = layout.map(() => 0);
+        for (let i = 0; i < count; i++) best[on[i]] = sets[i];
       }
     }
-    return best;
+    return { ...week, [m]: best };
   }
 
   /**
    * Several starting points, because one muscle moving at a time can get stuck:
    * the focus first, a share for everyone first, or a little of each day's
    * main muscle before the focus takes the rest. Above lean, also everyone's
-   * minimum before the focus.
+   * minimum before the focus, or what a lower level already held.
    */
-  function fill(layout: (Theme | null)[], room: number[]) {
+  function fill(layout: Themes, room: number[], starts = Infinity) {
     const rest = [...grow, ...maintain];
     const share = (muscles: Muscle[], part: number) =>
       muscles.map((m) => [m, Math.ceil(target[m] * part)] as const);
     const anchors = active
       .filter((m) => ["chest", "back", "quads"].includes(m))
       .map((m) => [m, Math.min(2, target[m])] as const);
+    // Settle back first, so a day open to chest and back can be a second pull.
+    const shared = !lean && layout.some((t) => t?.id === "torso");
+    const pull = shared && target.back ? share(["back"], 1) : [];
     return [
       [...share(focus, 1), ...share(rest, 0.5)],
       share(active, 0.5),
@@ -529,24 +674,55 @@ export function focusedWeek(
               ...share(rest, 0.5),
             ],
           ]),
+      ...(lower
+        ? [active.map((m) => [m, bound(m)] as const).filter(([, n]) => n)]
+        : []),
     ]
-      .map((start) => fillFrom(start, layout, room))
+      .slice(0, starts)
+      .map((start) => fillFrom([...pull, ...start], layout, room))
       .reduce((a, b) => (b.score < a.score - 1e-9 ? b : a));
   }
 
   function fillFrom(
     start: (readonly [Muscle, number])[],
-    layout: (Theme | null)[],
+    layout: Themes,
     room: number[],
+    from?: Week,
   ) {
-    let week = Object.fromEntries(
-      ORDER.map((m) => [m, layout.map(() => 0)]),
-    ) as Week;
-    for (const [m, sets] of start) week = settle(week, m, sets, layout, room);
+    let week =
+      from ??
+      (Object.fromEntries(ORDER.map((m) => [m, layout.map(() => 0)])) as Week);
+    const load: Load = {
+      count: layout.map(() => 0),
+      minutes: layout.map(() => WARM_UP),
+    };
+    const add = (m: Muscle, sign: 1 | -1) =>
+      week[m].forEach((n, d) => {
+        if (!n) return;
+        load.count[d] += sign;
+        load.minutes[d] += sign * factOf[m]!.minutes[n];
+      });
+    for (const m of active) add(m, 1);
+    /** True when the muscle ends up on other days or with other sets. */
+    const move = (m: Muscle, goal: number) => {
+      const next = settle(week, m, goal, layout, room, load);
+      if (next[m].every((n, d) => n === week[m][d])) return false;
+      add(m, -1);
+      week = next;
+      add(m, 1);
+      return true;
+    };
+    for (const [m, sets] of start) move(m, sets);
     let score = Infinity;
+    // A muscle only needs another look once some other muscle has moved.
+    let moves = 0;
+    const seen: Partial<Record<Muscle, number>> = {};
     for (let pass = 0; pass < 6; pass++) {
-      for (const m of [...focus, ...grow, ...maintain])
-        week = settle(week, m, target[m], layout, room);
+      for (const m of [...focus, ...grow, ...maintain]) {
+        if (seen[m] === moves) continue;
+        if (move(m, target[m])) moves++;
+        seen[m] = moves;
+      }
       const now = rate(week, layout, room);
       if (now >= score - 1e-9) break;
       score = now;
@@ -555,7 +731,7 @@ export function focusedWeek(
   }
 
   /** Spacing and a familiar start. Smaller than losing any set. */
-  function order(week: Week, layout: (Theme | null)[]): number {
+  function order(week: Week, layout: Themes): number {
     const used = layout.flatMap((_, d) =>
       active.some((m) => week[m][d]) ? [d] : [],
     );
@@ -584,7 +760,7 @@ export function focusedWeek(
     return bad;
   }
 
-  let best: { week: Week; layout: (Theme | null)[]; score: number } | undefined;
+  let best: { week: Week; layout: Themes; score: number } | undefined;
   const open = Math.max(...limits);
   const none = (n: number) => Array.from({ length: n }, () => null);
   const equal = limits.every((x) => x === limits[0]);
@@ -593,9 +769,14 @@ export function focusedWeek(
     .map((template) => {
       const themed = [...template, ...none(size - template.length)];
       const room = themed.map(() => open);
-      return { template, themed, ideal: fill(themed, room) };
+      return { template, themed, room, ideal: fill(themed, room, 1) };
     })
+    .sort((a, b) => a.ideal.score - b.ideal.score)
+    // One start is enough to drop the themes that clearly do not suit.
+    .slice(0, SHORTLIST)
+    .map((x) => ({ ...x, ideal: fill(x.themed, x.room) }))
     .sort((a, b) => a.ideal.score - b.ideal.score);
+  const trimmed: { layout: Themes; score: number }[] = [];
   for (const { template, themed, ideal } of ideals.slice(0, equal ? 5 : 8)) {
     // Shorter dates only make a week harder, so nothing later is likely to win.
     if (best && ideal.score >= best.score) break;
@@ -620,17 +801,40 @@ export function focusedWeek(
     placed.sort((a, b) => a.rank - b.rank);
     for (const { layout, week, over } of placed.slice(0, equal ? 1 : 8)) {
       // A week that already fits its dates needs no trimming.
-      const exact =
-        equal || !over
-          ? { week, score: rate(week, layout, limits) }
-          : fill(layout, limits);
+      const fits = equal || !over;
+      const exact = fits
+        ? { week, score: rate(week, layout, limits) }
+        : fill(layout, limits, 1);
       const score = exact.score + order(exact.week, layout);
-      if (!best || score < best.score - 1e-9)
+      if (!fits) trimmed.push({ layout, score });
+      if (!best || score < best.score - TIE)
         best = { week: exact.week, layout, score };
     }
   }
+  // As above, only the promising ones get every start.
+  trimmed.sort((a, b) => a.score - b.score);
+  for (const { layout } of trimmed.slice(0, SHORTLIST)) {
+    const { week, score } = fill(layout, limits);
+    const total = score + order(week, layout);
+    if (!best || total < best.score - TIE)
+      best = { week, layout, score: total };
+  }
 
-  const { week, layout } = best!;
+  if (lower?.week && lower.layout) {
+    // Adding to the lower level's own days always works, so no muscle can lose
+    // sets even when none of the layouts above keeps them all.
+    const { layout } = lower;
+    const { week, score } = fillFrom([], layout, limits, lower.week);
+    const total = score + order(week, layout);
+    if (!best || total < best.score - TIE)
+      best = { week, layout, score: total };
+  }
+
+  const { layout } = best!;
+  // Copied, because the step below edits rows a lower level may still own.
+  const week = Object.fromEntries(
+    ORDER.map((m) => [m, [...best!.week[m]]]),
+  ) as Week;
   // Remove a visiting isolation slot on consecutive dates when the same
   // weekly work fits on its other dates. Keep at least two dates for a focus.
   if (schedule) {
@@ -679,25 +883,72 @@ export function focusedWeek(
       .indexOf(d);
   const days = used.map((d, i): Day => {
     const id = `day-${i + 1}`;
+    const day: Day = {
+      id,
+      name: "",
+      slots: active.flatMap((m) =>
+        choose(profile, pool[m], m, week[m][d], nth(m, d)).map((x) => ({
+          id: `${id}-${x.exercise.id}`,
+          exerciseId: x.exercise.id,
+          sets: x.sets,
+        })),
+      ),
+    };
     return arrange(
-      {
-        id,
-        name: "",
-        slots: active.flatMap((m) =>
-          choose(profile, pool[m], m, week[m][d], nth(m, d)).map((x) => ({
-            id: `${id}-${x.exercise.id}`,
-            exerciseId: x.exercise.id,
-            sets: x.sets,
-          })),
-        ),
-      },
+      lean ? day : openTriceps(day, pool.triceps, limits[d], profile),
       profile,
     );
   });
-  return { days, used };
+  return { days, used, week, layout };
+}
+
+const HEAVY_PRESS = ["horizontal_push", "vertical_push", "dip"];
+
+/**
+ * Start a block of two or more triceps lifts with a close-grip bench or dip.
+ * Sets come first, so only when the longer rests still fit the day, and never
+ * as a fourth heavy press. Lean weeks keep their isolations.
+ */
+function openTriceps(
+  day: Day,
+  options: Exercise[],
+  limit: number,
+  profile: Profile,
+): Day {
+  const block = day.slots.filter((s) => muscleOf(s.exerciseId) === "triceps");
+  const presses = day.slots.filter((s) =>
+    HEAVY_PRESS.includes(pattern(s.exerciseId)),
+  );
+  if (
+    block.length < 2 ||
+    block.some((s) => isCompound(s.exerciseId)) ||
+    presses.length >= MOST_PRESSES
+  )
+    return day;
+  const lift = ["close-grip-bench", "dip"].find(
+    (id) =>
+      options.some((x) => x.id === id) &&
+      !(profile.experience === "beginner" && SKILLED.has(id)),
+  );
+  if (!lift) return day;
+  const next = {
+    ...day,
+    slots: day.slots.map((s) =>
+      s === block[0] ? { ...s, id: `${day.id}-${lift}`, exerciseId: lift } : s,
+    ),
+  };
+  return dayMinutes(next) <= limit ? next : day;
 }
 
 // --- Order -----------------------------------------------------------------
+
+/**
+ * The order rules, except that a focused day finishes chest, fly included,
+ * before a close-grip bench or dip opens the triceps work.
+ */
+const comesFirst = (first: string, second: string) =>
+  mustPrecede(first, second) &&
+  !(muscleOf(first) === "triceps" && muscleOf(second) === "chest");
 
 /**
  * Finish one job before the next: big lifts, then their isolation work, then
@@ -752,7 +1003,7 @@ export function arrange(day: Day, profile: Profile): Day {
         !left.some(
           (y) =>
             y !== x &&
-            (mustPrecede(y.slot.exerciseId, x.slot.exerciseId) ||
+            (comesFirst(y.slot.exerciseId, x.slot.exerciseId) ||
               squatFirst(y.slot.exerciseId, x.slot.exerciseId)),
         ),
     );

@@ -17,8 +17,8 @@ import {
 } from "./model";
 import { overlaps, pattern } from "./movements";
 import { dayMinutes } from "./planner";
-import { MAX_SLOT_SETS } from "./planning/dose";
-import { dayCap, weeklyCeiling } from "./planning/levels";
+import { MAX_SLOT_SETS, ceilingOf } from "./planning/dose";
+import { dayCap } from "./planning/levels";
 import {
   comparablePlaces,
   hadDiscomfort,
@@ -1288,9 +1288,10 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
         ),
       );
       const weekly = today.reduce((a, b) => a + b, 0);
-      if (weekly >= weeklyCeiling(muscle, today.filter(Boolean).length)) {
+      const { profile } = state.plan;
+      if (weekly >= ceilingOf(profile, muscle, today.filter(Boolean).length)) {
         explain(
-          `No extra ${label} set for now. You already have ${plural(weekly, "direct set")} a week, the top of the range Formline plans for this muscle. You can still add sets yourself.`,
+          `No extra ${label} set for now. You already have ${plural(weekly, "direct set")} a week, at or above the top of the range Formline plans for this muscle. You can still add sets yourself.`,
         );
         continue;
       }

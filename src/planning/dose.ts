@@ -1,7 +1,14 @@
 import { equipment, exercises, muscles } from "../model";
 import type { Day, Exercise, Muscle, Priority, Profile, Slot } from "../model";
 import { available } from "../movements";
-import { EXPERIENCE, VOLUME, floorSets, planCeiling } from "./levels";
+import {
+  EXPERIENCE,
+  VOLUME,
+  dayCap,
+  floorSets,
+  planCeiling,
+  weeklyCeiling,
+} from "./levels";
 
 // Every number here is an editable Formline starting assumption, not a
 // physiological limit. See research/hypertrophy/training-methodology-v1.md.
@@ -350,4 +357,66 @@ export function targetSets(profile: Profile, muscle: Muscle): number {
         Math.max(trimmed, floorSets(muscle, profile.experience)),
       )
     : trimmed;
+}
+
+/** The other growing muscles really do less, so the focus can do more. */
+const makesRoom = (profile: Profile) =>
+  isSpecialized(profile) && !profile.cutting && !profile.keepOtherVolume;
+
+/** Where Formline stops adding weekly sets for a muscle in this profile. */
+export const ceilingOf = (
+  profile: Profile,
+  muscle: Muscle,
+  sessions: number,
+): number =>
+  weeklyCeiling(
+    muscle,
+    sessions,
+    priorityOf(profile, muscle) === "emphasize" && makesRoom(profile),
+  );
+
+/**
+ * Whether one full day is all a week has to hold for this muscle, as on a
+ * focused split with one push, pull or leg day. A focus and sets someone already
+ * does still ask for everything. Older plans do too.
+ */
+export const settlesForDay = (profile: Profile, muscle: Muscle): boolean =>
+  !!profile.volume &&
+  profile.splitStyle === "focused" &&
+  priorityOf(profile, muscle) === "grow" &&
+  recentOf(profile, muscle) === undefined;
+
+/**
+ * Sets a week with this many days for the muscle is held to. When only one day
+ * trains it, a target above the day cap was never meant to fit.
+ */
+export function askedSets(
+  profile: Profile,
+  muscle: Muscle,
+  sessions: number,
+): number {
+  const target = targetSets(profile, muscle);
+  return sessions === 1 && settlesForDay(profile, muscle)
+    ? Math.min(target, dayCap(profile))
+    : target;
+}
+
+export interface Shortfall {
+  muscle: Muscle;
+  planned: number;
+  target: number;
+}
+
+/** Muscles with fewer sets than the week is held to, in the usual order. */
+export function shortfall(profile: Profile, days: Day[]): Shortfall[] {
+  const totals = setsByMuscle(days);
+  return ORDER.flatMap((muscle) => {
+    if (!targetSets(profile, muscle)) return [];
+    const planned = totals[muscle] ?? 0;
+    const on = days.filter((d) => setsByMuscle([d])[muscle]).length;
+    const target = askedSets(profile, muscle, on);
+    return planned < target && eligibleExercises(profile, muscle).length
+      ? [{ muscle, planned, target }]
+      : [];
+  });
 }

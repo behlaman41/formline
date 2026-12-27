@@ -22,6 +22,7 @@ import {
 } from "./data";
 import { go } from "./route";
 import { EDITED_REASON } from "../setup/edit";
+import { volumeSummary } from "../setup/volume";
 import { Chevron, Screen } from "./Screen";
 import { Section } from "./ui";
 
@@ -183,6 +184,7 @@ export function PlanView() {
   const sets = [...setsPerMuscle(plan.days)].sort((a, b) => b[1] - a[1]);
   const most = Math.max(...sets.map(([, n]) => n));
   const limits = plan.days.map((day) => dayLimit(plan, day));
+  const volumeLine = volumeSummary(plan);
 
   return (
     <Screen title={plan.name} className="fl-plan">
@@ -191,6 +193,12 @@ export function PlanView() {
         <br />
         {goals[plan.profile.goal]}
         {plan.profile.cutting && ", while cutting"}
+        {volumeLine && (
+          <>
+            <br />
+            {volumeLine}
+          </>
+        )}
       </p>
       <div className="fl-pair">
         <button

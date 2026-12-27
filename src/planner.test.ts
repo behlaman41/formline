@@ -306,7 +306,7 @@ describe("limits and trade-offs", () => {
     const plan = generatePlan(profile({ days: 2, minutes: 20 }));
     sound(plan);
     expect(plan.warnings.join(" ")).toMatch(
-      /chest \d of 10.*Add time or a day/,
+      /chest \d of 10.*About \d+ more min per workout would fit them all.*another training day/,
     );
   });
   it("protects the focus first when time is short", () => {
@@ -345,7 +345,7 @@ describe("limits and trade-offs", () => {
       }),
     );
     sound(plan);
-    expect(plan.warnings.join(" ")).toContain("Add time or a day");
+    expect(plan.warnings.join(" ")).toContain("another training day");
     expect(plan.days).toHaveLength(4);
     expect(plan.reasons.join(" ")).not.toContain("can stay free");
   });

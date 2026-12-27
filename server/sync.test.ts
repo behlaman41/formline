@@ -848,18 +848,29 @@ describe("someone who stalls", () => {
     const slow = Array.from({ length: 6 }, () => begin(friend, "GET"));
     await soon();
     expect((await quickly(other.get("/api/sync"))).status).toBe(200);
-    // Reading a little now and then does not help either.
-    let read = 0;
-    slow[0].on("data", (chunk) => {
-      read += chunk.length;
-      slow[0].pause();
-    });
-    const trickle = setInterval(() => slow[0].resume(), 50);
-    const closed = new Promise((done) => slow[0].on("close", done));
+    // Reading a little now and then does not help either. Only one of the six
+    // is sent the log at a time, and which comes first is up to the network:
+    // the rest wait for their turn or are told to come back.
+    const read = slow.map(() => 0);
+    const served = new Promise<number>((found) =>
+      slow.forEach((socket, i) =>
+        socket.on("data", (chunk: Buffer) => {
+          if (!read[i] && chunk.toString("latin1").startsWith("HTTP/1.1 200"))
+            found(i);
+          read[i] += chunk.length;
+          socket.pause();
+        }),
+      ),
+    );
+    const trickle = setInterval(() => {
+      for (const socket of slow) socket.resume();
+    }, 50);
     const started = performance.now();
-    await closed;
+    const first = await served;
+    if (!slow[first].destroyed)
+      await new Promise((done) => slow[first].on("close", done));
     clearInterval(trickle);
-    expect(read).toBeLessThan(LARGE.notes.length);
+    expect(read[first]).toBeLessThan(LARGE.notes.length);
     expect(performance.now() - started).toBeLessThan(10_000);
   }, 20_000);
 

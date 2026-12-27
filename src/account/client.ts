@@ -229,6 +229,7 @@ export class Accounts {
     this.engine.stop();
   }
 
+  #asking = 0;
   #offlineTimer: ReturnType<typeof setTimeout> | undefined;
   #online = () => {
     clearTimeout(this.#offlineTimer);
@@ -262,6 +263,9 @@ export class Accounts {
    * no is not asked about again, unless `again` is set.
    */
   async find(again = false): Promise<void> {
+    // Only the latest question may answer. An earlier one that fails late,
+    // such as a request that hung, would otherwise undo what is known since.
+    const mine = ++this.#asking;
     const known = remembered();
     if (known === false && !again) {
       this.#set({ available: false });
@@ -269,6 +273,7 @@ export class Accounts {
     }
     if (known) this.#set({ available: true });
     const site = navigator.onLine ? await askSite() : null;
+    if (mine !== this.#asking) return;
     // A site does not lose its accounts. Something else has answered, such as
     // the login page of a hotel.
     if (!site || (known && !site.accounts)) {

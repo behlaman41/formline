@@ -1045,6 +1045,10 @@ test("signed out without a connection, a device with training opens", async ({
   // Back online, the screen comes by itself and the training is still there.
   site.fault = () => undefined;
   await ann.page.context().setOffline(true);
+  // The page has to see the connection go for it to see it come back.
+  await expect
+    .poll(() => ann.page.evaluate(() => navigator.onLine))
+    .toBe(false);
   await ann.page.context().setOffline(false);
   await expect(ann.welcome).toBeVisible();
   // Losing the connection there opens the log again.

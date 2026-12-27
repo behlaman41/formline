@@ -92,3 +92,15 @@ A returning lifter can review a focused split, start today's workout, read the l
 | AC-031 | Above lean, for intermediate and advanced lifters, a push day opens its triceps work with a close-grip press or dip when it has two triceps lifts, fewer than three heavy presses before it, and time for the rests. Chest work, fly included, comes first. |
 
 AC-024 and AC-026 describe the engine. Choosing a level and starting from logged training in setup are a separate task.
+
+## Swapping an exercise
+
+| ID | User-visible check |
+|---|---|
+| AC-032 | Every planned exercise on Today, in Plan and in an open workout with nothing logged for it can be swapped from one sheet. It lists only exercises for the same muscle that the person can do and that the workout does not have yet, with the same movement first. A close match hidden by the equipment setup is mentioned. |
+| AC-033 | **Just today** changes the open workout only. It is offered when a workout with nothing logged for that exercise is open. |
+| AC-034 | **From now on** replaces the exercise in every workout that has it. The week, deload timing, other exercises, set counts and history stay as they are. The replacement starts without a borrowed weight, or from its own history. |
+| AC-035 | An open workout follows a lasting swap unless a set of that exercise is logged. Logged sets are never rewritten. |
+| AC-036 | With **My gym doesn’t have…** on, the old exercise stays out of new plans and swap lists. Plan lists it under **Exercises you avoid**, where it can be allowed again. |
+| AC-037 | A lasting swap can be undone from its message, also during a workout, and later by choosing the original in the sheet. |
+| AC-038 | A replacement keeps its place in the workout, unless it would newly break an ordering rule. Then it moves only as far as the rule needs. |

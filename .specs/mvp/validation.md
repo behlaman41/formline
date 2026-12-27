@@ -249,3 +249,19 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 | Known limit | A log over 6 MB stops backing up and the app says so. That is about 7 years of typical training, or 4 of the heaviest. | Accepted |
 | Real phones, in-app browsers, the on-screen keyboard, memory on the 256 MB machine | Not run. | Untested |
 
+## Swapping an exercise
+
+27 December 2026. Local runs on one Mac. Synthetic data only.
+
+| Check | Expected and observed result | Result |
+|---|---|---|
+| AC-032 to AC-038 | An exercise can be swapped from Plan, Today and an open workout, for today or from now on. A lasting swap changes every workout that has it and keeps the block week, deload timing, set counts and history. An open workout follows unless sets are logged for that exercise. | Pass |
+| Avoiding | "My gym doesn't have" keeps the exercise out of new plans, offers and later swaps. It can be allowed again in Plan, in setup and from the sheet. A new plan keeps the list. | Pass |
+| Undo | The message offers Undo for 10 seconds, also in a workout, and restores the plan exactly. | Pass |
+| Ranking | `node research/swaps/check.mjs` lists the top three alternatives for every exercise with full equipment and with a home setup. Three wrong orders were fixed. Eleven exercises have no close match with full equipment and fall back to the same muscle. | Pass, gaps listed |
+| Saved data | No new saved fields. A swapped plan exports and restores exactly, and older backups load. | Pass |
+| Regression | `npm run check` clean. `npx vitest run` passed 1,729 tests. `npm run test:pwa`, `research/programming-v3/check.mjs` (421 plans) and `research/volume/check.mjs` passed. | Pass |
+| Browser | `npx playwright test` with local WebKit 2359 and the V1, V2 and V3 builds: 267 passed, 47 skipped, none failed. The sheet, the avoid list and the Undo message are checked at 320 and 390 px for overflow and 44 px targets. | Pass |
+| Server memory test | `server/testing/load.test.ts` failed once in four local full runs at 192 MB against its 190 MB limit, while other browser tests ran on the same Mac. The last GitHub run peaked at 161 MB. `fly.toml` now gives the machine 256 MB of swap. | Watch |
+| A lasting swap arriving on a second signed-in device, a real phone, a screen reader | Not run. | Untested |
+

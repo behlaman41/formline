@@ -12,8 +12,16 @@ export interface Question {
 export interface AppContext {
   state: State;
   status: SaveStatus;
-  /** Apply a domain change. A returned label is announced with an undo. */
-  act: (done: string, change: (state: State) => State) => void;
+  /**
+   * Apply a domain change. The label is announced with an undo, which needs the
+   * state to be untouched since. `undo` can take back just this change instead,
+   * also during a workout. It returns null when that is no longer possible.
+   */
+  act: (
+    done: string,
+    change: (state: State) => State,
+    undo?: (now: State, before: State, after: State) => State | null,
+  ) => void;
   ask: (question: Question) => void;
   begin: () => void;
   backup: () => void;

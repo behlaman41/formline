@@ -11,7 +11,7 @@ import {
   type Plan,
   type Profile,
 } from "../model";
-import { available, isCompound, missing, needs, pattern } from "../movements";
+import { available, missing, movement, needs, pattern } from "../movements";
 import { eligibleExercises } from "../planner";
 
 export const equipmentNames: Record<Equipment, string> = {
@@ -164,15 +164,36 @@ export interface Swap {
   close: boolean;
 }
 
-/** Same pattern first, then the closest kind of lift and setup. */
+const middleReps = (x: Exercise) => (x.repLow + x.repHigh) / 2;
+
+/**
+ * Best substitute first. The movement counts most, then the muscle and whether
+ * one joint moves or several. After those come weight against bodyweight only,
+ * and the version of the lift, such as incline or overhead. Equipment, sides,
+ * grip, how heavy it is and its reps decide between near equals.
+ */
 export function rankSwaps(from: string, options: readonly Exercise[]): Swap[] {
   const old = exercise(from);
-  const cost = (x: Exercise) =>
-    (pattern(x.id) === pattern(from) ? 0 : 100) +
-    (x.muscleGroup === old.muscleGroup ? 0 : 50) +
-    (isCompound(x.id) === isCompound(from) ? 0 : 20) +
-    (x.isUnilateral === old.isUnilateral ? 0 : 4) +
-    (x.type === old.type ? 0 : 2);
+  const was = movement(from);
+  const cost = (x: Exercise) => {
+    const is = movement(x.id);
+    const differs = (a: unknown, b: unknown, by: number) => (a === b ? 0 : by);
+    return (
+      differs(is.pattern, was.pattern, 200) +
+      differs(x.muscleGroup, old.muscleGroup, 100) +
+      differs(is.multiJoint, was.multiJoint, 40) +
+      differs(x.loadIncrement > 0, old.loadIncrement > 0, 20) +
+      // An incline press is one step from a flat one and two from a floor press.
+      (is.variant === was.variant
+        ? 0
+        : (is.variant ? 15 : 0) + (was.variant ? 15 : 0)) +
+      differs(x.type, old.type, 2) +
+      differs(x.isUnilateral, old.isUnilateral, 2) +
+      differs(is.grip, was.grip, 2) +
+      Math.abs(is.demand - was.demand) / 2 +
+      Math.abs(middleReps(x) - middleReps(old)) / 2
+    );
+  };
   return options
     .filter((x) => x.id !== from)
     .map((x, i) => ({ x, i, cost: cost(x) }))
@@ -184,14 +205,19 @@ export function rankSwaps(from: string, options: readonly Exercise[]): Swap[] {
     }));
 }
 
-/** Exercises hidden only because something they need is not included. */
+/**
+ * Exercises hidden only because something they need is not included. With
+ * `like`, only close matches for that exercise count.
+ */
 export const hiddenBySetup = (
   profile: Profile,
   muscle: Muscle | "all",
+  like?: string,
 ): number =>
   exercises.filter(
     (x) =>
       (muscle === "all" || x.muscleGroup === muscle) &&
+      (!like || (x.id !== like && pattern(x.id) === pattern(like))) &&
       profile.equipment.includes(x.type) &&
       !profile.excluded.includes(x.id) &&
       !available(profile, x.id),

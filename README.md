@@ -34,7 +34,10 @@ For a phone test on a trusted Wi-Fi network, preview the built app with `npm run
 
 For specialization, tap the muscles to focus on, then use **Adjust all muscles** to fine-tune priorities. Review the week before accepting it. During training, tap a number to type, or use the buttons below it. The highlighted row is a draft until you tap **Log set**. The check indicates a saved set, and dashed rows are still ahead.
 
-If equipment is busy, open **Set options → Swap today** before logging the exercise. Available alternatives target the same muscle and respect the equipment and exclusions in your profile. Choosing one clears this exercise’s unlogged inputs. You can restore the planned movement from the same menu before you log a set. History keeps the exercise performed and the next week still uses your plan.
+If equipment is busy or your gym doesn’t have it, swap the exercise. Use the swap button beside it in **Plan**, open its row in Today, or choose **Set options → Swap exercise** during a workout. The sheet lists what trains the same muscle and fits your equipment, closest matches first.
+
+- **Just today** changes the open workout only. Choosing one clears this exercise’s unlogged inputs. You can restore the planned exercise from the same sheet before you log a set. History keeps the exercise performed and the next week still uses your plan.
+- **From now on** changes every workout with that exercise and carries your block on. **My gym doesn’t have…** also keeps it out of new plans and swaps. Undo it from the message, or later under **Plan → Exercises you avoid**.
 
 ## Install and protect your data
 

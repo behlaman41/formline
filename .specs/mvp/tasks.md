@@ -37,3 +37,7 @@ See [validation](validation.md) for test evidence and physical-device checks.
 - [x] Integrate the editable workout and set log with existing controls and accessible labels.
 - [x] Verify temporary substitutions, history and recovery across reloads.
 - [x] Verify previous releases, build and package locally.
+
+## Swapping an exercise
+
+- [x] AC-032 to AC-038. One swap sheet for today or from now on, exclusions that carry into new plans, undo, and a ranking audit (`node research/swaps/check.mjs`).

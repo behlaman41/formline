@@ -69,3 +69,26 @@ export function loadDrafts(session: Session): Drafts {
     return {};
   }
 }
+
+/**
+ * After a swap or its undo, entries typed for other exercises stay. A load typed
+ * for one exercise must never appear on the one that takes its place.
+ */
+export function carryDrafts(before: Session | null, after: Session | null) {
+  if (!before || before.id !== after?.id) return;
+  const was = new Map(
+    before.entries.map((e) => [e.slot.id, e.slot.exerciseId]),
+  );
+  const changed = after.entries
+    .filter((e) => was.get(e.slot.id) !== e.slot.exerciseId)
+    .map((e) => e.slot.id);
+  if (!changed.length) return;
+  saveDrafts(
+    after,
+    Object.fromEntries(
+      Object.entries(loadDrafts(before)).filter(
+        ([key]) => !changed.some((id) => key.startsWith(`${id}:`)),
+      ),
+    ),
+  );
+}

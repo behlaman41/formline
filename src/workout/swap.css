@@ -1,34 +1,592 @@
+/* Swap sheet, swap entry points, avoided list, and workout toast placement. */
+
+/* ── Swap sheet layout & header ─────────────────────────────────────────── */
+
+.fl-sheet:has(.swap-root) .fl-sheet-head {
+  align-items: flex-start;
+  padding-bottom: 4px;
+}
+
+.fl-sheet:has(.swap-root) .fl-sheet-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.fl-sheet:has(.swap-root) .fl-sheet-head .fl-icon {
+  margin-top: -10px;
+  margin-bottom: -10px;
+}
+
+/* Keeps focus rings on full-width cards and buttons unclipped while scrolling. */
+.fl-sheet:has(.swap-root) .fl-sheet-scroll {
+  margin-inline: -6px;
+  padding: 0 6px 6px;
+  overscroll-behavior: contain;
+}
+
+.swap-root {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Sticky duration control (Just today / From now on) ─────────────────── */
+
+.swap-duration {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -6px;
+  padding: 6px 6px 10px;
+  background: var(--paper);
+}
+
+.swap-segment {
+  margin-top: 0;
+  border: 1px solid var(--hairline-soft);
+}
+
+.swap-segment > button {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  transition:
+    background 140ms var(--ease),
+    color 140ms var(--ease);
+}
+
+.swap-segment > button[aria-pressed="true"] {
+  background: var(--moss);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 1px 3px rgba(22, 24, 22, 0.14);
+}
+
+.swap-segment > button:focus-visible {
+  position: relative;
+  outline-offset: 2px;
+}
+
+/* ── Explanatory note ───────────────────────────────────────────────────── */
+
+.swap-note {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+
+.swap-duration + .swap-note {
+  margin-top: 4px;
+}
+
+/* ── Choice groups & rows ───────────────────────────────────────────────── */
+
+.swap-label {
+  margin: 18px 0 8px;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: 0.005em;
+  color: var(--ink-muted);
+}
+
+.swap-label.is-featured {
+  color: var(--moss-ink);
+  font-weight: 700;
+}
+
+.swap-choices {
+  display: flex;
+  flex-direction: column;
+}
+
 .swap-choices button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   width: 100%;
-  min-height: 64px;
+  min-height: 58px;
+  padding: 10px 4px;
   text-align: left;
   color: var(--ink);
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--hairline);
-  padding: 12px 0;
-  font-weight: 700;
-  font-size: 16px;
+  border-bottom: 1px solid var(--hairline-soft);
+  border-radius: 0;
+  font-weight: 600;
+  font-size: 15.5px;
+  line-height: 1.28;
+  transition: background 120ms var(--ease);
 }
+
+.swap-choices button:last-child {
+  border-bottom: 0;
+}
+
 .swap-choices button:active {
-  background: var(--moss-tint);
+  background: var(--stone-soft);
 }
-.swap-choices button span:last-child {
-  flex-shrink: 0;
-  color: var(--moss);
-  font-size: 14px;
+
+.swap-choices button:focus-visible {
+  outline-offset: -2px;
+  border-radius: 10px;
 }
+
+.swap-choice-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.swap-choice-name {
+  display: block;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
 .swap-choices small {
   display: block;
+  margin-top: 2px;
   font-size: 13px;
-  margin-top: 3px;
-  color: var(--ink-muted);
   font-weight: 500;
+  line-height: 1.32;
+  color: var(--ink-muted);
 }
-.swap-choices small::first-letter {
-  text-transform: uppercase;
+
+.swap-choice-action {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: var(--moss);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Closest match(es): framed moss card, with the top match as the clear default. */
+.swap-choices.is-featured {
+  border: 1px solid var(--moss-soft);
+  border-radius: 16px;
+  background: var(--paper);
+  overflow: hidden;
+}
+
+.swap-choices.is-featured button {
+  min-height: 62px;
+  padding: 12px 14px;
+  border-bottom-color: var(--hairline-soft);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.swap-choices.is-featured button:active {
+  background: var(--moss-tint);
+}
+
+.swap-choices.is-featured button:focus-visible {
+  outline-offset: -3px;
+  border-radius: 15px;
+}
+
+.swap-choices.is-featured .swap-choice-action {
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--moss-wash);
+  color: var(--moss-ink);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.swap-choices.is-featured button.is-best {
+  background: var(--moss-tint);
+}
+
+.swap-choices.is-featured button.is-best small {
+  color: var(--ink-secondary);
+}
+
+.swap-choices.is-featured button.is-best .swap-choice-action {
+  background: var(--moss);
+  color: #fff;
+}
+
+.swap-choices.is-featured button.is-best:active {
+  background: var(--moss-wash);
+}
+
+/* Restore planned exercise (when already swapped for today). */
+.swap-choices.is-restore {
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: var(--stone-soft);
+  overflow: hidden;
+}
+
+.swap-choices.is-restore button {
+  min-height: 60px;
+  padding: 11px 14px;
+  border-bottom: 0;
+}
+
+.swap-choices.is-restore button:focus-visible {
+  outline-offset: -3px;
+  border-radius: 15px;
+}
+
+.swap-choices.is-restore .swap-choice-action {
+  padding: 6px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--moss);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+/* ── Callouts, equipment hint & avoided disclosure ──────────────────────── */
+
+.swap-callout {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline-soft);
+  border-radius: 12px;
+  background: var(--stone-soft);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+
+.swap-meta {
+  margin: 14px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.swap-equipment {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline-soft);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.swap-equipment-link {
+  display: inline-flex;
+  align-items: center;
+  margin: -6px 0 -10px;
+  padding: 0 2px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+}
+
+.swap-avoided {
+  margin-top: 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.swap-avoided > summary {
+  min-height: 54px;
+  padding: 6px 0;
+}
+
+.swap-avoided-body {
+  padding-bottom: 4px;
+}
+
+/* ── Pinned avoid-switch footer ─────────────────────────────────────────── */
+
+.swap-avoid-foot {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.swap-avoid-card {
+  border-radius: 14px;
+  border-color: var(--hairline);
+  background: var(--stone-soft);
+  transition:
+    background 160ms var(--ease),
+    border-color 160ms var(--ease);
+}
+
+.swap-avoid-card:has(input:checked) {
+  border-color: var(--moss-soft);
+  background: var(--moss-tint);
+}
+
+.swap-avoid-card:has(input:focus-visible) {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+
+.swap-avoid-card .fs-switch-row {
+  position: relative;
+  min-height: 60px;
+  padding: 10px 12px 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.swap-avoid-card .fs-switch-row:has(input:focus-visible) {
+  outline: none;
+}
+
+.swap-avoid-card .fs-switch-row > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.swap-avoid-card .fs-switch-row b {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.swap-avoid-card:has(input:checked) .fs-switch-row b {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.swap-avoid-card .fs-switch-row small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.38;
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+.swap-avoid-card:has(input:checked) .fs-switch-row small {
+  color: var(--ink-secondary);
+}
+
+.swap-avoid-card .fs-switch-row input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.swap-avoid-card .fs-switch-row > i {
+  flex: 0 0 46px;
+  height: 28px;
+  padding: 3px;
+  border-radius: 14px;
+  background: #8d938e;
+  transition: background 160ms var(--ease);
+}
+
+.swap-avoid-card .fs-switch-row > i::after {
+  content: "";
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 180ms var(--ease);
+}
+
+.swap-avoid-card .fs-switch-row input:checked + i {
+  background: var(--moss);
+}
+
+.swap-avoid-card .fs-switch-row input:checked + i::after {
+  transform: translateX(18px);
+}
+
+/* ── Workout toast placement ────────────────────────────────────────────── */
+
+/* Below the workout header, with .wk-top offset so the exercise heading stays
+   completely unobstructed while the Undo toast is visible. */
+body:has(.workout):has(.fl-toast) .fl-toasts {
+  top: var(--wk-toast-top, calc(env(safe-area-inset-top) + 68px));
+  left: 14px;
+  right: 14px;
+}
+
+body:has(.workout) .wk-top {
+  padding-top: var(--wk-toast-space, 0px);
+  transition: padding-top 180ms var(--ease);
+}
+
+body:has(.workout) .fl-toast {
+  width: 100%;
+  max-width: 520px;
+  justify-content: space-between;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+body:has(.workout) .fl-toast span {
+  padding: 10px 6px 10px 0;
+}
+
+body:has(.workout) .fl-toast button {
+  flex-shrink: 0;
+  padding: 0 12px;
+}
+
+/* ── Plan & Today swap controls and avoided section ─────────────────────── */
+
+/* Informational count pill (distinct from amber warning counts). */
+.fl-count.fl-count-quiet {
+  background: var(--stone);
+  color: var(--ink-secondary);
+}
+
+/* The row's own swap button, without making rows taller than its target. */
+.fl-day li > .fl-icon {
+  margin: -5px -12px -5px -4px;
+  color: var(--ink-muted);
+  transition:
+    background 120ms var(--ease),
+    color 120ms var(--ease);
+}
+
+.fl-day li > .fl-icon:active {
+  color: var(--moss);
+  background: var(--moss-tint);
+}
+
+.fl-day li:has(> .fl-icon) {
+  align-items: center;
+}
+
+.fl-day li:has(> .fl-icon) > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Tactile swap action inside an expanded Today lineup row. */
+.fl-swap {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--moss);
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    background 120ms var(--ease),
+    border-color 120ms var(--ease);
+}
+
+.fl-swap:active {
+  background: var(--moss-wash);
+  border-color: var(--moss-soft);
+}
+
+/* Exercises you avoid list in Plan. */
+.fl-avoided {
+  min-height: 48px;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.fl-avoided > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fl-avoided .fl-link {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0 4px;
+  margin-right: -4px;
+}
+
+/* ── Hover, narrow phones, desktop & reduced motion ─────────────────────── */
+
+@media (hover: hover) {
+  .swap-choices button:hover {
+    background: var(--stone-soft);
+  }
+
+  .swap-choices.is-featured button:hover {
+    background: var(--moss-tint);
+  }
+
+  .swap-choices.is-featured button.is-best:hover {
+    background: var(--moss-wash);
+  }
+
+  .fl-day li > .fl-icon:hover {
+    color: var(--moss);
+  }
+
+  .fl-swap:hover {
+    background: var(--moss-tint);
+    border-color: var(--moss-soft);
+  }
+}
+
+@media (max-width: 370px) {
+  .swap-choices.is-featured button,
+  .swap-choices.is-restore button {
+    padding: 11px 12px;
+  }
+
+  .swap-avoid-card .fs-switch-row {
+    padding: 10px 10px 10px 12px;
+    gap: 10px;
+  }
+}
+
+@media (min-width: 840px) {
+  body:has(.workout):has(.fl-toast) .fl-toasts {
+    top: auto;
+    bottom: 20px;
+    left: 20px;
+    right: 20px;
+  }
+
+  body:has(.workout) .wk-top {
+    padding-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swap-segment > button,
+  .swap-choices button,
+  .swap-avoid-card,
+  .swap-avoid-card .fs-switch-row > i,
+  .swap-avoid-card .fs-switch-row > i::after,
+  .fl-day li > .fl-icon,
+  .fl-swap,
+  body:has(.workout) .wk-top {
+    transition: none;
+  }
 }

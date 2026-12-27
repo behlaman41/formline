@@ -6,6 +6,9 @@ primary_region = "sin"
 # The server finishes open requests on SIGTERM and exits within 5 seconds.
 kill_signal = "SIGTERM"
 kill_timeout = "10s"
+# The server peaks near 160 MB of the machine's 256 MB when several large logs
+# arrive at once. Swap keeps a rare higher peak from ending the process.
+swap_size_mb = 256
 
 [env]
   # The one place that says where the app lives. Passkeys are bound to this host

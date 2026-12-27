@@ -1,6 +1,7 @@
 import { exercise, exercises, type Session, type State } from "../model";
-import { available, pattern } from "../movements";
+import { available } from "../movements";
 import { prescribe } from "../progression";
+import { rankSwaps } from "../setup/equipment";
 import { isLogged, replaceAt } from "./logic";
 
 export function plannedSlot(state: State, index: number) {
@@ -11,7 +12,10 @@ export function plannedSlot(state: State, index: number) {
     ?.slots.find((slot) => slot.id === entry?.slot.id);
 }
 
-/** Reserve other planned lifts too, so every swap can be reversed independently. */
+/**
+ * The planned exercise first, then the best substitutes. Other planned lifts
+ * are reserved too, so every swap can be reversed independently.
+ */
 export function swapChoices(state: State, index: number) {
   const planned = plannedSlot(state, index);
   const session = state.active;
@@ -24,19 +28,18 @@ export function swapChoices(state: State, index: number) {
       .find((d) => d.id === session.dayId)
       ?.slots.map((s) => s.exerciseId),
   );
-  const order = (id: string) =>
-    id === original.id ? 0 : pattern(id) === pattern(original.id) ? 1 : 2;
-  return exercises
-    .filter(
-      (item) =>
-        item.id !== entry.slot.exerciseId &&
-        (item.id === original.id ||
-          (item.muscleGroup === original.muscleGroup &&
-            !taken.has(item.id) &&
-            !reserved.has(item.id) &&
-            available(state.plan.profile, item.id))),
-    )
-    .sort((a, b) => order(a.id) - order(b.id) || a.name.localeCompare(b.name));
+  const others = exercises.filter(
+    (item) =>
+      item.id !== entry.slot.exerciseId &&
+      item.muscleGroup === original.muscleGroup &&
+      !taken.has(item.id) &&
+      !reserved.has(item.id) &&
+      available(state.plan.profile, item.id),
+  );
+  return [
+    ...(entry.slot.exerciseId === original.id ? [] : [original]),
+    ...rankSwaps(original.id, others).map((swap) => swap.exercise),
+  ];
 }
 
 export function swapToday(

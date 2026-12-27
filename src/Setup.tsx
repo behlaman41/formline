@@ -11,7 +11,7 @@ import {
 } from "./planner";
 import { recentFromHistory } from "./planning/recent";
 import "./setup.css";
-import { EDITED_REASON, muscleNames, newId, same } from "./setup/edit";
+import { EDITED_REASON, muscleNames, newId, refresh, same } from "./setup/edit";
 import {
   applySetup,
   confirmedFrom,
@@ -21,7 +21,7 @@ import {
 } from "./setup/equipment";
 import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
-import PlanEditor, { refresh } from "./setup/PlanEditor";
+import PlanEditor from "./setup/PlanEditor";
 import { withoutSchedule } from "./setup/schedule";
 import { cleanedProfile, hasActiveRecent } from "./setup/volume";
 
@@ -36,6 +36,7 @@ const named = (list: Muscle[]) => {
 
 export default function Setup({
   initial,
+  equipment,
   hasHistory,
   onSave,
   onCancel,
@@ -52,7 +53,16 @@ export default function Setup({
   );
   // Plans saved before these questions existed keep working without answers.
   const [profile, setProfile] = useState<Profile>(
-    () => initial?.profile ?? applySetup(defaultProfile(), {}),
+    () =>
+      initial?.profile ??
+      applySetup(
+        {
+          ...defaultProfile(),
+          // What a gym lacks stays true for the next plan.
+          excluded: [...(app?.state.plan.profile.excluded ?? [])],
+        },
+        {},
+      ),
   );
   // Lives in setup draft only: distinguishes a deliberate pick from an untouched default.
   const [volumeChosen, setVolumeChosen] = useState(
@@ -75,10 +85,10 @@ export default function Setup({
   );
   const [plan, setPlan] = useState<Plan | null>(initial ?? null);
   const [origin, setOrigin] = useState<Plan | null>(initial ?? null);
-  const [editing, setEditing] = useState(!!initial);
+  const [editing, setEditing] = useState(!!initial && !equipment);
   /** The question to open first when someone returns to their goals. */
   const [entry, setEntry] = useState<{ step: number; section?: "volume" }>({
-    step: 0,
+    step: initial && equipment ? 3 : 0,
   });
   const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);

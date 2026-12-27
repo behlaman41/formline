@@ -50,6 +50,7 @@ import {
   saveState,
 } from "./storage";
 import ActiveWorkout from "./workout/ActiveWorkout";
+import { carryDrafts } from "./workout/drafts";
 
 type Load =
   { kind: "loading" } | { kind: "ready" } | { kind: "failed"; error: unknown };
@@ -60,6 +61,8 @@ interface Notice {
   text: string;
   afterSave?: boolean;
   undo?: () => void;
+  /** Its undo is safe while a workout goes on. */
+  inWorkout?: boolean;
 }
 
 /** Where taking the log away would interrupt someone. */
@@ -109,6 +112,7 @@ export default function App() {
 
   const commit = useCallback(
     (next: State, replace = false) => {
+      carryDrafts(latest.current?.active ?? null, next.active);
       latest.current = next;
       setState(next);
       void saver.save(next, replace);
@@ -194,8 +198,13 @@ export default function App() {
   );
   useEffect(() => {
     if (status.kind === "failed") setNotice(null);
-    else if (editing) setNotice((current) => (current?.undo ? null : current));
-  }, [status.kind, editing]);
+    else if (editing)
+      setNotice((current) =>
+        current?.undo && !(current.inWorkout && route.page === "workout")
+          ? null
+          : current,
+      );
+  }, [status.kind, editing, route.page]);
 
   // Where a site has accounts, the app is for people who have one. That never
   // comes between someone and a workout, their log while the server is away, or
@@ -243,7 +252,7 @@ export default function App() {
   }, []);
 
   const act = useCallback<AppContext["act"]>(
-    (done, change) =>
+    (done, change, undo) =>
       attempt(() => {
         const before = latest.current;
         if (!before) return;
@@ -255,9 +264,17 @@ export default function App() {
         commit(after);
         setNotice({
           text: done,
+          inWorkout: !!undo,
           undo: () => {
-            if (latest.current === after) {
-              commit(before);
+            const now = latest.current;
+            const back =
+              now === after
+                ? before
+                : now && undo
+                  ? undo(now, before, after)
+                  : null;
+            if (back) {
+              commit(back);
               setNotice({ text: "Undone" });
             } else
               setNotice({
@@ -566,6 +583,7 @@ function Routed({
       <Setup
         key="edit"
         initial={state.plan}
+        equipment={id === "equipment"}
         onSave={onEdit}
         onCancel={() =>
           go(state.blockComplete ? "today" : "plan", undefined, true)

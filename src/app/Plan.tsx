@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Repeat2 } from "lucide-react";
 import { Fragment, useState } from "react";
 import {
   dayLimit,
@@ -8,6 +8,7 @@ import {
   type State,
 } from "../model";
 import { overlaps } from "../movements";
+import { allowAgain } from "../plan-swap";
 import { More, Notes, Rows } from "../notes";
 import { currentSchedule, dayMinutes, planWarnings } from "../planner";
 import { DeloadSheet } from "./Deload";
@@ -24,6 +25,7 @@ import { go } from "./route";
 import { EDITED_REASON } from "../setup/edit";
 import { volumeSummary } from "../setup/volume";
 import { Chevron, Screen } from "./Screen";
+import { SwapSheet } from "./SwapSheet";
 import { Section } from "./ui";
 
 const goals = {
@@ -85,6 +87,42 @@ function ContributingWork({ days }: { days: Day[] }) {
         ))}
       </div>
     </Section>
+  );
+}
+
+/** Left out by a swap or in the plan's setup. Allowed again from here. */
+function Avoided({ ids }: { ids: string[] }) {
+  const { act } = useApp();
+  if (!ids.length) return null;
+  return (
+    <details className="fl-target fl-fold fl-avoided-fold">
+      <summary>
+        <strong>
+          Exercises you avoid{" "}
+          <span className="fl-count fl-count-quiet">{ids.length}</span>
+        </strong>
+        <Chevron />
+      </summary>
+      <ul className="nt-body fl-list" aria-label="Exercises you avoid">
+        {ids.map((id) => (
+          <li className="fl-avoided" key={id}>
+            <span>{exercise(id).name}</span>
+            <button
+              type="button"
+              className="fl-link"
+              aria-label={`Allow ${exercise(id).name} again`}
+              onClick={() =>
+                act(`${exercise(id).name} can be suggested again`, (s) =>
+                  allowAgain(s, id),
+                )
+              }
+            >
+              Allow again
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -174,6 +212,7 @@ export function PlanView() {
   const { plan, baseline, active } = state;
   const { schedule } = plan.profile;
   const warnings = planWarnings(plan);
+  const [swapping, setSwapping] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
   );
@@ -225,7 +264,8 @@ export function PlanView() {
       </div>
       {active && (
         <p className="fl-hint">
-          Finish {active.name} before changing the plan.
+          Finish {active.name} before editing the plan. You can still swap an
+          exercise below.
         </p>
       )}
 
@@ -313,6 +353,20 @@ export function PlanView() {
                           <span className="fl-num">
                             {plural(slot.sets, "set")}
                           </span>
+                          <button
+                            type="button"
+                            className="fl-icon"
+                            aria-haspopup="dialog"
+                            aria-label={`Swap ${exercise(slot.exerciseId).name}`}
+                            onClick={(event) => {
+                              event.currentTarget.focus({
+                                preventScroll: true,
+                              });
+                              setSwapping(slot.id);
+                            }}
+                          >
+                            <Repeat2 size={18} aria-hidden />
+                          </button>
                         </li>
                       ))}
                     </ul>
@@ -340,6 +394,14 @@ export function PlanView() {
           );
         })}
       </section>
+
+      {swapping && (
+        <SwapSheet
+          slotId={swapping}
+          prefer="always"
+          onClose={() => setSwapping(null)}
+        />
+      )}
 
       {warnings.length > 0 && (
         <details className="fl-target fl-fold">
@@ -373,6 +435,8 @@ export function PlanView() {
           </div>
         </details>
       )}
+
+      <Avoided ids={plan.profile.excluded} />
 
       <Section title="Direct sets per week">
         <ul className="fl-card fl-muscles">

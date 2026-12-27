@@ -44,7 +44,7 @@ test("a focused week survives an offline substitution and returns to the planned
   }
   await capture("workout");
   await app.button("Set options").click();
-  await expect(app.button(/^Swap today/)).toHaveCount(0);
+  await expect(app.button(/^Swap exercise/)).toHaveCount(0);
   await app.button("Close").click();
   await workout.weight.fill("27.5");
   await app.button("Next exercise").click();
@@ -52,9 +52,12 @@ test("a focused week survives an offline substitution and returns to the planned
   await expect(app.heading(second)).toBeVisible();
   await workout.weight.fill("62.5");
   await app.button("Set options").click();
-  await app.button(/^Swap today/).click();
-  const sheet = app.sheet("Swap for today");
-  await expect(sheet).toContainText(second);
+  await app.button(/^Swap exercise/).click();
+  const sheet = app.sheet(`Swap ${second}`);
+  await expect(app.button("Just today")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   const replacement = sheet.getByRole("button", { name: /Use today/ }).first();
   const name = (await replacement
     .locator("span")
@@ -70,7 +73,7 @@ test("a focused week survives an offline substitution and returns to the planned
   await expect(app.heading(name)).toBeVisible();
   await expect(page.getByText("Swapped for today")).toBeVisible();
   await app.button(/Show all exercises$/).click();
-  await app.button(/^Swap today/).click();
+  await app.button(/^Swap exercise/).click();
   await sheet.getByRole("button", { name: /Restore/ }).click();
   await expect(app.heading(second)).toBeVisible();
   await app.button("Previous exercise").click();
@@ -110,9 +113,9 @@ test("a bodyweight substitution keeps added kilos separate from the planned lift
   await app.start("Push");
   await expect(page.getByText("kg per hand", { exact: true })).toBeVisible();
   await app.button("Set options").click();
-  await app.button(/^Swap today/).click();
+  await app.button(/^Swap exercise/).click();
   await app
-    .sheet("Swap for today")
+    .sheet(/^Swap /)
     .getByRole("button", { name: /^Push-Up/ })
     .click();
   await expect(app.heading("Push-Up")).toBeVisible();

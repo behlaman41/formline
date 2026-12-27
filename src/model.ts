@@ -154,6 +154,8 @@ export interface State {
 }
 export interface SetupProps {
   initial?: Plan;
+  /** Opens the equipment questions of the initial plan instead of its review. */
+  equipment?: boolean;
   hasHistory?: boolean;
   onSave: (plan: Plan, reuseWeights?: boolean) => void;
   onCancel?: () => void;

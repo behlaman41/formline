@@ -137,7 +137,9 @@ export class App {
     await this.tab("Plan");
     const workouts = this.region("Workouts");
     await expect(workouts).toBeVisible();
-    for (const row of await workouts.getByRole("button").all()) {
+    // Opening a day adds swap buttons, so only its own headings are walked.
+    const days = workouts.getByRole("heading", { level: 3 });
+    for (const row of await days.getByRole("button").all()) {
       if ((await row.getAttribute("aria-expanded")) === "false")
         await row.click();
     }

@@ -269,7 +269,7 @@ function LiveWorkout({
   const muscle = muscleOf(entry);
   const original = plannedSlot(state, at);
   const swapped = original && original.exerciseId !== item.id;
-  const swapButton = onSwap && !loggedSets(entry).length && (
+  const swapButton = onSwap && original && !loggedSets(entry).length && (
     <button
       type="button"
       aria-haspopup="dialog"
@@ -278,7 +278,7 @@ function LiveWorkout({
         onSwap(at);
       }}
     >
-      Swap today<small>Your plan stays the same</small>
+      Swap exercise<small>Just today or from now on</small>
     </button>
   );
   const current = entry.sets[selected];
@@ -500,7 +500,11 @@ function LiveWorkout({
           className="wk-title"
           aria-haspopup="dialog"
           aria-label={`${title}. Exercise ${at + 1} of ${entries.length}, ${progress.logged} of ${progress.total} sets logged. Show all exercises`}
-          onClick={() => setOpen({ kind: "exercises" })}
+          onClick={(event) => {
+            // WebKit does not focus a tapped button, so sheets could not return focus.
+            event.currentTarget.focus({ preventScroll: true });
+            setOpen({ kind: "exercises" });
+          }}
         >
           <span className="wk-num">
             Exercise {at + 1} of {entries.length}
@@ -856,7 +860,10 @@ function LiveWorkout({
                 className="wk-more"
                 aria-label="Set options"
                 aria-haspopup="dialog"
-                onClick={() => setOpen({ kind: "options" })}
+                onClick={(event) => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  setOpen({ kind: "options" });
+                }}
               >
                 <Ellipsis size={22} aria-hidden />
               </button>

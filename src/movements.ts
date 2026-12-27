@@ -23,10 +23,12 @@ export interface Movement {
   grip: boolean;
   /** Unsupported trunk or lower back demand. */
   trunk: boolean;
+  /** Sets a lift apart within its pattern. Only used to rank swaps. */
+  variant?: "incline" | "floor" | "overhead" | "bent_knee";
 }
 
 type Options = Partial<
-  Pick<Movement, "multiJoint" | "needs" | "grip" | "trunk">
+  Pick<Movement, "multiJoint" | "needs" | "grip" | "trunk" | "variant">
 >;
 const G = { grip: true };
 const T = { trunk: true };
@@ -70,15 +72,19 @@ const MOVEMENTS: Record<string, Movement> = {
   }),
   "incline-barbell-press": main("horizontal_push", 3, PRESS, {
     needs: ["incline_bench", "rack"],
+    variant: "incline",
   }),
   "incline-dumbbell-press": main("horizontal_push", 2, PRESS, {
     needs: ["incline_bench"],
+    variant: "incline",
   }),
   "dumbbell-bench-press": main("horizontal_push", 2, PRESS, {
     needs: ["bench"],
   }),
   "machine-chest-press": main("horizontal_push", 1, PRESS),
-  "dumbbell-floor-press": main("horizontal_push", 2, PRESS),
+  "dumbbell-floor-press": main("horizontal_push", 2, PRESS, {
+    variant: "floor",
+  }),
   "push-up": main("horizontal_push", 2, PRESS),
   "cable-fly": accessory("fly", ["front_delts"], { needs: ["two_pulleys"] }),
   "pec-deck": accessory("fly", ["front_delts"]),
@@ -168,6 +174,7 @@ const MOVEMENTS: Record<string, Movement> = {
   "incline-db-curl": accessory("elbow_flexion", ["forearms"], {
     ...G,
     needs: ["incline_bench"],
+    variant: "incline",
   }),
   "cable-curl": accessory("elbow_flexion", ["forearms"], G),
   "preacher-curl": accessory("elbow_flexion", ["forearms"], G),
@@ -180,13 +187,17 @@ const MOVEMENTS: Record<string, Movement> = {
   }),
   dip: main("dip", 2, ["chest", "front_delts"], { needs: ["dip_bars"] }),
   "triceps-pushdown": accessory("elbow_extension"),
-  "overhead-triceps-ext": accessory("elbow_extension"),
-  "db-overhead-triceps-ext": accessory("elbow_extension"),
+  "overhead-triceps-ext": accessory("elbow_extension", [], {
+    variant: "overhead",
+  }),
+  "db-overhead-triceps-ext": accessory("elbow_extension", [], {
+    variant: "overhead",
+  }),
   skullcrusher: accessory("elbow_extension", [], { needs: ["bench"] }),
 
   // Calves
   "standing-calf-raise": accessory("calf_raise"),
-  "seated-calf-raise": accessory("calf_raise"),
+  "seated-calf-raise": accessory("calf_raise", [], { variant: "bent_knee" }),
   "leg-press-calf-raise": accessory("calf_raise"),
   "db-calf-raise": accessory("calf_raise", [], G),
   "bodyweight-calf-raise": accessory("calf_raise"),

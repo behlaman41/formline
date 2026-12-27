@@ -19,12 +19,7 @@ import {
   type Plan,
   type Slot,
 } from "../model";
-import {
-  currentSchedule,
-  dayMinutes,
-  eligibleExercises,
-  planWarnings,
-} from "../planner";
+import { currentSchedule, dayMinutes, eligibleExercises } from "../planner";
 import { More, Notes } from "../notes";
 import * as edit from "./edit";
 import {
@@ -1109,20 +1104,4 @@ export default function PlanEditor({
       )}
     </div>
   );
-}
-
-/** Keeps the saved warnings and reasons in step with an edited plan. */
-export function refresh(before: Plan, next: Plan): Plan {
-  const reworked =
-    !edit.same(before.days, next.days) ||
-    !edit.same(before.profile.schedule, next.profile.schedule) ||
-    before.profile.minutes !== next.profile.minutes;
-  return {
-    ...next,
-    warnings: planWarnings(next),
-    reasons:
-      reworked && !next.reasons.includes(edit.EDITED_REASON)
-        ? [...next.reasons, edit.EDITED_REASON]
-        : next.reasons,
-  };
 }

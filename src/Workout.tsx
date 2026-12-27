@@ -43,6 +43,7 @@ import {
   MAX_KG,
   MAX_REPS,
   muscleName,
+  replaceAt,
   muscleOf,
   nextOpenEntry,
   parseKg,
@@ -391,7 +392,7 @@ function LiveWorkout({
       return;
     }
     lastLog.current = { at: performance.now(), ...lastTap.current };
-    const sets = entry.sets.with(selected, set);
+    const sets = replaceAt(entry.sets, selected, set);
     if (document.activeElement instanceof HTMLInputElement)
       document.activeElement.blur();
     commit(
@@ -411,7 +412,7 @@ function LiveWorkout({
       const sets = s.entries[entryAt].sets;
       const value = sets[setAt];
       return isLogged(value)
-        ? replaceEntry(s, entryAt, sets.with(setAt, { ...value, stop }))
+        ? replaceEntry(s, entryAt, replaceAt(sets, setAt, { ...value, stop }))
         : s;
     });
     if (stop !== "discomfort") setOpen(null);
@@ -922,7 +923,7 @@ function LiveWorkout({
                 type="button"
                 onClick={() =>
                   commit(
-                    entry.sets.with(selected, "skip"),
+                    replaceAt(entry.sets, selected, "skip"),
                     `Set ${selected + 1} skipped`,
                   )
                 }
@@ -949,7 +950,7 @@ function LiveWorkout({
                 type="button"
                 onClick={() =>
                   commit(
-                    entry.sets.with(selected, null),
+                    replaceAt(entry.sets, selected, null),
                     `Set ${selected + 1} reopened`,
                   )
                 }

@@ -14,7 +14,11 @@ function watch(context: BrowserContext, origin: string) {
   const problems: string[] = [];
   context.on("weberror", (e) => problems.push(`page: ${e.error().stack}`));
   context.on("console", (m) => {
-    if (m.type() === "error") problems.push(`console: ${m.text()}`);
+    if (m.type() !== "error") return;
+    // The app asks once whether this site has accounts. With the server down
+    // that question fails, and the browser reports it.
+    if (m.location().url === `${origin}healthz`) return;
+    problems.push(`console: ${m.text()}`);
   });
   context.on("request", (request) => {
     const url = request.url();

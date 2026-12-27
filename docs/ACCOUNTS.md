@@ -1,0 +1,637 @@
+# Accounts and sync
+
+The contract between the browser app and the server. The app works without an account. An account adds a copy of one person's data on the server, which their other devices can fetch.
+
+Every endpoint is listed in `server/api.ts`. The tests in `server/*.test.ts` exercise all of this.
+
+## Rules for every request
+
+- Use the same origin and relative URLs: `/api/...`. There are no CORS headers. The session is an `HttpOnly` cookie that the browser sends by itself, so JavaScript never sees a token.
+- Every `POST`, `PUT`, `PATCH` and `DELETE` must have `Content-Type: application/json`, **including those without a body**. The browser adds `Origin`. A request without both is refused.
+- Answers are JSON, except `204` and `304`, which have no body. Failures look like `{ "error": "code" }`, sometimes with more fields. Decide on `status` and `error`.
+- Times are ISO 8601 strings in UTC. IDs and revisions are opaque strings.
+- Nothing under `/api` may be cached, by the service worker either.
+- No answer at all, or a `5xx` without this JSON shape, means the server is unreachable or waking up. The first request after a quiet period can take some seconds. Never treat that as signed out.
+
+### Errors any endpoint can give
+
+| Status | `error`                 | Meaning                                                                     |
+| ------ | ----------------------- | --------------------------------------------------------------------------- |
+| 400    | `malformed_json`        | Not valid JSON in UTF-8                                                     |
+| 400    | `json_object_required`  | JSON, but not an object                                                     |
+| 401    | `signed_out`            | No session, or it expired or was ended. Keep local data and carry on        |
+| 403    | `origin_not_allowed`    | A changing request from another origin                                      |
+| 403    | `admin_only`            | The account is not an admin                                                 |
+| 403    | `verification_required` | See [Asking for a passkey again](#asking-for-a-passkey-again)               |
+| 404    | `not_found`             | No such endpoint or item, or it belongs to someone else                     |
+| 405    | `method_not_allowed`    | See `Allow`                                                                 |
+| 409    | `account_mismatch`      | Someone else is signed in. See [The account header](#the-account-header)    |
+| 413    | `body_too_large`        | With `maxBytes`: 16 KB, except for uploads                                  |
+| 415    | `json_required`         | The content type is missing or different                                    |
+| 429    | `rate_limited`          | `Retry-After` has the number of seconds                                     |
+| 500    | `internal_error`        | A bug. Nothing was saved                                                    |
+| 503    | `busy`                  | Try again after `Retry-After` seconds. Nothing was saved                    |
+| 503    | `storage_unavailable`   | The server has no usable database at the moment. Not the same as signed out |
+| 507    | `storage_full`          | The server's disk is full. Nothing was saved                                |
+
+## Passkeys
+
+Each ceremony takes two requests: one for options, one with the browser's answer. The shapes are those of `@simplewebauthn/browser` 14.
+
+```ts
+import {
+  startAuthentication,
+  startRegistration,
+} from "@simplewebauthn/browser";
+
+const { options } = await post("/api/join/options", { code, displayName });
+const response = await startRegistration({ optionsJSON: options });
+const { account } = await post("/api/join", { response });
+```
+
+| Ceremony                                     | `options` is                             | Call                  | `response` is                |
+| -------------------------------------------- | ---------------------------------------- | --------------------- | ---------------------------- |
+| `/api/join`, `/api/recover`, `/api/passkeys` | `PublicKeyCredentialCreationOptionsJSON` | `startRegistration`   | `RegistrationResponseJSON`   |
+| `/api/sign-in`, `/api/session/verify`        | `PublicKeyCredentialRequestOptionsJSON`  | `startAuthentication` | `AuthenticationResponseJSON` |
+
+Browsers with `PublicKeyCredential.parseCreationOptionsFromJSON`, `parseRequestOptionsFromJSON` and `credential.toJSON()` produce the same shapes without a library.
+
+Options work once and for five minutes. **Any** attempt spends them, so always start again from `/options` after a failure.
+
+| Status | `error`                     | Meaning                                                                         |
+| ------ | --------------------------- | ------------------------------------------------------------------------------- |
+| 400    | `passkey_response_required` | `response` is missing or not a passkey response                                 |
+| 400    | `challenge_expired`         | The options are too old, already used, or were for another ceremony or session  |
+| 400    | `passkey_rejected`          | A new passkey did not verify                                                    |
+| 401    | `passkey_rejected`          | Sign-in or check failed. Deliberately does not say whether the passkey is known |
+| 409    | `passkey_exists`            | This passkey is already registered                                              |
+| 409    | `too_many_passkeys`         | An account can have 20                                                          |
+
+Example of `options` for a new passkey:
+
+```json
+{
+  "challenge": "hD3v…",
+  "rp": { "name": "Formline", "id": "formline.fly.dev" },
+  "user": { "id": "Qm9i…", "name": "Asha", "displayName": "Asha" },
+  "pubKeyCredParams": [
+    { "alg": -7, "type": "public-key" },
+    { "alg": -8, "type": "public-key" },
+    { "alg": -257, "type": "public-key" }
+  ],
+  "timeout": 300000,
+  "attestation": "none",
+  "excludeCredentials": [],
+  "authenticatorSelection": {
+    "residentKey": "required",
+    "userVerification": "required",
+    "requireResidentKey": true
+  },
+  "extensions": { "credProps": true },
+  "hints": []
+}
+```
+
+And for signing in, where the empty list lets the browser offer every passkey it has for the site:
+
+```json
+{
+  "rpId": "formline.fly.dev",
+  "challenge": "x9Kf…",
+  "allowCredentials": [],
+  "timeout": 300000,
+  "userVerification": "required"
+}
+```
+
+## Joining, signing in and recovering
+
+These need no session. All succeed by setting the cookie and returning an `Account`:
+
+```ts
+interface Account {
+  id: string;
+  displayName: string;
+  isAdmin: boolean;
+  createdAt: string;
+}
+```
+
+| Request                     | Body                    | Success           |
+| --------------------------- | ----------------------- | ----------------- |
+| `POST /api/join/options`    | `{ code, displayName }` | `200 { options }` |
+| `POST /api/join`            | `{ response }`          | `201 { account }` |
+| `POST /api/sign-in/options` | `{}`                    | `200 { options }` |
+| `POST /api/sign-in`         | `{ response }`          | `200 { account }` |
+| `POST /api/recover/options` | `{ code }`              | `200 { options }` |
+| `POST /api/recover`         | `{ response }`          | `200 { account }` |
+
+The app must handle two routes, whose codes come from links: `#/join/<code>` and `#/recover/<code>`. The part after `#` never reaches the server or its logs. Remove the code from the address bar once it is used.
+
+- `404 code_invalid`: the code is wrong, expired, used, revoked or replaced. It can come from the second request too, when someone else was faster. The passkey just made on the device is then useless, and the person can delete it.
+- `400 invalid_name`: names have 1 to 60 characters after trimming, without line breaks or control characters.
+- The first admin joins in exactly the same way. The code is then the bootstrap token.
+- If the answer to `POST /api/join` is lost, the account may exist. Offer to sign in before trying the code again.
+- Signing in, joining or recovering while signed in replaces this device's session.
+- A new session counts as [fresh](#asking-for-a-passkey-again) for five minutes.
+- Recovery adds a passkey. The old ones and other devices stay signed in, so show the passkey and device lists afterwards.
+
+## Whether this site has accounts
+
+A signed-out device asks `GET /healthz`, not `/api/session`, whose `401` browsers report as an error on every launch. It needs no session:
+
+```json
+{ "status": "ok", "commit": "3f2a…", "degraded": [] }
+```
+
+- `200` with `status: "ok"` and a `degraded` list, whatever is in it: this server has accounts. **The list has to stay in the answer**, even when it is empty, because the app goes by it.
+- `200` or `4xx` without that list, or something that is not JSON: no accounts. The app hides the feature. An older build of the server and a plain file server answer like this.
+- No answer, or `5xx`: not known. The app shows nothing about accounts and asks again when it is online or launched.
+
+A yes is remembered for good and a no for a day, in `localStorage`. A device that is signed in does not ask, and an invite link asks in any case.
+
+`degraded` says what is wrong on the server, for people and for the deploy workflow. The app does not look inside:
+
+| Value                  | Meaning                                                  |
+| ---------------------- | -------------------------------------------------------- |
+| `low_space`            | Little room left. Uploads will stop with `507` soon      |
+| `database_unavailable` | It could not be opened. Everything under `/api` is `503` |
+| `database_unreadable`  | It was opened, but cannot be read now                    |
+| `database_damaged`     | A check of the whole file found damage                   |
+
+`/healthz` is `200` in all of these, because the app works without accounts. What to do is in [DEPLOY.md](DEPLOY.md#logs-and-status).
+
+## The session
+
+`GET /api/session` tells the app where it stands.
+
+- `200`: signed in, with the body below.
+- `401 signed_out`: this server has accounts, and nobody is signed in here.
+- `404`, or something that is not JSON: this server has no accounts. Hide the feature.
+- `503`: accounts exist, but cannot be used now. Keep everything and try later.
+
+```json
+{
+  "storeId": "9f86d081884c7d659a2feaa0c55ad015",
+  "account": {
+    "id": "8ec8…",
+    "displayName": "Asha",
+    "isAdmin": false,
+    "createdAt": "2027-01-10T12:00:00.000Z"
+  },
+  "session": {
+    "id": "0989…",
+    "deviceLabel": "Safari on iPhone",
+    "createdAt": "2027-01-10T12:00:00.000Z",
+    "expiresAt": "2028-01-10T12:00:00.000Z",
+    "verifiedUntil": "2027-01-10T12:05:00.000Z"
+  },
+  "passkeyCount": 1,
+  "lastSync": {
+    "revision": "57.4JnzpwNsW09z",
+    "updatedAt": "2027-01-12T07:30:00.000Z",
+    "deviceLabel": "Chrome on Mac"
+  },
+  "security": [
+    {
+      "type": "recovery_link_created",
+      "at": "2027-01-11T09:00:00.000Z",
+      "by": "admin",
+      "passkeyName": null
+    }
+  ]
+}
+```
+
+`lastSync` is null before the first upload. `storeId` is explained under [Sync](#sync). `verifiedUntil` can be null or in the past. A session lasts 365 days from its last use, extended at most once a day.
+
+### Security events
+
+`security` lists what happened to the ways into the account in the last 90 days, newest first, at most 50. Show the ones that are newer than what this device last showed, prominently, because they are how someone notices an intruder or a recovery link they did not ask for.
+
+```ts
+interface SecurityEvent {
+  type:
+    | "recovery_link_created"
+    | "recovery_link_used"
+    | "passkey_added"
+    | "passkey_removed"
+    | "admin_granted";
+  at: string;
+  /** Someone signed in to this account, another admin, or the server's operator. */
+  by: "account" | "admin" | "operator";
+  /** Null unless it is about a passkey that still exists. */
+  passkeyName: string | null;
+}
+```
+
+Compare `at` only with other times from the server, because a device's clock can be wrong by days. The app starts from the `createdAt` of the first session on the device, and then remembers the `at` of the newest event it has shown.
+
+The passkey made when joining is not listed. Recovering gives `recovery_link_used` and `passkey_added`. Ignore types you do not know.
+
+### Asking for a passkey again
+
+A session cookie can be stolen. So these requests need a session that proved a passkey in the last five minutes, and otherwise answer `403 verification_required`:
+
+| Request                                               | Why                              |
+| ----------------------------------------------------- | -------------------------------- |
+| `POST /api/passkeys/options` and `POST /api/passkeys` | A thief could add their own      |
+| `DELETE /api/passkeys/:id`                            | A thief could lock the owner out |
+| `DELETE /api/account`                                 | It cannot be undone              |
+| `POST /api/invites`                                   | Lets someone in                  |
+| `POST /api/accounts/:id/recovery`                     | Opens someone else's account     |
+
+Signing in, joining and recovering count from that moment, so new people are not asked twice. Nothing else needs it: not syncing, renaming, signing devices out or withdrawing invites.
+
+On a `403`, run `/api/session/verify` and repeat the request. The `403` does not use anything up: if it was the second half of adding a passkey, send the same `response` again. To avoid that case, look at `verifiedUntil` and verify first if less than two minutes are left.
+
+### Requests
+
+| Request                            | Success                                                                   |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| `DELETE /api/session`              | `204`. Signs this device out. Also `204` when already signed out          |
+| `GET /api/sessions`                | `200 { sessions: [{ id, deviceLabel, createdAt, lastUsedAt, current }] }` |
+| `DELETE /api/sessions/:id`         | `204`. Signs one device out                                               |
+| `DELETE /api/sessions`             | `204`. Signs out everywhere, this device included                         |
+| `POST /api/session/verify/options` | `200 { options }`                                                         |
+| `POST /api/session/verify`         | Body `{ response }`. `200 { verifiedUntil }`                              |
+
+`lastUsedAt` is accurate to a day. Signing out does not touch local data. Whether to keep it is a question for the app to ask.
+
+## The account and its passkeys
+
+| Request                      | Body                  | Success                                                                       |
+| ---------------------------- | --------------------- | ----------------------------------------------------------------------------- |
+| `PATCH /api/account`         | `{ displayName }`     | `200 { account }`                                                             |
+| `DELETE /api/account`        |                       | `204`, or `409 last_admin`                                                    |
+| `GET /api/passkeys`          |                       | `200 { passkeys: Passkey[] }`                                                 |
+| `POST /api/passkeys/options` | `{}`                  | `200 { options }`                                                             |
+| `POST /api/passkeys`         | `{ response, name? }` | `201 { passkey }`. The name defaults to the device, such as "Edge on Windows" |
+| `PATCH /api/passkeys/:id`    | `{ name }`            | `200 { passkey }`                                                             |
+| `DELETE /api/passkeys/:id`   |                       | `204`, or `409 last_passkey`                                                  |
+
+```ts
+interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Synced by the passkey provider, so losing one device does not lose it. */
+  backedUp: boolean;
+}
+```
+
+`DELETE /api/account` removes the account, its passkeys, its sessions on every device, the invites it made and all synced data. Local data on the devices stays. The last admin gets `409 last_admin` while there are other accounts, and has to ask the operator to make someone else an admin first.
+
+Adding and removing passkeys and deleting the account need a [fresh passkey check](#asking-for-a-passkey-again).
+
+Removing a passkey does not sign out devices. For a lost phone, also end its session.
+
+## Admins
+
+| Request                           | Body                 | Success                                                                               |
+| --------------------------------- | -------------------- | ------------------------------------------------------------------------------------- |
+| `POST /api/invites`               | `{ expiresInDays? }` | `201 { id, expiresAt, link }`. 1 to 30 days, 14 by default, else `400 invalid_expiry` |
+| `GET /api/invites`                |                      | `200 { invites: [{ id, status, createdAt, expiresAt, usedBy }] }`                     |
+| `DELETE /api/invites/:id`         |                      | `204`, or `409 invite_used`                                                           |
+| `GET /api/accounts`               |                      | `200 { accounts: [{ id, displayName, isAdmin, createdAt, lastSeenAt }] }`             |
+| `POST /api/accounts/:id/recovery` | `{}`                 | `201 { link, expiresAt }`                                                             |
+
+`status` is `open`, `used`, `expired` or `revoked`. `usedBy` is `{ id, displayName }` or null. Links are shown **once**, because only a hash is stored. A recovery link works once and for 24 hours, and a new one replaces the last.
+
+Making an invite or a recovery link needs a [fresh passkey check](#asking-for-a-passkey-again). A recovery link shows up in the `security` list of the account it is for.
+
+No admin endpoint returns training data.
+
+## Sync
+
+The server stores one document per account: the app's backup, with the content that `exportData` produces. Send it without indentation, to stay far below the limit. The server checks that it is a JSON object and small enough, and otherwise does not look inside. It returns the same text it was given. The top-level `version`, if it is a whole number, is reported as `formatVersion`.
+
+- A **revision** names one upload, such as `57.4JnzpwNsW09z`. Compare revisions only for equality. They are never reused.
+- The uploads of one account form a single line, because each upload names the one before it. The server remembers the names of the last 5000, long after the documents themselves are gone. So it can tell whether what it has now **descends** from what a device has.
+- The **store ID** names this copy of the server's data. It changes when the operator restores a backup. The server may then be older than the devices.
+
+### The account header
+
+Every request under `/api/sync` must carry `Formline-Account: <account id>`, with the account the **local data** is linked to. Take it from the device's stored state, never from the latest `GET /api/session`. The cookie belongs to the whole browser, so a tab that was opened by one person would otherwise read or write another's data after they sign in.
+
+If the header is missing or is not the signed-in account, the answer is `409 { error: "account_mismatch", accountId }` with the account that is signed in. Nothing was stored or returned.
+
+Send the header on every other signed-in request too, except `GET /api/session`. It is optional there and checked in the same way. It stops an old tab from, for example, deleting the wrong account.
+
+Every other answer under `/api/sync` to a matching request has the headers `Formline-Account` and `Formline-Store`, also with `204`, `304` and errors. Where there is a body, `200` and `412` repeat them as `accountId` and `storeId`.
+
+### `GET /api/sync`
+
+Send `If-None-Match: "<baseRevision>"` if the device has one. The quotes are part of it.
+
+- `200 { accountId, storeId, revision, updatedAt, deviceLabel, formatVersion, baseStatus, baseReplaced, data }`. `data` is the document as JSON, not a string. `formatVersion` may be null.
+- `204`: nothing is stored.
+- `304`: the device's base is the latest.
+
+`baseStatus` compares the stored document with the revision in `If-None-Match`:
+
+| `baseStatus` | Meaning                                                                                                                                  |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `ancestor`   | The stored document was made from the device's base, with every step known. Only then may it replace unchanged local data without asking |
+| `unknown`    | The server has never seen that revision, or no longer knows it. **The device may be the newer one**, for example after a restore         |
+| `none`       | No `If-None-Match` was sent                                                                                                              |
+
+`baseReplaced` is true if, since that revision, someone replaced a version **without carrying on from it**: they kept one side of a conflict, went back to an earlier copy or restored a file. The stored document may then lack something that the device's base has. It is false for `unknown` and `none`.
+
+### `PUT /api/sync`
+
+The body is the document itself. One of these headers is required:
+
+- `If-Match: "<revision>"` with the revision this device last saw.
+- `If-None-Match: *` when nothing is stored, as far as the device knows.
+
+With `If-Match`, add `Formline-Replaces: "<the same revision>"` if a person decided that this document takes the place of that one, although it was not made from it. The server then keeps the replaced revision longer, and tells the other devices with `baseReplaced`.
+
+| Status | Body                                                                                   | Meaning                                                                                           |
+| ------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 200    | `{ accountId, storeId, revision, updatedAt }`                                          | Stored and on disk                                                                                |
+| 400    | `invalid_precondition`                                                                 | `If-Match: *`, a weak or unquoted tag, both headers, or `Formline-Replaces` with another revision |
+| 409    | `{ error: "account_mismatch", accountId }`                                             | See above                                                                                         |
+| 412    | `{ error: "revision_mismatch", accountId, storeId, revision, updatedAt, deviceLabel }` | Another version is stored. **Nothing was changed**. The last three fields are null if nothing is  |
+| 413    | `{ error: "body_too_large", maxBytes }`                                                | More than 2 MB                                                                                    |
+| 428    | `precondition_required`                                                                | Neither header                                                                                    |
+| 429    | `rate_limited`                                                                         | More than 60 uploads of this account in an hour. Wait for `Retry-After`                           |
+| 503    | `busy`                                                                                 | Two large uploads are running, or the operator is restoring. Wait for `Retry-After`               |
+| 507    | `storage_full`                                                                         | The server has no room. Reading still works                                                       |
+
+`malformed_json` is also the answer to nesting deeper than 1000 levels.
+
+### `GET /api/sync/revisions` and `GET /api/sync/revisions/:revision`
+
+The first returns `200 { accountId, storeId, revisions: [{ revision, updatedAt, deviceLabel, formatVersion, bytes, current }] }`, newest first. The second returns one in the same shape as `GET /api/sync`, without `baseStatus`, or `404`.
+
+The server keeps the latest 20, the first and last of each hour for 24 hours, and the last of each UTC day for 30 days. Revisions that were replaced with `Formline-Replaces` stay for 30 days after that, however busy the account is. There can be 20 of those, and then the oldest gives way. If everything together takes more than 60 MB compressed, the server gives up the least useful ones first, but always keeps the latest 5, and next to those the replaced ones. Documents of 2 MB fit in that way too. To go back, fetch the old document and `PUT` it with the **current** revision. That makes it a new revision, so going back can itself be undone.
+
+## What the device does
+
+This section is the specification of the browser side. Following it exactly must never lose a logged workout, whatever fails and in whatever order.
+
+### Persisted state
+
+One record per browser, in the same IndexedDB database as the training data:
+
+| Field           | Meaning                                                                                                                                             |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accountId`     | The account the local data is linked to, or null if it never was                                                                                    |
+| `unclaimed`     | The data was here before anyone signed in, and nobody has said yet that it belongs in this account. Nothing is uploaded until then                  |
+| `storeId`       | The store that `baseRevision` came from, or null                                                                                                    |
+| `baseRevision`  | The revision the local data was made from, or null                                                                                                  |
+| `baseUpdatedAt` | Its `updatedAt`, or null                                                                                                                            |
+| `dirty`         | Whether local data differs from that revision                                                                                                       |
+| `sent`          | Optional. The document of the last upload that got no answer. Recognizes it if it did arrive, and so avoids needless questions on a poor connection |
+| `replacing`     | The revision a person decided to replace, or null. An upload over that very revision sends `Formline-Replaces`                                      |
+| `paused`        | Null, or why sync waits for the person: `ask`, `account`, `claim`, `update_needed` or `too_large`. Survives a restart                               |
+| `endedByServer` | The session ended and nobody here asked for it. Set with the `401`, cleared by signing in or by choosing to stay signed out                         |
+
+`dirty` must change in **the same transaction** as the training data. The simplest way that cannot be forgotten is to derive it: `storage.ts` gives every save a new `saveId`, so store the `saveId` that matches the base as `cleanSaveId`, and define `dirty` as "the stored `saveId` is another one". Below, _clear `dirty`_ then means "set `cleanSaveId` to the `saveId` that was uploaded or written".
+
+A device whose data was never synced has `accountId: null` and `dirty: true`, unless it only holds an untouched plan from Setup, which counts as no data. A plan that came from an account is data, also without a workout.
+
+### Safety copies
+
+Beside the log, the device keeps copies of logs that were replaced. Settings lists them whether or not anyone is signed in. They belong to the device, not to an account, and nothing uploads them.
+
+| Copy                                                                                                              | How long it stays                             |
+| ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| It may have something the account does not: a person replaced it, or the log that took its place lacks part of it | Until the person removes it, whatever happens |
+| The log before a routine update, which the account has in full                                                    | Until the next copy is made                   |
+
+There is no limit on the number or age of the first kind, because a limit would drop the only copy of a workout without anyone knowing. Two identical copies are kept once. If the device has no room for a copy, the whole transaction fails and nothing is replaced.
+
+### Definitions
+
+- **Equal** means the same parsed JSON value: the same keys whatever their order, and the same values. Never compare text, because whitespace and key order can differ.
+- **To upload** is: read the document and its `saveId` in one transaction, `PUT` it, and on `200` store `storeId`, `baseRevision`, `baseUpdatedAt` and `accountId` from the answer. In that same transaction clear `dirty` only if the stored `saveId` is still the one that was read. Otherwise it stays set, and another upload follows.
+- **To adopt** a fetched document is, in this order:
+  1. Check `formatVersion` and validate with `importData`. If that fails, stop as described under [events](#events).
+  2. If a workout is active, wait until it is finished, and then start again with a new `GET`.
+  3. In **one** read-write transaction: read the current record again. If its `saveId` is not the one the decision was based on, or `dirty` is set now although it was not then, or `accountId` changed, abort and start again. Otherwise set the current data aside as a safety copy, write the new data, set the base fields and clear `dirty`. The copy stays until the person removes it if `baseReplaced` is true, or if the local data has a finished workout that the document lacks.
+  4. Tell the other tabs.
+- **To ask** is: set `paused`, stop syncing, change nothing, and show both sides with date, device and number of workouts. The choices are to keep this device's data, to keep the account's data or, where the app can do it without dropping a logged workout, to combine them. Not answering is fine and keeps everything as it is. Then:
+  - keep this device's data: in one transaction set the account's version aside as a safety copy, set the base fields and `replacing` to the version **that was shown**, set `dirty` and clear `paused`. Then run, which uploads with `If-Match` and `Formline-Replaces`. That survives a restart, and the other version stays in `/revisions` for 30 days;
+  - keep the account's data: adopt the version that was shown. As the person decided it, this may replace `dirty` data, but only the data that was shown to them. The safety copy stays until the person removes it;
+  - combine: save the combined data, and in the same transaction set the base fields to the fetched version, set `dirty` and clear `paused`. Then run.
+
+  Every answer names the `saveId` and the revision that were shown. If either is another one now, nothing changes and the person looks again. If something else arrived on the server meanwhile, the run finds it and asks again.
+
+- **To restore** an earlier copy or a backup file on a linked device is to save it as a local change and set `replacing` to `baseRevision`. Say before that it also replaces the account's log.
+
+### Who syncs
+
+- Only one tab at a time, with `navigator.locks.request("formline-sync", …)`. The lock covers a whole run, from reading the state to storing the result, and the writing of an answer. Give up waiting after 20 seconds for a run, and try again a minute later. After 8 seconds for an answer, say that another window is busy. Never go on without the lock and never steal it, because the window that holds it may only be slow.
+- A browser without that API takes turns only within one tab, so two tabs can sync at once. That can cost a request or a needless question, but no data: every write checks in its transaction that `saveId`, `accountId`, `paused` and `baseRevision` are still what it was decided on, and the server refuses an upload that does not name its latest revision.
+- Each run starts with `GET /api/session`. Go on only if `account.id` equals the stored `accountId`.
+- Announce sign-in, sign-out, an account change and adopted data on a `BroadcastChannel`. A tab that hears one, or that sees another account or a `409 account_mismatch`, stops its run and its timers and reads the stored state again. The account header protects the data even if a message is lost.
+- A tab with older data in memory must not save over newer data. `saveState` already refuses that with `conflict`, by comparing `saveId`. Adopting must go through the same check, and give the data a new `saveId`.
+
+### One run
+
+A run is started by every launch, by coming back online or into view, a while after a local save, after a sign-in and when a wait is over. Nothing happens while `paused` is set or without an `accountId`.
+
+1. `GET /api/session`, and handle the answer as listed under [events](#events).
+2. `GET /api/sync` with `If-None-Match` if there is a `baseRevision`.
+3. Act on the answer. The first line that fits counts:
+
+| Answer | Condition                                                                                                                   | Action                                                                                                   |
+| ------ | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `304`  | `dirty`                                                                                                                     | Store the new `storeId` if it changed. Upload with `If-Match: "<baseRevision>"`                          |
+| `304`  | not `dirty`                                                                                                                 | Store the new `storeId` if it changed. Done                                                              |
+| `204`  | `unclaimed`, and the device has data                                                                                        | `paused: "claim"`. See [below](#first-sign-in-with-existing-local-data)                                  |
+| `204`  | The device has data, whatever `baseRevision` and `dirty` say                                                                | Upload with `If-None-Match: *`. The server lost it, or never had it                                      |
+| `204`  | The device has no data                                                                                                      | Done                                                                                                     |
+| `200`  | The document is newer than this app, or invalid                                                                             | `paused: "update_needed"`                                                                                |
+| `200`  | The document equals the local data                                                                                          | Set the base fields from the answer and clear `dirty`, if the `saveId` is unchanged. Done                |
+| `200`  | The device has no data of its own                                                                                           | Adopt                                                                                                    |
+| `200`  | The document equals `sent`, and nothing was adopted since                                                                   | It is this device's own upload. Set the base fields, keep `dirty`, forget `sent`, upload with `If-Match` |
+| `200`  | **All** of: not `dirty`, `storeId` is the stored one, `baseStatus` is `ancestor`, `updatedAt` is not before `baseUpdatedAt` | Adopt                                                                                                    |
+| `200`  | Anything else                                                                                                               | Both sides may have something the other lacks. Combine without loss, or **ask**                          |
+
+The last line covers two devices that were changed offline, and every way in which the server can have gone back in time. After a restore, `storeId` differs, and for a device that was ahead `baseStatus` is `unknown`. Say so in the question ("The server was restored from an older copy"), and suggest this device if `baseUpdatedAt` is later than `updatedAt`. With the same `storeId`, `unknown` only means that the server no longer remembers a revision that old. Then do not speak of a restore.
+
+### Events
+
+| Event                                 | Action                                                                                                                                                                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Launch, online, visible again         | Run. This is what makes sure that `dirty` data gets out in the end                                                                                                                                                                                 |
+| Local save                            | `dirty` is set with it. Run once nothing was saved for 30 seconds, and at least 2 minutes after the last upload. Run right away when a workout is finished                                                                                         |
+| Page hidden or closed                 | An upload may be tried, but nothing may depend on it. A browser cancels it, or refuses more than 64 KB with `keepalive`. `dirty` stays set until a `200` was stored                                                                                |
+| Sign-in, join or recovery             | Compare `account.id` with the stored `accountId`. Equal: run. Stored null, or `unclaimed`: link, set `unclaimed` if there is data, and run, as in [the first example](#first-sign-in-with-existing-local-data). Different: account change          |
+| Account change                        | **Always ask**, even if the server has nothing and even if there is only a plan: `paused: "account"`. Only a device without any log just changes accounts. See below                                                                               |
+| Sign-out                              | Stop. Keep the local data and all fields, so the same person can carry on later. The app may offer to remove the data from this device, after warning if it is `dirty`. If the data is `unclaimed`, it is nobody's again: `accountId` back to null |
+| `storeId` differs from the stored one | Every remembered revision counts as unknown. Go through the table: only `304`, equal data, an upload after a `204` or an answer from the person may move the base. Never adopt without asking. Clear `sent`                                        |
+| `200` to an upload                    | See _to upload_. Forget `sent`                                                                                                                                                                                                                     |
+| No answer to an upload                | Unknown whether it arrived. Store the document as `sent`, keep `dirty` and the base, and run again later                                                                                                                                           |
+| `401 signed_out`                      | Stop, keep everything and set `endedByServer`. Say on every launch that nothing is backed up, until the person signs in or chooses to stay signed out                                                                                              |
+| `404` from `/api/session`, or no JSON | This server has no accounts. Hide the feature. Keep everything                                                                                                                                                                                     |
+| `409 account_mismatch`                | Stop this tab's run and read the stored state again. If `accountId` still differs from the one signed in: account change                                                                                                                           |
+| `412`                                 | Go to step 2 of the run. **Never** repeat the upload with the revision from the `412`                                                                                                                                                              |
+| `413`                                 | `paused: "too_large"`. Suggest an export. Try again after the data got smaller                                                                                                                                                                     |
+| `400`, `428`                          | A bug in the app. Stop until the next launch. Keep `dirty`                                                                                                                                                                                         |
+| `429`, `503`                          | Wait for `Retry-After`, plus a few random seconds. Keep `dirty`                                                                                                                                                                                    |
+| Other `5xx`, `507`, no connection     | Wait 1 minute, doubling up to 1 hour. Launch and online start again at once. Keep `dirty`. Never treat it as signed out                                                                                                                            |
+| `paused: "update_needed"`             | Keep local data and do not upload over the document. Ask the person to update the app. Clear it when a newer version of the app starts                                                                                                             |
+
+**Account change.** The device holds data of account A, and B signed in. Offer exactly three choices, and do nothing before one is made:
+
+1. **Keep this device's data and upload it to B.** In one transaction set `accountId` to B, clear all base fields and `sent`, and set `dirty`. Then run. If B has data already, the run asks which to keep.
+2. **Replace it with B's data.** Fetch B's document with B in the header, show what will be replaced and warn if A's data is `dirty`, then adopt. If B has nothing (`204`), say so. The device then starts empty, with the old data in the safety copy.
+3. **Cancel and sign out.** `DELETE /api/session`. Nothing on the device changes.
+
+### First sign-in with existing local data
+
+The state is `accountId: null`, `baseRevision: null`, `dirty: true`.
+
+The person who signs in may not be the one who trained here, so nothing is uploaded before they were asked. If the account already has a log, the question which one to keep is enough. If it has none, the run stops with `paused: "claim"` and the app says what it would back up, with these answers:
+
+1. **Back it up.** Clear `unclaimed` and `paused`, and run.
+2. **Start fresh.** Download the log as a file, set it aside as a safety copy and leave the device empty.
+3. **Not now.** Nothing changes, and nothing is uploaded. Signing out makes the data nobody's again.
+
+```mermaid
+sequenceDiagram
+  participant D as Device
+  participant S as Server
+  D->>S: POST /api/sign-in
+  S-->>D: 200, account X
+  D->>D: accountId = X, unclaimed, saved
+  D->>S: GET /api/sync, Formline-Account: X
+  alt Nothing stored
+    S-->>D: 204
+    D->>D: Ask whether to back it up
+    D->>S: PUT, If-None-Match: *
+    S-->>D: 200, revision A
+    D->>D: base = A, not dirty
+  else Something stored
+    S-->>D: 200, revision A, baseStatus none
+    alt Equal, or the device has no data of its own
+      D->>D: Adopt, base = A
+    else Both have data
+      D->>D: Ask the person
+      alt Keep the account's data
+        D->>D: Local data to the safety copy, adopt A
+      else Keep this device's data
+        D->>D: The account's log to a safety copy
+        D->>S: PUT, If-Match: "A", Formline-Replaces: "A"
+        S-->>D: 200, revision B
+        Note over S: A can be fetched from /revisions for 30 days
+      end
+    end
+  end
+```
+
+### Two devices editing offline
+
+```mermaid
+sequenceDiagram
+  participant P as Phone
+  participant S as Server
+  participant L as Laptop
+  Note over P,L: Both have base A and are not dirty
+  P->>P: Logs a workout offline: dirty
+  L->>L: Edits the plan offline: dirty
+  P->>S: GET, If-None-Match: "A"
+  S-->>P: 304
+  P->>S: PUT, If-Match: "A"
+  S-->>P: 200, revision B
+  L->>S: GET, If-None-Match: "A"
+  S-->>L: 200, revision B, baseStatus ancestor
+  Note over L: ancestor, but dirty: not adopted
+  L->>L: Combine without loss, or ask
+  L->>S: PUT, If-Match: "B"
+  S-->>L: 200, revision C
+  P->>S: GET, If-None-Match: "B"
+  S-->>P: 200, revision C, baseStatus ancestor
+  P->>P: Not dirty: adopts C, after checking again in the transaction
+```
+
+If the phone had uploaded between the laptop's `GET` and `PUT`, the laptop would get a `412` and start again with a `GET`.
+
+### Recovering after a server restore
+
+The server had A and then B. Both devices have base B and are not `dirty`. The operator restores a backup from the time of A.
+
+```mermaid
+sequenceDiagram
+  participant P as Phone
+  participant S as Server
+  participant L as Laptop
+  Note over S: Restored: has A, a new store ID and no sessions
+  P->>S: GET /api/session
+  S-->>P: 401. The person signs in again: same account
+  P->>S: GET /api/sync, If-None-Match: "B"
+  S-->>P: 200, revision A, new storeId, baseStatus unknown
+  Note over P: Not dirty, but not adopted: B would be lost
+  P->>P: Ask, and suggest this device's newer data
+  P->>S: PUT, If-Match: "A"
+  S-->>P: 200, revision C, with the content of B
+  L->>S: Signs in, GET, If-None-Match: "B"
+  S-->>L: 200, revision C, baseStatus unknown
+  L->>L: Equal to local data: base = C, nothing to ask
+```
+
+If the backup is from before the first upload, the answer is `204`. The device uploads with `If-None-Match: *` although it is not `dirty`. If the account itself is younger than the backup, it is gone, and signing in fails. The person joins with a new invite, which is an account change on the device: they choose to keep this device's data.
+
+### Never do
+
+- Never replace local data because it is not `dirty`. All the conditions in the table have to hold.
+- Never replace it outside a transaction that checked `saveId` and `dirty` again.
+- Never upload to an account other than the stored `accountId` without asking, not even to an empty one.
+- Never upload data from before the first sign-in without asking.
+- Never take the account for the header from the session.
+- Never retry a `412` with the revision it names.
+- Never clear `dirty` before a `200` is stored, or if something was saved during the upload.
+- Never rely on an upload while the page is closing.
+- Never upload over a document that this app cannot read.
+- Never decide by comparing clocks. `updatedAt` can only add a reason to ask.
+- Never delete a safety copy that may have something the account lacks. Only the person does that.
+- Never compare the server's times with the device's clock.
+- Never treat a missing or failed answer as signed out, or as an empty account.
+
+## Threat model
+
+What this is meant to withstand:
+
+| Threat                                     | Defence                                                                                                                                                                                  |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Losing data through sync                   | Preconditions on every write, old revisions, one transaction per write that reaches the disk before the answer                                                                           |
+| Losing newer data after a restore          | The server knows each account's line of revisions and says when a device is not on it. The store ID changes with every restore                                                           |
+| Mixing up two people's data in one browser | Every sync request names its account, and nothing is stored or returned if another one is signed in. Data from before the first sign-in is only uploaded after a yes                     |
+| A stolen session cookie                    | Good for reading and syncing until it is signed out, but not for changing passkeys, deleting, inviting or recovering, which need a passkey. The owner sees such changes under `security` |
+| Access coming back with a restored backup  | A restore ends all sessions, recovery links and open invites, and lists which deletions to repeat                                                                                        |
+| A lost database file                       | The server does not start an empty one in its place, and the bootstrap token never works twice                                                                                           |
+| Losing data through a bad deploy           | No start without the volume, or on a newer schema. The workflow checks for the volume first                                                                                              |
+| Phishing and stolen passwords              | There are no passwords. A passkey only answers for this host name, and origin and RP ID are checked                                                                                      |
+| A replayed or swapped passkey response     | Challenges work once, for five minutes, for one ceremony, and for the invite, link or session that asked                                                                                 |
+| Another website acting as the person       | Exact `Origin`, a JSON content type, no CORS, `SameSite=Lax`                                                                                                                             |
+| Script injection stealing the session      | `HttpOnly` cookie and a strict Content-Security-Policy                                                                                                                                   |
+| A stolen copy of the database              | Session tokens and codes are stored as SHA-256 hashes, and passkeys as public keys. **Training data is readable**                                                                        |
+| Guessing codes                             | 160 random bits. Ten wrong codes lock an address out for 15 minutes                                                                                                                      |
+| Finding out who has an account             | Nothing asks for a name, and failures look alike                                                                                                                                         |
+| One person reaching another's data         | Every query is limited to the session's account. Tests try with other people's IDs                                                                                                       |
+| An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                             |
+| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Two uploads at a time, checked without building the document in memory. 200 connections, with time limits                                |
+| Faulty or hostile uploads                  | 60 an hour and 60 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                              |
+| Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                      |
+| A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                      |
+
+A cloned security key is noticed by its counter. Synced passkeys are copies by design and mostly report 0, so their counter is recorded but never locks anyone out.
+
+Not covered:
+
+- **The operator.** Data is not end-to-end encrypted. Whoever controls the Fly account can read it, and anyone with a recovery link can enter an account. The person sees that a link was made and used, but only afterwards and only in the app.
+- **Other people on a shared device.** Local data and safety copies belong to the device. Signing out does not hide them.
+- **An unlocked device, or malware on it.** Someone who can also pass the device's own check can do everything its owner can.
+- **A flood of requests from many addresses.** Limits are kept in memory per machine and start again when it restarts.
+- **Badly behaved signed-in people.** A slow or stalled upload can hold one of the two places for a minute. A faulty app can push out copies from within the last hour, but not older ones.
+- **Deleted data in copies.** Deleting overwrites it in the database and its write-ahead log at once, or within ten minutes if the file is in use. Volume snapshots, backups and the file a restore sets aside still have it.
+- **Being always available.** There is one machine and one volume.
+
+## Adding email later
+
+`accounts.email` (unique, optional) and `accounts.email_verified_at` exist and are unused. Sign-in codes need a new table, two endpoints next to `/api/sign-in`, and `startSession` for the rest.

@@ -1,0 +1,111 @@
+import type { SyncApi } from "../sync/engine";
+import {
+  type Answer,
+  readFetch,
+  readSession,
+  readUpload,
+} from "../sync/answers";
+import { uploadText } from "../sync/document";
+
+const TIMEOUT = 30_000;
+/** The server allows a minute for a large upload on a poor connection. */
+const LONG_TIMEOUT = 90_000;
+
+interface Options {
+  /** JSON text. */
+  body?: string;
+  /** Whose data or account this is about. */
+  account?: string;
+  headers?: Record<string, string>;
+  timeout?: number;
+}
+
+/** Never throws. No answer is status 0. */
+export async function send(
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  { body, account, headers, timeout = TIMEOUT }: Options = {},
+): Promise<Answer> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeout);
+  try {
+    const response = await fetch(path, {
+      method,
+      body,
+      cache: "no-store",
+      credentials: "same-origin",
+      redirect: "error",
+      signal: abort.signal,
+      headers: {
+        ...(method !== "GET" && { "Content-Type": "application/json" }),
+        ...(account && { "Formline-Account": account }),
+        ...headers,
+      },
+    });
+    const text = await response.text();
+    const seconds = Number(response.headers.get("Retry-After") ?? NaN);
+    return {
+      status: response.status,
+      body: parse(text),
+      retryAfter: Number.isFinite(seconds) ? Math.max(0, seconds) : null,
+      storeId: response.headers.get("Formline-Store"),
+    };
+  } catch {
+    return { status: 0, body: null, retryAfter: null, storeId: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parse(text: string): Answer["body"] {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+      ? (value as Answer["body"])
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const quoted = (revision: string) => `"${revision}"`;
+
+export const syncApi: SyncApi = {
+  session: async () => readSession(await send("GET", "/api/session")),
+
+  fetch: async (account, base) =>
+    readFetch(
+      await send("GET", "/api/sync", {
+        account,
+        headers: base === null ? {} : { "If-None-Match": quoted(base) },
+        timeout: LONG_TIMEOUT,
+      }),
+    ),
+
+  upload: async (account, document, base, replaces) =>
+    readUpload(
+      await send("PUT", "/api/sync", {
+        account,
+        body: uploadText(document),
+        headers:
+          base === null
+            ? { "If-None-Match": "*" }
+            : {
+                "If-Match": quoted(base),
+                ...(replaces && { "Formline-Replaces": quoted(base) }),
+              },
+        timeout: LONG_TIMEOUT,
+      }),
+    ),
+};
+
+/**
+ * Whether this site has accounts, or null if nobody answered. It asks
+ * /healthz, because /api/session answers 401 to anyone who is signed out, and
+ * browsers report that as an error on every launch.
+ */
+export async function hasAccounts(): Promise<boolean | null> {
+  const { status, body } = await send("GET", "/healthz");
+  if (status === 0 || status >= 500) return null;
+  return body?.status === "ok" && Array.isArray(body.degraded);
+}

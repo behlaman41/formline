@@ -13,3 +13,6 @@
 **/.DS_Store
 **/.env*
 **/*.test.ts
+**/node_modules
+server/.data
+server/testing

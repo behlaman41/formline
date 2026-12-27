@@ -1,8 +1,10 @@
 # Deploying Formline
 
-Formline runs on Fly.io in Singapore as one small machine that serves the built app over HTTPS. Every push to `main` deploys after its checks pass. The site address is `https://<app>.fly.dev`, where `<app>` is the name in [fly.toml](../fly.toml).
+Formline runs on Fly.io in Singapore as one small machine. It serves the built app over HTTPS and keeps accounts and synced data in a SQLite file on a Fly volume. [ACCOUNTS.md](ACCOUNTS.md) describes that part. Every push to `main` deploys after its checks pass. The site address is `https://<app>.fly.dev`, where `<app>` is the name in [fly.toml](../fly.toml).
 
-Choose the app name before anyone uses the site. Training data lives in each browser under this address, so a later rename means exporting and restoring backups.
+Choose the app name before anyone uses the site. Training data lives in each browser under this address, and passkeys only work for it. See [Moving to another address](#moving-to-another-address).
+
+> **Before pushing the first commit with accounts:** the volume must exist. Do [Turning on accounts](#turning-on-accounts) first. Without the volume the workflow stops before deploying, and the site keeps running the previous version.
 
 ## First-time setup
 
@@ -15,6 +17,8 @@ You need the [Fly CLI](https://fly.io/docs/flyctl/install/), the [GitHub CLI](ht
    gh auth login
    ```
 
+   If `gh` is signed in to more than one GitHub account, name the one that owns this repository in every command, as below. That leaves the active account alone, which other work may rely on. `gh auth status` lists the accounts.
+
 2. Create the app. Names are shared by all of Fly. If `formline` is taken, choose another, change `app` in `fly.toml` and use the new name in every command below.
 
    ```sh
@@ -24,32 +28,94 @@ You need the [Fly CLI](https://fly.io/docs/flyctl/install/), the [GitHub CLI](ht
 3. Create a deploy token and store it as a GitHub secret. The token only works for this app. This passes it straight to GitHub without showing it.
 
    ```sh
-   fly tokens create deploy --app formline --expiry 8760h | gh secret set FLY_API_TOKEN
+   fly tokens create deploy --app formline --expiry 8760h | GH_TOKEN=$(gh auth token --user behlaman41) gh secret set FLY_API_TOKEN
    ```
 
    It expires after a year. Run the same command again to replace it.
 
-4. Deploy by pushing to `main`, then follow the run.
+4. Create the volume and the bootstrap secret: steps 1 to 3 of [Turning on accounts](#turning-on-accounts).
+
+5. Deploy by pushing to `main`, then follow the run.
 
    ```sh
    git push origin main
-   gh run watch
+   GH_TOKEN=$(gh auth token --user behlaman41) gh run list --branch main --limit 1
+   GH_TOKEN=$(gh auth token --user behlaman41) gh run watch <run id> --exit-status
    ```
 
-5. Check the result. `commit` should match `git rev-parse HEAD`.
+6. Check the result. `commit` should match `git rev-parse HEAD`.
 
    ```sh
    curl https://formline.fly.dev/healthz
    fly machine list --app formline
    ```
 
-   There should be exactly one machine. If there are two, someone deployed without `--ha=false`. Remove one with `fly scale count 1 --app formline`.
+   There should be exactly one machine. If there are two, someone deployed without `--ha=false`. Find the one with the volume in `fly volumes list --app formline` and destroy the other with `fly machine destroy <machine id>`. Do not use `fly scale count 1`, which may remove the wrong one.
+
+## Turning on accounts
+
+Do this once, in this order. Steps 1 to 3 come **before** the push. They do not change the running site.
+
+1. Create the volume, in the same region as the app. Create exactly one. It is encrypted, holds 1 GB and keeps daily snapshots for 30 days. `--yes` accepts the warning that one volume means one copy, which is what the backups below are for.
+
+   ```sh
+   fly volumes create formline_data --app formline --region sin --size 1 --snapshot-retention 30 --yes
+   fly volumes list --app formline
+   ```
+
+2. Make the bootstrap token. It lets one person create the first account, which becomes the admin. Keep this terminal open, because step 5 needs the token.
+
+   ```sh
+   BOOTSTRAP_TOKEN=$(openssl rand -hex 32)
+   ```
+
+3. Store it for the next deploy. `--stage` leaves the running machine alone. There are no other secrets.
+
+   ```sh
+   printf %s "$BOOTSTRAP_TOKEN" | fly secrets set --app formline --stage BOOTSTRAP_TOKEN=-
+   fly secrets list --app formline
+   ```
+
+4. Note the image that is running now, for a [rollback](#roll-back). Then push to `main` and wait for the deploy.
+
+   ```sh
+   fly releases --app formline --image
+   git push origin main
+   GH_TOKEN=$(gh auth token --user behlaman41) gh run list --branch main --limit 1
+   GH_TOKEN=$(gh auth token --user behlaman41) gh run watch <run id> --exit-status
+   curl -i https://formline.fly.dev/api/session
+   ```
+
+   The last command should answer `401` with `{"error":"signed_out"}`.
+
+   A volume cannot be attached to an existing machine. So this one deploy first **destroys the old machine and then launches a new one** with the volume. The site is unreachable in between. Installed apps keep working. If the launch fails, there is no machine at all, and the site stays down until a deploy succeeds: read the error, fix it and deploy again, or deploy the image you noted as described under [Roll back](#roll-back). Later deploys update the machine in place.
+
+5. Open the bootstrap link on your own phone or computer, choose a name and save the passkey. This needs a version of the app that has the join screen. If the browser part has not been released yet, stop here and continue when it has.
+
+   ```sh
+   echo "https://formline.fly.dev/#/join/$BOOTSTRAP_TOKEN"
+   ```
+
+   Treat the link as a password until you have used it. It stops working for good as soon as the first account exists.
+
+6. Remove the token. This restarts the machine.
+
+   ```sh
+   fly secrets unset --app formline BOOTSTRAP_TOKEN
+   unset BOOTSTRAP_TOKEN
+   ```
+
+   A token left behind no longer works, not even if every account is deleted, but it has no business being there.
+
+7. Add a second passkey from another device or password manager, so that losing one does not lock you out. Then take a [backup](#backups) and check that it downloads.
 
 ## How automatic deploys work
 
 [The workflow](../.github/workflows/deploy.yml) checks every pull request and every push to `main`. It runs the type checks, unit and server tests, browser tests in Chrome, and builds and starts the production image. WebKit is not tested there, so run `npx playwright test` locally with WebKit before risky interface changes.
 
-On `main`, a deploy follows if everything passes. Fly builds the image on its own builder and must see `/healthz` answer before the release succeeds. The workflow then checks that the public site reports the new commit. Runs on `main` wait for each other, so two deploys never overlap.
+The image is also started on an empty volume, where a script joins, syncs, signs out and signs in with software passkeys, and a second container must find the same data.
+
+On `main`, a deploy follows if everything passes and the volume exists. Fly builds the image on its own builder and must see `/healthz` answer before the release succeeds. The workflow then checks that the public site reports the new commit. Runs on `main` wait for each other, so two deploys never overlap.
 
 People with the app installed get the new version the next time they open it after it has downloaded. An open workout is never interrupted.
 
@@ -61,14 +127,28 @@ fly deploy --remote-only --ha=false --build-arg COMMIT_SHA="$(git rev-parse HEAD
 
 ## Roll back
 
-Find the image of the last good release and deploy it again. Nothing is rebuilt.
+Deploy the image of the last good release again, with the `fly.toml` you have now. Nothing is rebuilt. Note the image before a risky release, or find it in the list.
 
 ```sh
 fly releases --app formline --image
-fly deploy --app formline --ha=false --image <image from the list>
+fly deploy --app formline --ha=false --image <old image>
 ```
 
-Then revert the bad commit on `main`. Otherwise the next push deploys it again.
+Run it from an up-to-date checkout of `main`, because the command takes everything but the image from the `fly.toml` there. This also works for an image from before accounts: that version ignores the volume, which stays attached with its data. People then have the app without accounts, with the training that is on their devices, until a newer version is back.
+
+Then fix `main`, or the next push deploys the bad version again. If you revert the commit, **keep the current `fly.toml`**:
+
+```sh
+git revert --no-commit <bad commit>
+git checkout HEAD -- fly.toml
+git commit
+```
+
+Three things to know:
+
+- Database changes only go forward. A build refuses to start on a database that a newer build has changed. If a release changed the schema (`MIGRATIONS` in `server/db.ts`), fix it with a new release instead of rolling back, or restore a backup from before it. Take a backup before pushing such a release.
+- Keep `[mounts]` in `fly.toml`. The machine has a volume, and without the section flyctl (0.5.25, as in the workflow) refuses to deploy: it wants to replace the machine by one without the volume, and asks first. The workflow cannot answer, so it fails there and the site keeps running as it was.
+- Never add `--yes` to get past that question. Then flyctl does replace the machine, and the volume is left unattached. The data stays on the volume and is back once a deploy has the section again.
 
 ## Logs and status
 
@@ -78,21 +158,234 @@ fly status --app formline
 fly checks list --app formline
 ```
 
-The server logs one line per request with the method, path, status and duration. It leaves out query strings and visitor addresses.
+`/healthz` answers `200` as long as the app itself can be served. That is on purpose: Fly sends nobody to a machine whose check fails, and the app works without accounts. Look at `degraded`, which is an empty list when all is well:
+
+| `degraded`             | Meaning                                              | What to do                                                            |
+| ---------------------- | ---------------------------------------------------- | --------------------------------------------------------------------- |
+| `low_space`            | Less than 192 MB left. Uploads stop below 64 MB      | [Make room](#when-the-volume-fills-up)                                |
+| `database_unavailable` | It could not be opened. The API answers `503`        | [When the database is unavailable](#when-the-database-is-unavailable) |
+| `database_unreadable`  | It was opened, but cannot be read now                | The same                                                              |
+| `database_damaged`     | The check at every start and once a day found damage | [Restore your own copy](#restore-your-own-copy), or a snapshot        |
+
+The workflow fails after a deploy if one of the `database_` problems is there, and warns about `low_space`.
+
+The server logs one line per request with the method, path, status and duration. It leaves out query strings, visitor addresses, names, cookies and codes. If it cannot start, the last line says why.
 
 The machine stops when nobody is using the site and starts on the next request, so `stopped` is normal and the first visit after a quiet period is slower. Installed apps open from their offline copy and do not wait for it.
 
-## Run the production server locally
+## The operator's commands
+
+`server/ops.ts` does what the app cannot. It works while the server is running. The machine must be awake, so open the site first.
 
 ```sh
+curl https://formline.fly.dev/healthz
+fly ssh console --app formline -C "node /app/server/ops.ts accounts"
+```
+
+| Command                   | What it does                                                     |
+| ------------------------- | ---------------------------------------------------------------- |
+| `accounts`                | Lists accounts with their IDs                                    |
+| `export <account id>`     | Prints everything stored about one account as JSON               |
+| `delete <account id>`     | Deletes an account and all its data, without asking              |
+| `recovery <account id>`   | Prints a link that adds a passkey, once, for 24 hours            |
+| `remove-passkey <id>`     | Removes one passkey, whoever has it. `audit` shows the IDs       |
+| `make-admin <account id>` | Makes someone an admin                                           |
+| `audit`                   | Prints who joined, invited, recovered and deleted                |
+| `backup <new file>`       | Writes a consistent copy of the database                         |
+| `restore <file>`          | Replaces the database with a copy                                |
+| `compare <file>`          | Lists what a restore undid and has to be repeated                |
+| `after-snapshot`          | Has to run once after going back to a volume snapshot            |
+| `check`                   | Looks for damage and prints the free space                       |
+| `start-empty`             | Makes a new database after the old one was lost for good         |
+| `allow-bootstrap`         | Lets a bootstrap token work once more, when no accounts are left |
+
+**If the only admin loses every passkey,** `recovery` is the way back in.
+
+### One person's data
+
+To give someone a copy of their data:
+
+```sh
+fly ssh console --app formline --quiet -C "node /app/server/ops.ts export <account id>" > person.json
+jq '.revisions[-1].data' person.json > formline-backup.json
+```
+
+The second file is an ordinary Formline backup, which the app can restore. People can also export from the app, and delete their account there themselves. To delete it for them, use `delete`. The only admin cannot be deleted while others are there: use `make-admin` for someone else first. Deleted data is overwritten in the database and its write-ahead log, but stays in volume snapshots for up to 30 days, in any backup you have downloaded and in the `.before-restore-…` files of earlier restores. Say so when someone asks.
+
+## Backups
+
+Every signed-in device holds its own full copy, so the server is not the only place the data exists. Back it up all the same.
+
+**Snapshots.** Fly copies the volume every day and keeps each copy for 30 days. To take one now, for example before a risky release:
+
+```sh
+fly volumes list --app formline
+fly volumes snapshots create <volume id>
+fly volumes snapshots list <volume id>
+```
+
+**Your own copy.** Do this now and then, because it does not depend on Fly. Never copy `/data/formline.sqlite` itself, since recent writes may still be in the file next to it.
+
+```sh
+fly ssh console --app formline -C "node /app/server/ops.ts backup /data/backup.sqlite"
+fly ssh sftp get --app formline /data/backup.sqlite "formline-$(date +%F).sqlite"
+fly ssh console --app formline -C "rm /data/backup.sqlite"
+```
+
+The file contains everyone's training data and names. It holds no usable sessions or codes, and only the public half of passkeys. Store it encrypted.
+
+### Restore your own copy
+
+Choose a quiet time. The server keeps running, but cannot save anything for the seconds the restore takes. Devices are told to try again, so nothing that was confirmed is lost.
+
+```sh
+fly ssh sftp put --app formline formline-2027-01-31.sqlite /data/restore.sqlite
+fly ssh console --app formline -C "node /app/server/ops.ts restore /data/restore.sqlite"
+fly ssh console --app formline -C "rm /data/restore.sqlite"
+```
+
+It checks the file, saves the current database next to it, and only then replaces it, all or nothing. If it fails, nothing was replaced. It needs free space of about three times the size of the database.
+
+What a restore does besides:
+
+- **Everyone is signed out**, and open invites and recovery links stop working. Otherwise the copy would bring back access that has been withdrawn since.
+- **Deletions made after the backup are undone.** Accounts, passkeys and admins are back as they were. The command lists what to repeat, with the commands for it. Do that right away. To see the list again:
+
+  ```sh
+  fly ssh console --app formline -C "node /app/server/ops.ts compare /data/formline.sqlite.before-restore-<number>"
+  ```
+
+- Accounts and passkeys made after the backup are gone. The list names them too. Invite those people again, or send a recovery link.
+- **Devices do not lose what they have.** The server gets a new store ID and knows which uploads it has never seen, so a device that is ahead asks its owner instead of taking the older copy. This relies on the browser app following [the contract](ACCOUNTS.md#what-the-device-does). Tell people to sign in again and to choose the newer version when asked.
+
+To undo a restore, restore the `.before-restore-…` file it names. Delete that file when you are done: it takes up space, and it contains everything that was deleted since.
+
+```sh
+fly ssh console --app formline -C "rm /data/formline.sqlite.before-restore-<number>"
+```
+
+If it says **RESTART THE MACHINE NOW**, the old database was damaged or missing, and the running server does not have the new one yet:
+
+```sh
+fly machine list --app formline
+fly machine restart <machine id> --app formline
+```
+
+There is no list of what to repeat after restoring over a damaged database, unless `compare` can still read the saved file.
+
+### Restore a snapshot
+
+For when the volume or its host is lost. The restored volume gets **another name**, so the old one cannot be picked by mistake and stays untouched until the new one has proven itself.
+
+1. Find the old volume and a snapshot from before the trouble. Take the machine away; that leaves its volume alone.
+
+   ```sh
+   fly volumes list --app formline --all
+   fly volumes snapshots list <old volume id>
+   fly machine list --app formline
+   fly machine destroy <machine id> --force
+   ```
+
+2. Make the new volume, with a name you have not used before.
+
+   ```sh
+   fly volumes create formline_data_2 --app formline --region sin --size 1 --snapshot-id <snapshot id> --snapshot-retention 30 --yes
+   ```
+
+3. Put that name under `[mounts]` as `source` in `fly.toml`, commit it and push. The workflow deploys and checks it.
+
+4. **Before telling anyone,** do what `restore` does by itself: sign everyone out and give the server a new store ID.
+
+   ```sh
+   fly ssh console --app formline -C "node /app/server/ops.ts after-snapshot"
+   fly ssh console --app formline -C "node /app/server/ops.ts check"
+   fly ssh console --app formline -C "node /app/server/ops.ts accounts"
+   ```
+
+   A device that syncs before that still notices that it is ahead, because the server does not know its last upload. But old sessions and invites work until then.
+
+5. Repeat the deletions made since the snapshot. If the old volume can still be read, `backup` its database first, copy it over and use `compare`. If not, go by memory: accounts deleted, passkeys removed, admins added.
+
+6. Sign in, look at your own data and let a few days pass. Only then destroy the old volume. Its snapshots stay until they expire.
+
+   ```sh
+   fly volumes destroy <old volume id>
+   ```
+
+## When the database is unavailable
+
+The app is served, `/api` answers `503`, and the machine keeps running so that you can get in. Everyone's own copy is on their devices. The log says which of these it is:
+
+```sh
+fly logs --app formline
+fly ssh console --app formline -C "ls -la /data"
+```
+
+- **The disk is full:** [make room](#when-the-volume-fills-up), then restart the machine.
+- **It is not a database, or damaged:** restore your own copy or a snapshot.
+- **"There was a database …, and it is gone or empty":** the volume is there, but the file is not. The server does not put an empty one in its place, because that would look like a working site without anyone's data. Find out why, for example whether the right volume is mounted. Then restore. Only if there is nothing to restore and you want to begin again:
+
+  ```sh
+  fly ssh console --app formline -C "node /app/server/ops.ts start-empty"
+  fly machine restart <machine id> --app formline
+  ```
+
+  Then set a new `BOOTSTRAP_TOKEN` as in [Turning on accounts](#turning-on-accounts). Devices keep their data, and upload it after joining again.
+
+The file `/data/formline.sqlite.created` is how the server knows. Leave it there. A new database is always announced in the log with `*** CREATED A NEW, EMPTY DATABASE`. On any start but the very first, that is an alarm.
+
+A missing volume or a database from a newer version still stops the server from starting at all, because then the deploy itself is wrong.
+
+## When the volume fills up
+
+Uploads stop with 64 MB left, so that signing in and deleting still work. Each account can use at most 60 MB. First look for files that a restore or backup left behind, then make the volume larger. That works while the site is running, and a volume can never be made smaller again.
+
+```sh
+fly ssh console --app formline -C "ls -la /data"
+fly volumes list --app formline
+fly volumes extend <volume id> --size 2 --app formline
+fly ssh console --app formline -C "node /app/server/ops.ts check"
+```
+
+If `check` still shows the old size, restart the machine.
+
+## Moving to another address
+
+`APP_ORIGIN` in `fly.toml` is the only setting that says where the app lives. Its host name is what passkeys are bound to, so after a change:
+
+- every existing passkey stops working, and sessions do not carry over, because cookies belong to the old address;
+- everyone needs a recovery link for the new address, starting with yourself: `ops.ts recovery <account id>`;
+- browsers keep local data per address, so each person should sync or export at the old address first, then sign in or restore at the new one.
+
+Choose a domain early, while there are few people to move.
+
+## Run the production server locally
+
+The server has its own packages, which `npm run check`, `npm test` and `npm start` all need.
+
+```sh
+npm ci
+npm ci --prefix server
 npm run build
 npm start
 ```
 
-This serves `dist` on port 8080. Set `PORT` to change it, and `HOST=127.0.0.1` to keep it off your network.
+This serves `dist` on port 8080 and keeps a database in `server/.data`. Open it as `http://localhost:8080`, not `127.0.0.1`, because passkeys need a host name.
+
+| Variable               | Meaning                                                                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------- |
+| `PORT`, `HOST`         | Where it listens. `HOST=127.0.0.1` keeps it off your network.                                       |
+| `APP_ORIGIN`           | The address in the browser. Defaults to `http://localhost:<PORT>`. Required in production.          |
+| `BOOTSTRAP_TOKEN`      | 32 or more letters, digits, `-` or `_`. Needed to create the first account.                         |
+| `DEV_INSECURE_COOKIES` | `1` lets Safari sign in over `http://localhost`. The server refuses to start with it in production. |
+| `DATABASE_PATH`        | The SQLite file. `/data/formline.sqlite` in production.                                             |
+| `TRUST_FLY_PROXY`      | `1` only behind Fly's proxy: takes visitor addresses for rate limits from `Fly-Client-IP`.          |
+| `MAX_SYNC_BYTES`       | The largest synced document. 2097152 by default.                                                    |
+
+To use it from the Vite development server, proxy `/api` to it and set `APP_ORIGIN=http://localhost:5173`.
 
 ## Not there yet
 
-- **Accounts.** Every path under `/api` answers 404. Data stays in the browser, and backups are manual.
-- **Database.** There is no volume. When SQLite arrives, the app needs exactly one machine that stays on. The comments in `fly.toml` say what to change.
-- **Custom domain.** Moving to one later changes the site address, so the same backup and restore applies.
+- **Backups away from Fly.** Snapshots and the volume are both at Fly, and copies elsewhere are made by hand. See [Backups](#backups).
+- **Email.** There are no sign-in codes by mail. Someone who loses every passkey needs a recovery link from an admin.
+- **A second machine.** If the machine's host fails, the site is down until it recovers or a snapshot is restored. Everyone's app keeps working offline meanwhile.

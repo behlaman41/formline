@@ -592,6 +592,9 @@ const DB_VERSION = 1;
 const STORE = "snapshots";
 const CURRENT = "current";
 const DAMAGED = "damaged";
+/** Kept beside the log, so that both can change in one transaction. */
+const LINK = "sync";
+const KEPT = "kept";
 const RECORD_VERSION = 1;
 
 interface Snapshot {
@@ -637,7 +640,7 @@ function openDatabase(): Promise<IDBDatabase> {
  * Runs one transaction, starting from the stored record. Settles only once it
  * has committed or aborted.
  */
-async function transact<T>(
+function transact<T>(
   mode: IDBTransactionMode,
   run: (
     current: unknown,
@@ -645,6 +648,22 @@ async function transact<T>(
     store: IDBObjectStore,
   ) => void,
   key = CURRENT,
+): Promise<T> {
+  return transactAll<T>(
+    mode,
+    ([current], done, store) => run(current, done, store),
+    [key],
+  );
+}
+
+async function transactAll<T>(
+  mode: IDBTransactionMode,
+  run: (
+    records: unknown[],
+    done: (value: T) => void,
+    store: IDBObjectStore,
+  ) => void,
+  keys: string[],
 ): Promise<T> {
   const begin = async () =>
     (await openDatabase()).transaction(STORE, mode, { durability: "strict" });
@@ -674,10 +693,15 @@ async function transact<T>(
       reject(thrown ?? tx.error ?? new Error("The transaction was aborted"));
     guard(() => {
       const store = tx.objectStore(STORE);
-      const request = store.get(key);
-      request.onsuccess = () =>
+      const requests = keys.map((key) => store.get(key));
+      // Requests of one transaction finish in the order they were made.
+      requests.at(-1)!.onsuccess = () =>
         guard(() => {
-          run(request.result, (result) => (value = result), store);
+          run(
+            requests.map((request) => request.result),
+            (result) => (value = result),
+            store,
+          );
         });
     });
   });
@@ -771,6 +795,30 @@ export function damagedData(
   }, "The damaged data could not be downloaded.");
 }
 
+const newSaveId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
+
+/**
+ * What replaces unreadable data was not made from the account's copy, however
+ * the old data was. Without this, sync would put it over that copy unasked.
+ */
+function forgetBase(store: IDBObjectStore) {
+  const request = store.get(LINK);
+  request.onsuccess = () => {
+    if (request.result)
+      store.put(
+        {
+          ...request.result,
+          storeId: null,
+          baseRevision: null,
+          baseUpdatedAt: null,
+          cleanSaveId: null,
+          sent: null,
+        },
+        LINK,
+      );
+  };
+}
+
 function write(state: State, replace: boolean): Promise<void> {
   let copy: State;
   try {
@@ -806,6 +854,7 @@ function write(state: State, replace: boolean): Promise<void> {
             )
               throw error;
             store.put(current, DAMAGED);
+            forgetBase(store);
           }
           // Permission to replace covers unreadable data only. A log this window
           // has not seen is kept, even if opening it failed a moment ago.
@@ -826,7 +875,7 @@ function write(state: State, replace: boolean): Promise<void> {
           version: RECORD_VERSION,
           revision: previous + 1,
           savedAt,
-          saveId: crypto.getRandomValues(new Uint32Array(4)).join("-"),
+          saveId: newSaveId(),
           state: copy,
         };
         store.put(snapshot, CURRENT);
@@ -861,3 +910,112 @@ function keepData() {
   askedToPersist = true;
   void globalThis.navigator?.storage?.persist?.().catch(() => {});
 }
+
+// ---------------------------------------------------------------------------
+// For sync (src/sync), which keeps its own record in the same store.
+// ---------------------------------------------------------------------------
+
+/** Names one save. A window may only save over the one it holds. */
+export type SaveVersion = Pick<Snapshot, "revision" | "saveId">;
+
+/** The training log as it is stored, whatever this window shows. */
+export interface StoredLog {
+  state: State;
+  /** Changes with every save, whoever makes it. */
+  saveId: string;
+  savedAt: number;
+  /** Nothing was saved here before this. */
+  first: boolean;
+  version: SaveVersion;
+}
+
+export interface SyncRecords {
+  log: StoredLog | null;
+  link: unknown;
+  kept: unknown;
+  /** The save ID the log gets if this transaction writes it. */
+  nextSaveId: string;
+}
+
+export interface SyncChanges {
+  /** Null removes the log. Leave it out to keep the log as it is. */
+  state?: State | null;
+  link?: unknown;
+  kept?: unknown;
+}
+
+/**
+ * Decides and writes in one transaction, so nothing can be saved in between.
+ * It does not touch what this window believes is stored. After changing the
+ * log, every window, this one too, has to read it with `peekState` and take it
+ * over with `acceptVersion`. Until then its saves are conflicts, not losses.
+ */
+export function changeRecords<T>(
+  decide: (records: SyncRecords) => { changes?: SyncChanges; value: T },
+): Promise<T> {
+  return enqueue(async () => {
+    const savedAt = Date.now();
+    return transactAll<T>(
+      "readwrite",
+      ([current, link, kept], done, store) => {
+        const nextSaveId = newSaveId();
+        const log = current === undefined ? null : storedLog(current);
+        const { changes = {}, value } = decide({ log, link, kept, nextSaveId });
+        if (changes.state === null) store.delete(CURRENT);
+        else if (changes.state) {
+          assertState(changes.state, "invalid", "This change was not saved.");
+          const snapshot: Snapshot = {
+            version: RECORD_VERSION,
+            revision: (log?.version.revision ?? 0) + 1,
+            savedAt,
+            saveId: nextSaveId,
+            state: changes.state,
+          };
+          store.put(snapshot, CURRENT);
+        }
+        if (changes.link !== undefined) store.put(changes.link, LINK);
+        if (changes.kept !== undefined) store.put(changes.kept, KEPT);
+        done(value);
+      },
+      [CURRENT, LINK, KEPT],
+    );
+  }, "Your synced data could not be saved.");
+}
+
+/** The sync record alone. Works when the log is damaged. */
+export function readLink(): Promise<unknown> {
+  return enqueue(
+    () => transact<unknown>("readonly", (record, done) => done(record), LINK),
+    "Your sync settings could not be opened.",
+  );
+}
+
+function storedLog(record: unknown): StoredLog {
+  const { state, revision, saveId, savedAt } = readSnapshot(record);
+  return {
+    state: state as State,
+    // Snapshots from before save IDs get one from what they do have.
+    saveId: saveId ?? `${revision}@${savedAt}`,
+    savedAt,
+    first: revision === 1,
+    version: { revision, saveId },
+  };
+}
+
+/** What is stored now, without this window taking it over. */
+export function peekState(): Promise<StoredLog | null> {
+  return enqueue(async () => {
+    const record = await transact<unknown>("readonly", (current, done) =>
+      done(current),
+    );
+    return record === undefined ? null : storedLog(record);
+  }, "Your saved data could not be opened.");
+}
+
+/** Call it in the same step as showing that log, with no save under way. */
+export function acceptVersion(version: SaveVersion | null) {
+  known = version ?? undefined;
+}
+
+export const holdsVersion = (version: SaveVersion | null) =>
+  known?.revision === version?.revision && known?.saveId === version?.saveId;

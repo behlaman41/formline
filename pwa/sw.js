@@ -141,6 +141,14 @@ self.addEventListener("activate", (event) => event.waitUntil(activate()));
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+  // Accounts and sync, and the question whether the server is there. Not even
+  // passed through: an answer about someone's data must never meet a cache.
+  const { origin, pathname } = new URL(request.url);
+  if (
+    origin === new URL(scope).origin &&
+    /^\/(api(\/|$)|healthz$)/.test(pathname)
+  )
+    return;
   if (request.method !== "GET" || !request.url.startsWith(scope)) return;
   const url = new URL(request.url);
   url.search = "";

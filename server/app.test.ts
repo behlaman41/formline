@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createApp } from "./app.ts";
+import { type AppOptions, createApp } from "./app.ts";
+import { type Config, readConfig } from "./config.ts";
+import { type Db, openDatabase } from "./db.ts";
 
 const script = `console.log("${"formline ".repeat(200)}");\n`;
 const font = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0, 255, 254, 128]);
@@ -29,6 +31,8 @@ const SCRIPT = "/assets/index-CvnVhKrI.js";
 
 let temp: string;
 let server: Server;
+let db: Db;
+let config: Config;
 const lines: string[] = [];
 
 beforeAll(async () => {
@@ -39,11 +43,14 @@ beforeAll(async () => {
     writeFileSync(join(distDir, name), content);
   }
   writeFileSync(join(temp, "secret.txt"), "outside dist");
-  server = createApp({ distDir, commit: "abc123" }, (line) => lines.push(line));
+  config = readConfig({ DIST_DIR: distDir, COMMIT_SHA: "abc123" });
+  db = openDatabase(":memory:");
+  server = createApp(config, db, (line) => lines.push(line));
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 });
 afterAll(async () => {
   await new Promise((done) => server.close(done));
+  db.close();
   rmSync(temp, { recursive: true });
 });
 beforeEach(() => {
@@ -285,15 +292,52 @@ describe("routes", () => {
     expect(JSON.parse(body.toString())).toEqual({
       status: "ok",
       commit: "abc123",
+      degraded: [],
     });
     expect((await send("/healthz", { method: "HEAD" })).status).toBe(200);
     expect((await send("/healthz", { method: "POST" })).status).toBe(405);
   });
 
+  it("reports problems without failing, so the app stays reachable", async () => {
+    const broken = openDatabase(":memory:");
+    broken.close();
+    const get = async (
+      database: Db | null,
+      path: string,
+      options?: AppOptions,
+    ) => {
+      const other = createApp(config, database, () => {}, options);
+      await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+      const { port } = other.address() as AddressInfo;
+      const response = await fetch(`http://127.0.0.1:${port}${path}`);
+      const text = await response.text();
+      other.closeAllConnections();
+      await new Promise((done) => other.close(done));
+      return { status: response.status, headers: response.headers, text };
+    };
+    const degraded = async (database: Db | null, options?: AppOptions) => {
+      const { status, text } = await get(database, "/healthz", options);
+      expect(status).toBe(200);
+      return JSON.parse(text).degraded;
+    };
+    expect(await degraded(broken)).toEqual(["database_unreadable"]);
+    expect(
+      await degraded(db, { freeBytes: () => 1e8, isDamaged: () => true }),
+    ).toEqual(["database_damaged", "low_space"]);
+
+    expect(await degraded(null)).toEqual(["database_unavailable"]);
+    expect((await get(null, "/")).status).toBe(200);
+    const api = await get(null, "/api/session");
+    expect(api.status).toBe(503);
+    expect(JSON.parse(api.text)).toEqual({ error: "storage_unavailable" });
+    expect(api.headers.get("retry-after")).toBe("60");
+  });
+
   it.each([
     ["GET", "/api"],
-    ["GET", "/api/session?token=1"],
-    ["POST", "/api/session"],
+    ["GET", "/api/unknown?token=1"],
+    ["POST", "/api/sync/revisions/1/more"],
+    ["GET", "/api/session/"],
   ])("answers %s %s with a JSON 404", async (method, path) => {
     const { status, headers, body } = await send(path, { method });
     expect(status).toBe(404);
@@ -339,6 +383,6 @@ describe("every response", () => {
 
 it("refuses to start without a build", () => {
   expect(() =>
-    createApp({ distDir: join(temp, "dist/icons"), commit: null }, () => {}),
+    createApp({ ...config, distDir: join(temp, "dist/icons") }, db, () => {}),
   ).toThrow(/npm run build/);
 });

@@ -1,0 +1,2 @@
+# The development database. Production keeps its own on the Fly volume.
+.data/

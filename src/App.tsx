@@ -13,6 +13,12 @@ import {
   History as HistoryIcon,
   Settings as Gear,
 } from "lucide-react";
+import { AccountLayer } from "./account/AccountLayer";
+import { AccountPage } from "./account/AccountPage";
+import { Accounts } from "./account/client";
+import { Enter } from "./account/Enter";
+import { PeoplePage } from "./account/PeoplePage";
+import { SignInStrip } from "./account/SignInStrip";
 import "./app.css";
 import { DamageDownload, downloadJson } from "./app/Backup";
 import { Context } from "./app/context";
@@ -34,9 +40,12 @@ import { finish, fresh, revise, start } from "./session";
 import Setup from "./Setup";
 import {
   StorageError,
+  acceptVersion,
   exportData,
+  holdsVersion,
   importData,
   loadState,
+  peekState,
   replaceState,
   saveState,
 } from "./storage";
@@ -53,6 +62,11 @@ interface Notice {
   undo?: () => void;
 }
 
+/** Where taking the log away would interrupt someone. */
+const EDITING = ["workout", "new", "edit"];
+/** Reached by a link or from Settings, with or without a training log. */
+const ACCOUNT_PAGES = ["join", "recover", "signin", "account"];
+
 export default function App() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [state, setState] = useState<State | null>(null);
@@ -64,11 +78,31 @@ export default function App() {
   const file = useRef<HTMLInputElement>(null);
   /** The newest state, so callbacks never build on an earlier render. */
   const latest = useRef<State | null>(null);
+  /** A workout was finished, which is backed up as soon as it is saved. */
+  const finished = useRef(false);
   const [saver] = useState(() =>
     createSaver(
       (next, replace) => (replace ? replaceState(next) : saveState(next)),
-      setStatus,
+      (next) => {
+        setStatus(next);
+        if (next.kind !== "saved") return;
+        accounts.engine.saved(finished.current);
+        finished.current = false;
+      },
     ),
+  );
+  const [accounts] = useState(
+    () =>
+      new Accounts(
+        {
+          busy: () =>
+            !saver.idle() ||
+            (latest.current !== null &&
+              EDITING.includes(parseRoute(location.hash).page)),
+          refresh: () => void refresh.current(),
+        },
+        import.meta.url,
+      ),
   );
 
   const commit = useCallback(
@@ -80,6 +114,26 @@ export default function App() {
     [saver],
   );
 
+  /**
+   * Shows the log that sync stored, here or in another window. If this window
+   * has changes of its own, it keeps them: saving them is then a conflict,
+   * which says so, instead of either side being lost.
+   */
+  const refresh = useRef(async () => {});
+  refresh.current = async () => {
+    const before = latest.current;
+    const stored = await peekState().catch(() => undefined);
+    if (stored === undefined || load.kind !== "ready") return;
+    const version = stored?.version ?? null;
+    if (holdsVersion(version) || latest.current !== before || !saver.idle())
+      return;
+    if (before && EDITING.includes(parseRoute(location.hash).page)) return;
+    acceptVersion(version);
+    latest.current = stored?.state ?? null;
+    setState(latest.current);
+    setNotice(null);
+  };
+
   const open = useCallback(async () => {
     setLoad({ kind: "loading" });
     try {
@@ -88,6 +142,7 @@ export default function App() {
       setState(saved);
       setLoad({ kind: "ready" });
       const { page } = parseRoute(location.hash);
+      if (ACCOUNT_PAGES.includes(page)) return;
       if (saved?.active) go("workout", undefined, true);
       else if (!saved || page === "workout") go("today", undefined, true);
     } catch (error) {
@@ -95,6 +150,11 @@ export default function App() {
     }
   }, []);
   useEffect(() => void open(), [open]);
+
+  // Accounts come after the log, and nothing here waits for them.
+  useEffect(() => {
+    if (load.kind === "ready") void accounts.start();
+  }, [load.kind, accounts]);
 
   useEffect(() => {
     const ready = () =>
@@ -125,7 +185,11 @@ export default function App() {
   }, [visible]);
 
   // Never claim success beside a failed save, or offer undo beneath an editor.
-  const editing = ["workout", "new", "edit"].includes(route.page);
+  const editing = EDITING.includes(route.page);
+  useEffect(
+    () => accounts.engine.setBusy(editing && state !== null),
+    [accounts, editing, state !== null],
+  );
   useEffect(() => {
     if (status.kind === "failed") setNotice(null);
     else if (editing) setNotice((current) => (current?.undo ? null : current));
@@ -180,7 +244,14 @@ export default function App() {
     if (!chosen) return;
     try {
       const backup = importData(await chosen.text());
+      const current = latest.current;
+      const { link } = accounts.engine.view;
+      // While a question about the logs is open, nothing is uploaded.
+      const uploads =
+        !!current && link.baseRevision !== null && link.paused === null;
       const replace = () => {
+        // Asked for before the save, so it is written before it.
+        if (uploads) void accounts.engine.replacing().catch(() => {});
         // A temporary read failure doesn't tell us whether the log is damaged.
         commit(backup, load.kind === "failed" && isCorrupt(load.error));
         setLoad({ kind: "ready" });
@@ -188,7 +259,6 @@ export default function App() {
         go(backup.active ? "workout" : "today", undefined, true);
         setNotice({ text: "Backup restored", afterSave: true });
       };
-      const current = latest.current;
       const last = backup.history.at(-1);
       const contents = `This backup has “${backup.plan.name}” and ${plural(backup.history.length, "workout")}${last ? `, the latest on ${dateText(at(last))}` : ""}.`;
       if (!current && load.kind === "ready") replace();
@@ -196,7 +266,7 @@ export default function App() {
         setQuestion({
           title: "Replace what’s on this device?",
           body: current
-            ? `${contents} It replaces your current plan and ${plural(current.history.length, "logged workout")}${current.active ? ", including the workout in progress" : ""}. Export a backup first if you might want them back.`
+            ? `${contents} It replaces your current plan and ${plural(current.history.length, "logged workout")}${current.active ? ", including the workout in progress" : ""}. Export a backup first if you might want them back.${uploads ? " It also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
             : `${contents} It replaces the data that couldn’t be opened.`,
           action: "Replace with backup",
           onConfirm: replace,
@@ -219,6 +289,7 @@ export default function App() {
     attempt(() => {
       const current = latest.current;
       if (current?.active?.id !== session.id) return;
+      finished.current = true;
       commit(finish({ ...current, active: session }, Date.now()));
       go("summary", session.id, true);
     });
@@ -274,20 +345,39 @@ export default function App() {
         }
       />
     );
-  else if (!context)
+  else if (
+    route.page === "join" ||
+    route.page === "recover" ||
+    route.page === "signin"
+  )
     view = (
-      <Setup
-        onRestore={restore}
-        onCancel={startingOver ? () => setStartingOver(false) : undefined}
-        onSave={(plan) =>
-          attempt(() => {
-            commit(fresh(plan, Date.now()), startingOver);
-            setLoad({ kind: "ready" });
-            setStartingOver(false);
-            go("today", undefined, true);
-          })
+      <Enter
+        key={`${route.page}/${route.id}`}
+        page={route.page}
+        code={route.id}
+        onDone={() =>
+          go(latest.current?.active ? "workout" : "today", undefined, true)
         }
       />
+    );
+  else if (route.page === "account" && !context) view = <AccountPage />;
+  else if (!context)
+    view = (
+      <>
+        <SignInStrip />
+        <Setup
+          onRestore={restore}
+          onCancel={startingOver ? () => setStartingOver(false) : undefined}
+          onSave={(plan) =>
+            attempt(() => {
+              commit(fresh(plan, Date.now()), startingOver);
+              setLoad({ kind: "ready" });
+              setStartingOver(false);
+              go("today", undefined, true);
+            })
+          }
+        />
+      </>
     );
   else
     view = (
@@ -338,7 +428,17 @@ export default function App() {
     );
 
   return (
-    <>
+    <AccountLayer
+      accounts={accounts}
+      ask={setQuestion}
+      quiet={
+        load.kind !== "ready" ||
+        status.kind === "failed" ||
+        question !== null ||
+        (editing && state !== null) ||
+        ["join", "recover", "signin"].includes(route.page)
+      }
+    >
       {status.kind === "failed" && (
         <SaveFailed
           error={status.error}
@@ -390,7 +490,7 @@ export default function App() {
           </div>
         )}
       </div>
-    </>
+    </AccountLayer>
   );
 }
 
@@ -445,24 +545,30 @@ function Routed({
       ? ["plan", <PlanView key={page} />]
       : page === "settings"
         ? ["settings", <Settings key={page} />]
-        : page === "history" || page === "exercises"
-          ? [
-              "history",
-              <History
-                key={page}
-                tab={page === "history" ? "sessions" : "exercises"}
-              />,
-            ]
-          : page === "exercise" && exercises.some((x) => x.id === id)
-            ? ["history", <ExerciseTrend key={id} id={id} />]
-            : page === "session" && session
-              ? ["history", <SessionLog key={id} session={session} />]
-              : page === "summary" && session
-                ? ["today", <Summary key={id} session={session} />]
-                : [
-                    "today",
-                    <Today key={`today-${state.nextDayId}-${state.pass}`} />,
-                  ];
+        : page === "account"
+          ? ["settings", <AccountPage key={page} />]
+          : page === "people"
+            ? ["settings", <PeoplePage key={page} />]
+            : page === "history" || page === "exercises"
+              ? [
+                  "history",
+                  <History
+                    key={page}
+                    tab={page === "history" ? "sessions" : "exercises"}
+                  />,
+                ]
+              : page === "exercise" && exercises.some((x) => x.id === id)
+                ? ["history", <ExerciseTrend key={id} id={id} />]
+                : page === "session" && session
+                  ? ["history", <SessionLog key={id} session={session} />]
+                  : page === "summary" && session
+                    ? ["today", <Summary key={id} session={session} />]
+                    : [
+                        "today",
+                        <Today
+                          key={`today-${state.nextDayId}-${state.pass}`}
+                        />,
+                      ];
   const tabs = [
     { page: "today", label: "Today", Icon: Dumbbell },
     { page: "history", label: "History", Icon: HistoryIcon },

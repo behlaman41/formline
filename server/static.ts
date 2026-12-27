@@ -114,6 +114,9 @@ function decode(path: string): string | undefined {
  * Serves the built app from memory. It is under 1 MB, and requests can only
  * name files that were found at startup, so no path can reach the disk.
  *
+ * The folder must not contain the database. Reading SQLite's files here would
+ * drop the locks this process has on them.
+ *
  * Unknown paths get a 404, not index.html. The app keeps its routes in the URL
  * hash, so "/" is its only page, and a fallback would answer a missing asset
  * with HTML.

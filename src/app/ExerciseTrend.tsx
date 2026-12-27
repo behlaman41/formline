@@ -109,7 +109,7 @@ export function ExerciseTrend({ id }: { id: string }) {
       {points.length > 0 && (
         <Section title="Every set" hint={plural(points.length, "workout")}>
           <ul className="fl-card fl-list">
-            {points.toReversed().map(({ session, sets }) => (
+            {[...points].reverse().map(({ session, sets }) => (
               <li key={session.id}>
                 <button
                   className="fl-row"

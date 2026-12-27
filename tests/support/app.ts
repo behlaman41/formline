@@ -111,16 +111,25 @@ export class App {
 
   /** Waits for the first visit's download to finish and take over. */
   async readyOffline() {
-    await this.page.evaluate(async () => {
-      const { serviceWorker } = navigator;
-      await serviceWorker.ready;
-      if (!serviceWorker.controller)
-        await new Promise((resolve) =>
-          serviceWorker.addEventListener("controllerchange", resolve, {
-            once: true,
-          }),
-        );
-    });
+    const controlled = () =>
+      this.page.evaluate(async () => {
+        const { serviceWorker } = navigator;
+        await serviceWorker.ready;
+        if (serviceWorker.controller) return true;
+        return new Promise<boolean>((resolve) => {
+          serviceWorker.addEventListener(
+            "controllerchange",
+            () => resolve(true),
+            { once: true },
+          );
+          setTimeout(() => resolve(false), 3000);
+        });
+      });
+    if (await controlled()) return;
+    // The worker can take over while this page is still loading, which leaves
+    // the page without it until the next launch.
+    await this.reload();
+    expect(await controlled()).toBe(true);
   }
 
   /** The Plan tab as day names and "exercise, n sets" lines. */

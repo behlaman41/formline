@@ -1,3 +1,6 @@
+import { KeptCopies } from "../account/AccountPage";
+import { AccountSection } from "../account/AccountSection";
+import { useAccounts } from "../account/context";
 import { DamageDownload } from "./Backup";
 import { useApp } from "./context";
 import { plural } from "./data";
@@ -8,8 +11,12 @@ export function Settings() {
   const { state, status, backup, restore } = useApp();
   const install = useInstall();
   const offline = useOfflineWorker();
+  const { sync } = useAccounts().view;
+  const backedUp =
+    sync.link.signedIn !== null && sync.link.baseRevision !== null;
   return (
     <Page title="Settings">
+      <AccountSection />
       <Section title="Install">
         <div className="fl-card fl-panel">
           {isStandalone() ? (
@@ -53,11 +60,19 @@ export function Settings() {
       </Section>
       <Section title="Your data">
         <div className="fl-card fl-panel">
-          <p>
-            Your plan and {plural(state.history.length, "workout")} live only on
-            this device. Clearing browser data deletes them, so keep a backup
-            somewhere safe.
-          </p>
+          {backedUp ? (
+            <p>
+              Your plan and {plural(state.history.length, "workout")} are on
+              this device, and your account keeps a copy. You can still save a
+              backup file of your own.
+            </p>
+          ) : (
+            <p>
+              Your plan and {plural(state.history.length, "workout")} live only
+              on this device. Clearing browser data deletes them, so keep a
+              backup somewhere safe.
+            </p>
+          )}
           <p className="fl-hint" role="status">
             {status.kind === "saved"
               ? "All changes saved."
@@ -76,6 +91,7 @@ export function Settings() {
           <DamageDownload />
         </div>
       </Section>
+      <KeptCopies />
     </Page>
   );
 }

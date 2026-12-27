@@ -1,6 +1,6 @@
 # Formline
 
-Formline is a personal, local-first hypertrophy workout app. Build an editable plan, train offline and see how your logs affect your next session. It uses kilograms and stores data in this browser on this device. No account or external training service is required.
+Formline is a personal, local-first hypertrophy workout app. Build an editable plan, train offline and see how your logs affect your next session. It uses kilograms and stores data in this browser on this device. No account or external training service is required. Where the site offers accounts, signing in adds a backup and sync between your devices.
 
 ## Run the app
 
@@ -40,21 +40,33 @@ If equipment is busy, open **Set options → Swap today** before logging the exe
 
 For phone use, serve the **contents of dist** together from one stable HTTPS location. The local release archive `releases/formline-web.zip` contains these files with index.html at its root. Keep the files unchanged so that offline integrity checks pass. The local preview above only serves this computer. Open the app online once, use the browser's install or Add to Home Screen action, then open the installed app online to finish caching. Check Settings for “Offline mode is active” and test an offline reload before heading to the gym. Settings contains platform-specific instructions. When an update is ready, close all Formline windows and reopen the app. The app keeps the active version while another window is using it.
 
-Use **Settings → Export backup** regularly and before clearing browser data, changing site address or switching devices. Save the JSON somewhere private. It contains your workout history in plain text. Use **Restore a backup** during setup or **Settings → Restore backup** to load a file. Restoring replaces local data after confirmation. Keep the old backup in case you need it. Installed apps can have separate storage from the browser. There is no cloud sync.
+Use **Settings → Export backup** regularly and before clearing browser data, changing site address or switching devices. Save the JSON somewhere private. It contains your workout history in plain text. Use **Restore a backup** during setup or **Settings → Restore backup** to load a file. Restoring replaces local data after confirmation. Keep the old backup in case you need it. Installed apps can have separate storage from the browser. Without an account there is no cloud sync.
 
 If storage temporarily fails to open, try again. If the log is damaged, use **Download damaged data** before replacing it. This private file is for manual recovery, not a backup you can restore. Settings keeps the most recent damaged copy available after recovery. If another window has saved a newer log, export any unsaved changes before reloading.
 
+## Accounts and sync
+
+Accounts are optional, and only appear when the site is served by Formline's own server. The app works the same without one, and nothing about a workout waits for the network.
+
+- **Joining** takes an invite link from the admin. Choose a name and create a passkey. There is no password and no email. If you lose every passkey, the admin can make you a recovery link.
+- **Another device:** choose **Settings → Sign in with a passkey**, or the link above Setup on a new device. Your training arrives if your passkey provider syncs passkeys, or if you use a phone or security key that has one.
+- **Backing up** happens by itself, shortly after you save and right after a workout. Settings says when it last did.
+- **One log, never merged.** If two devices changed before they could sync, or another person signs in, Formline asks which log to keep. Before it replaces the log on a device at your request, it downloads a backup and also keeps a copy on the device, under **Settings → Kept on this device**. If you keep the device's log instead, the account's one is kept there too. Earlier copies in your account are under **Settings → Manage account**. Training from before you had an account is only backed up after you say so.
+- **Signing out or deleting the account** leaves the training on the device.
+
+The admin creates invites and recovery links under **Settings → Invites and people**. The first admin joins with the bootstrap link described in [Deploying Formline](docs/DEPLOY.md). The person who runs the server can read what is backed up. The code is in `src/sync` (rules and storage) and `src/account` (requests and screens).
+
 ## Hosting
 
-`npm start` serves the built app from `dist` with the production server in `server/`, on port 8080. It is a small Node server with no dependencies that adds caching, compression and security headers. The same server runs on Fly.io, and pushes to `main` on GitHub deploy it once the checks pass. See [Deploying Formline](docs/DEPLOY.md) for setup, rollback and logs.
+`npm start` serves the built app from `dist` with the production server in `server/`, on port 8080. It is a small Node server that adds caching, compression and security headers, and offers accounts and sync ([the contract](docs/ACCOUNTS.md)). It has its own packages, which `npm ci --prefix server` installs. The same server runs on Fly.io, and pushes to `main` on GitHub deploy it once the checks pass. See [Deploying Formline](docs/DEPLOY.md) for setup, rollback and logs.
 
 ## Training logic
 
-**Focused weeks.** For a new specialization plan, choose **Specialize → choose priorities → Plan your time → Focused**. The planner builds around push, pull and legs when the available days and equipment support them. It distributes extra work across the week. A single day can have complementary presses and a fly. It allows at most one lateral raise, elbow curl and calf raise each per generated day. Above the lean volume level a day can have a second one, but only when six sets on every suitable day cannot hold the week. An accessories day may have only isolation work. The [research notes](research/programming-v3/02-rp-macrofactor.md) explain the evidence and the choices behind these rules.
+**Focused weeks.** For a new specialization plan, choose **Specialize → choose priorities → Plan your time → Focused**. The planner builds around push, pull and legs when the available days and equipment support them. It distributes extra work across the week. A single day can have complementary presses and a fly. It allows at most one lateral raise, elbow curl and calf raise each per generated day. Above the lean volume level a day can have a second one, but only when six sets on every suitable day cannot hold the week. Arms and shoulders stay off leg days unless no other day has room, and the plan says so when that happens. An accessories day may have only isolation work. The [research notes](research/programming-v3/02-rp-macrofactor.md) explain the evidence and the choices behind these rules.
 
 Use **Plan notes** for constraints and reasons before accepting. In **Plan**, expand **Why this split?** to review notes and tap each workout to view its exercises. During a workout, tap the target for the reasons and previous sets. Discomfort guidance stays visible.
 
-**Volume levels.** A new plan starts at one of three volume levels: lean, standard or high. Without a choice, beginners start lean, intermediate lifters standard and advanced lifters high. Recent weekly sets you enter for a muscle still win over the level. Extra sets stop at 8, 10 or 12 a day per muscle, and at the top of the range Formline plans for that muscle in a week. These are editable starting assumptions, not limits your body sets. Plans saved before volume levels keep their old numbers. The [volume notes](research/volume/01-volume-levels.md) list every number and its source.
+**Volume levels.** A new plan starts at one of three volume levels: lean, standard or high. Without a choice, beginners start lean and everyone else standard. High is always your choice. A higher level never gives a muscle fewer sets than a lower one. Recent weekly sets you enter for a muscle still win over the level. Extra sets stop at 8, 10 or 12 a day per muscle, and at the top of the weekly range for that muscle, which is higher for a focus. When a week is short, the notes say whether time, days or exercises are the reason. These are editable starting assumptions, not limits your body sets. Plans saved before volume levels keep their old numbers. The [volume notes](research/volume/01-volume-levels.md) list every number and its source.
 
 **Flexible weeks.** The [V2 planner](research/programming-v2/10-design-decisions.md) compares several weekly layouts for the requested direct sets, equipment, available minutes and spacing. With weekdays it checks adjacent days including Sunday to Monday. Without weekdays the order is a queue and recovery spacing is unknown. A day with a compound lift opens with one. For example, a back day puts a pulldown before curls even when biceps are the priority. **Plan → Also trained** shows which other lifts involved a muscle. Those sets do not inflate its direct total.
 
@@ -79,7 +91,7 @@ node research/programming-v3/check.mjs
 node research/volume/check.mjs
 ```
 
-The test suite includes multi-block simulations and IndexedDB tests. It also covers the production server, which `npm run test:server` checks alone. The PWA check uses controlled release fixtures in installed Chrome for offline startup and upgrades. The Playwright tests exercise the actual production app using installed Chrome and, when available, WebKit. Set WEBKIT_EXECUTABLE to the local WebKit launcher if it lives outside Playwright's default path.
+The test suite includes multi-block simulations and IndexedDB tests. `src/sync/fuzz.test.ts` plays random edits, failures, restores and account changes on several devices, and `src/sync/model.test.ts` does the same with whole windows that run at once. The passkey flows in `tests/accounts.spec.ts` need Chrome. It also covers the production server, which `npm run test:server` checks alone. The PWA check uses controlled release fixtures in installed Chrome for offline startup and upgrades. The Playwright tests exercise the actual production app using installed Chrome and, when available, WebKit. Set WEBKIT_EXECUTABLE to the local WebKit launcher if it lives outside Playwright's default path.
 
 To exercise offline upgrades, extract the previous release archives to separate temporary directories. Set `FORMLINE_V1_BUILD`, `FORMLINE_V2_BUILD` and `FORMLINE_V3_BUILD` to the corresponding directories containing index.html when running Playwright. Each extra test loads two synthetic completed sessions and a workout in progress, upgrades the app, stops the server and compares the full exported state.
 

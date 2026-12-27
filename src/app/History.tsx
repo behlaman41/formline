@@ -114,8 +114,8 @@ function Sessions({ history }: { history: Session[] }) {
 function Exercises({ history }: { history: Session[] }) {
   const ids = [
     ...new Set(
-      history
-        .toReversed()
+      [...history]
+        .reverse()
         .flatMap((s) => s.entries.map((entry) => entry.slot.exerciseId)),
     ),
   ];

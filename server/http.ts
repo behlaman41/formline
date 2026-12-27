@@ -1,9 +1,40 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
+import type {
+  IncomingMessage,
+  OutgoingHttpHeaders,
+  ServerResponse,
+} from "node:http";
+import { isIP } from "node:net";
 
 export type Handler = (
   request: IncomingMessage,
   response: ServerResponse,
 ) => void | Promise<void>;
+
+/** An expected failure. The client sees `{ "error": code, ...details }`. */
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  details: Record<string, unknown>;
+  headers: OutgoingHttpHeaders;
+
+  constructor(
+    status: number,
+    code: string,
+    {
+      details = {},
+      headers = {},
+    }: {
+      details?: Record<string, unknown>;
+      headers?: OutgoingHttpHeaders;
+    } = {},
+  ) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.headers = headers;
+  }
+}
 
 /**
  * The path exactly as sent, without the query string. It is deliberately not
@@ -11,6 +42,90 @@ export type Handler = (
  */
 export function pathOf(request: IncomingMessage): string {
   return (request.url ?? "").split("?", 1)[0];
+}
+
+/**
+ * The address to count requests against. An IPv6 network of 64 bits counts as
+ * one, because a single customer usually gets at least that many addresses.
+ */
+export function clientAddress(
+  request: IncomingMessage,
+  trustFlyProxy: boolean,
+): string {
+  const forwarded = trustFlyProxy && request.headers["fly-client-ip"];
+  const address = (
+    typeof forwarded === "string" && isIP(forwarded)
+      ? forwarded
+      : (request.socket.remoteAddress ?? "")
+  ).replace(/^::ffff:(?=\d+\.)/, "");
+  if (isIP(address) !== 6) return address;
+  const [head, tail] = address.split("%")[0].split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const last = tail ? tail.split(":") : [];
+    while (groups.length + last.length < 8) groups.push("0");
+    groups.push(...last);
+  }
+  return groups
+    .slice(0, 4)
+    .map((group) => parseInt(group, 16).toString(16))
+    .join(":");
+}
+
+/**
+ * Reads a body, giving up as soon as it passes `maxBytes`. After `maxMs` the
+ * connection is closed.
+ */
+export async function readBody(
+  request: IncomingMessage,
+  maxBytes: number,
+  maxMs?: number,
+): Promise<Buffer> {
+  const tooLarge = () => {
+    // The rest is read and thrown away. Closing the connection instead would
+    // often reach a browser that is still sending as a network error, and the
+    // app would never learn that its document is too large.
+    request.resume();
+    return new ApiError(413, "body_too_large", { details: { maxBytes } });
+  };
+  const declared = Number(request.headers["content-length"]);
+  if (declared > maxBytes) throw tooLarge();
+  // With a known length the bytes go straight to their place, so a body is
+  // never held twice.
+  const whole = declared ? Buffer.allocUnsafeSlow(declared) : undefined;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const deadline = maxMs && setTimeout(() => request.destroy(), maxMs);
+  try {
+    // Leaving the loop early must not close the socket before the answer.
+    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+      if (size + chunk.length > maxBytes) throw tooLarge();
+      if (whole) chunk.copy(whole, size);
+      else chunks.push(chunk);
+      size += chunk.length;
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    // The client went away. Nobody will read this answer.
+    throw new ApiError(400, "body_incomplete");
+  } finally {
+    if (deadline) clearTimeout(deadline);
+  }
+  return whole ?? Buffer.concat(chunks);
+}
+
+/** The value of a small JSON body, which must be an object. */
+export function parseObject(body: Buffer): Record<string, unknown> {
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  } catch {
+    // The parser's message quotes its input, so it is not passed on.
+    throw new ApiError(400, "malformed_json");
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new ApiError(400, "json_object_required");
+  return value as Record<string, unknown>;
 }
 
 /** Node leaves the body out of answers to HEAD. */
@@ -30,7 +145,7 @@ export function sendText(
   send(response, status, "text/plain; charset=utf-8", body + "\n");
 }
 
-function send(
+export function send(
   response: ServerResponse,
   status: number,
   type: string,

@@ -26,7 +26,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
       - run: npm ci
+      - run: npm ci --prefix server
       - run: npm run check
       # Includes the server's tests.
       - run: npm test
@@ -42,7 +46,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
       - run: npm ci
+      - run: npm ci --prefix server
       # The runner image includes Google Chrome. WebKit is not installed, so
       # playwright.config.ts leaves it out.
       - run: npm run test:pwa
@@ -62,14 +70,55 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: docker build --build-arg COMMIT_SHA="$GITHUB_SHA" --tag formline .
-      - name: Start it with the memory it has on Fly
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: It refuses to start without a volume
         run: |
-          docker run --detach --name formline --memory 256m --publish 8080:8080 formline
+          if output=$(timeout 30 docker run --rm --env APP_ORIGIN=https://formline.fly.dev formline 2>&1); then
+            echo "::error::The server did not refuse."
+            exit 1
+          fi
+          grep "volume is not mounted" <<< "$output"
+      - name: Accounts and sync work on a mounted volume
+        run: |
+          set -o pipefail
+          token=$(openssl rand -hex 32)
+          # A named volume starts out empty and owned by root, as on Fly.
+          start() {
+            docker run --detach --name "$1" --memory 256m --publish 8080:8080 \
+              --volume formline_data:/data --env APP_ORIGIN=https://formline.fly.dev \
+              --env TRUST_FLY_PROXY=1 --env BOOTSTRAP_TOKEN="$2" formline
+            curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
+              http://127.0.0.1:8080/healthz | jq --exit-status '.degraded == [] and .commit == env.GITHUB_SHA'
+          }
+          start first "$token"
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/
+          # Needs no packages: it brings its own passkeys.
+          node server/testing/smoke.ts http://127.0.0.1:8080 https://formline.fly.dev "$token"
+          # PID 1 is the server itself, and it no longer runs as root.
+          docker exec first grep --extended-regexp '^Uid:\s+1000\s+1000\s+1000' /proc/1/status
+          test "$(docker exec first stat --format %U:%a /data/formline.sqlite)" = node:600
+          # The operator's commands, on the server's own files.
+          docker exec first node server/ops.ts check
+          docker exec first node server/ops.ts backup /data/backup.sqlite
+          docker exec first node server/ops.ts restore /data/backup.sqlite
+          docker exec first node server/ops.ts check
+          docker stop first
+          test "$(docker inspect --format '{{.State.ExitCode}}' first)" = 0
+          # A new machine on the same volume finds both accounts.
+          start second ""
+          test "$(docker exec second node server/ops.ts accounts | wc -l)" = 2
+          docker stop second
+          # If the file is lost, no empty database takes its place.
+          docker run --rm --volume formline_data:/data --entrypoint rm formline /data/formline.sqlite
+          docker run --detach --name lost --publish 8080:8080 --volume formline_data:/data \
+            --env APP_ORIGIN=https://formline.fly.dev formline
           curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
-            http://127.0.0.1:8080/healthz | jq --exit-status '.commit == env.GITHUB_SHA'
+            http://127.0.0.1:8080/healthz | jq --exit-status '.degraded | index("database_unavailable") != null'
           curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/
       - if: failure()
-        run: docker logs formline
+        run: docker logs lost; docker logs first; docker logs second
 
   deploy:
     name: Deploy to Fly.io
@@ -90,6 +139,15 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
         with:
           version: 0.5.25
+      - name: Check that the volume exists
+        run: |
+          # Without this, the deploy would fail later and less clearly.
+          name=$(sed -n 's/^  source = "\(.*\)"$/\1/p' fly.toml)
+          count=$(flyctl volumes list --json | jq --arg name "$name" '[.[] | select(.name == $name)] | length')
+          if [ "$count" != 1 ]; then
+            echo "::error::Expected one volume named $name, found $count. See docs/DEPLOY.md."
+            exit 1
+          fi
       - run: flyctl deploy --remote-only --ha=false --build-arg COMMIT_SHA="$GITHUB_SHA"
       - name: Check that the site serves this commit
         run: |
@@ -99,6 +157,18 @@ jobs:
             body=$(curl --fail --silent --show-error --max-time 15 "$url") || body=
             if jq --exit-status '.commit == env.GITHUB_SHA' <<< "$body" > /dev/null; then
               echo "$url reports $GITHUB_SHA"
+              # 401 is the accounts API answering someone who is signed out.
+              status=$(curl --silent --output /dev/null --write-out '%{http_code}' "https://$app.fly.dev/api/session")
+              if [ "$status" != 401 ]; then
+                echo "::error::/api/session answered $status, not 401."
+                exit 1
+              fi
+              # The app works without its database, so /healthz passes anyway.
+              degraded=$(jq --raw-output '.degraded | join(", ")' <<< "$body")
+              case "$degraded" in
+                *database*) echo "::error::Deployed, but $degraded. See docs/DEPLOY.md."; exit 1 ;;
+                ?*) echo "::warning::$degraded. See docs/DEPLOY.md." ;;
+              esac
               exit 0
             fi
             echo "Attempt $attempt: ${body:-no answer}"

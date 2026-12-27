@@ -1,7 +1,7 @@
 import { exercise, exercises, type Session, type State } from "../model";
 import { available, pattern } from "../movements";
 import { prescribe } from "../progression";
-import { isLogged } from "./logic";
+import { isLogged, replaceAt } from "./logic";
 
 export function plannedSlot(state: State, index: number) {
   const session = state.active;
@@ -66,7 +66,7 @@ export function swapToday(
   return {
     ...session,
     index,
-    entries: session.entries.with(index, {
+    entries: replaceAt(session.entries, index, {
       slot,
       target: { ...target, sets: entry.target.sets },
       sets: entry.sets,

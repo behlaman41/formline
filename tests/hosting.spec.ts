@@ -2,6 +2,8 @@
 // Content-Security-Policy and headers are checked against the whole app.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test as base, expect } from "@playwright/test";
 import { App } from "./support/app";
@@ -14,12 +16,14 @@ interface Host {
 
 const test = base.extend<{ host: Host }>({
   host: async ({}, use) => {
+    const data = mkdtempSync(join(tmpdir(), "formline-e2e-data-"));
     const child = spawn(process.execPath, [join(root, "server/main.ts")], {
       env: {
         HOST: "127.0.0.1",
         PORT: "0",
         COMMIT_SHA: "e2e",
         DIST_DIR: process.env.FORMLINE_E2E_BUILD,
+        DATABASE_PATH: join(data, "formline.sqlite"),
       },
       stdio: ["ignore", "pipe", "inherit"],
     });
@@ -43,6 +47,8 @@ const test = base.extend<{ host: Host }>({
       });
     } finally {
       child.kill("SIGKILL");
+      await exited;
+      rmSync(data, { recursive: true });
     }
   },
 });
@@ -85,6 +91,7 @@ test("the hosted app runs under its security policy and works offline", async ({
   expect(await (await fetch(`${host.url}healthz`)).json()).toEqual({
     status: "ok",
     commit: "e2e",
+    degraded: [],
   });
 
   const [day] = await app.setup.shortPlan(1);
@@ -93,7 +100,44 @@ test("the hosted app runs under its security policy and works offline", async ({
   await app.readyOffline();
   await app.saved();
 
+  // Accounts and sync never pass through the worker or into its caches. A copy
+  // planted in each cache stands for any way one could get there.
+  const cachedPaths = () =>
+    page.evaluate(async () => {
+      const urls: string[] = [];
+      for (const name of await caches.keys())
+        for (const { url } of await (await caches.open(name)).keys())
+          urls.push(new URL(url).pathname);
+      return urls;
+    });
+  expect(await cachedPaths()).toContain("/");
+  expect((await cachedPaths()).filter((path) => /^\/api/.test(path))).toEqual(
+    [],
+  );
+  await page.evaluate(async () => {
+    for (const name of await caches.keys())
+      await (await caches.open(name)).put("/api/session", new Response("{}"));
+  });
+  const session = () =>
+    page.evaluate(() =>
+      fetch("/api/session").then(
+        ({ status }) => status,
+        () => "unreachable",
+      ),
+    );
+  const [answer] = await Promise.all([
+    page.waitForResponse(`${host.url}api/session`),
+    session(),
+  ]);
+  expect(answer.status()).toBe(401);
+  expect(answer.fromServiceWorker()).toBe(false);
+  // The browser reports the 401 above, and the failed request below, as errors.
+  expect(problems.filter((text) => !/Failed to load/.test(text))).toEqual([]);
+  problems.length = 0;
+
   await host.stop();
+  expect(await session()).toBe("unreachable");
+  problems.length = 0;
   await expect(fetch(host.url)).rejects.toThrow();
   await app.reload();
   await expect(app.heading(day.name)).toBeVisible();

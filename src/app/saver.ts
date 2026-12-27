@@ -44,5 +44,7 @@ export function createSaver(
       return drain();
     },
     retry: drain,
+    /** Everything is stored: nothing is being written, waits or failed. */
+    idle: () => !running && !waiting,
   };
 }

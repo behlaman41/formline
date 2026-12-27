@@ -29,6 +29,10 @@ export interface Draft {
   right: string;
 }
 
+/** A copy with one item changed. `Array.with` needs iOS 16, which is too new. */
+export const replaceAt = <T>(list: readonly T[], at: number, value: T): T[] =>
+  list.map((item, i) => (i === at ? value : item));
+
 export const isLogged = (set: SetValue | undefined): set is LoggedSet =>
   set !== null && set !== undefined && set !== "skip";
 
@@ -184,7 +188,7 @@ export interface Previous {
  * trained the exercise twice.
  */
 export function previousWork(state: State, entry: Entry): Previous | null {
-  for (const session of state.history.toReversed()) {
+  for (const session of [...state.history].reverse()) {
     if (session.deload) continue;
     const matches = session.entries.filter(
       (item) =>

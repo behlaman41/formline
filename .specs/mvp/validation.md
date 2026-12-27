@@ -209,5 +209,23 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 | Known cost of AC-028 | Flexible Standard and High now leave 130 muscles each under their minimum in the sweep, up from 0 and 1. They keep Lean's focus-first sets when time is short. The notes name each shortfall. | Accepted, see limits |
 | Speed | `volumeOptions` on one Mac, 576 profiles: median 31 ms, worst 480 ms. One profile was over the 400 ms goal: Flexible, six short uneven days, all 14 muscles growing. The owner's cases took 12–43 ms. | Partly met |
 | Regression | `npm run check` clean. `npx vitest run` passed 1,607 tests in 45 files. `node research/programming-v3/check.mjs` covered 421 profiles, 234 of them short of a focus target. `check-plans.mjs` passed at its default level. | Pass |
-| Browser | `npx playwright test --project=chrome`: 107 passed, 2 skipped, 4 failed. Three failures are in the accounts tests, still being written. One is `volume-setup.spec.ts`, which expects advanced lifters to start on high. | Open |
+| Browser | First run in Chrome: 107 passed, 2 skipped, 4 failed. Three failures were accounts tests still being written, and one expected advanced lifters to start on high. After the fixes, a clean checkout of `de277d3` passed 196 with 4 skipped in Chrome and WebKit. | Fixed |
 | WebKit, production build, offline upgrade, phone speed of `volumeOptions`, real training | Not run for this change. | Untested |
+
+## Accounts and sync
+
+27 December 2026. Local runs on one Mac, with software passkeys in Chrome. See the [contract](../../docs/ACCOUNTS.md) and the [operator's guide](../../docs/DEPLOY.md).
+
+| Check | Expected and observed result | Result |
+|---|---|---|
+| Joining and signing in | People join by a single-use invite link and a passkey. The first account uses a one-time bootstrap link and becomes the admin. Signing out keeps the training on the device. | Pass |
+| Sync | A second device gets the training and later changes. Two devices used offline end in one question, and the log that loses is kept on the device and for 30 days on the server. A restored server never silently replaces newer training. | Pass |
+| Other people's data | Training from before an account is only backed up after a yes. Another person on a device with a log or a plan is always asked. | Pass |
+| Failures | A busy, broken or unreachable server loses nothing. A session ended by the server is said on every launch until answered. A log that is too big, or an app that needs updating, says so in the notice and in Settings. | Pass |
+| Offline app | Nothing under `/api` and no `/healthz` answer passes through the service worker or its caches. V1, V2 and V3 builds upgrade offline in both browsers with the workout and history intact. | Pass |
+| Two reviews | An independent security review found two blockers and seven serious problems, and a final review found thirteen more. All were fixed and retested. | Fixed |
+| Regression | `npm run check` clean. `npx vitest run` passed 1,658 tests in 47 files, 388 of them the server's. | Pass |
+| Browser | `npx playwright test` with local WebKit 2359 and the V1, V2 and V3 builds: 235 passed, 29 skipped, none failed. The skipped ones are passkey flows that only Chrome can run, and screenshot tasks that are off by default. `npm run test:pwa` passed. | Pass |
+| Layout | Account screens were checked at 320 and 390 px for overflow and 44 px targets. The first-backup question, the notices and the kept copies were looked at by eye at both widths. | Pass |
+| Production image | Not built locally. The workflow builds it, starts it on an empty volume and runs a join, sync and sign-in script against it. | In CI |
+| Real passkeys on iPhone and Android, iOS 15 and 16, a real two-phone conflict, Fly volume snapshots and restore | Not run. | Untested |

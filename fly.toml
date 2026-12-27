@@ -7,21 +7,48 @@ primary_region = "sin"
 kill_signal = "SIGTERM"
 kill_timeout = "10s"
 
+[env]
+  # The one place that says where the app lives. Passkeys are bound to this host
+  # name, so changing it makes every existing passkey unusable. Read "Moving to
+  # another address" in docs/DEPLOY.md first.
+  APP_ORIGIN = "https://formline.fly.dev"
+  DATABASE_PATH = "/data/formline.sqlite"
+  # Requests can only arrive through Fly's proxy, which sets Fly-Client-IP.
+  TRUST_FLY_PROXY = "1"
+
+# Accounts and synced data. Create the volume before the first deploy that has
+# this section: see docs/DEPLOY.md.
+[mounts]
+  source = "formline_data"
+  destination = "/data"
+  snapshot_retention = 30
+
 [http_service]
   internal_port = 8080
   force_https = true
 
-  # The app is static and works offline, so the machine sleeps when unused. The
-  # first request after that waits for it to start.
+  # The machine sleeps when nobody uses the site, which keeps the cost near
+  # zero. That is safe with SQLite: every write is on disk before it is
+  # answered, and the server closes the database when it is told to stop. The
+  # price is that the first request after a quiet period waits for a start. The
+  # installed app does not wait, because it works offline and syncs afterwards.
   #
-  # Change this when accounts add SQLite on a volume. A volume belongs to one
-  # machine and SQLite allows one writer, so there must be exactly one machine
-  # and it should stay up: auto_stop_machines = "off", min_machines_running = 1.
+  # Use "stop", not "suspend", so the server always starts with a fresh clock
+  # and a freshly opened database.
   auto_stop_machines = "stop"
   auto_start_machines = true
   min_machines_running = 0
 
-  # A deploy only succeeds once this passes.
+  # Beyond the soft limit the proxy would prefer another machine, and beyond the
+  # hard one it queues. The server itself closes connections after 200.
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 100
+    hard_limit = 150
+
+  # A deploy only succeeds once this passes. It says that the process answers,
+  # not that the database is well: a failing check would cut visitors off from
+  # the app, which works without it. "degraded" in the answer lists problems.
   [[http_service.checks]]
     method = "GET"
     path = "/healthz"
@@ -29,8 +56,9 @@ kill_timeout = "10s"
     timeout = "5s"
     grace_period = "10s"
 
-# One machine. The count is not a setting in this file: always deploy with
-# --ha=false, or the first deploy creates a second machine.
+# Exactly one machine, because the volume and SQLite belong to one. A second
+# would have its own empty database, and people would see their data come and
+# go. The count is not a setting in this file: always deploy with --ha=false.
 [[vm]]
   size = "shared-cpu-1x"
   memory = "256mb"

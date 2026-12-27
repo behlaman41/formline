@@ -24,7 +24,7 @@ export default defineConfig({
   fullyParallel: true,
   // A retry would hide an unreliable save or resume.
   retries: 0,
-  workers: 4,
+  workers: process.env.CI ? 2 : 4,
   timeout: 60_000,
   expect: { timeout: 7_000 },
   reporter: "list",

@@ -146,11 +146,14 @@ A restore brings the switch back as it was in the backup, and a backup from befo
 
 ## How automatic deploys work
 
-[The workflow](../.github/workflows/deploy.yml) checks every pull request and every push to `main`. It runs the type checks, unit and server tests, browser tests in Chrome, and builds and starts the production image. WebKit is not tested there, so run `npx playwright test` locally with WebKit before risky interface changes.
+[The workflow](../.github/workflows/deploy.yml) checks every pull request and every push to `main`. Four groups of checks run in parallel:
 
-The image is also started on an empty volume, where a script joins, signs up, syncs, signs out and signs in with software passkeys, and a second container must find the same data.
+- **Types, tests and build:** runs `tsc` on the app and server, the full Vitest suite (with `server/testing/load.test.ts` run on its own afterwards so concurrent workers do not skew its memory check), and `npm run build`.
+- **PWA offline and update tests:** runs `npm run test:pwa` in Chrome to verify installability, offline launch, and service-worker updates.
+- **Browser tests (5 shards):** splits the Chrome Playwright suite across five parallel weighted shards (`PWTEST_SHARD_WEIGHTS`), so the heavier accounts tests do not hold up the rest. Any failing shard uploads its traces and screenshots as its own artifact (`playwright-results-shard-<n>`). WebKit is not tested there, so run `npx playwright test` locally with WebKit before risky interface changes.
+- **Production image:** builds the container image, confirms it refuses to start without a mounted volume, then starts it on an empty volume where a script joins, signs up, syncs, signs out and signs in with software passkeys, runs the operator checks, and confirms a second container finds the same data.
 
-On `main`, a deploy follows if everything passes and the volume exists. Fly builds the image on its own builder and must see `/healthz` answer before the release succeeds. The workflow then checks that the public site reports the new commit. Runs on `main` wait for each other, so two deploys never overlap.
+On `main`, **Deploy to Fly.io** follows only after every job and shard passes and the volume exists. Fly builds the image on its own builder (reusing cached `npm` and frontend build layers when those inputs have not changed) and must see `/healthz` answer before the release succeeds. The workflow then polls the public site every 2 seconds until it reports the new commit and confirms `/api/session` answers `401` with no database degradation. Runs on `main` wait for each other, so two deploys never overlap.
 
 People with the app installed get the new version the next time they open it after it has downloaded. An open workout is never interrupted.
 

@@ -29,17 +29,18 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             server/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix server
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm ci --prefix server --prefer-offline --no-audit --no-fund
       - run: npm run check
-      # Includes the server's tests.
+      # Includes the server's tests; vitest.config.ts keeps both cores busy and
+      # runs server/testing/load.test.ts on its own afterwards.
       - run: npm test
       - run: npm run build
 
-  browser:
-    name: Browser tests
+  pwa:
+    name: PWA offline and update tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -49,16 +50,39 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             server/package-lock.json
-      - run: npm ci
-      - run: npm ci --prefix server
-      # The runner image includes Google Chrome. WebKit is not installed, so
-      # playwright.config.ts leaves it out.
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - run: npm run test:pwa
-      - run: npx playwright test --workers=2
+
+  browser:
+    name: Browser tests (${{ matrix.shard }}/5)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - run: npm ci --prefix server --prefer-offline --no-audit --no-fund
+      # The runner image includes Google Chrome. WebKit is not installed, so
+      # playwright.config.ts leaves it out. Accounts specs take roughly half
+      # the total Chrome runtime, so weighted shards balance wall-clock time
+      # across all 5 runners while partitioning every test cleanly.
+      - run: npx playwright test --project=chrome --workers=2 --shard=${{ matrix.shard }}/5
+        env:
+          PWTEST_SHARD_WEIGHTS: "24:17:27:41:45"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
-          name: playwright-results
+          name: playwright-results-shard-${{ matrix.shard }}
           path: test-results
           retention-days: 7
           if-no-files-found: ignore
@@ -123,7 +147,7 @@ jobs:
   deploy:
     name: Deploy to Fly.io
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, browser, image]
+    needs: [test, pwa, browser, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -153,8 +177,8 @@ jobs:
         run: |
           app=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml)
           url="https://$app.fly.dev/healthz"
-          for attempt in {1..12}; do
-            body=$(curl --fail --silent --show-error --max-time 15 "$url") || body=
+          for attempt in {1..30}; do
+            body=$(curl --fail --silent --show-error --connect-timeout 5 --max-time 10 "$url") || body=
             if jq --exit-status '.commit == env.GITHUB_SHA' <<< "$body" > /dev/null; then
               echo "$url reports $GITHUB_SHA"
               # 401 is the accounts API answering someone who is signed out.
@@ -172,7 +196,7 @@ jobs:
               exit 0
             fi
             echo "Attempt $attempt: ${body:-no answer}"
-            sleep 5
+            sleep 2
           done
           echo "::error::$url does not report commit $GITHUB_SHA."
           exit 1

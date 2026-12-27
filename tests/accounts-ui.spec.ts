@@ -1,6 +1,11 @@
 // What both browsers can check: where accounts show up, and where they do not.
 import { App } from "./support/app";
-import { expect, test as withAccounts } from "./support/accounts";
+import {
+  type AccountServer,
+  Device,
+  expect,
+  test as withAccounts,
+} from "./support/accounts";
 import { test as withoutAccounts } from "./support/test";
 
 withoutAccounts(
@@ -14,6 +19,7 @@ withoutAccounts(
     });
     await app.open();
     await expect(app.heading("Choose your goal")).toBeVisible();
+    await expect(app.heading("Welcome to Formline")).toHaveCount(0);
     await expect.poll(() => asked).toEqual(["/healthz"]);
     await app.setup.shortPlan(1);
     await app.tab("Settings");
@@ -40,56 +46,122 @@ withoutAccounts(
   },
 );
 
+/** What the server says about new accounts, whether it has an admin or not. */
+const takes = (site: AccountServer, signUp: string) => {
+  site.fault = ({ url }) =>
+    url === "/healthz"
+      ? { status: 200, body: { status: "ok", degraded: [], signUp } }
+      : undefined;
+};
+
 withAccounts(
-  "signed out, the app is complete and never asks for the session",
+  "a site with accounts starts with creating one, and never asks for the session",
   async ({ site, page }) => {
     const errors: string[] = [];
     page.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
+    // Setup must not show up first.
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seenHeadings: seen });
+      new MutationObserver(() => {
+        const text = document.querySelector("h1")?.textContent;
+        if (text && seen.at(-1) !== text) seen.push(text);
+      }).observe(document, { childList: true, subtree: true });
+    });
+    takes(site, "open");
     const app = new App(page, site.url);
     await app.open();
-    await expect(
-      page.getByRole("link", { name: "Sign in to get your training" }),
-    ).toBeVisible();
-    const [day] = await app.setup.shortPlan(1);
-    await app.start(day.name);
-    await app.workout.log(1, { kg: "60", reps: "10", rir: "2" });
-    await app.button(/^Home/).click();
-    await expect(page.getByRole("complementary")).toHaveCount(0);
-    await app.tab("Settings");
-    const account = app.region("Account");
-    await expect(account).toContainText("Formline works without one too");
-    await expect(account.getByRole("button")).toHaveText([
-      "Sign in with a passkey",
+    await expect(app.heading("Welcome to Formline")).toBeVisible();
+    expect(
+      await page.evaluate(() => Reflect.get(window, "seenHeadings")),
+    ).toEqual(["Welcome to Formline"]);
+    await expect(page.getByText("There is no password.")).toBeVisible();
+    await expect(page.getByRole("button")).toHaveText([
+      "Create account",
+      "I already have an account",
     ]);
-    await app.reload();
-    await app.button(/^Home/).click();
-    await app.tab("Settings");
-    await expect(account).toBeVisible();
+    await expect(app.button("Create account")).toBeDisabled();
+    await page.getByRole("textbox", { name: "Your name" }).fill("Zoë");
+    await expect(app.button("Create account")).toBeEnabled();
+
+    await app.button("I already have an account").click();
+    await expect(app.heading("Sign in")).toBeVisible();
+    await expect(
+      page.getByText("For people who already made a Formline account"),
+    ).toBeVisible();
+    await page.goBack();
+    await expect(app.heading("Welcome to Formline")).toBeVisible();
+
+    // No address leads past it.
+    for (const hash of ["settings", "history", "account", "workout"]) {
+      await page.goto(`${site.url}#/${hash}`);
+      await expect(app.heading("Welcome to Formline")).toBeVisible();
+      await page.reload();
+      await expect(app.heading("Welcome to Formline")).toBeVisible();
+      await expect(page.getByRole("navigation")).toHaveCount(0);
+    }
     expect(site.seen).toEqual([]);
     expect(errors).toEqual([]);
   },
 );
 
 withAccounts(
-  "a browser without passkeys is told so",
+  "before there is an admin, new accounts are closed",
+  async ({ site, page }) => {
+    const app = new App(page, site.url);
+    await app.open();
+    await expect(app.heading("Welcome to Formline")).toBeVisible();
+    await expect(page.getByText("New accounts are closed.")).toBeVisible();
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(app.button("I already have an account")).toBeVisible();
+  },
+);
+
+withAccounts(
+  "a browser without passkeys is told what to open instead",
   async ({ site, page }) => {
     await page.addInitScript(() => {
       Reflect.deleteProperty(window, "PublicKeyCredential");
     });
+    takes(site, "open");
     const app = new App(page, site.url);
-    await page.goto(`${site.url}#/join/a-code-that-is-never-sent`);
-    await expect(app.heading("This browser can’t use passkeys")).toBeVisible();
-    await expect(page.getByRole("textbox")).toHaveCount(0);
-    await app.button("Use Formline without an account").click();
-    await app.setup.shortPlan(1);
-    await app.tab("Settings");
-    await expect(app.region("Account")).toContainText(
-      "This browser can’t use passkeys",
-    );
-    await expect(app.region("Account").getByRole("button")).toHaveCount(0);
+    for (const hash of ["", "#/join/a-code-that-is-never-sent"]) {
+      await page.goto(`${site.url}${hash}`);
+      await expect(
+        app.heading("This browser can’t use passkeys"),
+      ).toBeVisible();
+      await expect(
+        page.getByText("Open this page in Safari or Chrome"),
+      ).toBeVisible();
+      await expect(page.getByRole("textbox")).toHaveCount(0);
+      await expect(page.getByRole("button")).toHaveCount(0);
+    }
     expect(site.seen).toEqual([]);
+  },
+);
+
+withAccounts(
+  "a device without a screen lock is told before it tries",
+  async ({ site, page }) => {
+    await page.addInitScript(() => {
+      Object.assign(window, { locked: false });
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
+        async () => Reflect.get(window, "locked");
+    });
+    takes(site, "open");
+    const app = new App(page, site.url);
+    await app.open();
+    const warning = page.getByText("Turn on a screen lock");
+    await expect(warning).toBeVisible();
+    // Turned on in the phone's settings, and back.
+    await page.evaluate(() => {
+      Object.assign(window, { locked: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(warning).toBeHidden();
+    await expect(app.button("Create account")).toBeVisible();
   },
 );
 
@@ -132,5 +204,44 @@ withAccounts(
       ).toBe(true);
     }
     expect(violations).toEqual([]);
+  },
+);
+
+withAccounts(
+  "without passkeys, a device with training opens and says why, and a new one does not",
+  async ({ site, page, browser, contextOptions }) => {
+    const context = await browser.newContext(contextOptions);
+    try {
+      takes(site, "open");
+      const other = await context.newPage();
+      for (const each of [page, other])
+        await each.addInitScript(() =>
+          Reflect.deleteProperty(window, "PublicKeyCredential"),
+        );
+      const device = new Device(page, site.url);
+      await device.openWithoutAccounts();
+      await device.setup.shortPlan(1);
+      await device.forgetNoAccounts();
+      await device.reload();
+      const notice = page.getByRole("complementary", {
+        name: "Account notice",
+      });
+      await expect(notice).toContainText(
+        "Your training isn’t being backed up, because this browser can’t use passkeys. Open Formline in Safari or Chrome to sign in.",
+      );
+      await device.reload();
+      await expect(page.getByRole("navigation")).toBeVisible();
+      await notice.getByRole("button", { name: "Open Settings" }).click();
+      await expect(device.region("Your data")).toBeVisible();
+
+      const fresh = new App(other, site.url);
+      await fresh.open();
+      await expect(
+        fresh.heading("This browser can’t use passkeys"),
+      ).toBeVisible();
+      await expect(other.getByRole("navigation")).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   },
 );

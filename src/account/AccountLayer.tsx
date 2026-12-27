@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { Question } from "../app/context";
 import { go } from "../app/route";
 import "./account.css";
-import type { Accounts } from "./client";
+import type { Accounts, AccountsView } from "./client";
 import { AccountsContext, useAccounts } from "./context";
 import { NoticeBar } from "./parts";
 import { SyncPrompt } from "./SyncPrompt";
@@ -87,8 +87,18 @@ function Prompt({
   ) : null;
 }
 
+const ASK = "Ask the person who runs this Formline for an invite link.";
+const BARRED = {
+  browser:
+    "Your training isn’t being backed up, because this browser can’t use passkeys. Open Formline in Safari or Chrome to sign in.",
+  closed: `Your training isn’t being backed up, and new accounts are closed. ${ASK}`,
+  full: `Your training isn’t being backed up, and this Formline is full. ${ASK}`,
+};
+const barredBy = ({ passkeys, signUp }: AccountsView) =>
+  !passkeys ? "browser" : signUp === "full" ? "full" : "closed";
+
 function Notice() {
-  const { accounts, view, ask, decide } = useAccounts();
+  const { accounts, view, decide } = useAccounts();
   const { link, outcome } = view.sync;
   if (view.available === false) return null;
   const paused = link.paused?.kind;
@@ -112,7 +122,7 @@ function Notice() {
         </button>
       </NoticeBar>
     );
-  // On every launch, until they sign in or say that they want it so.
+  // On every launch until they sign in. The app stays open meanwhile.
   if (!link.signedIn && link.endedByServer)
     return (
       <NoticeBar
@@ -120,20 +130,17 @@ function Notice() {
         text="You’ve been signed out, so your training isn’t being backed up."
       >
         <button onClick={() => go("signin")}>Sign in</button>
-        <button
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            ask({
-              title: "Stay signed out?",
-              body: "Backups stay off until you sign in again. Your training is still saved on this device.",
-              action: "Stay signed out",
-              onConfirm: () =>
-                void accounts.engine.staySignedOut().catch(() => {}),
-            });
-          }}
-        >
-          Stay signed out
-        </button>
+      </NoticeBar>
+    );
+  // The training log stays open, because nobody new can get in from here.
+  if (accounts.getGate() === "barred")
+    return (
+      <NoticeBar tone="attention" text={BARRED[barredBy(view)]}>
+        {view.passkeys ? (
+          <button onClick={() => go("signin")}>Sign in</button>
+        ) : (
+          <button onClick={() => go("settings")}>Open Settings</button>
+        )}
       </NoticeBar>
     );
   const event = accounts.unseenEvents().find((item) => eventText(item));

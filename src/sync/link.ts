@@ -67,7 +67,7 @@ export interface Link {
   paused: Pause | null;
   /** Who is signed in, as far as this device knows. Null after signing out. */
   signedIn: Account | null;
-  /** The session ended without anyone here asking for it. Shown until seen to. */
+  /** The session ended without anyone here asking for it. Shown until they sign in. */
   endedByServer: boolean;
   lastSyncAt: number | null;
   lastUploadAt: number | null;
@@ -188,8 +188,6 @@ export type Write =
   | { type: "signedIn"; account: Account }
   /** `byServer`: nobody here asked for it, so they have to be told. */
   | { type: "signedOut"; byServer?: boolean }
-  /** The person was told that backups are off, and wants it so. */
-  | { type: "staySignedOut" }
   /** The server confirmed that it has the base this device has. */
   | {
       type: "checked";
@@ -373,9 +371,6 @@ export function applyWrite(records: Records, write: Write): Verdict {
         paused: link.paused?.kind === "account" ? null : link.paused,
       });
     }
-
-    case "staySignedOut":
-      return yes({ endedByServer: false });
 
     case "checked":
       if (link.accountId !== write.accountId || !still(write.from))

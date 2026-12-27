@@ -134,6 +134,24 @@ describe("opening the database", () => {
     db.close();
   });
 
+  it("stays at schema 3, which the build before open sign-up can open", async () => {
+    const h = await new Harness().start();
+    try {
+      const owner = await h.owner();
+      expect((await h.device().signUp("Me")).status).toBe(201);
+      expect(
+        (await owner.send("PUT", "/api/sign-up/settings", { enabled: false }))
+          .status,
+      ).toBe(200);
+      await owner.put({ version: 1 }, null);
+      // That build refuses any higher number, and rolling back has to work.
+      expect(SCHEMA_VERSION).toBe(3);
+      expect(pragma(h.db, "user_version")).toBe(3);
+    } finally {
+      await h.destroy();
+    }
+  });
+
   it("does not replace a lost database, and says when it makes one", () => {
     const lines: string[] = [];
     const open = () =>
@@ -231,6 +249,28 @@ describe("the operator's commands, next to a running server", () => {
     const { id } = (await friend.get("/api/session")).body.account;
     await ops("make-admin", id);
     expect((await friend.get("/api/accounts")).status).toBe(200);
+  });
+
+  it("show and change whether anyone can sign up", async () => {
+    const owner = await h.owner();
+    expect(await ops("sign-ups")).toBe("Sign-ups are on. 1 of 50 accounts.");
+    const file = join(h.dir, "copy.sqlite");
+    await ops("backup", file);
+    expect(await ops("sign-ups", "off")).toBe(
+      "Sign-ups are off. 1 of 50 accounts.",
+    );
+    expect((await h.device().signUp("Me")).body.error).toBe("sign_up_closed");
+    expect(await ops("audit")).toContain("sign_ups_off  by operator");
+    await expect(ops("sign-ups", "of")).rejects.toThrow(/sign-ups off/);
+
+    // The backup has it on, which must not go unnoticed.
+    const answer = await ops("restore", file);
+    expect(answer).toContain("REPEAT if still wanted: sign-ups off");
+    expect((await owner.get("/healthz")).body.signUp).toBe("open");
+    await ops("sign-ups", "off");
+    expect(await ops("compare", savedIn(answer))).not.toContain("REPEAT");
+    await ops("sign-ups", "on");
+    expect((await h.device().signUp("Me")).status).toBe(201);
   });
 
   it("back up and restore while the server keeps running", async () => {
@@ -466,7 +506,9 @@ describe("the operator's commands, next to a running server", () => {
   it("check the file and refuse to delete the last admin", async () => {
     const owner = await h.owner();
     await h.friend(owner);
-    expect(await ops("check")).toMatch(/^\d+ MB free\.\nNo damage found\.$/);
+    expect(await ops("check")).toMatch(
+      /^\d+ MB free, and 0 MB inside .+\nNo damage found\.$/,
+    );
     await expect(ops("delete", owner.account!)).rejects.toThrow("last_admin");
   });
 

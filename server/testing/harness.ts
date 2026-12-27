@@ -21,6 +21,8 @@ export class Harness {
   time = Date.parse("2027-01-10T12:00:00Z");
   /** What the server believes is left on the disk. */
   free = Infinity;
+  /** The server's own, unless a test sets it before `start`. */
+  transferMs: number | undefined;
   dir = mkdtempSync(join(tmpdir(), "formline-api-"));
   config: Config;
   db!: Db;
@@ -50,7 +52,11 @@ export class Harness {
       this.config,
       this.db,
       (line) => this.lines.push(line),
-      { now: () => this.time, freeBytes: () => this.free },
+      {
+        now: () => this.time,
+        freeBytes: () => this.free,
+        ...(this.transferMs && { transferMs: this.transferMs }),
+      },
     );
     await new Promise<void>((done) => this.server.listen(0, "127.0.0.1", done));
     const { port } = this.server.address() as AddressInfo;

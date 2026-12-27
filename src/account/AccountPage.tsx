@@ -451,8 +451,8 @@ function Leave() {
     <Section title="Leave">
       <div className="fl-card ac-leave-card">
         <p>
-          Signing out keeps your training on this device. It just stops being
-          backed up.
+          Signing out keeps your training on this device. To open Formline
+          again, you sign in.
         </p>
         <button
           className="fl-secondary"
@@ -461,7 +461,7 @@ function Leave() {
             event.currentTarget.focus({ preventScroll: true });
             ask({
               title: "Sign out?",
-              body: `Your training stays on this device.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
+              body: `Your training stays on this device, and you’ll need to sign in to open it.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
               action: "Sign out",
               onConfirm: () => void run(() => accounts.signOut()),
             });
@@ -479,7 +479,7 @@ function Leave() {
             event.currentTarget.focus({ preventScroll: true });
             ask({
               title: "Delete your account?",
-              body: "This deletes your account, its passkeys and every backed-up copy, and signs out all your devices. It can’t be undone. The training on your devices stays. You’ll confirm with your passkey.",
+              body: "This deletes your account, its passkeys and every backed-up copy, and signs out all your devices. It can’t be undone. The training on your devices stays, but you’ll need an account to open Formline here. You’ll confirm with your passkey.",
               action: "Delete account",
               onConfirm: () => void run(() => accounts.deleteAccount()),
             });

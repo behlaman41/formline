@@ -15,6 +15,10 @@ kill_timeout = "10s"
   DATABASE_PATH = "/data/formline.sqlite"
   # Requests can only arrive through Fly's proxy, which sets Fly-Client-IP.
   TRUST_FLY_PROXY = "1"
+  # Nobody can sign up once there are this many accounts. Invites still work.
+  # Each can store up to 12 MB, so 50 take 600 MB of the 1 GB volume. Keep that
+  # in mind before raising it.
+  MAX_ACCOUNTS = "50"
 
 # Accounts and synced data. Create the volume before the first deploy that has
 # this section: see docs/DEPLOY.md.

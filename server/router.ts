@@ -17,7 +17,8 @@ import {
   readBody,
   send,
 } from "./http.ts";
-import { Gate, type Limits, type Rule } from "./limits.ts";
+import { type Limits, type Rule, Transfers } from "./limits.ts";
+import { tidyUp } from "./memory.ts";
 import { authenticate, requireFresh, type Session } from "./sessions.ts";
 
 /** What every API module needs. */
@@ -28,6 +29,8 @@ export interface Services {
   now: () => number;
   /** Room left on the volume. */
   freeBytes: () => number;
+  /** How long one upload or download of training data may take. */
+  transferMs: number;
 }
 
 export interface Reply {
@@ -87,7 +90,7 @@ const SMALL_BODY = 16 * 1024;
 const SMALL_BODY_MS = 15_000;
 /** Large documents held in memory at once, in each direction. */
 const MAX_UPLOADS = 2;
-const MAX_DOWNLOADS = 6;
+const MAX_DOWNLOADS = 3;
 /** Names the account a request is meant for, and in answers the one it was. */
 export const ACCOUNT_HEADER = "Formline-Account";
 export const STORE_HEADER = "Formline-Store";
@@ -182,12 +185,15 @@ async function sendDocument(
   response: ServerResponse,
   status: number,
   { before, gzip, size, after }: NonNullable<Reply["document"]>,
+  maxMs: number,
 ): Promise<void> {
   response.writeHead(status, {
     "Content-Type": "application/json",
     "Content-Length": Buffer.byteLength(before) + size + after.length,
   });
   response.write(before);
+  // Someone who reads a little at a time would otherwise keep their place.
+  const deadline = setTimeout(() => response.destroy(), maxMs);
   try {
     await pipeline(Readable.from([gzip]), createGunzip(), response, {
       end: false,
@@ -197,6 +203,8 @@ async function sendDocument(
     if ((error as { code?: string }).code === "ERR_STREAM_PREMATURE_CLOSE")
       return;
     throw error;
+  } finally {
+    clearTimeout(deadline);
   }
   response.end(after);
 }
@@ -207,10 +215,10 @@ export function serveApi(
   services: Services,
   log: (line: string) => void,
 ): Handler {
-  const { config, db, limits } = services;
+  const { config, db, limits, transferMs } = services;
   const gates = {
-    read: new Gate(MAX_DOWNLOADS),
-    write: new Gate(MAX_UPLOADS),
+    read: new Transfers(MAX_DOWNLOADS),
+    write: new Transfers(MAX_UPLOADS),
   };
 
   function find(request: IncomingMessage) {
@@ -256,7 +264,7 @@ export function serveApi(
   ): Promise<void> {
     for (const [name, value] of Object.entries(headers ?? {}))
       if (value !== undefined) response.setHeader(name, value);
-    if (document) await sendDocument(response, status, document);
+    if (document) await sendDocument(response, status, document, transferMs);
     else if (body === undefined) response.writeHead(status).end();
     else send(response, status, "application/json", JSON.stringify(body));
   }
@@ -274,7 +282,9 @@ export function serveApi(
     let session =
       route.access === "anyone" ? undefined : signIn(route, request, response);
     if (route.limit) limits.use(route.limit, address);
-    const leave = route.sync && (await gates[route.sync].enter());
+    const leave =
+      route.sync && (await gates[route.sync].enter(session!.accountId));
+    let moved = 0;
     try {
       if (route.sync === "write") limits.use("sync", session!.accountId);
       let body: Buffer = Buffer.alloc(0);
@@ -282,25 +292,26 @@ export function serveApi(
         body = await readBody(
           request,
           route.maxBytes,
-          route.sync ? undefined : SMALL_BODY_MS,
+          route.sync ? transferMs : SMALL_BODY_MS,
         );
+      moved = body.length;
       if (session && (leave || body.length))
         session = signIn(route, request, response);
-      await reply(
-        response,
-        await route.handle({
-          ...services,
-          request,
-          params,
-          body,
-          json: () => parseObject(body),
-          address,
-          // Only `anyone` leaves this out, and its handlers' type has no
-          // session.
-          session: session as Session,
-        }),
-      );
+      const answer = await route.handle({
+        ...services,
+        request,
+        params,
+        body,
+        json: () => parseObject(body),
+        address,
+        // Only `anyone` leaves this out, and its handlers' type has no
+        // session.
+        session: session as Session,
+      });
+      moved += answer.document?.size ?? 0;
+      await reply(response, answer);
     } finally {
+      tidyUp(moved);
       leave?.();
     }
   }

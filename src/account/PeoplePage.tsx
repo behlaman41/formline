@@ -4,12 +4,23 @@ import { dateText } from "../app/data";
 import { go } from "../app/route";
 import { Page, Section, Sheet } from "../app/ui";
 import "./account.css";
-import type { SecretLink } from "./client";
+import type { Person, SecretLink } from "./client";
 import { useAccounts, useFetched, useTask } from "./context";
 import { Item, Problem } from "./parts";
 import { moment } from "./words";
 
 const day = (iso: string) => dateText(Date.parse(iso));
+
+/** What an admin can tell people by. Anyone can choose any name. */
+const trace = ({ joinedBy, createdAt, lastSeenAt }: Person) => {
+  const how =
+    joinedBy === "sign_up"
+      ? "Signed up without an invite"
+      : joinedBy === "invite"
+        ? "Joined by invite"
+        : "Joined";
+  return `${how} ${day(createdAt)}, last seen ${day(lastSeenAt)}`;
+};
 
 interface Shared extends SecretLink {
   title: string;
@@ -50,6 +61,7 @@ function People() {
       title="Invites and people"
       back={{ page: "settings", label: "Settings" }}
     >
+      <SignUpSwitch />
       <Section title="Invites">
         <div className="fl-card">
           <div className="ac-card-foot is-top">
@@ -117,7 +129,7 @@ function People() {
                     )}
                   </>
                 }
-                detail={`Joined ${day(person.createdAt)}, last seen ${day(person.lastSeenAt)}`}
+                detail={trace(person)}
               >
                 <button
                   className="fl-link"
@@ -129,7 +141,7 @@ function People() {
                     openerRef.current = trigger;
                     ask({
                       title: `Let ${person.displayName} back in?`,
-                      body: `The link lets whoever opens it into ${person.displayName}’s account, with their training. Send it only to them. They’ll see that you made it. It replaces any earlier link.`,
+                      body: `${trace(person)}. Anyone can choose any name, so check that this is the right person. The link lets whoever opens it into ${person.displayName}’s account, with their training. Send it only to them. They’ll see that you made it. It replaces any earlier link.`,
                       action: "Create recovery link",
                       onConfirm: () =>
                         void recovering.run(async () =>
@@ -156,6 +168,59 @@ function People() {
       </Section>
       {link && <LinkSheet {...link} onClose={() => setLink(null)} />}
     </Page>
+  );
+}
+
+function SignUpSwitch() {
+  const { accounts } = useAccounts();
+  const { data, error, reload } = useFetched(
+    () => accounts.signUpSettings(),
+    "sign-ups",
+  );
+  const changing = useTask();
+  const full = !!data && data.accounts >= data.maxAccounts;
+  return (
+    <Section title="New accounts">
+      <div className="fl-card">
+        {data && (
+          <label className="ac-switch-row">
+            <span>
+              <b>Anyone can create an account</b>
+              <small>
+                {data.accounts} of {data.maxAccounts}{" "}
+                {data.maxAccounts === 1 ? "account" : "accounts"}.{" "}
+                {!data.enabled
+                  ? "Only people with an invite link can join."
+                  : full
+                    ? "It’s full, so only invite links work."
+                    : "Turn this off to let in only people with an invite link."}
+              </small>
+            </span>
+            <input
+              type="checkbox"
+              role="switch"
+              checked={data.enabled}
+              aria-busy={changing.busy}
+              onChange={(event) => {
+                const { checked } = event.target;
+                // Not disabled meanwhile, which would lose the focus.
+                if (changing.busy) return;
+                void changing.run(async () => {
+                  await accounts.allowSignUps(checked);
+                  await reload();
+                });
+              }}
+            />
+            <i aria-hidden="true" />
+          </label>
+        )}
+        {(changing.error || error) && (
+          <div className="ac-card-foot">
+            <Problem text={changing.error || error} />
+          </div>
+        )}
+      </div>
+    </Section>
   );
 }
 

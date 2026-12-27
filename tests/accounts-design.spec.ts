@@ -1,9 +1,9 @@
 // Layout, touch-target, notice-tone and focus-return checks for account screens.
+import { mkdir } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import { App } from "./support/app";
 import {
   type AccountServer,
-  type Device,
+  Device,
   test as withAccounts,
 } from "./support/accounts";
 
@@ -64,46 +64,135 @@ async function owner(site: AccountServer, device: Device) {
 async function another(first: Device, second: Device) {
   await first.passkeys.copyTo(second.passkeys);
   await second.open();
-  await second.page
-    .getByRole("link", { name: "Sign in to get your training" })
-    .click();
-  await second.button("Sign in with a passkey").click();
+  await second.signIn();
   await expect(second.page.getByRole("navigation")).toBeVisible();
 }
 
 withAccounts(
-  "signed-out screens fit 320 and 390, keep 44px targets, and use a calm informational strip",
-  async ({ site, page }) => {
-    const app = new App(page, site.url);
+  "signed-out screens fit 320 and 390 and keep 44px targets",
+  async ({ site, page, browser }) => {
+    const app = new Device(page, site.url);
+    // A site that takes new accounts, without needing an admin's passkey.
+    const answer = (signUp: string | null) => {
+      site.fault = ({ url }) =>
+        url === "/healthz"
+          ? { status: 200, body: { status: "ok", degraded: [], signUp } }
+          : undefined;
+    };
 
+    // Clean device first: welcome empty, filled, sign-in, sign-in failed hint, closed, full.
+    answer("open");
+    await app.open();
+    await expect(app.welcome).toBeVisible();
     for (const width of [320, 390]) {
       const height = width === 320 ? 568 : 844;
       await page.setViewportSize({ width, height });
+      answer("open");
+      await page.goto(`${site.url}#/create`);
+      await expect(app.welcome).toBeVisible();
+      await expect(app.button("Create account")).toBeDisabled();
+      await checkGeometry(page, `welcome-empty@${width}`);
+      await expect(app.button("Create account")).toBeInViewport({ ratio: 1 });
 
-      // Setup with SignInStrip above it.
-      await app.open();
-      const strip = page.getByRole("complementary", {
-        name: "Account notice",
+      // Filled create form.
+      const nameInput = page.getByRole("textbox", { name: "Your name" });
+      await nameInput.fill("Maya");
+      await expect(app.button("Create account")).toBeEnabled();
+      await checkGeometry(page, `welcome-filled@${width}`);
+
+      // Simulated on-screen keyboard height: name field and button stay reachable.
+      await page.setViewportSize({ width, height: width === 320 ? 340 : 420 });
+      await nameInput.scrollIntoViewIfNeeded();
+      await expect(nameInput).toBeInViewport();
+      await app.button("Create account").scrollIntoViewIfNeeded();
+      await expect(app.button("Create account")).toBeInViewport();
+      await checkGeometry(page, `welcome-keyboard@${width}`);
+      await page.setViewportSize({ width, height });
+
+      // Sign-in view + failed passkey hint ("Create an account instead.").
+      await app.button("I already have an account").click();
+      await expect(app.heading("Sign in")).toBeVisible();
+      await checkGeometry(page, `welcome-signin@${width}`);
+      site.fault = ({ url }) =>
+        url === "/healthz"
+          ? {
+              status: 200,
+              body: { status: "ok", degraded: [], signUp: "open" },
+            }
+          : url === "/api/sign-in/options"
+            ? { status: 400, body: { error: "passkey_rejected" } }
+            : undefined;
+      await app.button("Sign in with a passkey").click();
+      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(
+        page.getByText("No passkey for Formline on this device?"),
+      ).toBeVisible();
+      await expect(app.button("Create an account instead.")).toBeVisible();
+      await checkGeometry(page, `welcome-signin-failed@${width}`);
+    }
+
+    for (const width of [320, 390])
+      for (const state of ["closed", "full"]) {
+        await page.setViewportSize({
+          width,
+          height: width === 320 ? 568 : 844,
+        });
+        answer(state);
+        await page.goto(`${site.url}#/today`);
+        await page.reload();
+        await expect(app.welcome).toBeVisible();
+        await expect(page.getByRole("textbox")).toHaveCount(0);
+        await expect(app.button("I already have an account")).toBeVisible();
+        await checkGeometry(page, `${state}@${width}`);
+      }
+
+    // Unsupported browser screen (no PublicKeyCredential).
+    const noPasskeyContext = await browser.newContext();
+    try {
+      const noPasskeyPage = await noPasskeyContext.newPage();
+      await noPasskeyPage.addInitScript(() => {
+        Reflect.deleteProperty(window, "PublicKeyCredential");
       });
-      await expect(strip).toBeVisible();
-      await expect(strip).toHaveAttribute("data-tone", "info");
-      await expect(strip).not.toHaveClass(/\bfl-unsaved\b/);
-      // The informational strip must not use the red "Not saved" background.
-      const stripBg = await strip.evaluate(
-        (el) => getComputedStyle(el).backgroundColor,
-      );
-      expect(stripBg).not.toBe("rgb(251, 238, 234)");
-      // Setup's Continue button stays inside the viewport (not pushed below the fold).
-      const footBox = await app.button("Continue").boundingBox();
-      expect(footBox).not.toBeNull();
-      expect(footBox!.y + footBox!.height).toBeLessThanOrEqual(height + 1);
-      await checkGeometry(page, `signin-strip@${width}`);
+      const noPasskey = new Device(noPasskeyPage, site.url);
+      answer("open");
+      await noPasskey.open();
+      await expect(
+        noPasskey.heading("This browser can’t use passkeys"),
+      ).toBeVisible();
+      for (const width of [320, 390]) {
+        await noPasskeyPage.setViewportSize({
+          width,
+          height: width === 320 ? 568 : 844,
+        });
+        await checkGeometry(noPasskeyPage, `welcome-unsupported@${width}`);
+      }
+    } finally {
+      await noPasskeyContext.close();
+    }
 
-      // Join, Recover, Sign in standalone pages.
+    // A log on the device adds the backup link to every screen.
+    answer(null);
+    await app.openWithoutAccounts();
+    await app.setup.shortPlan(1);
+    await app.saved();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      answer("open");
+      await app.forgetNoAccounts();
+      await page.reload();
+      await expect(app.welcome).toBeVisible();
+      await expect(
+        app.button("Download a backup of this device’s log"),
+      ).toBeVisible();
+      await checkGeometry(page, `welcome-backup@${width}`);
+      // The primary action is in view without scrolling.
+      await expect(app.button("Create account")).toBeInViewport({ ratio: 1 });
+
       for (const [hash, title] of [
         ["join/abc", "Join Formline"],
         ["recover/abc", "Get back into your account"],
         ["signin", "Sign in"],
+        ["create", "Welcome to Formline"],
       ]) {
         await page.goto(`${site.url}#/${hash}`);
         await expect(app.heading(title)).toBeVisible();
@@ -116,15 +205,25 @@ withAccounts(
       await app.button("Create passkey and join").click();
       await expect(page.getByRole("alert")).toBeVisible();
       await checkGeometry(page, `join-error@${width}`);
-    }
 
-    // Settings signed out at 320 and 390.
-    await app.setup.shortPlan(1);
-    await app.tab("Settings");
-    for (const width of [320, 390]) {
-      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      for (const state of ["closed", "full"]) {
+        answer(state);
+        await page.goto(`${site.url}#/today`);
+        await page.reload();
+        // The log stays open, with the reason why it is not backed up.
+        await expect(
+          page.getByRole("complementary", { name: "Account notice" }),
+        ).toContainText("isn’t being backed up");
+        await checkGeometry(page, `${state}-with-log@${width}`);
+      }
+
+      // While nobody can sign in, the app is open, and Settings says so.
+      answer(null);
+      await page.reload();
+      await app.tab("Settings");
       await expect(app.region("Account")).toBeVisible();
       await checkGeometry(page, `settings-signed-out@${width}`);
+      await page.goto(`${site.url}#/today`);
     }
   },
 );
@@ -163,10 +262,28 @@ withAccounts(
       await ann.button("Settings").click();
       await ann.button("Invites and people").click();
       await expect(ann.heading("Invites and people")).toBeVisible();
+      await expect(
+        ann
+          .region("New accounts")
+          .getByRole("switch", { name: "Anyone can create an account" }),
+      ).toBeVisible();
       await expect(ann.region("People").getByRole("listitem")).toHaveCount(1);
-      await checkGeometry(ann.page, `people@${width}`);
+      await checkGeometry(ann.page, `people-switch-open@${width}`);
       await ann.button("Settings").click();
     }
+
+    // Check toggled admin sign-up switch geometry as well, then restore it.
+    await ann.page.setViewportSize({ width: 320, height: 568 });
+    await ann.button("Invites and people").click();
+    const signUpSwitch = ann
+      .region("New accounts")
+      .getByRole("switch", { name: "Anyone can create an account" });
+    await signUpSwitch.click();
+    await expect(signUpSwitch).not.toBeChecked();
+    await checkGeometry(ann.page, "people-switch-closed@320");
+    await signUpSwitch.click();
+    await expect(signUpSwitch).toBeChecked();
+    await ann.button("Settings").click();
 
     // Verify focus returns to opener after every sheet on Manage account.
     await ann.page.setViewportSize({ width: 390, height: 844 });
@@ -299,5 +416,195 @@ withAccounts(
     await expect(conflict).toBeVisible();
     await conflict.getByRole("button", { name: "Decide later" }).click();
     await expect(settingsChoose).toBeFocused();
+
+    // Replacing the local log creates a kept copy, showing grouped footer links when signed out.
+    await settingsChoose.click();
+    await expect(conflict).toBeVisible();
+    await laptop.downloading(() =>
+      conflict.getByRole("button", { name: "Use the account’s log" }).click(),
+    );
+    await expect(conflict).toBeHidden();
+    await laptop.signOut();
+    await expect(
+      laptop.button("Download a backup of this device’s log"),
+    ).toBeVisible();
+    await expect(laptop.button(/^Download the log kept on/)).toBeVisible();
+    for (const width of [320, 390]) {
+      await laptop.page.setViewportSize({
+        width,
+        height: width === 320 ? 568 : 844,
+      });
+      await checkGeometry(laptop.page, `welcome-kept@${width}`);
+    }
+  },
+);
+
+withAccounts(
+  "capture welcome and sign-up screenshots for design review",
+  async ({ site, device, browser, browserName }) => {
+    withAccounts.skip(
+      process.env.CAPTURE_ACCOUNT_SHOTS !== "1" || browserName !== "chromium",
+      "only runs when CAPTURE_ACCOUNT_SHOTS=1 on Chrome",
+    );
+    const dir = "design/v5/accounts";
+    await mkdir(dir, { recursive: true });
+
+    const answer = (signUp: string | null) => {
+      site.fault = ({ url }) =>
+        url === "/healthz"
+          ? { status: 200, body: { status: "ok", degraded: [], signUp } }
+          : undefined;
+    };
+
+    const viewports = [
+      [320, 568],
+      [390, 844],
+    ] as const;
+
+    // 1. Clean welcome states: empty, filled, sign-in, sign-in failed, closed, full.
+    const fresh = await device();
+    answer("open");
+    await fresh.open();
+    await expect(fresh.welcome).toBeVisible();
+
+    for (const [width, height] of viewports) {
+      await fresh.page.setViewportSize({ width, height });
+      answer("open");
+      await fresh.page.goto(`${site.url}#/create`);
+      await fresh.page.reload();
+      await expect(fresh.welcome).toBeVisible();
+      await expect(fresh.button("Create account")).toBeDisabled();
+      await fresh.page.screenshot({
+        path: `${dir}/welcome-empty-${width}.png`,
+      });
+
+      await fresh.page.getByRole("textbox", { name: "Your name" }).fill("Maya");
+      await expect(fresh.button("Create account")).toBeEnabled();
+      await fresh.page.screenshot({
+        path: `${dir}/welcome-filled-${width}.png`,
+      });
+
+      await fresh.button("I already have an account").click();
+      await expect(fresh.heading("Sign in")).toBeVisible();
+      await fresh.page.screenshot({
+        path: `${dir}/welcome-signin-${width}.png`,
+      });
+
+      site.fault = ({ url }) =>
+        url === "/healthz"
+          ? {
+              status: 200,
+              body: { status: "ok", degraded: [], signUp: "open" },
+            }
+          : url === "/api/sign-in/options"
+            ? { status: 400, body: { error: "passkey_rejected" } }
+            : undefined;
+      await fresh.button("Sign in with a passkey").click();
+      await expect(fresh.page.getByRole("alert")).toBeVisible();
+      await expect(fresh.button("Create an account instead.")).toBeVisible();
+      await fresh.page.screenshot({
+        path: `${dir}/welcome-signin-failed-${width}.png`,
+      });
+
+      for (const state of ["closed", "full"] as const) {
+        answer(state);
+        await fresh.page.goto(`${site.url}#/today`);
+        await fresh.page.reload();
+        await expect(fresh.welcome).toBeVisible();
+        await fresh.page.screenshot({
+          path: `${dir}/welcome-${state}-${width}.png`,
+        });
+      }
+    }
+
+    // 2. Unsupported browser.
+    const noPasskeyContext = await browser.newContext();
+    try {
+      const noPasskeyPage = await noPasskeyContext.newPage();
+      await noPasskeyPage.addInitScript(() => {
+        Reflect.deleteProperty(window, "PublicKeyCredential");
+      });
+      const noPasskey = new Device(noPasskeyPage, site.url);
+      answer("open");
+      await noPasskey.open();
+      await expect(
+        noPasskey.heading("This browser can’t use passkeys"),
+      ).toBeVisible();
+      for (const [width, height] of viewports) {
+        await noPasskeyPage.setViewportSize({ width, height });
+        await noPasskeyPage.screenshot({
+          path: `${dir}/welcome-unsupported-${width}.png`,
+        });
+      }
+    } finally {
+      await noPasskeyContext.close();
+    }
+
+    // 3. Device with training showing the backup link.
+    const trained = await device();
+    answer(null);
+    await trained.openWithoutAccounts();
+    await trained.setup.shortPlan(1);
+    await trained.saved();
+    answer("open");
+    await trained.forgetNoAccounts();
+    await trained.page.reload();
+    await expect(trained.welcome).toBeVisible();
+    await expect(
+      trained.button("Download a backup of this device’s log"),
+    ).toBeVisible();
+    for (const [width, height] of viewports) {
+      await trained.page.setViewportSize({ width, height });
+      await trained.page.screenshot({
+        path: `${dir}/welcome-backup-${width}.png`,
+      });
+    }
+
+    // 4. Real server: admin switch on People page + device with kept copies.
+    site.fault = () => undefined;
+    const ann = await device();
+    await owner(site, ann);
+    await ann.button("Invites and people").click();
+    await expect(ann.heading("Invites and people")).toBeVisible();
+    await expect(
+      ann
+        .region("New accounts")
+        .getByRole("switch", { name: "Anyone can create an account" }),
+    ).toBeVisible();
+    for (const [width, height] of viewports) {
+      await ann.page.setViewportSize({ width, height });
+      await ann.page.screenshot({
+        path: `${dir}/welcome-people-switch-${width}.png`,
+      });
+    }
+
+    // Create a kept copy on a second device, then sign out to show grouped footer links.
+    const second = await device();
+    await ann.passkeys.copyTo(second.passkeys);
+    await second.openWithoutAccounts();
+    const secondDays = await second.setup.shortPlan(1);
+    await second.train(secondDays[0], "50");
+    await second.saved();
+    await second.forgetNoAccounts();
+    await second.page.reload();
+    await second.signIn();
+    const prompt = second.sheet("Which log do you want to keep?");
+    await expect(prompt).toBeVisible();
+    await second.downloading(() =>
+      prompt.getByRole("button", { name: "Use the account’s log" }).click(),
+    );
+    await expect(prompt).toBeHidden();
+    await second.signOut();
+    await expect(
+      second.button("Download a backup of this device’s log"),
+    ).toBeVisible();
+    await expect(second.button(/^Download the log kept on/)).toBeVisible();
+    for (const [width, height] of viewports) {
+      await second.page.setViewportSize({ width, height });
+      await checkGeometry(second.page, `welcome-kept@${width}`);
+      await second.page.screenshot({
+        path: `${dir}/welcome-kept-${width}.png`,
+      });
+    }
   },
 );

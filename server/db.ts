@@ -319,6 +319,16 @@ export function freeBytes(path: string): number {
   }
 }
 
+/**
+ * Bytes inside the file that deleted rows have left. SQLite fills them before
+ * the file grows, and never gives them back to the disk.
+ */
+export function reusableBytes(db: Db): number {
+  const read = (name: string) =>
+    Number(db.prepare(`PRAGMA ${name}`).get()![name]);
+  return read("freelist_count") * read("page_size");
+}
+
 /** "ok", or the first thing wrong with the file. Reads all of it. */
 export function quickCheck(db: Db): string {
   return Object.values(db.prepare("PRAGMA quick_check(1)").get()!)[0] as string;

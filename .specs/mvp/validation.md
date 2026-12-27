@@ -229,3 +229,23 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 | Layout | Account screens were checked at 320 and 390 px for overflow and 44 px targets. The first-backup question, the notices and the kept copies were looked at by eye at both widths. | Pass |
 | Production image | Not built locally. The workflow builds it, starts it on an empty volume and runs a join, sync and sign-in script against it. | In CI |
 | Real passkeys on iPhone and Android, iOS 15 and 16, a real two-phone conflict, Fly volume snapshots and restore | Not run. | Untested |
+
+## Welcome screen and open sign-up
+
+27 December 2026. Local runs on one Mac, with software passkeys in Chrome.
+
+| Check | Expected and observed result | Result |
+|---|---|---|
+| Welcome gate | On a site with accounts, nobody enters the app before creating an account or signing in. A site without accounts shows no gate. A typed address does not skip it. | Pass |
+| Sign-up | Anyone can create an account with a name and a passkey. It is refused before an admin exists, when the admin has switched it off, at 50 accounts, and after 10 new accounts in a day. A sign-up never makes an admin. Invite links still work when it is closed or full. | Pass |
+| Never locked out | An unfinished workout, a session ended by the server, an unreachable server, and a device with a log that cannot get an account all open the app, with a notice. A deliberate sign-out returns to the gate, which offers the device's log as a download. | Pass |
+| Storage | 50 full accounts take about 569 MB of the 1 GB volume. Deleting accounts frees room for uploads at once. One account's stalled transfer no longer blocks another's. | Pass |
+| Rollback | The database stays at schema 3, and the code of `89d4b77` opens a database written by this release. | Pass |
+| Independent review | No way was found to become admin, pass a refusal or the cap, or read another account. Two blockers and six further findings were fixed and retested. | Fixed |
+| Address limits | On the live site, 13 wrong codes sent with 13 different made-up `Fly-Client-IP` values were refused from the 11th. Fly replaces the header, so the limits cannot be dodged that way. | Pass |
+| Regression | `npm run check` clean. `npx vitest run` passed 1,699 tests in 48 files, 429 of them the server's. `npm run test:pwa` passed. | Pass |
+| Browser | `npx playwright test` with local WebKit 2359 and the V1, V2 and V3 builds: 253 passed, 43 skipped, none failed. The skipped ones are passkey flows that only Chrome can run, and screenshot tasks that are off by default. | Pass |
+| Layout | The welcome, sign-in, closed, full, unsupported browser and backup link states, and the admin switch, are checked at 320 and 390 px for overflow and 44 px targets. | Pass |
+| Known limit | A log over 6 MB stops backing up and the app says so. That is about 7 years of typical training, or 4 of the heaviest. | Accepted |
+| Real phones, in-app browsers, the on-screen keyboard, memory on the 256 MB machine | Not run. | Untested |
+

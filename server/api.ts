@@ -21,6 +21,7 @@ import {
 import { createInvite, listInvites, revokeInvite } from "./codes.ts";
 import type { Handler } from "./http.ts";
 import { account, admin, anyone, serveApi, type Services } from "./router.ts";
+import { getSignUps, putSignUps, signUp, signUpOptions } from "./sign-ups.ts";
 import {
   listSessions,
   revokeSession,
@@ -45,6 +46,8 @@ export function createApi(
   const { maxSyncBytes } = services.config;
   return serveApi(
     [
+      anyone("POST", "/api/sign-up/options", signUpOptions, ceremony),
+      anyone("POST", "/api/sign-up", signUp, ceremony),
       anyone("POST", "/api/join/options", joinOptions, ceremony),
       anyone("POST", "/api/join", join, ceremony),
       anyone("POST", "/api/sign-in/options", signInOptions, ceremony),
@@ -84,6 +87,8 @@ export function createApi(
       admin("GET", "/api/invites", listInvites),
       admin("POST", "/api/invites", createInvite, fresh),
       admin("DELETE", "/api/invites/:id", revokeInvite),
+      admin("GET", "/api/sign-up/settings", getSignUps),
+      admin("PUT", "/api/sign-up/settings", putSignUps, fresh),
       admin("GET", "/api/accounts", listAccounts),
       admin("POST", "/api/accounts/:id/recovery", recoverAccount, fresh),
     ],

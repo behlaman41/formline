@@ -10,6 +10,7 @@
  *   recovery <account id>  Prints a single-use link that adds a passkey
  *   remove-passkey <id>    Removes a passkey from the account that has it
  *   make-admin <account id>
+ *   sign-ups [on|off]      Shows or changes whether anyone can make an account
  *   audit                  Prints the audit log
  *   check                  Looks for damage and prints the free space
  *   backup <new file>      Writes a consistent copy of the database
@@ -37,12 +38,15 @@ import {
   isMissing,
   openDatabase,
   quickCheck,
+  reusableBytes,
+  readMeta,
   SCHEMA_VERSION,
   sealRestored,
   storageProblem,
   transaction,
 } from "./db.ts";
 import { ApiError } from "./http.ts";
+import { readSignUps, switchSignUps } from "./sign-ups.ts";
 import { removePasskey } from "./webauthn.ts";
 
 /** Longer than the server's, because nobody waits for a command. */
@@ -58,7 +62,15 @@ function requireAccount(db: Db, id: string | undefined): string {
   return id;
 }
 
-function exportAccount(db: Db, id: string) {
+/**
+ * Prints one JSON document, a revision at a time. All of them together, once
+ * unpacked, can be larger than the memory of the machine.
+ */
+function exportAccount(
+  db: Db,
+  id: string,
+  print: (text: string) => void,
+): void {
   const account = db.prepare("SELECT * FROM accounts WHERE id = ?").get(id)!;
   const passkeys = db
     .prepare("SELECT * FROM passkeys WHERE account_id = ? ORDER BY created_at")
@@ -66,10 +78,7 @@ function exportAccount(db: Db, id: string) {
   const sessions = db
     .prepare("SELECT * FROM sessions WHERE account_id = ? ORDER BY created_at")
     .all(id);
-  const revisions = db
-    .prepare("SELECT * FROM sync_revisions WHERE account_id = ? ORDER BY seq")
-    .all(id);
-  return {
+  const about = {
     account: {
       id,
       displayName: account.display_name,
@@ -88,13 +97,22 @@ function exportAccount(db: Db, id: string) {
       createdAt: iso(row.created_at),
       lastUsedAt: iso(row.last_used_at),
     })),
-    revisions: revisions.map((row) => ({
+  };
+  print(`${JSON.stringify(about, null, 2).slice(0, -2)},\n  "revisions": [`);
+  let first = true;
+  for (const row of db
+    .prepare("SELECT * FROM sync_revisions WHERE account_id = ? ORDER BY seq")
+    .iterate(id)) {
+    const head = JSON.stringify({
       revision: row.revision,
       updatedAt: iso(row.created_at),
       deviceLabel: row.device_label,
-      data: JSON.parse(gunzipSync(row.data as Uint8Array).toString()),
-    })),
-  };
+    });
+    const data = gunzipSync(row.data as Uint8Array).toString();
+    print(`${first ? "" : ","}${head.slice(0, -1)},"data":${data}}`);
+    first = false;
+  }
+  print("  ]\n}");
 }
 
 /** Throws unless the file is an intact Formline database this build can use. */
@@ -276,7 +294,7 @@ function printLost(live: Db, path: string, print: (text: string) => void) {
     const lines = read(before)
       .filter((row) => !known.has(JSON.stringify(row)))
       .flatMap(({ at, action, actor_id, subject_id: id }) => {
-        const when = `${iso(at)}  ${action}  ${id}`;
+        const when = [iso(at), action, id].filter(Boolean).join("  ");
         switch (action) {
           case "account_deleted":
             return has("accounts", id)
@@ -294,6 +312,11 @@ function printLost(live: Db, path: string, print: (text: string) => void) {
             return has("accounts", id)
               ? [`${when}\n  REPEAT if still wanted: make-admin ${id}`]
               : [];
+          case "sign_ups_off":
+            return readMeta(live, "sign_ups") === "off"
+              ? []
+              : [`${when}\n  REPEAT if still wanted: sign-ups off`];
+          case "account_signed_up":
           case "account_created":
             return has("accounts", id)
               ? []
@@ -367,13 +390,7 @@ export async function run(
           );
         return;
       case "export":
-        return print(
-          JSON.stringify(
-            exportAccount(db, requireAccount(db, argument)),
-            null,
-            2,
-          ),
-        );
+        return exportAccount(db, requireAccount(db, argument), print);
       case "delete":
         deleteAccount(db, now(), null, requireAccount(db, argument));
         return print("Deleted.");
@@ -409,6 +426,17 @@ export async function run(
         });
         return print("Done.");
       }
+      case "sign-ups": {
+        if (argument !== undefined) {
+          if (argument !== "on" && argument !== "off")
+            throw new Error('Use "sign-ups on" or "sign-ups off".');
+          switchSignUps(db, now(), null, argument === "on");
+        }
+        const { enabled, accounts, maxAccounts } = readSignUps({ db, config });
+        return print(
+          `Sign-ups are ${enabled ? "on" : "off"}. ${accounts} of ${maxAccounts} accounts.`,
+        );
+      }
       case "audit":
         for (const row of db.prepare("SELECT * FROM audit ORDER BY id").all())
           print(
@@ -429,8 +457,10 @@ export async function run(
         return printLost(db, argument, print);
       case "check": {
         const result = quickCheck(db);
-        const megabytes = Math.floor(freeBytes(config.databasePath) / 2 ** 20);
-        print(`${megabytes} MB free.`);
+        const megabytes = (bytes: number) => Math.floor(bytes / 2 ** 20);
+        print(
+          `${megabytes(freeBytes(config.databasePath))} MB free, and ${megabytes(reusableBytes(db))} MB inside the database, left by what was deleted.`,
+        );
         if (result !== "ok") throw new Error(`DAMAGED: ${result}`);
         return print("No damage found.");
       }
@@ -449,7 +479,7 @@ export async function run(
         return print("BOOTSTRAP_TOKEN works once more.");
       default:
         throw new Error(
-          "Use one of: accounts, export, delete, recovery, remove-passkey, make-admin, audit, check, backup, restore, compare, after-snapshot, start-empty, allow-bootstrap.",
+          "Use one of: accounts, export, delete, recovery, remove-passkey, make-admin, sign-ups, audit, check, backup, restore, compare, after-snapshot, start-empty, allow-bootstrap.",
         );
     }
   } finally {

@@ -1,6 +1,6 @@
 # Accounts and sync
 
-The contract between the browser app and the server. The app works without an account. An account adds a copy of one person's data on the server, which their other devices can fetch.
+The contract between the browser app and the server. On a site that has accounts, people need one to use the app. It adds a copy of one person's data on the server, which their other devices can fetch. Training itself never waits for the server. A site without accounts, such as a plain file server, serves the same app and never mentions them.
 
 Every endpoint is listed in `server/api.ts`. The tests in `server/*.test.ts` exercise all of this.
 
@@ -49,10 +49,10 @@ const response = await startRegistration({ optionsJSON: options });
 const { account } = await post("/api/join", { response });
 ```
 
-| Ceremony                                     | `options` is                             | Call                  | `response` is                |
-| -------------------------------------------- | ---------------------------------------- | --------------------- | ---------------------------- |
-| `/api/join`, `/api/recover`, `/api/passkeys` | `PublicKeyCredentialCreationOptionsJSON` | `startRegistration`   | `RegistrationResponseJSON`   |
-| `/api/sign-in`, `/api/session/verify`        | `PublicKeyCredentialRequestOptionsJSON`  | `startAuthentication` | `AuthenticationResponseJSON` |
+| Ceremony                                                     | `options` is                             | Call                  | `response` is                |
+| ------------------------------------------------------------ | ---------------------------------------- | --------------------- | ---------------------------- |
+| `/api/sign-up`, `/api/join`, `/api/recover`, `/api/passkeys` | `PublicKeyCredentialCreationOptionsJSON` | `startRegistration`   | `RegistrationResponseJSON`   |
+| `/api/sign-in`, `/api/session/verify`                        | `PublicKeyCredentialRequestOptionsJSON`  | `startAuthentication` | `AuthenticationResponseJSON` |
 
 Browsers with `PublicKeyCredential.parseCreationOptionsFromJSON`, `parseRequestOptionsFromJSON` and `credential.toJSON()` produce the same shapes without a library.
 
@@ -104,7 +104,7 @@ And for signing in, where the empty list lets the browser offer every passkey it
 }
 ```
 
-## Joining, signing in and recovering
+## Signing up, joining, signing in and recovering
 
 These need no session. All succeed by setting the cookie and returning an `Account`:
 
@@ -119,6 +119,8 @@ interface Account {
 
 | Request                     | Body                    | Success           |
 | --------------------------- | ----------------------- | ----------------- |
+| `POST /api/sign-up/options` | `{ displayName }`       | `200 { options }` |
+| `POST /api/sign-up`         | `{ response }`          | `201 { account }` |
 | `POST /api/join/options`    | `{ code, displayName }` | `200 { options }` |
 | `POST /api/join`            | `{ response }`          | `201 { account }` |
 | `POST /api/sign-in/options` | `{}`                    | `200 { options }` |
@@ -129,26 +131,57 @@ interface Account {
 The app must handle two routes, whose codes come from links: `#/join/<code>` and `#/recover/<code>`. The part after `#` never reaches the server or its logs. Remove the code from the address bar once it is used.
 
 - `404 code_invalid`: the code is wrong, expired, used, revoked or replaced. It can come from the second request too, when someone else was faster. The passkey just made on the device is then useless, and the person can delete it.
-- `400 invalid_name`: names have 1 to 60 characters after trimming, without line breaks or control characters.
+- `400 invalid_name`: names have 1 to 60 characters, on one line, with something to see in them. Characters that show nothing are refused, because `Owner` and `Owner` with a zero-width space look the same to an admin who makes a recovery link. That is everything in Unicode's `Cc`, `Cf` and default-ignorable sets and the blank braille pattern, except where they hold an emoji together. Spaces at the ends are cut off, every other run of spaces becomes one, and the name is brought into Unicode's NFC form before it is measured. Names that differ in something visible, such as `Owner (admin)`, are allowed.
 - The first admin joins in exactly the same way. The code is then the bootstrap token.
-- If the answer to `POST /api/join` is lost, the account may exist. Offer to sign in before trying the code again.
-- Signing in, joining or recovering while signed in replaces this device's session.
+- If the answer to `POST /api/sign-up` or `POST /api/join` is lost, the account may exist. Offer to sign in before trying again.
+- Signing in, signing up, joining or recovering while signed in replaces this device's session.
 - A new session counts as [fresh](#asking-for-a-passkey-again) for five minutes.
 - Recovery adds a passkey. The old ones and other devices stay signed in, so show the passkey and device lists afterwards.
+
+### Open sign-up
+
+Anyone can make an ordinary account with `/api/sign-up`, without a code, while all of this holds. Both requests check it, because it can change while someone looks at the passkey prompt. The passkey just made is then useless, as after `code_invalid`.
+
+| Status | `error`          | Meaning                                                                                    |
+| ------ | ---------------- | ------------------------------------------------------------------------------------------ |
+| 403    | `no_admin_yet`   | There is no admin. The first account only ever comes from the bootstrap token              |
+| 403    | `sign_up_closed` | An admin or the operator switched sign-ups off                                             |
+| 403    | `sign_up_full`   | There are `MAX_ACCOUNTS` accounts or more, however they were made. 50 by default           |
+| 429    | `sign_up_limit`  | Too many accounts were made today, from this address or in all. `Retry-After` has the wait |
+
+The limits, next to the [errors any endpoint can give](#errors-any-endpoint-can-give):
+
+| What                            | From one address | In all                               |
+| ------------------------------- | ---------------- | ------------------------------------ |
+| Starting a sign-up (`/options`) | 20 an hour       | 200 an hour, else `429 rate_limited` |
+| Accounts made by signing up     | 5 a day          | 10 a day, else `429 sign_up_limit`   |
+
+The 10 a day are counted in the database over the last 24 hours, so neither a restart nor deleting accounts resets them. **Only that one is a protection.** The other three are kept in memory, like all other limits, and start again at every restart. The machine stops whenever it is quiet, so someone patient is not held up by them. They keep one busy script from using up everyone's turns. An address is an IPv4 address or an IPv6 `/64`. A sign-up that is never finished is forgotten after five minutes, so at most 400 can be pending.
+
+**Invites are the admin's exception.** They, and the bootstrap token, work when sign-ups are off, when the site is full and past the daily limits. An invited person is let in even if that makes more than `MAX_ACCOUNTS`, and counts towards it: nobody can sign up until there are fewer again.
 
 ## Whether this site has accounts
 
 A signed-out device asks `GET /healthz`, not `/api/session`, whose `401` browsers report as an error on every launch. It needs no session:
 
 ```json
-{ "status": "ok", "commit": "3f2a…", "degraded": [] }
+{ "status": "ok", "commit": "3f2a…", "degraded": [], "signUp": "open" }
 ```
 
 - `200` with `status: "ok"` and a `degraded` list, whatever is in it: this server has accounts. **The list has to stay in the answer**, even when it is empty, because the app goes by it.
 - `200` or `4xx` without that list, or something that is not JSON: no accounts. The app hides the feature. An older build of the server and a plain file server answer like this.
 - No answer, or `5xx`: not known. The app shows nothing about accounts and asks again when it is online or launched.
 
-A yes is remembered for good and a no for a day, in `localStorage`. A device that is signed in does not ask, and an invite link asks in any case.
+A yes is remembered for good and a no for a day, in `localStorage`. A device that is signed in does not ask, and an invite link asks in any case. A device that is signed out also asks after a remembered yes, for `signUp` and to know whether the server can be reached.
+
+`signUp` says what [open sign-up](#open-sign-up) would answer, apart from the limits:
+
+| Value    | Meaning                                                                                         |
+| -------- | ----------------------------------------------------------------------------------------------- |
+| `open`   | Anyone can create an account                                                                    |
+| `closed` | Sign-ups are off, or there is no admin yet                                                      |
+| `full`   | There are as many accounts as `MAX_ACCOUNTS` allows                                             |
+| `null`   | The database cannot be read, so nobody can sign in either. An older server leaves the field out |
 
 `degraded` says what is wrong on the server, for people and for the deploy workflow. The app does not look inside:
 
@@ -159,7 +192,7 @@ A yes is remembered for good and a no for a day, in `localStorage`. A device tha
 | `database_unreadable`  | It was opened, but cannot be read now                    |
 | `database_damaged`     | A check of the whole file found damage                   |
 
-`/healthz` is `200` in all of these, because the app works without accounts. What to do is in [DEPLOY.md](DEPLOY.md#logs-and-status).
+`/healthz` is `200` in all of these, because everyone who is signed in can go on training. What to do is in [DEPLOY.md](DEPLOY.md#logs-and-status).
 
 ## The session
 
@@ -240,8 +273,9 @@ A session cookie can be stolen. So these requests need a session that proved a p
 | `DELETE /api/account`                                 | It cannot be undone              |
 | `POST /api/invites`                                   | Lets someone in                  |
 | `POST /api/accounts/:id/recovery`                     | Opens someone else's account     |
+| `PUT /api/sign-up/settings`                           | Lets everyone in, or nobody      |
 
-Signing in, joining and recovering count from that moment, so new people are not asked twice. Nothing else needs it: not syncing, renaming, signing devices out or withdrawing invites.
+Signing in, signing up, joining and recovering count from that moment, so new people are not asked twice. Nothing else needs it: not syncing, renaming, signing devices out or withdrawing invites.
 
 On a `403`, run `/api/session/verify` and repeat the request. The `403` does not use anything up: if it was the second half of adding a passkey, send the same `response` again. To avoid that case, look at `verifiedUntil` and verify first if less than two minutes are left.
 
@@ -294,12 +328,16 @@ Removing a passkey does not sign out devices. For a lost phone, also end its ses
 | `POST /api/invites`               | `{ expiresInDays? }` | `201 { id, expiresAt, link }`. 1 to 30 days, 14 by default, else `400 invalid_expiry` |
 | `GET /api/invites`                |                      | `200 { invites: [{ id, status, createdAt, expiresAt, usedBy }] }`                     |
 | `DELETE /api/invites/:id`         |                      | `204`, or `409 invite_used`                                                           |
-| `GET /api/accounts`               |                      | `200 { accounts: [{ id, displayName, isAdmin, createdAt, lastSeenAt }] }`             |
+| `GET /api/accounts`               |                      | `200 { accounts: [{ id, displayName, isAdmin, joinedBy, createdAt, lastSeenAt }] }`   |
 | `POST /api/accounts/:id/recovery` | `{}`                 | `201 { link, expiresAt }`                                                             |
+| `GET /api/sign-up/settings`       |                      | `200 { enabled, accounts, maxAccounts }`                                              |
+| `PUT /api/sign-up/settings`       | `{ enabled }`        | The same. `400 invalid_setting` unless it is `true` or `false`                        |
+
+`joinedBy` is `sign_up`, `invite`, or null if that is not known, as for the first account. `enabled` is the switch alone. New sites and sites from before the switch have it on. `accounts` counts everyone, invited people included.
 
 `status` is `open`, `used`, `expired` or `revoked`. `usedBy` is `{ id, displayName }` or null. Links are shown **once**, because only a hash is stored. A recovery link works once and for 24 hours, and a new one replaces the last.
 
-Making an invite or a recovery link needs a [fresh passkey check](#asking-for-a-passkey-again). A recovery link shows up in the `security` list of the account it is for.
+Making an invite or a recovery link and changing the sign-up setting need a [fresh passkey check](#asking-for-a-passkey-again). A recovery link shows up in the `security` list of the account it is for.
 
 No admin endpoint returns training data.
 
@@ -354,19 +392,45 @@ With `If-Match`, add `Formline-Replaces: "<the same revision>"` if a person deci
 | 400    | `invalid_precondition`                                                                 | `If-Match: *`, a weak or unquoted tag, both headers, or `Formline-Replaces` with another revision |
 | 409    | `{ error: "account_mismatch", accountId }`                                             | See above                                                                                         |
 | 412    | `{ error: "revision_mismatch", accountId, storeId, revision, updatedAt, deviceLabel }` | Another version is stored. **Nothing was changed**. The last three fields are null if nothing is  |
-| 413    | `{ error: "body_too_large", maxBytes }`                                                | More than 2 MB                                                                                    |
+| 413    | `{ error: "body_too_large", maxBytes }`                                                | More than 6 MB, or more than 2 MB once compressed. Then `maxBytes` is just below what was sent    |
 | 428    | `precondition_required`                                                                | Neither header                                                                                    |
 | 429    | `rate_limited`                                                                         | More than 60 uploads of this account in an hour. Wait for `Retry-After`                           |
-| 503    | `busy`                                                                                 | Two large uploads are running, or the operator is restoring. Wait for `Retry-After`               |
+| 503    | `busy`                                                                                 | Another transfer has not ended, or the operator is restoring. Wait for `Retry-After`              |
 | 507    | `storage_full`                                                                         | The server has no room. Reading still works                                                       |
 
 `malformed_json` is also the answer to nesting deeper than 1000 levels.
+
+### Taking turns
+
+Requests under `/api/sync` take turns, so that memory stays bounded. Two uploads and three downloads run at once, and **one of each per account**. Whoever has to wait longer than five seconds gets `503 busy`. An upload or a download is cut off after two minutes. So a device that stalls holds up its own account, not the others.
 
 ### `GET /api/sync/revisions` and `GET /api/sync/revisions/:revision`
 
 The first returns `200 { accountId, storeId, revisions: [{ revision, updatedAt, deviceLabel, formatVersion, bytes, current }] }`, newest first. The second returns one in the same shape as `GET /api/sync`, without `baseStatus`, or `404`.
 
-The server keeps the latest 20, the first and last of each hour for 24 hours, and the last of each UTC day for 30 days. Revisions that were replaced with `Formline-Replaces` stay for 30 days after that, however busy the account is. There can be 20 of those, and then the oldest gives way. If everything together takes more than 60 MB compressed, the server gives up the least useful ones first, but always keeps the latest 5, and next to those the replaced ones. Documents of 2 MB fit in that way too. To go back, fetch the old document and `PUT` it with the **current** revision. That makes it a new revision, so going back can itself be undone.
+The server keeps the latest 20, the first and last of each hour for 24 hours, and the last of each UTC day for 30 days. Revisions that were replaced with `Formline-Replaces` stay for 30 days after that, however busy the account is. There can be 20 of those, and then the oldest gives way. If everything together takes more than 11 MB compressed, the server gives up the least useful ones first, but always keeps the latest 5, and next to those as many of the replaced ones as fit. To go back, fetch the old document and `PUT` it with the **current** revision. That makes it a new revision, so going back can itself be undone.
+
+### How large a log gets
+
+Measured with plans from the app's own generator, with every workout logged through its own code: 5 workouts a week, with varied reps, effort and feedback.
+
+| Log                                                          | 1 year        | 2 years        | 5 years        |
+| ------------------------------------------------------------ | ------------- | -------------- | -------------- |
+| Typical: 60 minutes, 19 sets a workout                       | 0.8 MB, 56 kB | 1.7 MB, 109 kB | 4.1 MB, 259 kB |
+| Heavy: 90 minutes at high volume, 30 sets                    | 1.1 MB, 77 kB | 2.2 MB, 149 kB | 5.5 MB, 354 kB |
+| Extreme: 120 minutes, 40 sets, a reason for ending every set | 1.5 MB, 93 kB | 3.0 MB, 180 kB | 7.6 MB, 411 kB |
+
+The first number is the document as it is sent, the second is what the server stores of it. The ceilings follow from that:
+
+| Ceiling                              | Value | Where                                    |
+| ------------------------------------ | ----- | ---------------------------------------- |
+| A document, as sent                  | 6 MB  | `MAX_SYNC_BYTES`                         |
+| A document, compressed               | 2 MB  | `MAX_DOCUMENT_BYTES` in `server/sync.ts` |
+| All kept revisions of one account    | 11 MB | `MAX_ACCOUNT_BYTES` in `server/sync.ts`  |
+| All of one account, with its lineage | 12 MB | 50 accounts then take 600 MB of 1 GB     |
+
+- **A real log can outgrow the first one:** after about 7 years of typical training at 5 workouts a week, 5½ of heavy and 4 of extreme training. Backing up then stops, the app says so, and the log on the device is not affected. The limit is the memory of the 256 MB machine, not the volume. Raising it needs a larger machine, or devices that compress what they send.
+- **A real log does not reach the others**, but the third decides how far back earlier copies go. 11 MB hold about 30 copies of a heavy five-year log, and every copy the rules above ask for during the first year or two. The latest 5 and the 20 replaced ones always fit.
 
 ## What the device does
 
@@ -387,15 +451,37 @@ One record per browser, in the same IndexedDB database as the training data:
 | `sent`          | Optional. The document of the last upload that got no answer. Recognizes it if it did arrive, and so avoids needless questions on a poor connection |
 | `replacing`     | The revision a person decided to replace, or null. An upload over that very revision sends `Formline-Replaces`                                      |
 | `paused`        | Null, or why sync waits for the person: `ask`, `account`, `claim`, `update_needed` or `too_large`. Survives a restart                               |
-| `endedByServer` | The session ended and nobody here asked for it. Set with the `401`, cleared by signing in or by choosing to stay signed out                         |
+| `endedByServer` | The session ended and nobody here asked for it. Set with the `401`, cleared by signing in                                                           |
 
 `dirty` must change in **the same transaction** as the training data. The simplest way that cannot be forgotten is to derive it: `storage.ts` gives every save a new `saveId`, so store the `saveId` that matches the base as `cleanSaveId`, and define `dirty` as "the stored `saveId` is another one". Below, _clear `dirty`_ then means "set `cleanSaveId` to the `saveId` that was uploaded or written".
 
 A device whose data was never synced has `accountId: null` and `dirty: true`, unless it only holds an untouched plan from Setup, which counts as no data. A plan that came from an account is data, also without a workout.
 
+### The welcome screen
+
+On a site with accounts, a device where nobody is signed in shows a welcome screen instead of the app. It has no way around it. Creating an account comes first, signing in second. It must never keep someone from training in a gym, so it only appears when all of this holds:
+
+1. It is known that this site has accounts, and nobody is signed in here.
+2. `endedByServer` is not set. A session that the server ended leaves the app open, with a notice that offers to sign in.
+3. The device holds no log, **or** the server answered during this visit with a `signUp` that is not null. So a device with a log opens as before while the server cannot be reached, also if it was signed out on purpose, or if it got this version while offline.
+4. The device holds no log, **or** a new person could get an account here. If `signUp` is `closed` or `full`, or the browser has no passkeys, a device with a log opens, with a notice on every launch that says why nothing is backed up and what helps: an invite link, or Safari or Chrome. The same goes for the last admin who deletes their account, as nobody can sign up then.
+5. No workout is in progress, no plan editor was already open, and the person is not at the summary of a workout they have. It waits for that. An address typed by hand is not enough: `#/edit` leads to the welcome screen unless the editor was on screen before.
+
+The answer does not last, so a device where nobody is signed in asks again whenever it comes online or back to the front. A sign-up or sign-in that gets no answer counts as one that says the server is gone. The screen comes and goes with that.
+
+If the sync record cannot be read, the device does not know whether someone is signed in. It then never shows the screen, and does not ask.
+
+A device without a log waits a moment for the first answer, at most three seconds, so that Setup does not flash by.
+
+Signing out and deleting the account lead to the welcome screen at once, as the server just answered, unless point 4 applies. The log stays on the device. The welcome screen offers to download it, and each [safety copy](#safety-copies), because Settings is out of reach there.
+
+After creating an account the usual questions follow: [whose training this is](#first-sign-in-with-existing-local-data), or what to do about [another person's log](#events).
+
+A failed sign-in points to creating an account, because a phone without a passkey for the site offers a QR code for "another device", which reads like the way in. `#/create` and `#/signin` lead straight to the two screens.
+
 ### Safety copies
 
-Beside the log, the device keeps copies of logs that were replaced. Settings lists them whether or not anyone is signed in. They belong to the device, not to an account, and nothing uploads them.
+Beside the log, the device keeps copies of logs that were replaced. Settings lists them whether or not anyone is signed in, and so does the [welcome screen](#the-welcome-screen). They belong to the device, not to an account, and nothing uploads them.
 
 | Copy                                                                                                              | How long it stays                             |
 | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
@@ -461,13 +547,13 @@ The last line covers two devices that were changed offline, and every way in whi
 | Launch, online, visible again         | Run. This is what makes sure that `dirty` data gets out in the end                                                                                                                                                                                 |
 | Local save                            | `dirty` is set with it. Run once nothing was saved for 30 seconds, and at least 2 minutes after the last upload. Run right away when a workout is finished                                                                                         |
 | Page hidden or closed                 | An upload may be tried, but nothing may depend on it. A browser cancels it, or refuses more than 64 KB with `keepalive`. `dirty` stays set until a `200` was stored                                                                                |
-| Sign-in, join or recovery             | Compare `account.id` with the stored `accountId`. Equal: run. Stored null, or `unclaimed`: link, set `unclaimed` if there is data, and run, as in [the first example](#first-sign-in-with-existing-local-data). Different: account change          |
+| Sign-in, sign-up, join or recovery    | Compare `account.id` with the stored `accountId`. Equal: run. Stored null, or `unclaimed`: link, set `unclaimed` if there is data, and run, as in [the first example](#first-sign-in-with-existing-local-data). Different: account change          |
 | Account change                        | **Always ask**, even if the server has nothing and even if there is only a plan: `paused: "account"`. Only a device without any log just changes accounts. See below                                                                               |
 | Sign-out                              | Stop. Keep the local data and all fields, so the same person can carry on later. The app may offer to remove the data from this device, after warning if it is `dirty`. If the data is `unclaimed`, it is nobody's again: `accountId` back to null |
 | `storeId` differs from the stored one | Every remembered revision counts as unknown. Go through the table: only `304`, equal data, an upload after a `204` or an answer from the person may move the base. Never adopt without asking. Clear `sent`                                        |
 | `200` to an upload                    | See _to upload_. Forget `sent`                                                                                                                                                                                                                     |
 | No answer to an upload                | Unknown whether it arrived. Store the document as `sent`, keep `dirty` and the base, and run again later                                                                                                                                           |
-| `401 signed_out`                      | Stop, keep everything and set `endedByServer`. Say on every launch that nothing is backed up, until the person signs in or chooses to stay signed out                                                                                              |
+| `401 signed_out`                      | Stop, keep everything and set `endedByServer`. Say on every launch that nothing is backed up, until the person signs in. The app stays open: see [the welcome screen](#the-welcome-screen)                                                         |
 | `404` from `/api/session`, or no JSON | This server has no accounts. Hide the feature. Keep everything                                                                                                                                                                                     |
 | `409 account_mismatch`                | Stop this tab's run and read the stored state again. If `accountId` still differs from the one signed in: account change                                                                                                                           |
 | `412`                                 | Go to step 2 of the run. **Never** repeat the upload with the revision from the `412`                                                                                                                                                              |
@@ -575,7 +661,7 @@ sequenceDiagram
   L->>L: Equal to local data: base = C, nothing to ask
 ```
 
-If the backup is from before the first upload, the answer is `204`. The device uploads with `If-None-Match: *` although it is not `dirty`. If the account itself is younger than the backup, it is gone, and signing in fails. The person joins with a new invite, which is an account change on the device: they choose to keep this device's data.
+If the backup is from before the first upload, the answer is `204`. The device uploads with `If-None-Match: *` although it is not `dirty`. If the account itself is younger than the backup, it is gone, and signing in fails. The person signs up again, or joins with a new invite, which is an account change on the device: they choose to keep this device's data.
 
 ### Never do
 
@@ -612,11 +698,12 @@ What this is meant to withstand:
 | Script injection stealing the session      | `HttpOnly` cookie and a strict Content-Security-Policy                                                                                                                                   |
 | A stolen copy of the database              | Session tokens and codes are stored as SHA-256 hashes, and passkeys as public keys. **Training data is readable**                                                                        |
 | Guessing codes                             | 160 random bits. Ten wrong codes lock an address out for 15 minutes                                                                                                                      |
+| Strangers signing up                       | A cap on accounts, 10 a day in all, and a switch. They are never admins, see nobody else, and cannot sign up before there is an admin                                                    |
 | Finding out who has an account             | Nothing asks for a name, and failures look alike                                                                                                                                         |
 | One person reaching another's data         | Every query is limited to the session's account. Tests try with other people's IDs                                                                                                       |
 | An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                             |
-| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Two uploads at a time, checked without building the document in memory. 200 connections, with time limits                                |
-| Faulty or hostile uploads                  | 60 an hour and 60 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                              |
+| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Two uploads at a time and one per account, checked without building the document in memory. 200 connections, with time limits            |
+| Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                              |
 | Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                      |
 | A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                      |
 
@@ -628,7 +715,10 @@ Not covered:
 - **Other people on a shared device.** Local data and safety copies belong to the device. Signing out does not hide them.
 - **An unlocked device, or malware on it.** Someone who can also pass the device's own check can do everything its owner can.
 - **A flood of requests from many addresses.** Limits are kept in memory per machine and start again when it restarts.
-- **Badly behaved signed-in people.** A slow or stalled upload can hold one of the two places for a minute. A faulty app can push out copies from within the last hour, but not older ones.
+- **Strangers who use up the places.** 50 full accounts fit on the volume, so they cannot stop uploads for everyone. But they can take all 50 places within five days, or a day's 10 sign-ups every day. Invites still work, also past the cap. [DEPLOY.md](DEPLOY.md#when-strangers-sign-up) says what to do.
+- **Several accounts that stall together.** One account can only hold up itself, but two that upload slowly at the same time take both places, for up to two minutes each time. Devices try again by themselves.
+- **Faulty apps.** One can push out copies from within the last hour, but not older ones while there is room for them.
+- **Someone who takes another person's name.** Names are not unique. The list of people shows who signed up without an invite, when, and when they were last seen.
 - **Deleted data in copies.** Deleting overwrites it in the database and its write-ahead log at once, or within ten minutes if the file is in use. Volume snapshots, backups and the file a restore sets aside still have it.
 - **Being always available.** There is one machine and one volume.
 

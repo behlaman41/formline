@@ -41,6 +41,8 @@ export class AccountServer {
   seen: { method: string; path: string; status: number }[] = [];
   /** The headers of every upload that arrived, about what it takes over. */
   uploads: { base?: string; replaces?: string }[] = [];
+  /** Settings for the server, from its next start. */
+  env: Record<string, string> = {};
   #dir = mkdtempSync(join(tmpdir(), "formline-e2e-accounts-"));
   #proxy: Server | null = null;
   #port = 0;
@@ -142,6 +144,7 @@ export class AccountServer {
       BOOTSTRAP_TOKEN: TOKEN,
       DIST_DIR: process.env.FORMLINE_E2E_BUILD,
       DATABASE_PATH: join(this.#dir, "formline.sqlite"),
+      ...this.env,
     };
   }
 
@@ -187,6 +190,9 @@ export class AccountServer {
   /** As docs/DEPLOY.md describes it, with the restart it asks for. */
   async restore(name: string) {
     await this.ops("restore", join(this.#dir, name));
+    await this.restart();
+  }
+  async restart() {
     await this.#stopServer();
     await this.#startServer();
   }
@@ -275,6 +281,47 @@ export class Device extends App {
   async expectStatus(text: string | RegExp) {
     await this.tab("Settings");
     await expect(this.status).toHaveText(text, { timeout: 15_000 });
+  }
+  get welcome() {
+    return this.heading("Welcome to Formline");
+  }
+  /** Creates an account from the screen that a new device starts with. */
+  async signUp(name: string) {
+    await expect(this.welcome).toBeVisible();
+    await this.page.getByRole("textbox", { name: "Your name" }).fill(name);
+    await this.button("Create account").click();
+    await expect(this.welcome).toBeHidden();
+  }
+  /** Signs in from there. */
+  async signIn() {
+    await this.button("I already have an account").click();
+    await expect(this.heading("Sign in")).toBeVisible();
+    await this.button("Sign in with a passkey").click();
+    await expect(this.heading("Sign in")).toBeHidden({ timeout: 20_000 });
+  }
+  /** Signs out from the account page. */
+  async signOut() {
+    await this.manage();
+    await this.button("Sign out").click();
+    await this.confirm("Sign out?", "Sign out");
+    await expect(this.welcome).toBeVisible();
+  }
+  /** Opens the app as it was before this site had accounts. */
+  async openWithoutAccounts() {
+    await this.page.goto(`${this.url}healthz`);
+    await this.page.evaluate(() =>
+      localStorage.setItem(
+        "formline-accounts",
+        JSON.stringify({ found: false, at: Date.now() }),
+      ),
+    );
+    await this.open();
+  }
+  /** The site gets accounts. The next launch finds out. */
+  async forgetNoAccounts() {
+    await this.page.evaluate(() =>
+      localStorage.removeItem("formline-accounts"),
+    );
   }
   async join(link: string, name: string) {
     await this.page.goto(link);

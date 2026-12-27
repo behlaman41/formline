@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { Device } from "./device.ts";
+import { codeIn, Device } from "./device.ts";
 
 const ORIGIN = "https://formline.test";
 const TOKEN = "t".repeat(40);
@@ -81,44 +81,55 @@ afterAll(() => {
 });
 
 it("holds large uploads and downloads, a few at a time", async () => {
+  // The largest document there can be, before and after compression.
   const big = JSON.stringify({
     version: 1,
-    noise: randomBytes(1_500_000).toString("base64"),
+    noise: randomBytes(1_450_000).toString("base64"),
+    rest: "x".repeat(4_350_000),
   });
-  let revision = "";
+  // Each account transfers one at a time, so it takes several to fill it up.
+  const people = [owner];
+  for (let i = 1; i < 12; i++) {
+    const { body } = await owner.send("POST", "/api/invites", {});
+    const friend = new Device(owner.url, ORIGIN);
+    friend.headers = { "Fly-Client-IP": `198.51.100.${i}` };
+    expect((await friend.join(codeIn(body.link), `No ${i}`)).status).toBe(201);
+    people.push(friend);
+  }
   await measure("idle", async () => {});
-  await measure("one upload of 2 MB", async () => {
-    const { status, body } = await owner.put(big, null);
-    expect(status).toBe(200);
-    revision = body.revision;
+  await measure("one upload of 6 MB", async () => {
+    expect((await owner.put(big, null)).status).toBe(200);
   });
-  const uploads = await measure("12 uploads of 2 MB at once", async () => {
+  const uploads = await measure("12 uploads of 6 MB at once", async () => {
     const replies = await Promise.all(
-      Array.from({ length: 12 }, () => owner.put(big, revision)),
+      people.map((person) => person.put(big, null)),
     );
     const statuses = replies.map(({ status }) => status);
-    expect(statuses.filter((status) => status === 200)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 200).length).toBeGreaterThan(
+      1,
+    );
     for (const status of statuses) expect([200, 412, 503]).toContain(status);
   });
   expect(uploads).toBeLessThan(MAX_MB);
+  for (const person of people) await person.put(big, null);
 
-  // JSON.parse would need far more than the heap for twelve of these.
-  const tiny = `{"a":[${"[],".repeat(690_000)}0]}`;
+  // JSON.parse would need far more than the heap for one of these.
+  const tiny = `{"a":[${"[],".repeat(2_090_000)}0]}`;
   const parsed = await measure("12 uploads of tiny arrays", async () => {
     const replies = await Promise.all(
-      Array.from({ length: 12 }, () => owner.put(tiny, "none")),
+      people.map((person) => person.put(tiny, "none")),
     );
     for (const { status } of replies) expect([412, 503]).toContain(status);
   });
   expect(parsed).toBeLessThan(MAX_MB);
 
-  const downloads = await measure("40 downloads at once", async () => {
+  const downloads = await measure("48 downloads at once", async () => {
     const replies = await Promise.all(
-      Array.from({ length: 40 }, () =>
+      Array.from({ length: 48 }, (_, i) =>
         fetch(`${owner.url}/api/sync`, {
           headers: {
-            Cookie: owner.cookie,
-            "Formline-Account": owner.account!,
+            Cookie: people[i % 12].cookie,
+            "Formline-Account": people[i % 12].account!,
           },
         }).then(async (response) => {
           for await (const _chunk of response.body!);
@@ -130,7 +141,7 @@ it("holds large uploads and downloads, a few at a time", async () => {
     for (const status of replies) expect([200, 503]).toContain(status);
   });
   expect(downloads).toBeLessThan(MAX_MB);
-}, 60_000);
+}, 90_000);
 
 it("does not hold what thousands of strangers send", async () => {
   const open: Socket[] = [];

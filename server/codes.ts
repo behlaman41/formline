@@ -80,12 +80,12 @@ export function findJoinCode(
  * Uses the code up for a new account, inside that account's transaction. Of
  * two people racing on one code, the second to get here is turned away.
  */
-export function claimJoinCode(
+export function claimJoinCode<T extends { accountId: string }>(
   services: Services,
   purpose: "join" | "bootstrap",
   inviteId: string | null,
-  createAccount: () => string,
-): string {
+  createAccount: () => T,
+): T {
   const { db, now } = services;
   if (purpose === "bootstrap") {
     if (!canBootstrap(services)) throw invalid();
@@ -99,12 +99,12 @@ export function claimJoinCode(
     )
     .run(now(), inviteId, now());
   if (!changes) throw invalid();
-  const accountId = createAccount();
+  const created = createAccount();
   db.prepare("UPDATE invites SET used_by = ? WHERE id = ?").run(
-    accountId,
+    created.accountId,
     inviteId,
   );
-  return accountId;
+  return created;
 }
 
 export function createInvite(context: SignedInContext): Reply {

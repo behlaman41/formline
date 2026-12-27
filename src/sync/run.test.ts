@@ -850,7 +850,7 @@ describe("a decision that came too late", () => {
   });
 });
 
-it("remembers that the server ended the session until that is seen to", async () => {
+it("remembers that the server ended the session until someone signs in", async () => {
   await bothSynced();
   // On purpose, here or in another window: nothing to tell.
   phone.write({ type: "signedOut" });
@@ -861,11 +861,6 @@ it("remembers that the server ended the session until that is seen to", async ()
   expect(laptop.link.endedByServer).toBe(true);
   await laptop.run();
   expect(laptop.link.endedByServer).toBe(true);
-  laptop.write({ type: "staySignedOut" });
-  expect(laptop.link).toMatchObject({ endedByServer: false, signedIn: null });
-  laptop.signIn("ann");
-  laptop.cookie = null;
-  await laptop.run();
   laptop.signIn("ann");
   expect(laptop.link.endedByServer).toBe(false);
 });

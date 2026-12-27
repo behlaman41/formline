@@ -1,6 +1,6 @@
 # Formline
 
-Formline is a personal, local-first hypertrophy workout app. Build an editable plan, train offline and see how your logs affect your next session. It uses kilograms and stores data in this browser on this device. No account or external training service is required. Where the site offers accounts, signing in adds a backup and sync between your devices.
+Formline is a personal, local-first hypertrophy workout app. Build an editable plan, train offline and see how your logs affect your next session. It uses kilograms and stores data in this browser on this device. It needs no external training service. Run from static files, it has no accounts at all. Served by its own server, it asks for an account, which adds a backup and sync between your devices.
 
 ## Run the app
 
@@ -46,15 +46,15 @@ If storage temporarily fails to open, try again. If the log is damaged, use **Do
 
 ## Accounts and sync
 
-Accounts are optional, and only appear when the site is served by Formline's own server. The app works the same without one, and nothing about a workout waits for the network.
+Accounts only exist when the site is served by Formline's own server, and there everyone needs one. A static copy, such as the local preview or the release archive, never mentions them. Nothing about a workout waits for the network. While the server cannot be reached, a device that holds training opens as usual.
 
-- **Joining** takes an invite link from the admin. Choose a name and create a passkey. There is no password and no email. If you lose every passkey, the admin can make you a recovery link.
-- **Another device:** choose **Settings → Sign in with a passkey**, or the link above Setup on a new device. Your training arrives if your passkey provider syncs passkeys, or if you use a phone or security key that has one.
+- **Creating an account** is the first screen on a new device. Choose a name and create a passkey. There is no password and no email. If new accounts are closed or the site is full, you need an invite link from the admin. If you lose every passkey, the admin can make you a recovery link.
+- **Another device:** choose **I already have an account** on the first screen. Your training arrives if your passkey provider syncs passkeys, or if you use a phone or security key that has one.
 - **Backing up** happens by itself, shortly after you save and right after a workout. Settings says when it last did.
 - **One log, never merged.** If two devices changed before they could sync, or another person signs in, Formline asks which log to keep. Before it replaces the log on a device at your request, it downloads a backup and also keeps a copy on the device, under **Settings → Kept on this device**. If you keep the device's log instead, the account's one is kept there too. Earlier copies in your account are under **Settings → Manage account**. Training from before you had an account is only backed up after you say so.
-- **Signing out or deleting the account** leaves the training on the device.
+- **Signing out or deleting the account** leaves the training on the device. You need an account to open the app again, and can download the log without one. If nobody new can get an account just then, or the browser has no passkeys, the app opens and says that nothing is backed up.
 
-The admin creates invites and recovery links under **Settings → Invites and people**. The first admin joins with the bootstrap link described in [Deploying Formline](docs/DEPLOY.md). The person who runs the server can read what is backed up. The code is in `src/sync` (rules and storage) and `src/account` (requests and screens).
+The admin creates invites and recovery links under **Settings → Invites and people**, and decides there whether anyone can create an account. The first admin joins with the bootstrap link described in [Deploying Formline](docs/DEPLOY.md). The person who runs the server can read what is backed up. The code is in `src/sync` (rules and storage) and `src/account` (requests and screens).
 
 ## Hosting
 

@@ -13,7 +13,7 @@ export function NoticeBar({
   text,
   children,
 }: {
-  tone: "info" | "attention" | "problem";
+  tone: "attention" | "problem";
   text: string;
   children: ReactNode;
 }) {
@@ -41,9 +41,9 @@ export function NoticeBar({
         <div className="ac-notice-copy">
           {tone === "problem" ? (
             <ShieldAlert size={16} strokeWidth={2.1} aria-hidden />
-          ) : tone === "attention" ? (
+          ) : (
             <TriangleAlert size={16} strokeWidth={2.1} aria-hidden />
-          ) : null}
+          )}
           <p>{text}</p>
         </div>
         <div className="ac-notice-actions">{children}</div>
@@ -59,6 +59,44 @@ export const Problem = ({ text }: { text: string }) =>
       <span>{text}</span>
     </p>
   ) : null;
+
+/** A screen with nothing else on it, for everything before the app itself. */
+export const Alone = ({
+  icon,
+  iconTone = "default",
+  title,
+  text,
+  children,
+  footer,
+}: {
+  icon?: ReactNode;
+  iconTone?: "default" | "attention";
+  title: string;
+  text?: string;
+  children?: ReactNode;
+  footer?: ReactNode;
+}) => (
+  <main className="fl-alone ac-enter">
+    <div className="ac-enter-head">
+      <p className="ac-brand">
+        <span className="ac-brand-mark" aria-hidden />
+        Formline
+      </p>
+      {icon && (
+        <div
+          className={`ac-enter-icon ${iconTone === "attention" ? "is-attention" : ""}`}
+          aria-hidden
+        >
+          {icon}
+        </div>
+      )}
+      <h1 className="fl-title">{title}</h1>
+      {text && <p className="fl-lead">{text}</p>}
+    </div>
+    {children}
+    {footer && <div className="ac-enter-foot">{footer}</div>}
+  </main>
+);
 
 /** One thing in a list, with what can be done about it. */
 export const Item = ({

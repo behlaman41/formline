@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import {
@@ -16,9 +17,8 @@ import {
 import { AccountLayer } from "./account/AccountLayer";
 import { AccountPage } from "./account/AccountPage";
 import { Accounts } from "./account/client";
-import { Enter } from "./account/Enter";
+import { Enter, ENTER_PAGES, type EnterPage } from "./account/Enter";
 import { PeoplePage } from "./account/PeoplePage";
-import { SignInStrip } from "./account/SignInStrip";
 import "./app.css";
 import { DamageDownload, downloadJson } from "./app/Backup";
 import { Context } from "./app/context";
@@ -65,7 +65,9 @@ interface Notice {
 /** Where taking the log away would interrupt someone. */
 const EDITING = ["workout", "new", "edit"];
 /** Reached by a link or from Settings, with or without a training log. */
-const ACCOUNT_PAGES = ["join", "recover", "signin", "account"];
+const ACCOUNT_PAGES: readonly string[] = [...ENTER_PAGES, "account"];
+const isEnterPage = (page: string): page is EnterPage =>
+  (ENTER_PAGES as readonly string[]).includes(page);
 
 export default function App() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -194,6 +196,42 @@ export default function App() {
     if (status.kind === "failed") setNotice(null);
     else if (editing) setNotice((current) => (current?.undo ? null : current));
   }, [status.kind, editing]);
+
+  // Where a site has accounts, the app is for people who have one. That never
+  // comes between someone and a workout, their log while the server is away, or
+  // their log when they cannot get an account.
+  const gate = useSyncExternalStore(accounts.subscribe, accounts.getGate);
+  /** The editor or workout that was on screen before the gate shut. */
+  const held = useRef<string | null>(null);
+  const training =
+    state !== null &&
+    (!!state.active ||
+      held.current === route.page ||
+      (route.page === "summary" &&
+        state.history.some(({ id }) => id === route.id)));
+  const undecided =
+    load.kind === "ready" &&
+    gate === "wait" &&
+    !training &&
+    (state === null || accounts.view.available === true);
+  const gated =
+    load.kind === "ready" &&
+    ((gate === "shut" && !training) ||
+      ((gate === "unreached" || gate === "barred") && !state));
+  const entering = isEnterPage(route.page) ? route.page : gated && "create";
+  useEffect(() => {
+    // An address that someone typed is not enough. A workout stays held once
+    // it is finished, until its summary opens.
+    const shown =
+      load.kind === "ready" &&
+      state !== null &&
+      !entering &&
+      !undecided &&
+      EDITING.includes(route.page) &&
+      (route.page === "workout") === !!state.active;
+    if (shown) held.current = route.page;
+    else if (held.current !== route.page) held.current = null;
+  });
 
   /** Domain functions throw readable errors. Nothing is saved when they do. */
   const attempt = useCallback((work: () => void) => {
@@ -345,39 +383,35 @@ export default function App() {
         }
       />
     );
-  else if (
-    route.page === "join" ||
-    route.page === "recover" ||
-    route.page === "signin"
-  )
+  else if (entering) {
+    const leave = () =>
+      go(latest.current?.active ? "workout" : "today", undefined, true);
     view = (
       <Enter
-        key={`${route.page}/${route.id}`}
-        page={route.page}
+        key={`${entering}/${route.id}`}
+        page={entering}
         code={route.id}
-        onDone={() =>
-          go(latest.current?.active ? "workout" : "today", undefined, true)
-        }
+        onDone={leave}
+        onSkip={gated || undecided ? undefined : leave}
+        onBackup={state ? backup : undefined}
       />
     );
+  } else if (undecided) view = <Loading />;
   else if (route.page === "account" && !context) view = <AccountPage />;
   else if (!context)
     view = (
-      <>
-        <SignInStrip />
-        <Setup
-          onRestore={restore}
-          onCancel={startingOver ? () => setStartingOver(false) : undefined}
-          onSave={(plan) =>
-            attempt(() => {
-              commit(fresh(plan, Date.now()), startingOver);
-              setLoad({ kind: "ready" });
-              setStartingOver(false);
-              go("today", undefined, true);
-            })
-          }
-        />
-      </>
+      <Setup
+        onRestore={restore}
+        onCancel={startingOver ? () => setStartingOver(false) : undefined}
+        onSave={(plan) =>
+          attempt(() => {
+            commit(fresh(plan, Date.now()), startingOver);
+            setLoad({ kind: "ready" });
+            setStartingOver(false);
+            go("today", undefined, true);
+          })
+        }
+      />
     );
   else
     view = (
@@ -436,7 +470,7 @@ export default function App() {
         status.kind === "failed" ||
         question !== null ||
         (editing && state !== null) ||
-        ["join", "recover", "signin"].includes(route.page)
+        !!entering
       }
     >
       {status.kind === "failed" && (

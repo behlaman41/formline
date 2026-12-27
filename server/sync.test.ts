@@ -1,8 +1,15 @@
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
-import { connect } from "node:net";
+import { connect, type Socket } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MIN_FREE_BYTES, revisionsToKeep } from "./sync.ts";
+import { reusableBytes } from "./db.ts";
+import {
+  MAX_ACCOUNT_BYTES,
+  MAX_DOCUMENT_BYTES,
+  MIN_DISK_BYTES,
+  MIN_FREE_BYTES,
+  revisionsToKeep,
+} from "./sync.ts";
 import type { Device } from "./testing/device.ts";
 import { DAY, Harness, HOUR, MINUTE } from "./testing/harness.ts";
 
@@ -509,11 +516,16 @@ describe("a version that someone knowingly replaced", () => {
     );
     expect(pinned.length).toBeGreaterThanOrEqual(20);
     for (let seq = 20; seq < 60; seq += 2) expect(pinned).toContain(seq);
-    // The largest documents there can be still all fit.
-    const large = Array.from({ length: 25 }, (_, seq) =>
-      row(seq, seq < 20, 2 * 1024 * 1024),
-    ).reverse();
-    expect(revisionsToKeep(large, now).size).toBe(25);
+    // All fit at the size of five years of the heaviest training.
+    const large = (count: number, bytes: number) =>
+      Array.from({ length: count }, (_, seq) =>
+        row(seq, seq < 20, bytes),
+      ).reverse();
+    expect(revisionsToKeep(large(25, 411_000), now).size).toBe(25);
+    // No document is larger than this, so nothing passes the limit.
+    const kept = revisionsToKeep(large(25, MAX_DOCUMENT_BYTES), now).size;
+    expect(kept).toBe(5);
+    expect(kept * MAX_DOCUMENT_BYTES).toBeLessThanOrEqual(MAX_ACCOUNT_BYTES);
   });
 });
 
@@ -691,6 +703,51 @@ describe("room", () => {
     expect((await owner.put(doc(5), revision)).status).toBe(200);
   });
 
+  it("comes back when accounts are deleted, though the file stays as large", async () => {
+    // A disk with 1 MB for the database, above what always stays free.
+    const size = () =>
+      Number(h.db.prepare("PRAGMA page_count").get()!.page_count) * 4096;
+    const disk = size() + 1024 * 1024 + MIN_FREE_BYTES;
+    Object.defineProperty(h, "free", { get: () => disk - size() });
+    const noise = () => ({ n: randomBytes(14_000).toString("base64") });
+    const people = [];
+    let refused;
+    while (!refused) {
+      const friend = await h.friend(owner);
+      people.push(friend);
+      let known: string | null = null;
+      for (let i = 0; i < 20 && !refused; i++) {
+        const reply = await friend.put(noise(), known);
+        if (reply.status === 200) known = reply.body.revision;
+        else refused = reply;
+      }
+    }
+    expect(refused).toMatchObject({
+      status: 507,
+      body: { error: "storage_full" },
+    });
+    expect(people.length).toBeGreaterThan(2);
+    const health = async () => (await owner.get("/healthz")).body.degraded;
+    expect(await health()).toEqual(["low_space"]);
+    expect((await owner.put(noise(), null)).status).toBe(507);
+
+    const full = size();
+    for (const friend of people.slice(1))
+      expect((await friend.send("DELETE", "/api/account")).status).toBe(204);
+    expect(size()).toBe(full);
+    expect(reusableBytes(h.db)).toBeGreaterThan(500_000);
+    let known = null;
+    for (let i = 0; i < 20; i++) {
+      const reply = await owner.put(noise(), known);
+      expect(reply.status).toBe(200);
+      known = reply.body.revision;
+    }
+    expect(size()).toBe(full);
+    // Not without room for the write-ahead log, however much is free inside.
+    Object.defineProperty(h, "free", { value: MIN_DISK_BYTES - 1 });
+    expect((await owner.put(noise(), known)).status).toBe(507);
+  });
+
   it("is refused cleanly when the disk is full after all", async () => {
     const [revision] = await write(owner, 1);
     const pages = h.db.prepare("PRAGMA page_count").get()!.page_count;
@@ -713,12 +770,13 @@ describe("room", () => {
   });
 
   it("is shared by two uploads at a time", async () => {
+    const friends = [await h.friend(owner), await h.friend(owner)];
     const { port } = new URL(h.url);
-    const slow = [1, 2].map(() => {
+    const slow = friends.map((friend) => {
       const socket = connect(Number(port), "127.0.0.1");
       socket.on("error", () => {});
       socket.write(
-        `PUT /api/sync HTTP/1.1\r\nHost: x\r\nCookie: ${owner.cookie}\r\nFormline-Account: ${owner.account}\r\nOrigin: ${owner.origin}\r\nContent-Type: application/json\r\nIf-Match: "x"\r\nContent-Length: 15000\r\n\r\n{`,
+        `PUT /api/sync HTTP/1.1\r\nHost: x\r\nCookie: ${friend.cookie}\r\nFormline-Account: ${friend.account}\r\nOrigin: ${owner.origin}\r\nContent-Type: application/json\r\nIf-Match: "x"\r\nContent-Length: 15000\r\n\r\n{`,
       );
       return socket;
     });
@@ -735,4 +793,100 @@ describe("room", () => {
     expect((await waiting).status).toBe(200);
     slow[1].destroy();
   }, 15_000);
+});
+
+describe("someone who stalls", () => {
+  let big: Harness;
+  let other: Device;
+  const sockets: Socket[] = [];
+  const LARGE = { version: 1, notes: "x".repeat(6_000_000) };
+
+  beforeEach(async () => {
+    big = new Harness();
+    big.transferMs = 1_500;
+    await big.start();
+    other = await big.owner();
+  });
+  afterEach(async () => {
+    for (const socket of sockets.splice(0)) socket.destroy();
+    await big.destroy();
+  });
+
+  /** Sends a request by hand. Nobody reads the answer unless a test does. */
+  function begin(device: Device, method: string, more = "") {
+    const socket = connect(Number(new URL(big.url).port), "127.0.0.1");
+    socket.on("error", () => {});
+    socket.pause();
+    socket.write(
+      `${method} /api/sync HTTP/1.1\r\nHost: x\r\nCookie: ${device.cookie}\r\nFormline-Account: ${device.account}\r\nOrigin: ${device.origin}\r\nContent-Type: application/json\r\n${more}\r\n`,
+    );
+    sockets.push(socket);
+    return socket;
+  }
+  const soon = (ms = 200) => new Promise((done) => setTimeout(done, ms));
+  async function quickly<T>(work: Promise<T>): Promise<T> {
+    const started = performance.now();
+    const result = await work;
+    expect(performance.now() - started).toBeLessThan(1_000);
+    return result;
+  }
+
+  it("in two uploads holds up only their own account, and not for long", async () => {
+    const friend = await big.friend(other);
+    for (let i = 0; i < 2; i++)
+      begin(friend, "PUT", "If-None-Match: *\r\nContent-Length: 9000\r\n");
+    await soon();
+    expect((await quickly(other.put(doc(1), null))).status).toBe(200);
+    // Both have run out of time by then.
+    expect((await friend.put(doc(1), null)).status).toBe(200);
+  }, 15_000);
+
+  it("in six downloads holds up only their own account, and not for long", async () => {
+    const friend = await big.friend(other);
+    expect((await friend.put(LARGE, null)).status).toBe(200);
+    await other.put(doc(1), null);
+    const slow = Array.from({ length: 6 }, () => begin(friend, "GET"));
+    await soon();
+    expect((await quickly(other.get("/api/sync"))).status).toBe(200);
+    // Reading a little now and then does not help either.
+    let read = 0;
+    slow[0].on("data", (chunk) => {
+      read += chunk.length;
+      slow[0].pause();
+    });
+    const trickle = setInterval(() => slow[0].resume(), 50);
+    const closed = new Promise((done) => slow[0].on("close", done));
+    const started = performance.now();
+    await closed;
+    clearInterval(trickle);
+    expect(read).toBeLessThan(LARGE.notes.length);
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 20_000);
+
+  it("gets an answer that says to come back", async () => {
+    const friend = await big.friend(other);
+    expect((await friend.put(LARGE, null)).status).toBe(200);
+    for (let i = 0; i < 9; i++) begin(friend, "GET");
+    await soon();
+    const refused = await quickly(friend.get("/api/sync"));
+    expect(refused).toMatchObject({ status: 503, body: { error: "busy" } });
+    expect(refused.headers.get("retry-after")).toBe("5");
+  });
+});
+
+it("refuses a document that hardly shrinks, and says how large is too large", async () => {
+  const roomy = await new Harness().start();
+  try {
+    const device = await roomy.owner();
+    const text = (bytes: number) =>
+      JSON.stringify({ n: randomBytes(bytes).toString("base64") });
+    const large = text(2_500_000);
+    expect(await device.put(large, null)).toMatchObject({
+      status: 413,
+      body: { error: "body_too_large", maxBytes: large.length - 1 },
+    });
+    expect((await device.put(text(1_900_000), null)).status).toBe(200);
+  } finally {
+    await roomy.destroy();
+  }
 });

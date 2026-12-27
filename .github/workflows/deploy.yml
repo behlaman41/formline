@@ -106,9 +106,9 @@ jobs:
           docker exec first node server/ops.ts check
           docker stop first
           test "$(docker inspect --format '{{.State.ExitCode}}' first)" = 0
-          # A new machine on the same volume finds both accounts.
+          # A new machine on the same volume finds all three accounts.
           start second ""
-          test "$(docker exec second node server/ops.ts accounts | wc -l)" = 2
+          test "$(docker exec second node server/ops.ts accounts | wc -l)" = 3
           docker stop second
           # If the file is lost, no empty database takes its place.
           docker run --rm --volume formline_data:/data --entrypoint rm formline /data/formline.sqlite

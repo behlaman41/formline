@@ -79,7 +79,7 @@ export function clientAddress(
 export async function readBody(
   request: IncomingMessage,
   maxBytes: number,
-  maxMs?: number,
+  maxMs: number,
 ): Promise<Buffer> {
   const tooLarge = () => {
     // The rest is read and thrown away. Closing the connection instead would
@@ -95,7 +95,7 @@ export async function readBody(
   const whole = declared ? Buffer.allocUnsafeSlow(declared) : undefined;
   const chunks: Buffer[] = [];
   let size = 0;
-  const deadline = maxMs && setTimeout(() => request.destroy(), maxMs);
+  const deadline = setTimeout(() => request.destroy(), maxMs);
   try {
     // Leaving the loop early must not close the socket before the answer.
     for await (const chunk of request.iterator({ destroyOnReturn: false })) {
@@ -109,7 +109,7 @@ export async function readBody(
     // The client went away. Nobody will read this answer.
     throw new ApiError(400, "body_incomplete");
   } finally {
-    if (deadline) clearTimeout(deadline);
+    clearTimeout(deadline);
   }
   return whole ?? Buffer.concat(chunks);
 }

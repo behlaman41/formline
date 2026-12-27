@@ -109,11 +109,46 @@ Do this once, in this order. Steps 1 to 3 come **before** the push. They do not 
 
 7. Add a second passkey from another device or password manager, so that losing one does not lock you out. Then take a [backup](#backups) and check that it downloads.
 
+## Who can sign up
+
+Anyone who opens the site can create an account, up to 50 accounts. They are ordinary accounts: only an admin sees the list of people, and nobody sees anyone else's training in the app. Nobody can sign up before the first admin has joined.
+
+- **Switch it off or on** under **Settings → Invites and people → Anyone can create an account**, which asks for your passkey, or with `ops.ts sign-ups off`. It applies at once. Everyone who has an account keeps it.
+- **The cap** is `MAX_ACCOUNTS` under `[env]` in `fly.toml`. Change it there and deploy. Lowering it removes nobody.
+- **Invite links always work**, also when sign-ups are off or the cap is reached. An invited person can take the site past the cap, and counts towards it.
+- **Limits:** 10 accounts can be made in any 24 hours, all together. That is counted in the database (`server/sign-ups.ts`). One address can also make only 5 a day and start 20 an hour, and everyone together can start 200 an hour (`server/limits.ts`), but **do not rely on those**: they are kept in memory and start again at every restart, and the machine stops whenever it is quiet. Invites are not held up by any of them.
+
+**The volume is large enough for all of them.** An account can store at most 12 MB, with its earlier copies, so 50 full accounts take 600 MB of the 1 GB. If you raise `MAX_ACCOUNTS`, or invite many people past it, keep `MAX_ACCOUNTS` × 12 MB below 600 MB or make the volume larger. [How large a log gets](ACCOUNTS.md#how-large-a-log-gets) has the measurements behind this.
+
+### When strangers sign up
+
+They cannot fill the volume or see anyone's training. What they can do is take the places, at most 10 a day, until the site is full. Invites still work then.
+
+1. Switch sign-ups off:
+
+   ```sh
+   fly ssh console --app formline -C "node /app/server/ops.ts sign-ups off"
+   ```
+
+2. Look at who is there. `audit` shows `account_signed_up` for everyone who came without an invite, and so does **Settings → Invites and people**.
+
+   ```sh
+   fly ssh console --app formline -C "node /app/server/ops.ts accounts"
+   fly ssh console --app formline -C "node /app/server/ops.ts audit"
+   ```
+
+3. Delete the accounts you do not want with `ops.ts delete <account id>`. That removes their data and signs them out, and cannot be undone. Go by the ID, not the name: anyone can choose any name. The training on their own devices stays. The room they took is used again at once.
+4. Invite people by link from then on, or switch sign-ups on again later. Deleting accounts does not reset the 10 a day.
+
+While sign-ups are off or the site is full, a device that already holds training opens without an account and says that nothing is backed up.
+
+A restore brings the switch back as it was in the backup, and a backup from before the switch existed has it on. `restore` tells you if you had turned it off since.
+
 ## How automatic deploys work
 
 [The workflow](../.github/workflows/deploy.yml) checks every pull request and every push to `main`. It runs the type checks, unit and server tests, browser tests in Chrome, and builds and starts the production image. WebKit is not tested there, so run `npx playwright test` locally with WebKit before risky interface changes.
 
-The image is also started on an empty volume, where a script joins, syncs, signs out and signs in with software passkeys, and a second container must find the same data.
+The image is also started on an empty volume, where a script joins, signs up, syncs, signs out and signs in with software passkeys, and a second container must find the same data.
 
 On `main`, a deploy follows if everything passes and the volume exists. Fly builds the image on its own builder and must see `/healthz` answer before the release succeeds. The workflow then checks that the public site reports the new commit. Runs on `main` wait for each other, so two deploys never overlap.
 
@@ -158,11 +193,11 @@ fly status --app formline
 fly checks list --app formline
 ```
 
-`/healthz` answers `200` as long as the app itself can be served. That is on purpose: Fly sends nobody to a machine whose check fails, and the app works without accounts. Look at `degraded`, which is an empty list when all is well:
+`/healthz` answers `200` as long as the app itself can be served. That is on purpose: Fly sends nobody to a machine whose check fails, and everyone who is signed in can train without it. `signUp` says whether people can [sign up](#who-can-sign-up). Look at `degraded`, which is an empty list when all is well:
 
 | `degraded`             | Meaning                                              | What to do                                                            |
 | ---------------------- | ---------------------------------------------------- | --------------------------------------------------------------------- |
-| `low_space`            | Less than 192 MB left. Uploads stop below 64 MB      | [Make room](#when-the-volume-fills-up)                                |
+| `low_space`            | Less than 192 MB left, with the room inside the file | [Make room](#when-the-volume-fills-up)                                |
 | `database_unavailable` | It could not be opened. The API answers `503`        | [When the database is unavailable](#when-the-database-is-unavailable) |
 | `database_unreadable`  | It was opened, but cannot be read now                | The same                                                              |
 | `database_damaged`     | The check at every start and once a day found damage | [Restore your own copy](#restore-your-own-copy), or a snapshot        |
@@ -182,22 +217,24 @@ curl https://formline.fly.dev/healthz
 fly ssh console --app formline -C "node /app/server/ops.ts accounts"
 ```
 
-| Command                   | What it does                                                     |
-| ------------------------- | ---------------------------------------------------------------- |
-| `accounts`                | Lists accounts with their IDs                                    |
-| `export <account id>`     | Prints everything stored about one account as JSON               |
-| `delete <account id>`     | Deletes an account and all its data, without asking              |
-| `recovery <account id>`   | Prints a link that adds a passkey, once, for 24 hours            |
-| `remove-passkey <id>`     | Removes one passkey, whoever has it. `audit` shows the IDs       |
-| `make-admin <account id>` | Makes someone an admin                                           |
-| `audit`                   | Prints who joined, invited, recovered and deleted                |
-| `backup <new file>`       | Writes a consistent copy of the database                         |
-| `restore <file>`          | Replaces the database with a copy                                |
-| `compare <file>`          | Lists what a restore undid and has to be repeated                |
-| `after-snapshot`          | Has to run once after going back to a volume snapshot            |
-| `check`                   | Looks for damage and prints the free space                       |
-| `start-empty`             | Makes a new database after the old one was lost for good         |
-| `allow-bootstrap`         | Lets a bootstrap token work once more, when no accounts are left |
+| Command                   | What it does                                                       |
+| ------------------------- | ------------------------------------------------------------------ |
+| `accounts`                | Lists accounts with their IDs                                      |
+| `export <account id>`     | Prints everything stored about one account as JSON                 |
+| `delete <account id>`     | Deletes an account and all its data, without asking                |
+| `recovery <account id>`   | Prints a link that adds a passkey, once, for 24 hours              |
+| `remove-passkey <id>`     | Removes one passkey, whoever has it. `audit` shows the IDs         |
+| `make-admin <account id>` | Makes someone an admin                                             |
+| `sign-ups`                | Shows whether anyone can create an account, and how many there are |
+| `sign-ups on` or `off`    | Changes it. Invites work either way                                |
+| `audit`                   | Prints who signed up, joined, invited, recovered and deleted       |
+| `backup <new file>`       | Writes a consistent copy of the database                           |
+| `restore <file>`          | Replaces the database with a copy                                  |
+| `compare <file>`          | Lists what a restore undid and has to be repeated                  |
+| `after-snapshot`          | Has to run once after going back to a volume snapshot              |
+| `check`                   | Looks for damage and prints the free space, also inside the file   |
+| `start-empty`             | Makes a new database after the old one was lost for good           |
+| `allow-bootstrap`         | Lets a bootstrap token work once more, when no accounts are left   |
 
 **If the only admin loses every passkey,** `recovery` is the way back in.
 
@@ -244,7 +281,7 @@ fly ssh console --app formline -C "node /app/server/ops.ts restore /data/restore
 fly ssh console --app formline -C "rm /data/restore.sqlite"
 ```
 
-It checks the file, saves the current database next to it, and only then replaces it, all or nothing. If it fails, nothing was replaced. It needs free space of about three times the size of the database.
+It checks the file, saves the current database next to it, and only then replaces it, all or nothing. If it fails, nothing was replaced. It needs free space of about three times the size of the database. On a 1 GB volume that works up to about 250 MB, which `ls -la /data` shows. Above that, restore into a new volume, or extend this one first.
 
 What a restore does besides:
 
@@ -338,16 +375,19 @@ A missing volume or a database from a newer version still stops the server from 
 
 ## When the volume fills up
 
-Uploads stop with 64 MB left, so that signing in and deleting still work. Each account can use at most 60 MB. First look for files that a restore or backup left behind, then make the volume larger. That works while the site is running, and a volume can never be made smaller again.
+Uploads stop when less than 64 MB are left, so that signing in and deleting still work. Accounts alone do not get there: 50 of them take at most 600 MB. So something else is in the way, most likely a file that a restore or backup left behind.
 
 ```sh
 fly ssh console --app formline -C "ls -la /data"
-fly volumes list --app formline
-fly volumes extend <volume id> --size 2 --app formline
 fly ssh console --app formline -C "node /app/server/ops.ts check"
 ```
 
-If `check` still shows the old size, restart the machine.
+1. Download what you want to keep, then remove old `backup.sqlite`, `restore.sqlite` and `formline.sqlite.before-restore-…` files. Never remove `formline.sqlite`, `formline.sqlite-wal`, `formline.sqlite-shm` or `formline.sqlite.created`.
+2. If it is the accounts after all, for example because many were invited past the cap, delete those that nobody uses.
+
+Deleting accounts does not make `formline.sqlite` smaller. The room stays inside the file and is used for the next uploads, and the server counts it as free. `check` prints both numbers. Uploads also need 16 MB on the volume itself, so when almost nothing is left there, start with the files.
+
+A larger volume is only needed if you raise `MAX_ACCOUNTS`. It can be extended while the site runs (`fly volumes extend`), but never made smaller again.
 
 ## Moving to another address
 
@@ -380,7 +420,8 @@ This serves `dist` on port 8080 and keeps a database in `server/.data`. Open it 
 | `DEV_INSECURE_COOKIES` | `1` lets Safari sign in over `http://localhost`. The server refuses to start with it in production. |
 | `DATABASE_PATH`        | The SQLite file. `/data/formline.sqlite` in production.                                             |
 | `TRUST_FLY_PROXY`      | `1` only behind Fly's proxy: takes visitor addresses for rate limits from `Fly-Client-IP`.          |
-| `MAX_SYNC_BYTES`       | The largest synced document. 2097152 by default.                                                    |
+| `MAX_ACCOUNTS`         | Nobody can sign up beyond this many accounts. 50 by default. Invites still work.                    |
+| `MAX_SYNC_BYTES`       | The largest synced document. 6291456 by default. A larger one needs more memory.                    |
 
 To use it from the Vite development server, proxy `/api` to it and set `APP_ORIGIN=http://localhost:5173`.
 

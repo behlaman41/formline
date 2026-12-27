@@ -28,6 +28,8 @@ import { currentRevision } from "./sync.ts";
 import {
   addPasskey,
   assertionOptions,
+  type Ceremony,
+  type NewPasskey,
   registrationOptions,
   removePasskey,
   verifyAssertion,
@@ -35,17 +37,36 @@ import {
 } from "./webauthn.ts";
 
 const MAX_NAME = 60;
+/** Names sign-ups in the audit log, where their number per day is counted. */
+export const SIGNED_UP = "account_signed_up";
 /** How far back, and how many, of the events in `security`. */
 const EVENT_DAYS = 90;
 const MAX_EVENTS = 50;
 
-/** A name a person typed. Emoji are fine; controls and text-direction tricks are not. */
-function readName(value: unknown): string {
-  const name = typeof value === "string" ? value.trim().normalize("NFC") : "";
+/** What shows nothing, breaks the line or turns the text around. */
+const UNSEEN =
+  /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
+/** The unseen characters that hold an emoji together, where they do that. */
+const IN_EMOJI =
+  /(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}]\uFE0F?)\u200D(?=\p{Extended_Pictographic})|(?<=\p{Extended_Pictographic})\uFE0F|(?<=[\d#*])\uFE0F(?=\u20E3)/gu;
+
+/**
+ * A name a person typed. An admin tells people apart by it before making a
+ * recovery link, so two that look the same must not differ in something that
+ * nobody can see.
+ */
+export function readName(value: unknown): string {
+  const name =
+    typeof value === "string"
+      ? value
+          .trim()
+          .replace(/\p{Zs}+/gu, " ")
+          .normalize("NFC")
+      : "";
   if (
-    !name ||
+    !/[\p{L}\p{N}\p{P}\p{S}]/u.test(name) ||
     [...name].length > MAX_NAME ||
-    /[\p{Cc}\p{Cs}\u2028\u2029\u202a-\u202e\u2066-\u2069]/u.test(name)
+    UNSEEN.test(name.replace(IN_EMOJI, ""))
   )
     throw new ApiError(400, "invalid_name");
   return name;
@@ -73,6 +94,33 @@ function ownDevice({ request }: Context): string {
 // Joining, signing in and recovering
 // ---------------------------------------------------------------------------
 
+/**
+ * Saves a new account with its first passkey and signs this device in. Call it
+ * inside a transaction that has checked that it may exist.
+ */
+export function createAccount(
+  context: Context,
+  { userHandle, displayName }: Ceremony,
+  passkey: NewPasskey,
+  { isAdmin = false, action = "account_created" } = {},
+): Reply & { accountId: string } {
+  const { db, now } = context;
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO accounts (id, user_handle, display_name, is_admin,
+       created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, userHandle!, displayName!, Number(isAdmin), now(), now());
+  addPasskey(context, id, passkey, ownDevice(context));
+  audit(db, now(), id, action, id);
+  const headers = startSession(context, id);
+  return {
+    accountId: id,
+    status: 201,
+    headers,
+    body: { account: readAccount(db, id) },
+  };
+}
+
 export async function joinOptions(context: Context): Promise<Reply> {
   const { code, displayName } = context.json();
   const name = readName(displayName);
@@ -88,34 +136,19 @@ export async function joinOptions(context: Context): Promise<Reply> {
 }
 
 export async function join(context: Context): Promise<Reply> {
-  const { db, now } = context;
   const { ceremony, passkey } = await verifyRegistration(
     context,
     context.json().response,
     ["join", "bootstrap"],
   );
   const purpose = ceremony.purpose as "join" | "bootstrap";
-  return transaction(db, () => {
-    const id = claimJoinCode(context, purpose, ceremony.subjectId!, () => {
-      const account = randomUUID();
-      db.prepare(
-        `INSERT INTO accounts (id, user_handle, display_name, is_admin,
-           created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(
-        account,
-        ceremony.userHandle!,
-        ceremony.displayName!,
-        Number(purpose === "bootstrap"),
-        now(),
-        now(),
-      );
-      return account;
-    });
-    addPasskey(context, id, passkey, ownDevice(context));
-    audit(db, now(), id, "account_created", id);
-    const headers = startSession(context, id);
-    return { status: 201, headers, body: { account: readAccount(db, id) } };
-  });
+  return transaction(context.db, () =>
+    claimJoinCode(context, purpose, ceremony.subjectId!, () =>
+      createAccount(context, ceremony, passkey, {
+        isAdmin: purpose === "bootstrap",
+      }),
+    ),
+  );
 }
 
 export async function signInOptions(context: Context): Promise<Reply> {
@@ -416,7 +449,14 @@ export function deletePasskey(context: SignedInContext): Reply {
 export function listAccounts({ db }: SignedInContext): Reply {
   const rows = db
     .prepare(
-      `SELECT id, display_name, is_admin, created_at, last_seen_at
+      `SELECT id, display_name, is_admin, created_at, last_seen_at,
+         CASE
+           WHEN EXISTS (SELECT 1 FROM audit
+             WHERE subject_id = accounts.id AND action = '${SIGNED_UP}')
+             THEN 'sign_up'
+           WHEN EXISTS (SELECT 1 FROM invites WHERE used_by = accounts.id)
+             THEN 'invite'
+         END AS joined_by
        FROM accounts ORDER BY created_at, id`,
     )
     .all();
@@ -427,6 +467,8 @@ export function listAccounts({ db }: SignedInContext): Reply {
         id: row.id,
         displayName: row.display_name,
         isAdmin: row.is_admin === 1,
+        // Null for the first account, and if the invite went with its maker.
+        joinedBy: row.joined_by,
         createdAt: isoTime(row.created_at as number),
         lastSeenAt: isoTime(row.last_seen_at as number),
       })),

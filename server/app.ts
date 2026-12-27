@@ -1,10 +1,11 @@
 import { createServer, type Server } from "node:http";
 import { createApi } from "./api.ts";
 import type { Config } from "./config.ts";
-import { type Db, freeBytes } from "./db.ts";
+import { type Db, freeBytes, reusableBytes } from "./db.ts";
 import { type Handler, pathOf, sendJson, sendText } from "./http.ts";
 import { Limits } from "./limits.ts";
 import { SECURITY_HEADERS } from "./security.ts";
+import { signUpState } from "./sign-ups.ts";
 import { serveStatic } from "./static.ts";
 import { MIN_FREE_BYTES } from "./sync.ts";
 
@@ -12,6 +13,9 @@ const isApi = (path: string) => path === "/api" || path.startsWith("/api/");
 
 /** Told well before uploads stop at MIN_FREE_BYTES. */
 const LOW_SPACE_BYTES = 3 * MIN_FREE_BYTES;
+
+/** Enough for a document of 6 MB at half a megabit per second. */
+const TRANSFER_MS = 2 * 60_000;
 
 /**
  * Below what Fly's proxy lets in at once (hard_limit in fly.toml) there is
@@ -22,6 +26,7 @@ const MAX_CONNECTIONS = 200;
 export interface AppOptions {
   now?: () => number;
   freeBytes?: () => number;
+  transferMs?: number;
   /** Whether a check of the whole database file found damage. */
   isDamaged?: () => boolean;
 }
@@ -31,12 +36,22 @@ export interface AppOptions {
  * check fails, and there is no second machine, so failing it because of the
  * database would take down the app itself, which can do without. Problems are
  * listed in `degraded` instead. The deploy workflow and people read that.
+ *
+ * It also tells signed-out devices whether they can sign up, as they ask here
+ * anyway, and /api/session would answer them with a 401.
  */
 function health(
-  commit: string | null,
+  config: Config,
   db: Db | null,
   { freeBytes, isDamaged }: Required<AppOptions>,
 ): Handler {
+  const room = () => {
+    try {
+      return freeBytes() + (db ? reusableBytes(db) : 0);
+    } catch {
+      return freeBytes();
+    }
+  };
   const problems = function* () {
     if (!db) yield "database_unavailable";
     else
@@ -47,7 +62,14 @@ function health(
         yield "database_unreadable";
       }
     if (isDamaged()) yield "database_damaged";
-    if (freeBytes() < LOW_SPACE_BYTES) yield "low_space";
+    if (room() < LOW_SPACE_BYTES) yield "low_space";
+  };
+  const signUp = () => {
+    try {
+      return db && signUpState(db, config);
+    } catch {
+      return null;
+    }
   };
   return (request, response) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -56,8 +78,9 @@ function health(
     }
     sendJson(response, 200, {
       status: "ok",
-      commit,
+      commit: config.commit,
       degraded: [...problems()],
+      signUp: signUp(),
     });
   };
 }
@@ -80,14 +103,22 @@ export function createApp(
   const all: Required<AppOptions> = {
     now: Date.now,
     freeBytes: () => freeBytes(config.databasePath),
+    transferMs: TRANSFER_MS,
     isDamaged: () => false,
     ...options,
   };
-  const { now } = all;
-  const healthz = health(config.commit, db, all);
+  const { now, transferMs } = all;
+  const healthz = health(config, db, all);
   const api = db
     ? createApi(
-        { config, db, now, limits: new Limits(now), freeBytes: all.freeBytes },
+        {
+          config,
+          db,
+          now,
+          limits: new Limits(now),
+          freeBytes: all.freeBytes,
+          transferMs,
+        },
         log,
       )
     : withoutDatabase;
@@ -101,8 +132,8 @@ export function createApp(
 
   const timeouts = {
     headersTimeout: 10_000,
-    // Enough for 2 MB over a poor mobile connection.
-    requestTimeout: 60_000,
+    // The router stops slow bodies itself, and small ones much sooner.
+    requestTimeout: transferMs + 30_000,
     connectionsCheckingInterval: 5_000,
     // Longer than Fly's proxy keeps an idle connection, so the proxy never
     // sends a request into one that is just being closed.

@@ -1,6 +1,12 @@
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
-import { type Db, snapshot, storeId, transaction } from "./db.ts";
+import {
+  type Db,
+  reusableBytes,
+  snapshot,
+  storeId,
+  transaction,
+} from "./db.ts";
 import { ApiError } from "./http.ts";
 import { checkDocument } from "./json.ts";
 import type { Reply, SignedInContext } from "./router.ts";
@@ -14,7 +20,8 @@ const KEEP_HOURS = 24;
 const KEEP_DAYS = 30;
 /**
  * Versions that someone replaced knowingly, and how long after that. With the
- * newest 5 they stay below MAX_ACCOUNT_BYTES even at 2 MB each.
+ * newest 5 they fit in MAX_ACCOUNT_BYTES at 450 kB each, which is more than
+ * five years of the heaviest training take.
  */
 const KEEP_REPLACED = 20;
 const KEEP_REPLACED_DAYS = 30;
@@ -22,18 +29,45 @@ const KEEP_REPLACED_DAYS = 30;
 const KEEP_ALWAYS = 5;
 /** Names of uploads kept per account. At 60 bytes each, years of normal use. */
 const KEEP_LINEAGE = 5_000;
-/** Compressed bytes of all kept revisions of one account. */
-export const MAX_ACCOUNT_BYTES = 60 * 1024 * 1024;
 /**
- * Uploads stop while the volume has less room than this, which leaves some for
- * signing in, deleting and the write-ahead log.
+ * One document, compressed. Training logs shrink to about a fifteenth, so only
+ * something else gets here before it reaches MAX_SYNC_BYTES.
+ */
+export const MAX_DOCUMENT_BYTES = 2 * 1024 * 1024;
+/**
+ * Compressed bytes of all kept revisions of one account. Nothing passes it,
+ * because KEEP_ALWAYS documents of MAX_DOCUMENT_BYTES fit. With the lineage it
+ * comes to 12 MB, so the 50 accounts of MAX_ACCOUNTS leave 40% of a 1 GB
+ * volume free. docs/ACCOUNTS.md has the sizes that this is based on.
+ */
+export const MAX_ACCOUNT_BYTES = 11 * 1024 * 1024;
+/**
+ * Uploads stop while there is less room than this, on the volume and in the
+ * pages that deleted data left in the database. That leaves some for signing
+ * in, deleting and the write-ahead log.
  */
 export const MIN_FREE_BYTES = 64 * 1024 * 1024;
+/** What of that has to be on the volume: the log is written there first. */
+export const MIN_DISK_BYTES = 16 * 1024 * 1024;
 
 /** Names the version that this upload replaces without carrying on from it. */
 export const REPLACES_HEADER = "Formline-Replaces";
 
-const compress = promisify(gzip);
+const deflate = promisify(gzip);
+
+/** Off the main thread, so a large upload does not hold up other requests. */
+async function compress(body: Buffer): Promise<Buffer> {
+  try {
+    return await deflate(body, { maxOutputLength: MAX_DOCUMENT_BYTES });
+  } catch (error) {
+    if ((error as { code?: string }).code !== "ERR_BUFFER_TOO_LARGE")
+      throw error;
+    // Devices try again once their document is no larger than this.
+    throw new ApiError(413, "body_too_large", {
+      details: { maxBytes: body.length - 1 },
+    });
+  }
+}
 
 /** What pruning needs to know of a revision. */
 interface Stored {
@@ -189,10 +223,10 @@ export async function putSync(context: SignedInContext): Promise<Reply> {
   const { accountId } = session;
   const expected = readPrecondition(context);
   const replaces = readReplaces(context, expected);
-  if (context.freeBytes() < MIN_FREE_BYTES)
+  const disk = context.freeBytes();
+  if (disk < MIN_DISK_BYTES || disk + reusableBytes(db) < MIN_FREE_BYTES)
     throw new ApiError(507, "storage_full");
   const { version } = checkDocument(body);
-  // Off the main thread, so a large upload does not hold up other requests.
   const data = await compress(body);
 
   return transaction(db, () => {

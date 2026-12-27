@@ -41,7 +41,8 @@ describe("config", () => {
       bootstrapToken: null,
       trustFlyProxy: false,
       insecureCookies: false,
-      maxSyncBytes: 2 * 1024 * 1024,
+      maxSyncBytes: 6 * 1024 * 1024,
+      maxAccounts: 50,
     });
   });
 
@@ -65,6 +66,7 @@ describe("config", () => {
         TRUST_FLY_PROXY: "1",
         DEV_INSECURE_COOKIES: "1",
         MAX_SYNC_BYTES: "4096",
+        MAX_ACCOUNTS: "7",
       }),
     ).toEqual({
       host: "127.0.0.1",
@@ -78,6 +80,7 @@ describe("config", () => {
       trustFlyProxy: true,
       insecureCookies: true,
       maxSyncBytes: 4096,
+      maxAccounts: 7,
     });
   });
 
@@ -112,6 +115,8 @@ describe("config", () => {
     ["an unclear flag", { TRUST_FLY_PROXY: "yes" }, /TRUST_FLY_PROXY/],
     ["a short bootstrap token", { BOOTSTRAP_TOKEN: "abc" }, /BOOTSTRAP_TOKEN/],
     ["a bad limit", { MAX_SYNC_BYTES: "2MB" }, /MAX_SYNC_BYTES/],
+    ["a cap that is no number", { MAX_ACCOUNTS: "many" }, /MAX_ACCOUNTS/],
+    ["a cap below one", { MAX_ACCOUNTS: "-1" }, /MAX_ACCOUNTS/],
   ])("rejects %s", (_name, env, message) => {
     expect(() => readConfig(env)).toThrow(message);
   });

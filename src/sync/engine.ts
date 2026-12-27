@@ -270,11 +270,6 @@ export class SyncEngine {
     await this.#change({ type: "signedOut", byServer });
   }
 
-  /** Stops saying that the session has ended. */
-  async staySignedOut(): Promise<void> {
-    await this.#change({ type: "staySignedOut" });
-  }
-
   /**
    * Call it right before saving a log that replaces this one as a whole, so
    * the server keeps what the account had. Writes happen in the order asked.

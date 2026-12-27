@@ -21,7 +21,13 @@ const ALGORITHMS = [-7, -8, -257];
 
 /** What a challenge was issued for. It cannot be spent on anything else. */
 export type Purpose =
-  "sign_in" | "verify" | "join" | "bootstrap" | "recover" | "add_passkey";
+  | "sign_in"
+  | "verify"
+  | "sign_up"
+  | "join"
+  | "bootstrap"
+  | "recover"
+  | "add_passkey";
 
 export interface Ceremony {
   purpose: Purpose;

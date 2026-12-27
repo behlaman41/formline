@@ -31,7 +31,7 @@ export function AccountSection() {
           <p>
             {link.accountId
               ? "You’re signed out. Your training stays on this device, but it isn’t being backed up."
-              : "With an account, your training is backed up and follows you to your other devices. Formline works without one too."}
+              : "Your training is only on this device. Sign in or create an account to back it up."}
           </p>
           {view.passkeys ? (
             <div className="ac-account-action">
@@ -41,16 +41,15 @@ export function AccountSection() {
             <p className="ac-callout is-attention">
               <TriangleAlert size={16} strokeWidth={2.1} aria-hidden />
               <span>
-                This browser can’t use passkeys, which accounts need. Try the
-                latest Chrome, Edge or Safari.
+                This browser can’t use passkeys, which accounts need. Open this
+                page in Safari or Chrome, not inside another app.
               </span>
             </p>
           )}
-          {!link.accountId && (
-            <p className="fl-hint">
-              New here? Ask the person who runs this Formline for an invite
-              link.
-            </p>
+          {!link.accountId && view.passkeys && (
+            <button className="fl-link" onClick={() => go("create")}>
+              Create an account
+            </button>
           )}
         </div>
       </Section>
@@ -164,29 +163,46 @@ export function AccountSection() {
 
 export function SignInButton({
   primary = false,
+  hint = true,
   onDone,
 }: {
   primary?: boolean;
+  /** Whether a failure points to creating an account. */
+  hint?: boolean;
+  /** For the screens in front of the app, which stay until this is over. */
   onDone?: () => Promise<void>;
 }) {
   const { accounts } = useAccounts();
-  const { busy, error, run } = useTask();
+  const { busy, error, code, run } = useTask();
   return (
     <>
       <button
         className={primary ? "fl-primary" : "fl-secondary"}
         disabled={busy}
         onClick={() =>
-          run(async () => {
-            await accounts.signIn();
-            await onDone?.();
-          })
+          run(() =>
+            onDone
+              ? accounts.hold(async () => {
+                  await accounts.signIn();
+                  await onDone();
+                })
+              : accounts.signIn(),
+          )
         }
       >
         <KeyRound size={17} strokeWidth={2} aria-hidden />
         {busy ? "Signing in…" : "Sign in with a passkey"}
       </button>
       <Problem text={error} />
+      {/* A phone without a passkey offers a QR code for "another device". */}
+      {hint && error && code !== "unreachable" && (
+        <p className="fl-hint">
+          No passkey for Formline on this device?{" "}
+          <button className="fl-link" onClick={() => go("create")}>
+            Create an account instead.
+          </button>
+        </p>
+      )}
     </>
   );
 }

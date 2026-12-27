@@ -184,6 +184,19 @@ describe("joining with an invite", () => {
     "a\nb",
     "a\u202eb",
     "\ud800",
+    // Nothing to see, or something beside a name that nobody can see.
+    "\u200b",
+    " \u3164 ",
+    "\u2800",
+    "\u0301",
+    "\u200d",
+    "Owner\u200b",
+    "Owner\u200d",
+    "Own\u200der",
+    "Own\u00ader",
+    "Owner\ufe0f",
+    "Owner\u3164",
+    "Ow\ufeffner",
     undefined,
     7,
   ])("rejects the name %j", async (displayName) => {
@@ -191,6 +204,26 @@ describe("joining with an invite", () => {
     expect(
       await h.device().send("POST", "/api/join/options", { code, displayName }),
     ).toMatchObject(refused(400, "invalid_name"));
+  });
+
+  it("keeps emoji and other scripts, and makes every space the same", async () => {
+    const owner = await h.owner();
+    const rename = async (displayName: string) =>
+      (await owner.send("PATCH", "/api/account", { displayName })).body.account
+        ?.displayName;
+    for (const name of [
+      "Zoë",
+      "李小龙",
+      "أحمد",
+      "Ana \u{1f469}\u{1f3fd}\u200d\u{1f4bb}",
+      "\u2764\ufe0f\u200d\u{1f525}",
+      "\u{1f3f3}\ufe0f\u200d\u{1f308} 1\ufe0f\u20e3",
+    ])
+      expect(await rename(name)).toBe(name);
+    expect(await rename("Ana\u00a0\u200a\u3000B")).toBe("Ana B");
+    expect(await rename("Zoe\u0308")).toBe("Zoë");
+    // As long as allowed only once it is put together.
+    expect(await rename("e\u0301".repeat(60))).toBe("é".repeat(60));
   });
 });
 
@@ -891,16 +924,25 @@ describe("invites and accounts, for an admin", () => {
 
   it("list people without anything about their training", async () => {
     const owner = await h.owner();
+    h.time += MINUTE;
     const friend = await h.friend(owner);
     await friend.put({ version: 1, state: "private" }, null);
     const { body, text } = await owner.get("/api/accounts");
     expect(body.accounts).toHaveLength(2);
+    h.time += MINUTE;
+    expect((await h.device().signUp("Friend")).status).toBe(201);
+    expect(
+      (await owner.get("/api/accounts")).body.accounts.map(
+        (account: { joinedBy: unknown }) => account.joinedBy,
+      ),
+    ).toEqual([null, "invite", "sign_up"]);
     for (const account of body.accounts)
       expect(Object.keys(account).sort()).toEqual([
         "createdAt",
         "displayName",
         "id",
         "isAdmin",
+        "joinedBy",
         "lastSeenAt",
       ]);
     expect(text).not.toContain("private");
@@ -954,6 +996,9 @@ describe("a stolen cookie", () => {
       expect(await thief.send("POST", path, {})).toMatchObject(
         refused(403, "verification_required"),
       );
+    expect(
+      await thief.send("PUT", "/api/sign-up/settings", { enabled: false }),
+    ).toMatchObject(refused(403, "verification_required"));
     expect(h.count("recoveries")).toBe(0);
     expect(h.count("invites")).toBe(1);
     // What needs no check: looking, renaming and signing out.
@@ -1069,6 +1114,8 @@ describe("access", () => {
     ["GET", "/api/invites"],
     ["POST", "/api/invites"],
     ["DELETE", "/api/invites/ID"],
+    ["GET", "/api/sign-up/settings"],
+    ["PUT", "/api/sign-up/settings"],
     ["GET", "/api/accounts"],
     ["POST", "/api/accounts/ID/recovery"],
   ];
@@ -1132,6 +1179,6 @@ describe("access", () => {
       rows.map((row) => row.join(" ")).sort();
     expect(routes("admin")).toEqual(listed(ADMIN));
     expect(routes("account")).toEqual(listed(ACCOUNT));
-    expect(routes("anyone")).toHaveLength(7);
+    expect(routes("anyone")).toHaveLength(9);
   });
 });

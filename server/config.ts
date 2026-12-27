@@ -27,6 +27,8 @@ export interface Config {
   insecureCookies: boolean;
   /** Largest backup document accepted by PUT /api/sync, in bytes. */
   maxSyncBytes: number;
+  /** Nobody can sign up beyond this many accounts. Invites still work. */
+  maxAccounts: number;
 }
 
 function flag(env: NodeJS.ProcessEnv, name: string): boolean {
@@ -79,9 +81,13 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
       "BOOTSTRAP_TOKEN must be 32 to 200 letters, digits, hyphens or underscores.",
     );
 
-  const maxSyncBytes = Number(env.MAX_SYNC_BYTES || 2 * 1024 * 1024);
+  const maxSyncBytes = Number(env.MAX_SYNC_BYTES || 6 * 1024 * 1024);
   if (!Number.isSafeInteger(maxSyncBytes) || maxSyncBytes < 1024)
     throw new Error("MAX_SYNC_BYTES must be a whole number, at least 1024.");
+
+  const maxAccounts = Number(env.MAX_ACCOUNTS || 50);
+  if (!Number.isSafeInteger(maxAccounts) || maxAccounts < 1)
+    throw new Error("MAX_ACCOUNTS must be a whole number, at least 1.");
 
   return {
     host: env.HOST || "0.0.0.0",
@@ -99,5 +105,6 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     trustFlyProxy: flag(env, "TRUST_FLY_PROXY"),
     insecureCookies,
     maxSyncBytes,
+    maxAccounts,
   };
 }

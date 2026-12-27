@@ -1,29 +1,38 @@
-import {
-  Check,
-  Info,
-  KeyRound,
-  RefreshCw,
-  ShieldAlert,
-  WifiOff,
-} from "lucide-react";
+import { Info, KeyRound, RefreshCw, ShieldAlert, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
 import { go } from "../app/route";
 import "./account.css";
-import { SignInButton } from "./AccountSection";
 import { useAccounts, useTask } from "./context";
-import { Problem } from "./parts";
+import { Alone, Problem } from "./parts";
+import {
+  CreateForm,
+  DeviceLogs,
+  NotNow,
+  ScreenLockWarning,
+  SignIn,
+  Welcome,
+} from "./Welcome";
 
-/** The screens that links lead to: joining, recovering and signing in. */
+/** The routes that `Enter` shows, whether or not there is a log. */
+export const ENTER_PAGES = ["create", "signin", "join", "recover"] as const;
+export type EnterPage = (typeof ENTER_PAGES)[number];
+
+/** The screens for whoever is not signed in, and those that links lead to. */
 export function Enter({
   page,
   code,
   onDone,
+  onSkip,
+  onBackup,
 }: {
-  page: "join" | "recover" | "signin";
+  page: EnterPage;
   code: string;
   /** Leaves for the training log. The link's code goes out of the address. */
   onDone: () => void;
+  /** The same without an account, where that is possible now. */
+  onSkip?: () => void;
+  /** Saves this device's log as a file. Absent if there is none. */
+  onBackup?: () => void;
 }) {
   const { accounts, view } = useAccounts();
   const [asked, setAsked] = useState(false);
@@ -81,71 +90,23 @@ export function Enter({
         icon={<ShieldAlert size={20} strokeWidth={2} />}
         iconTone="attention"
         title="This browser can’t use passkeys"
-        text="Accounts use a passkey instead of a password. Open the link in the latest Chrome, Edge or Safari, not inside another app."
-      >
-        <div className="fl-card ac-enter-card">
-          <button className="fl-secondary" onClick={onDone}>
-            Use Formline without an account
-          </button>
-        </div>
-      </Alone>
-    );
-  if (page === "signin")
-    return (
-      <Alone
-        title="Sign in"
-        text="Use the passkey you made when you joined. Your training comes to this device."
+        text="Accounts use a passkey instead of a password. Open this page in Safari or Chrome, not inside another app."
         footer={
-          <button className="fl-text" onClick={onDone}>
-            Not now
-          </button>
+          onSkip ? (
+            <NotNow onSkip={onSkip} />
+          ) : (
+            <DeviceLogs onBackup={onBackup} />
+          )
         }
-      >
-        <div className="fl-card ac-enter-card">
-          <SignInButton primary onDone={arrive} />
-        </div>
-      </Alone>
+      />
     );
-  if (page === "recover") return <Recover code={code} onDone={arrive} />;
-  return <Join code={code} onDone={arrive} onSkip={onDone} />;
+  const screen = { onDone: arrive, onSkip, onBackup };
+  if (page === "signin") return <SignIn {...screen} />;
+  if (page === "create") return <Welcome {...screen} />;
+  if (page === "recover")
+    return <Recover code={code} onDone={arrive} onSkip={onSkip} />;
+  return <Join code={code} onDone={arrive} onSkip={onSkip} />;
 }
-
-const Alone = ({
-  icon,
-  iconTone = "default",
-  title,
-  text,
-  children,
-  footer,
-}: {
-  icon?: ReactNode;
-  iconTone?: "default" | "attention";
-  title: string;
-  text?: string;
-  children?: ReactNode;
-  footer?: ReactNode;
-}) => (
-  <main className="fl-alone ac-enter">
-    <div className="ac-enter-head">
-      <p className="ac-brand">
-        <span className="ac-brand-mark" aria-hidden />
-        Formline
-      </p>
-      {icon && (
-        <div
-          className={`ac-enter-icon ${iconTone === "attention" ? "is-attention" : ""}`}
-          aria-hidden
-        >
-          {icon}
-        </div>
-      )}
-      <h1 className="fl-title">{title}</h1>
-      {text && <p className="fl-lead">{text}</p>}
-    </div>
-    {children}
-    {footer && <div className="ac-enter-foot">{footer}</div>}
-  </main>
-);
 
 function Join({
   code,
@@ -154,100 +115,34 @@ function Join({
 }: {
   code: string;
   onDone: () => Promise<void>;
-  onSkip: () => void;
+  onSkip?: () => void;
 }) {
   const { accounts, view } = useAccounts();
-  const [name, setName] = useState("");
-  const [joined, setJoined] = useState(false);
-  const { busy, error, run } = useTask();
-  const { signedIn } = view.sync.link;
   return (
     <Alone
       title="Join Formline"
       text="An account backs up your training and brings it to your other devices."
       footer={
-        !joined && (
-          <button className="fl-text" onClick={onSkip}>
-            Use Formline without an account
+        !view.entering &&
+        (onSkip ? (
+          <NotNow onSkip={onSkip} />
+        ) : (
+          <button
+            className="fl-text ac-enter-switch"
+            onClick={() => go("signin")}
+          >
+            I already have an account
           </button>
-        )
+        ))
       }
     >
       <div className="fl-card ac-enter-card">
-        {joined ? (
-          <div className="ac-enter-success" role="status">
-            <div className="ac-success-badge" aria-hidden>
-              <Check size={24} strokeWidth={2.6} />
-            </div>
-            <strong>Welcome, {name.trim()}</strong>
-            <p>Your account is ready. Opening Formline…</p>
-          </div>
-        ) : (
-          <>
-            {signedIn && (
-              <p className="ac-callout is-attention">
-                <Info size={16} strokeWidth={2.1} aria-hidden />
-                <span>
-                  You’re already signed in as {signedIn.displayName}. Joining
-                  makes a separate account.
-                </span>
-              </p>
-            )}
-            <form
-              className="ac-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(async () => {
-                  await accounts.join(code, name.trim());
-                  setJoined(true);
-                  await onDone();
-                });
-              }}
-            >
-              <label className="ac-field">
-                Your name
-                <input
-                  value={name}
-                  maxLength={60}
-                  autoComplete="name"
-                  required
-                  disabled={busy}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              <p className="ac-passkey-note">
-                <KeyRound size={16} strokeWidth={2} aria-hidden />
-                <span>
-                  You sign in with a passkey: your face, fingerprint or screen
-                  lock. There is no password.
-                </span>
-              </p>
-              <button className="fl-primary" disabled={busy || !name.trim()}>
-                {busy ? (
-                  <RefreshCw
-                    size={17}
-                    strokeWidth={2.1}
-                    className="ac-spin"
-                    aria-hidden
-                  />
-                ) : (
-                  <KeyRound size={17} strokeWidth={2} aria-hidden />
-                )}
-                {busy ? "Joining…" : "Create passkey and join"}
-              </button>
-            </form>
-            {error && (
-              <div className="ac-enter-recover">
-                <Problem text={error} />
-                {/* The answer may have been lost after the account was made. */}
-                <p className="fl-hint">
-                  If your device already saved a passkey, try signing in first.
-                </p>
-                <SignInButton onDone={onDone} />
-              </div>
-            )}
-          </>
-        )}
+        <CreateForm
+          action="Create passkey and join"
+          doing="Joining…"
+          create={(name) => accounts.join(code, name)}
+          onDone={onDone}
+        />
       </div>
     </Alone>
   );
@@ -256,9 +151,11 @@ function Join({
 function Recover({
   code,
   onDone,
+  onSkip,
 }: {
   code: string;
   onDone: () => Promise<void>;
+  onSkip?: () => void;
 }) {
   const { accounts } = useAccounts();
   const { busy, error, run } = useTask();
@@ -266,6 +163,19 @@ function Recover({
     <Alone
       title="Get back into your account"
       text="Make a new passkey on this device."
+      footer={
+        !busy &&
+        (onSkip ? (
+          <NotNow onSkip={onSkip} />
+        ) : (
+          <button
+            className="fl-text ac-enter-switch"
+            onClick={() => go("signin")}
+          >
+            Sign in instead
+          </button>
+        ))
+      }
     >
       <div className="fl-card ac-enter-card">
         <p className="ac-callout is-neutral">
@@ -275,6 +185,7 @@ function Recover({
             them, so check both lists afterwards.
           </span>
         </p>
+        <ScreenLockWarning />
         <button
           className="fl-primary"
           disabled={busy}

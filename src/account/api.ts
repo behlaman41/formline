@@ -8,8 +8,8 @@ import {
 import { uploadText } from "../sync/document";
 
 const TIMEOUT = 30_000;
-/** The server allows a minute for a large upload on a poor connection. */
-const LONG_TIMEOUT = 90_000;
+/** The server allows two minutes for a large upload on a poor connection. */
+const LONG_TIMEOUT = 130_000;
 
 interface Options {
   /** JSON text. */
@@ -99,13 +99,26 @@ export const syncApi: SyncApi = {
     ),
 };
 
+/** What someone without an account can do here. */
+export type SignUps = "open" | "closed" | "full";
+
+export interface Site {
+  accounts: boolean;
+  /** Null if the server cannot say, and then nobody can sign in either. */
+  signUp: SignUps | null;
+}
+
 /**
- * Whether this site has accounts, or null if nobody answered. It asks
- * /healthz, because /api/session answers 401 to anyone who is signed out, and
- * browsers report that as an error on every launch.
+ * Whether this site has accounts and takes new ones, or null if nobody
+ * answered. It asks /healthz, because /api/session answers 401 to anyone who
+ * is signed out, and browsers report that as an error on every launch.
  */
-export async function hasAccounts(): Promise<boolean | null> {
+export async function askSite(): Promise<Site | null> {
   const { status, body } = await send("GET", "/healthz");
   if (status === 0 || status >= 500) return null;
-  return body?.status === "ok" && Array.isArray(body.degraded);
+  const accounts = body?.status === "ok" && Array.isArray(body.degraded);
+  const signUp = (["open", "closed", "full"] as const).find(
+    (state) => state === body?.signUp,
+  );
+  return { accounts, signUp: (accounts && signUp) || null };
 }

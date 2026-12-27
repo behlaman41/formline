@@ -9,6 +9,7 @@ import {
 import type { Question } from "../app/context";
 import { message } from "../app/data";
 import type { Accounts, AccountsView } from "./client";
+import { AccountError } from "./errors";
 
 export interface AccountContext {
   accounts: Accounts;
@@ -30,19 +31,22 @@ export function useAccounts(): AccountContext & { view: AccountsView } {
 /** One request at a time, with what went wrong in words. */
 export function useTask() {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState({ error: "", code: "" });
   const run = useCallback(async (work: () => Promise<unknown>) => {
     setBusy(true);
-    setError("");
+    setFailure({ error: "", code: "" });
     try {
       await work();
     } catch (cause) {
-      setError(message(cause));
+      setFailure({
+        error: message(cause),
+        code: cause instanceof AccountError ? cause.code : "",
+      });
     } finally {
       setBusy(false);
     }
   }, []);
-  return { busy, error, run };
+  return { busy, ...failure, run };
 }
 
 /** Something only the server knows. `reload` fetches it again. */

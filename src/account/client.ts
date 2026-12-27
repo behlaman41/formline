@@ -5,7 +5,7 @@ import { readDocument } from "../sync/document";
 import { SyncEngine, type SyncHost, type SyncView } from "../sync/engine";
 import type { Account, Kept } from "../sync/link";
 import { idbStore } from "../sync/store";
-import { hasAccounts, send, syncApi } from "./api";
+import { askSite, send, type SignUps, syncApi } from "./api";
 import { AccountError, errorFrom } from "./errors";
 import { canUsePasskeys, createPasskey, provePasskey } from "./passkeys";
 
@@ -34,6 +34,8 @@ export interface Person {
   id: string;
   displayName: string;
   isAdmin: boolean;
+  /** Null if the server cannot tell, as for the first account. */
+  joinedBy: "sign_up" | "invite" | null;
   createdAt: string;
   lastSeenAt: string;
 }
@@ -48,6 +50,26 @@ export interface SecretLink {
   expiresAt: string;
 }
 
+export interface SignUpSettings {
+  enabled: boolean;
+  accounts: number;
+  maxAccounts: number;
+}
+
+/**
+ * Whether the app may be shown to whoever holds this device.
+ * - `open`: someone is signed in, the server ended their session, or this site
+ *   has no accounts.
+ * - `shut`: nobody is, and the server is there to change that.
+ * - `barred`: nobody is, and this browser cannot make an account here, because
+ *   sign-ups are closed or full, or it has no passkeys. Whoever has a log here
+ *   keeps it open, and is told why it is not backed up.
+ * - `unreached`: nobody is, but the server does not answer. Whoever has a log
+ *   here must be able to train.
+ * - `wait`: not known yet. It never lasts longer than PATIENCE.
+ */
+export type Gate = "open" | "shut" | "barred" | "unreached" | "wait";
+
 export interface AccountsView {
   /**
    * Whether this site has accounts. Null until that is known. Everything
@@ -57,6 +79,14 @@ export interface AccountsView {
   /** Whether it is known who is signed in on this device. */
   ready: boolean;
   passkeys: boolean;
+  /** Whether that was looked into, as far as anyone waits for it. */
+  asked: boolean;
+  /** Whether the server could sign someone in when it was last asked. */
+  answered: boolean;
+  /** What it said about new accounts then. */
+  signUp: SignUps | null;
+  /** An account is being made. Its screen stays until that is over. */
+  entering: boolean;
   sync: SyncView;
   /** From the server in this visit. Null while offline. */
   me: SessionInfo | null;
@@ -66,6 +96,10 @@ const SEEN = "formline-accounts";
 const DAY = 24 * 60 * 60_000;
 /** Proving a passkey counts for five minutes. This leaves time to use it. */
 const FRESH_MARGIN = 2 * 60_000;
+/** How long a launch waits to find out whether to ask for an account. */
+const PATIENCE = 3_000;
+/** Phones say they are offline for a moment while they change networks. */
+const OFFLINE_FOR = 3_000;
 
 /** What was found out last time, so launching does not have to ask. */
 function remembered(): boolean | null {
@@ -97,6 +131,8 @@ export class Accounts {
   view: AccountsView;
   #listeners = new Set<() => void>();
   #started = false;
+  /** This device's sync record did not open, so nobody knows who is here. */
+  #unreadable = false;
 
   constructor(host: SyncHost, build: string) {
     this.engine = new SyncEngine({
@@ -107,9 +143,13 @@ export class Accounts {
       changed: () => this.#set({ sync: this.engine.view }),
     });
     this.view = {
-      available: null,
+      available: remembered(),
       ready: false,
       passkeys: canUsePasskeys(),
+      asked: false,
+      answered: false,
+      signUp: null,
+      entering: false,
       sync: this.engine.view,
       me: null,
     };
@@ -121,10 +161,31 @@ export class Accounts {
     return () => void this.#listeners.delete(listener);
   };
   getView = () => this.view;
+  getGate = (): Gate => {
+    const { available, ready, asked, answered, entering, sync } = this.view;
+    const { passkeys, signUp } = this.view;
+    if (entering) return "shut";
+    // Asking someone who may be signed in to make an account would be wrong.
+    if (available === false || this.#unreadable) return "open";
+    if (sync.link.signedIn || sync.link.endedByServer) return "open";
+    if (!ready || available === null) return asked ? "open" : "wait";
+    if (answered)
+      return passkeys && signUp !== "closed" && signUp !== "full"
+        ? "shut"
+        : "barred";
+    return asked ? "unreached" : "wait";
+  };
 
   #set(change: Partial<AccountsView>) {
+    const before = this.view.sync.link.signedIn;
     this.view = { ...this.view, ...change };
-    const { signedIn } = this.view.sync.link;
+    const { signedIn, endedByServer } = this.view.sync.link;
+    // Someone signed out here or in another window, which takes the server.
+    if (before && !signedIn && !endedByServer) {
+      this.view.answered = true;
+      this.view.signUp = null;
+      void this.find();
+    }
     if (this.view.me && this.view.me.account.id !== signedIn?.id)
       this.view.me = null;
     // The feature hides itself if a server that had accounts has none now.
@@ -138,48 +199,88 @@ export class Accounts {
     if (this.#started) return;
     this.#started = true;
     addEventListener("online", this.#online);
+    addEventListener("offline", this.#offline);
     document.addEventListener("visibilitychange", this.#visible);
+    const timer = setTimeout(() => this.#set({ asked: true }), PATIENCE);
     try {
       await this.engine.start();
     } catch {
       // Without its record there is no sync, and the app goes on without.
+      clearTimeout(timer);
+      this.#unreadable = true;
+      this.#set({ ready: true, asked: true, available: null });
       return;
-    } finally {
-      this.#set({ ready: true });
     }
-    if (this.engine.active) this.#set({ available: true });
-    else await this.find();
+    if (this.engine.active) this.#set({ ready: true, available: true });
+    else {
+      this.#set({ ready: true });
+      await this.find();
+    }
+    clearTimeout(timer);
+    this.#set({ asked: true });
   }
 
   stop(): void {
     this.#started = false;
     removeEventListener("online", this.#online);
+    removeEventListener("offline", this.#offline);
+    clearTimeout(this.#offlineTimer);
     document.removeEventListener("visibilitychange", this.#visible);
     this.engine.stop();
   }
 
+  #offlineTimer: ReturnType<typeof setTimeout> | undefined;
   #online = () => {
-    if (this.view.available === null) void this.find();
+    clearTimeout(this.#offlineTimer);
+    this.#findAgain();
     this.engine.ask("now");
   };
-  #visible = () => {
-    if (document.visibilityState === "visible") this.engine.ask("visible");
+  /** Nobody can sign in without a connection, so a log here opens again. */
+  #offline = () => {
+    clearTimeout(this.#offlineTimer);
+    this.#offlineTimer = setTimeout(() => {
+      if (!navigator.onLine) this.#set({ answered: false });
+    }, OFFLINE_FOR);
   };
+  #visible = () => {
+    if (document.visibilityState !== "visible") return;
+    this.#findAgain();
+    this.engine.ask("visible");
+  };
+  /**
+   * Whenever nobody is signed in, because what this found out last does not
+   * last: the server goes away or comes back, or an admin closes sign-ups.
+   */
+  #findAgain() {
+    const { sync, entering, available } = this.view;
+    if (sync.link.signedIn || entering || this.#unreadable) return;
+    if (available !== false) void this.find();
+  }
 
-  /** Finds out whether this site has accounts. `again` asks in any case. */
-  async find(again = false): Promise<boolean | null> {
-    const known = again ? null : remembered();
-    if (known !== null) {
-      this.#set({ available: known });
-      return known;
+  /**
+   * Finds out whether this site has accounts and takes new ones. A remembered
+   * no is not asked about again, unless `again` is set.
+   */
+  async find(again = false): Promise<void> {
+    const known = remembered();
+    if (known === false && !again) {
+      this.#set({ available: false });
+      return;
     }
-    if (!navigator.onLine) return null;
-    const found = await hasAccounts();
-    if (found !== null) {
-      remember(found);
-      this.#set({ available: found });
+    if (known) this.#set({ available: true });
+    const site = navigator.onLine ? await askSite() : null;
+    // A site does not lose its accounts. Something else has answered, such as
+    // the login page of a hotel.
+    if (!site || (known && !site.accounts)) {
+      this.#set({ answered: false });
+      return;
     }
-    return found;
+    remember(site.accounts);
+    this.#set({
+      available: site.accounts,
+      signUp: site.signUp,
+      answered: site.signUp !== null,
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -192,7 +293,7 @@ export class Accounts {
 
   /** Signed-in requests say whose they are, so an old window cannot err. */
   async #send(
-    method: "GET" | "POST" | "PATCH" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
     signedIn = true,
@@ -267,7 +368,7 @@ export class Accounts {
   }
 
   async #change(
-    method: "POST" | "PATCH" | "DELETE",
+    method: "POST" | "PUT" | "PATCH" | "DELETE",
     path: string,
     body?: unknown,
   ): Promise<Record<string, unknown>> {
@@ -283,6 +384,28 @@ export class Accounts {
   // Joining, signing in and out
   // -------------------------------------------------------------------------
 
+  /** Keeps the screen that asks for an account until `work` is done. */
+  async hold(work: () => Promise<void>): Promise<void> {
+    this.#set({ entering: true });
+    try {
+      await work();
+    } finally {
+      this.#set({ entering: false });
+    }
+  }
+
+  async signUp(displayName: string): Promise<void> {
+    try {
+      await this.#enter("/api/sign-up", { displayName }, createPasskey);
+    } catch (error) {
+      // Closed since the device asked. The screen then says so.
+      const code = error instanceof AccountError ? error.code : "";
+      if (code === "sign_up_full") this.#set({ signUp: "full" });
+      if (code === "sign_up_closed" || code === "no_admin_yet")
+        this.#set({ signUp: "closed" });
+      throw error;
+    }
+  }
   async join(code: string, displayName: string): Promise<void> {
     await this.#enter("/api/join", { code, displayName }, createPasskey);
   }
@@ -298,7 +421,14 @@ export class Accounts {
     start: object,
     passkey: (options: unknown) => Promise<unknown>,
   ): Promise<void> {
-    const { account } = await this.#ceremony(path, start, passkey);
+    const { account } = await this.#ceremony(path, start, passkey).catch(
+      (error: unknown) => {
+        // Then a log that is on this device opens, as at a launch without it.
+        if (error instanceof AccountError && error.code === "unreachable")
+          this.#set({ answered: false });
+        throw error;
+      },
+    );
     remember(true);
     this.#set({ available: true, me: null });
     await this.engine.signedIn(account as Account);
@@ -462,6 +592,14 @@ export class Accounts {
   }
   async revokeInvite(id: string): Promise<void> {
     await this.#change("DELETE", `/api/invites/${encodeURIComponent(id)}`);
+  }
+  signUpSettings(): Promise<SignUpSettings> {
+    return this.#get("/api/sign-up/settings");
+  }
+  async allowSignUps(enabled: boolean): Promise<void> {
+    await this.#proven(() =>
+      this.#change("PUT", "/api/sign-up/settings", { enabled }),
+    );
   }
   async people(): Promise<Person[]> {
     return (await this.#get<{ accounts: Person[] }>("/api/accounts")).accounts;

@@ -1,5 +1,6 @@
 import {
   browserSupportsWebAuthn,
+  platformAuthenticatorIsAvailable,
   startAuthentication,
   startRegistration,
 } from "@simplewebauthn/browser";
@@ -10,6 +11,14 @@ type RequestOptions = Parameters<typeof startAuthentication>[0]["optionsJSON"];
 
 /** False in old browsers, some in-app browsers, and over plain HTTP. */
 export const canUsePasskeys = () => browserSupportsWebAuthn();
+
+/** Said before someone tries, and again if the device refuses. */
+export const NO_SCREEN_LOCK =
+  "This device can’t make a passkey. Turn on a screen lock, or try another device.";
+
+/** Whether the device itself can check who is there. Unsure counts as yes. */
+export const hasScreenLock = () =>
+  platformAuthenticatorIsAvailable().catch(() => true);
 
 /** The browser's name for what went wrong, whoever wrapped it. */
 function nameOf(error: unknown): string {
@@ -33,10 +42,7 @@ function explain(error: unknown): AccountError {
       );
     case "NotSupportedError":
     case "ConstraintError":
-      return new AccountError(
-        "unsupported",
-        "This device can’t make a passkey. Turn on a screen lock, or try another device.",
-      );
+      return new AccountError("unsupported", NO_SCREEN_LOCK);
     default:
       return new AccountError(
         "failed",

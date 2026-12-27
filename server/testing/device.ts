@@ -63,7 +63,7 @@ export class Device {
     }
     const text = await response.text();
     const answer = text ? JSON.parse(text) : undefined;
-    if (/^\/api\/(join|sign-in|recover)$/.test(path) && response.ok)
+    if (/^\/api\/(sign-up|join|sign-in|recover)$/.test(path) && response.ok)
       this.account = answer.account.id;
     return {
       status: response.status,
@@ -92,6 +92,11 @@ export class Device {
     });
   }
 
+  signUp(displayName: string, tampering?: Tampering) {
+    return this.#ceremony("/api/sign-up", { displayName }, (options) =>
+      this.authenticator.create(options, tampering),
+    );
+  }
   join(code: string, displayName: string, tampering?: Tampering) {
     return this.#ceremony("/api/join", { code, displayName }, (options) =>
       this.authenticator.create(options, tampering),

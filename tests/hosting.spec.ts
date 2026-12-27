@@ -92,7 +92,21 @@ test("the hosted app runs under its security policy and works offline", async ({
     status: "ok",
     commit: "e2e",
     degraded: [],
+    signUp: "closed",
   });
+
+  // This server has accounts, so it asks for one, under the same policy. Only
+  // Chrome could make one here. The rest is what everybody sees after that, so
+  // the page is told that the site has none.
+  await expect(app.heading("Welcome to Formline")).toBeVisible();
+  expect(await fontsLoaded()).toBe(true);
+  await page.evaluate(() =>
+    localStorage.setItem(
+      "formline-accounts",
+      JSON.stringify({ found: false, at: Date.now() }),
+    ),
+  );
+  await page.reload();
 
   const [day] = await app.setup.shortPlan(1);
   expect(await fontsLoaded()).toBe(true);
@@ -111,9 +125,9 @@ test("the hosted app runs under its security policy and works offline", async ({
       return urls;
     });
   expect(await cachedPaths()).toContain("/");
-  expect((await cachedPaths()).filter((path) => /^\/api/.test(path))).toEqual(
-    [],
-  );
+  expect(
+    (await cachedPaths()).filter((path) => /^\/(api|healthz)/.test(path)),
+  ).toEqual([]);
   await page.evaluate(async () => {
     for (const name of await caches.keys())
       await (await caches.open(name)).put("/api/session", new Response("{}"));

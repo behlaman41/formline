@@ -293,6 +293,8 @@ describe("routes", () => {
       status: "ok",
       commit: "abc123",
       degraded: [],
+      // There is no admin yet.
+      signUp: "closed",
     });
     expect((await send("/healthz", { method: "HEAD" })).status).toBe(200);
     expect((await send("/healthz", { method: "POST" })).status).toBe(405);
@@ -318,7 +320,10 @@ describe("routes", () => {
     const degraded = async (database: Db | null, options?: AppOptions) => {
       const { status, text } = await get(database, "/healthz", options);
       expect(status).toBe(200);
-      return JSON.parse(text).degraded;
+      const answer = JSON.parse(text);
+      // Without a database nobody can sign in either, which is not "closed".
+      expect(answer.signUp).toBe(database === db ? "closed" : null);
+      return answer.degraded;
     };
     expect(await degraded(broken)).toEqual(["database_unreadable"]);
     expect(

@@ -4,6 +4,15 @@ const MINUTE = 60_000;
 
 /** At most `max` hits per key in a window that starts at the first hit. */
 const RULES = {
+  /** Sign-ups started without an invite, per address and all together. */
+  signUp: { max: 20, windowMs: 60 * MINUTE },
+  signUpAll: { max: 200, windowMs: 60 * MINUTE },
+  /**
+   * Accounts made that way, per address. A restart forgets it, and the machine
+   * stops when it is quiet. The limit that holds is the one per day in all, in
+   * sign-ups.ts, which counts in the database.
+   */
+  signedUp: { max: 5, windowMs: 24 * 60 * MINUTE, error: "sign_up_limit" },
   /** Every request that starts or finishes a passkey ceremony, per address. */
   ceremony: { max: 120, windowMs: 10 * MINUTE },
   /** Wrong, used or expired invite and recovery codes, per address. */
@@ -20,7 +29,10 @@ const RULES = {
    * minutes between uploads, so two devices in use at once stay below this.
    */
   sync: { max: 60, windowMs: 60 * MINUTE },
-} as const;
+} as const satisfies Record<
+  string,
+  { max: number; windowMs: number; error?: string }
+>;
 
 export type Rule = keyof typeof RULES;
 
@@ -46,8 +58,10 @@ export class Limits {
   /** Throws a 429 if the limit has been reached. Does not count anything. */
   check(rule: Rule, key: string): void {
     const window = this.#current(`${rule} ${key}`);
-    if (window && window.count >= RULES[rule].max)
-      throw new ApiError(429, "rate_limited", {
+    const { max, error = "rate_limited" }: { max: number; error?: string } =
+      RULES[rule];
+    if (window && window.count >= max)
+      throw new ApiError(429, error, {
         headers: {
           "Retry-After": String(
             Math.ceil((window.endsAt - this.#now()) / 1000),
@@ -94,15 +108,21 @@ export class Limits {
  * the rest are asked to come back, so memory stays bounded.
  */
 export class Gate {
+  #max: number;
   #free: number;
   #waiting: (() => void)[] = [];
   #maxWaiting: number;
   #waitMs: number;
 
   constructor(max: number, { maxWaiting = 20, waitMs = 5_000 } = {}) {
+    this.#max = max;
     this.#free = max;
     this.#maxWaiting = maxWaiting;
     this.#waitMs = waitMs;
+  }
+
+  get idle(): boolean {
+    return this.#free === this.#max;
   }
 
   /** Resolves with a function to call once when done, or throws a 503. */
@@ -131,5 +151,43 @@ export class Gate {
       }, this.#waitMs);
       this.#waiting.push(enter);
     });
+  }
+}
+
+/**
+ * At most `max` transfers at once, and only one of them for each account.
+ * Someone who stalls, or opens many, then only holds up themselves.
+ */
+export class Transfers {
+  #all: Gate;
+  #own = new Map<string, Gate>();
+
+  constructor(max: number) {
+    this.#all = new Gate(max);
+  }
+
+  /** Resolves with a function to call once when done, or throws a 503. */
+  async enter(accountId: string): Promise<() => void> {
+    // Their own turn comes first, so waiting for it takes nobody's place.
+    let own = this.#own.get(accountId);
+    if (!own) {
+      own = new Gate(1, { maxWaiting: 8 });
+      this.#own.set(accountId, own);
+    }
+    const leaveOwn = await own.enter();
+    const leave = () => {
+      leaveOwn();
+      if (own.idle) this.#own.delete(accountId);
+    };
+    try {
+      const leaveAll = await this.#all.enter();
+      return () => {
+        leaveAll();
+        leave();
+      };
+    } catch (error) {
+      leave();
+      throw error;
+    }
   }
 }

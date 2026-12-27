@@ -4,7 +4,7 @@
  *
  *   node server/testing/smoke.ts <server URL> <APP_ORIGIN> <BOOTSTRAP_TOKEN>
  *
- * The server must have an empty database. Never point it at the live site.
+ * The server must have an empty database, and is left with three accounts. Never point it at the live site.
  */
 import assert from "node:assert/strict";
 import { codeIn, Device } from "./device.ts";
@@ -24,6 +24,14 @@ assert.match(owner.cookie, /^__Host-formline_session=/);
 const stranger = new Device(url, origin);
 stranger.headers = fly;
 assert.equal((await stranger.join(token, "Second")).status, 404);
+
+const guest = new Device(url, origin);
+guest.headers = fly;
+assert.equal((await guest.get("/healthz")).body.signUp, "open");
+const signedUp = await guest.signUp("Guest");
+assert.equal(signedUp.status, 201, signedUp.text);
+assert.equal(signedUp.body.account.isAdmin, false);
+assert.equal((await guest.get("/api/sign-up/settings")).status, 403);
 
 const document = { format: "formline-backup", version: 1, state: { n: 1 } };
 const first = await owner.put(document, null);
@@ -49,4 +57,6 @@ assert.deepEqual(synced.body.data, document);
 assert.equal(synced.body.revision, first.body.revision);
 assert.equal((await owner.put(document, null)).status, 412);
 
-console.log("Joined, synced, invited, signed out and signed in again.");
+console.log(
+  "Joined, signed up, synced, invited, signed out and signed in again.",
+);

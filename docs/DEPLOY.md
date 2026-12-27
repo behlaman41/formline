@@ -146,9 +146,10 @@ A restore brings the switch back as it was in the backup, and a backup from befo
 
 ## How automatic deploys work
 
-[The workflow](../.github/workflows/deploy.yml) checks every pull request and every push to `main`. Four groups of checks run in parallel:
+[The workflow](../.github/workflows/deploy.yml) checks every pull request and every push to `main`. Five groups of checks run in parallel:
 
-- **Types, tests and build:** runs `tsc` on the app and server, the full Vitest suite (with `server/testing/load.test.ts` run on its own afterwards so concurrent workers do not skew its memory check), and `npm run build`.
+- **Types, tests and build:** runs `tsc` on the app and server, the app's unit tests and `npm run build`.
+- **Server tests:** runs the server's tests, then `server/testing/load.test.ts` on its own so nothing else skews its memory check. Both Vitest jobs run one file at a time on the runner. Running files side by side was tried and made the tests that wait on real processes fail.
 - **PWA offline and update tests:** runs `npm run test:pwa` in Chrome to verify installability, offline launch, and service-worker updates.
 - **Browser tests (5 shards):** splits the Chrome Playwright suite across five parallel weighted shards (`PWTEST_SHARD_WEIGHTS`), so the heavier accounts tests do not hold up the rest. Any failing shard uploads its traces and screenshots as its own artifact (`playwright-results-shard-<n>`). WebKit is not tested there, so run `npx playwright test` locally with WebKit before risky interface changes.
 - **Production image:** builds the container image, confirms it refuses to start without a mounted volume, then starts it on an empty volume where a script joins, signs up, syncs, signs out and signs in with software passkeys, runs the operator checks, and confirms a second container finds the same data.

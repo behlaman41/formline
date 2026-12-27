@@ -2,16 +2,14 @@ import { availableParallelism } from "node:os";
 import { defineConfig } from "vitest/config";
 import viteConfig from "./vite.config";
 
-// Vitest's default maxWorkers is `availableParallelism() - 1`, which is 1 on
-// the two-core GitHub runners, so every file ran one after another. The unit
-// tests in src only compute, so they get both cores there.
-//
-// The server's tests start real processes and wait a second or two for them.
-// On the runner they run one file at a time after src has finished: with three
-// workers on two cores those waits ran out and seven tests failed.
+// On the two-core GitHub runners every project runs one file at a time, which
+// is Vitest's default there. More was tried and failed: the server's tests wait
+// a second or two for real processes, and the sync model counts what it gets
+// done in real time, so both go wrong when files compete for a core. The
+// workflow runs "src" and the server's projects as two jobs instead.
 const ci = !!process.env.CI;
-const srcWorkers = Math.max(availableParallelism() - 1, 2);
-const serverWorkers = ci ? 1 : srcWorkers;
+const srcWorkers = ci ? 1 : Math.max(availableParallelism() - 1, 2);
+const serverWorkers = srcWorkers;
 
 export default defineConfig((env) => {
   const base = typeof viteConfig === "function" ? viteConfig(env) : viteConfig;

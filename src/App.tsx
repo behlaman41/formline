@@ -14,7 +14,7 @@ import {
   History as HistoryIcon,
   Settings as Gear,
 } from "lucide-react";
-import { AccountLayer } from "./account/AccountLayer";
+import { AccountLayer, AccountNotices } from "./account/AccountLayer";
 import { Accounts } from "./account/client";
 import type { EnterPage } from "./account/Enter";
 import "./app.css";
@@ -23,10 +23,18 @@ import { Context, StatusContext } from "./app/context";
 import type { AppContext, Question } from "./app/context";
 import { at, dateText, message, plural } from "./app/data";
 import { loadable } from "./app/loadable";
-import { go, parseRoute, useRoute } from "./app/route";
+import {
+  go,
+  goBack,
+  here,
+  leave,
+  overlayOpen,
+  useRoute,
+  watchOverlays,
+} from "./app/route";
+import type { Route } from "./app/route";
 import { createSaver } from "./app/saver";
 import type { SaveStatus } from "./app/saver";
-import { Sheet } from "./app/ui";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
@@ -41,6 +49,10 @@ import {
   replaceState,
   saveState,
 } from "./storage";
+import { Dialog } from "./ui/Dialog";
+import { PaneContext } from "./ui/pane";
+import { Shell } from "./ui/Shell";
+import { Toast } from "./ui/Toast";
 import { carryDrafts } from "./workout/drafts";
 
 const Setup = loadable(() => import("./Setup"));
@@ -94,6 +106,8 @@ interface Notice {
   undo?: () => void;
   /** Its undo is safe while a workout goes on. */
   inWorkout?: boolean;
+  /** The screen it was about. */
+  on?: string;
 }
 
 /** Where taking the log away would interrupt someone. */
@@ -108,7 +122,11 @@ export default function App() {
   const [state, setState] = useState<State | null>(null);
   const [status, setStatus] = useState<SaveStatus>({ kind: "saved" });
   const [question, setQuestion] = useState<Question | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notice, setMessage] = useState<Notice | null>(null);
+  const setNotice = useCallback(
+    (next: Notice | null) => setMessage(next && { ...next, on: here().key }),
+    [],
+  );
   const [startingOver, setStartingOver] = useState(false);
   const route = useRoute();
   const file = useRef<HTMLInputElement>(null);
@@ -136,8 +154,7 @@ export default function App() {
         {
           busy: () =>
             !saver.idle() ||
-            (latest.current !== null &&
-              EDITING.includes(parseRoute(location.hash).page)),
+            (latest.current !== null && EDITING.includes(here().page)),
           refresh: () => void refresh.current(),
         },
         import.meta.url,
@@ -167,7 +184,7 @@ export default function App() {
     const version = stored?.version ?? null;
     if (holdsVersion(version) || latest.current !== before || !saver.idle())
       return;
-    if (before && EDITING.includes(parseRoute(location.hash).page)) return;
+    if (before && EDITING.includes(here().page)) return;
     acceptVersion(version);
     latest.current = stored?.state ?? null;
     setState(latest.current);
@@ -178,7 +195,7 @@ export default function App() {
     setLoad({ kind: "loading" });
     try {
       const saved = await loadState();
-      const { page } = parseRoute(location.hash);
+      const { page } = here();
       // Preload the exact landing screen chunk before revealing the UI so the
       // first rendered frame is complete with zero blank flash.
       const landing = isEnterPage(page)
@@ -298,17 +315,10 @@ export default function App() {
     return () => removeEventListener("beforeunload", warn);
   }, [status.kind]);
 
-  // Keep confirmations through navigation and start their timer only once
-  // IndexedDB has committed the snapshot.
+  // A confirmation shows, and its time starts, only once IndexedDB has committed
+  // the snapshot.
   const visible = notice?.afterSave && status.kind !== "saved" ? null : notice;
-  useEffect(() => {
-    if (!visible) return;
-    const timer = setTimeout(
-      () => setNotice(null),
-      visible.undo ? 10_000 : 6_000,
-    );
-    return () => clearTimeout(timer);
-  }, [visible]);
+  const overlaid = useSyncExternalStore(watchOverlays, overlayOpen);
 
   // Never claim success beside a failed save, or offer undo beneath an editor.
   const editing = EDITING.includes(route.page);
@@ -319,12 +329,20 @@ export default function App() {
   useEffect(() => {
     if (status.kind === "failed") setNotice(null);
     else if (editing)
-      setNotice((current) =>
+      setMessage((current) =>
         current?.undo && !(current.inWorkout && route.page === "workout")
           ? null
           : current,
       );
   }, [status.kind, editing, route.page]);
+  // Good news about one screen is old news on the next. An undo still counts.
+  useEffect(
+    () =>
+      setMessage((current) =>
+        current && !current.undo && current.on !== route.key ? null : current,
+      ),
+    [route.key],
+  );
 
   // Where a site has accounts, the app is for people who have one. That never
   // comes between someone and a workout, their log while the server is away, or
@@ -547,6 +565,17 @@ export default function App() {
   };
 
   let view: ReactNode;
+  /** Tells apart the kinds of screen that share an address. */
+  const screen =
+    load.kind === "loading" || (undecided && !entering)
+      ? "opening"
+      : load.kind === "failed" && !startingOver
+        ? "failed"
+        : entering
+          ? "enter"
+          : context
+            ? "app"
+            : "setup";
   if (load.kind === "loading") view = <Loading />;
   else if (load.kind === "failed" && !startingOver)
     view = (
@@ -636,7 +665,7 @@ export default function App() {
                   const revised = revise(current, plan);
                   const ended = revised.blockComplete && !current.blockComplete;
                   commit(revised);
-                  go(ended ? "today" : "plan", undefined, true);
+                  leave(ended ? "today" : "plan");
                   setNotice({
                     text: ended ? "Plan saved. Block complete." : "Plan saved",
                     afterSave: true,
@@ -649,53 +678,66 @@ export default function App() {
       </Context.Provider>
     );
 
+  const quiet =
+    load.kind !== "ready" ||
+    status.kind === "failed" ||
+    question !== null ||
+    (editing && state !== null) ||
+    !!entering;
+
   return (
-    <AccountLayer
-      accounts={accounts}
-      ask={setQuestion}
-      quiet={
-        load.kind !== "ready" ||
-        status.kind === "failed" ||
-        question !== null ||
-        (editing && state !== null) ||
-        !!entering
-      }
-    >
-      {status.kind === "failed" && (
-        <SaveFailed
-          error={status.error}
-          onRetry={saver.retry}
-          onExport={backup}
-        />
-      )}
-      <UpdateNotice
-        look={() => {
-          const { running, link } = accounts.engine.view;
-          const field = document.activeElement;
-          return {
-            // The address can be ahead of the last render.
-            page: parseRoute(location.hash).page,
-            ready: load.kind === "ready" && !!state && !entering && !undecided,
-            workout: !!latest.current?.active,
-            occupied:
-              notice !== null ||
-              !!document.querySelector("dialog[open]") ||
-              !!field?.matches("input, textarea, select, [contenteditable]"),
-            account:
-              accounts.view.entering ||
-              ["ask", "account", "claim"].includes(link.paused?.kind ?? ""),
-            writing: running || !saver.idle(),
-          };
-        }}
-        hidden={status.kind === "failed" || load.kind === "loading" || making}
-        onUpdate={update}
-      />
-      <Guard
-        resetKey={`${route.page}/${route.id}`}
-        onExport={state ? backup : undefined}
+    <AccountLayer accounts={accounts} ask={setQuestion} quiet={quiet}>
+      <Shell
+        screen={screen}
+        notices={
+          <>
+            {status.kind === "failed" && (
+              <SaveFailed
+                error={status.error}
+                onRetry={saver.retry}
+                onExport={backup}
+              />
+            )}
+            <AccountNotices quiet={quiet} />
+            <UpdateNotice
+              look={() => {
+                const { running, link } = accounts.engine.view;
+                const field = document.activeElement;
+                return {
+                  // The address can be ahead of the last render.
+                  page: here().page,
+                  ready:
+                    load.kind === "ready" && !!state && !entering && !undecided,
+                  workout: !!latest.current?.active,
+                  occupied:
+                    notice !== null ||
+                    overlayOpen() ||
+                    !!field?.matches(
+                      "input, textarea, select, [contenteditable]",
+                    ),
+                  account:
+                    accounts.view.entering ||
+                    ["ask", "account", "claim"].includes(
+                      link.paused?.kind ?? "",
+                    ),
+                  writing: running || !saver.idle(),
+                };
+              }}
+              hidden={
+                status.kind === "failed" || load.kind === "loading" || making
+              }
+              onUpdate={update}
+            />
+          </>
+        }
       >
-        {view}
-      </Guard>
+        <Guard
+          resetKey={`${route.page}/${route.id}`}
+          onExport={state ? backup : undefined}
+        >
+          {view}
+        </Guard>
+      </Shell>
       <input
         ref={file}
         type="file"
@@ -705,11 +747,12 @@ export default function App() {
         onChange={readBackup}
       />
       {question && (
-        <Sheet
+        <Dialog
           title={question.title}
+          body={question.body}
           onClose={() => setQuestion(null)}
-          footer={
-            <div className="fl-pair">
+          actions={
+            <>
               <button
                 className="fl-primary"
                 onClick={() => {
@@ -725,33 +768,29 @@ export default function App() {
               >
                 Cancel
               </button>
-            </div>
+            </>
           }
-        >
-          <p className="fl-sheet-note">{question.body}</p>
-        </Sheet>
+        />
       )}
-      <div className="fl-toasts" role="status">
-        {visible && (
-          <div className="fl-toast">
-            <span>{visible.text}</span>
-            {visible.undo && <button onClick={visible.undo}>Undo</button>}
-          </div>
-        )}
-      </div>
+      <Toast
+        message={visible}
+        screen={`${screen}/${route.key}/${state?.active?.entries.map((e) => e.slot.exerciseId).join() ?? ""}`}
+        held={question !== null || overlaid}
+        onDone={() => setNotice(null)}
+      />
     </AccountLayer>
   );
 }
 
 function Routed({
-  route: { page, id },
+  route: { page, id, key },
   state,
   onChange,
   onFinish,
   onNew,
   onEdit,
 }: {
-  route: { page: string; id: string };
+  route: Route & { key: string };
   state: State;
   onChange: (session: Session) => void;
   onFinish: (session: Session) => void;
@@ -764,7 +803,7 @@ function Routed({
         state={state}
         onChange={onChange}
         onFinish={onFinish}
-        onExit={() => go("today", undefined, true)}
+        onExit={() => leave("today")}
       />
     );
   if (page === "new" && !state.active)
@@ -773,7 +812,7 @@ function Routed({
         key="new"
         hasHistory={state.history.length > 0}
         onSave={onNew}
-        onCancel={() => go("plan", undefined, true)}
+        onCancel={() => leave("plan")}
       />
     );
   if (page === "edit" && !state.active)
@@ -783,12 +822,19 @@ function Routed({
         initial={state.plan}
         equipment={id === "equipment"}
         onSave={onEdit}
-        onCancel={() =>
-          go(state.blockComplete ? "today" : "plan", undefined, true)
-        }
+        onCancel={() => goBack(state.blockComplete ? "today" : "plan")}
       />
     );
 
+  return <Tabbed page={page} id={id} visit={key} state={state} />;
+}
+
+function Tabbed({
+  page,
+  id,
+  visit,
+  state,
+}: Route & { visit: string; state: State }) {
   const session = state.history.find((s) => s.id === id);
   const [tab, view] =
     page === "plan"
@@ -803,7 +849,7 @@ function Routed({
               ? [
                   "history",
                   <History
-                    key={page}
+                    key="history"
                     tab={page === "history" ? "sessions" : "exercises"}
                   />,
                 ]
@@ -819,40 +865,69 @@ function Routed({
                           key={`today-${state.nextDayId}-${state.pass}`}
                         />,
                       ];
-  const tabs = [
-    { page: "today", label: "Today", Icon: Dumbbell },
-    { page: "history", label: "History", Icon: HistoryIcon },
-    { page: "plan", label: "Plan", Icon: CalendarDays },
-    { page: "settings", label: "Settings", Icon: Gear },
-  ];
+  const last = state.history.at(-1)?.id ?? "";
+  // A tab comes back as it was left, unless its content has moved on since.
+  const scope =
+    tab === "today"
+      ? `${state.blockId}/${state.pass}/${state.nextDayId}/${state.active?.id ?? ""}`
+      : tab === "plan"
+        ? `${state.blockId}/${state.plan.days.map((day) => day.id).join()}`
+        : tab === "history"
+          ? last
+          : "";
+  const paneId = useMemo(
+    () => ({
+      id:
+        TABS.some((t) => t.page === page) || page === "exercises"
+          ? page
+          : visit,
+      scope,
+    }),
+    [page, visit, scope],
+  );
+  const current = TABS.findIndex((t) => t.page === tab);
   return (
     <div className="fl-app">
       <nav className="fl-tabs" aria-label="Main">
-        {tabs.map(({ page: to, label, Icon }) => (
+        <i
+          className="fl-tabs-mark"
+          style={{ transform: `translateX(${current * 100}%)` }}
+          aria-hidden
+        />
+        {TABS.map(({ page: to, label, Icon }) => (
           <a
             key={to}
             href={`#/${to}`}
             aria-current={tab === to ? "page" : undefined}
           >
-            <Icon size={20} strokeWidth={1.75} aria-hidden />
+            <Icon size={20} strokeWidth={tab === to ? 2.25 : 1.8} aria-hidden />
             {label}
           </a>
         ))}
       </nav>
-      {view}
+      <PaneContext.Provider value={paneId}>{view}</PaneContext.Provider>
     </div>
   );
 }
 
+const TABS = [
+  { page: "today", label: "Today", Icon: Dumbbell },
+  { page: "history", label: "History", Icon: HistoryIcon },
+  { page: "plan", label: "Plan", Icon: CalendarDays },
+  { page: "settings", label: "Settings", Icon: Gear },
+];
+
+/** The same as `index.html` shows before the app is there. */
 function Loading() {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 600);
+    const timer = setTimeout(() => setSlow(true), 300);
     return () => clearTimeout(timer);
   }, []);
   return (
-    <main className="fl-alone" aria-busy>
-      {slow && <p role="status">Opening your training log…</p>}
+    <main className="ui-opening" aria-busy>
+      <p className="ui-wordmark">Formline</p>
+      <p role="status">{slow && "Opening your log…"}</p>
     </main>
   );
 }

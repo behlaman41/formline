@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
@@ -19,6 +19,10 @@ import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
 import { withoutSchedule } from "./setup/schedule";
 import { cleanedProfile, hasActiveRecent } from "./setup/volume-meta";
+import {
+  requestGeneratePlan,
+  requestKeepWorkouts,
+} from "./setup/worker-client";
 
 const PlanEditor = loadable(() => import("./setup/PlanEditor"));
 
@@ -88,7 +92,9 @@ export default function Setup({
     step: initial && equipment ? 3 : 0,
   });
   const [choosing, setChoosing] = useState(false);
+  const [building, setBuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const buildReqRef = useRef(0);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
   const [gap, setGap] = useState<{ plan: Plan; saving: boolean } | null>(null);
   const [agreed, setAgreed] = useState<Muscle[]>(() =>
@@ -125,23 +131,23 @@ export default function Setup({
   };
 
   const suggest = async () => {
+    if (building) return;
     setError(null);
-    let generatePlan: typeof import("./planner").generatePlan;
+    setBuilding(true);
+    const reqId = ++buildReqRef.current;
     try {
-      const [planner] = await Promise.all([
-        import("./planner"),
-        PlanEditor.preload(),
-      ]);
-      generatePlan = planner.generatePlan;
+      await PlanEditor.preload();
     } catch {
+      if (reqId !== buildReqRef.current) return;
+      setBuilding(false);
       setError(
         "Couldn’t load the plan builder. Check your connection and try again.",
       );
       return;
     }
-    setChoosing(false);
     try {
-      const next = generatePlan(cleanedProfile(profile));
+      const next = await requestGeneratePlan(cleanedProfile(profile));
+      if (reqId !== buildReqRef.current) return;
       if (!next.days.length || next.days.some((d) => !d.slots.length))
         throw new Error("Incomplete plan");
       // Generated IDs are positional. Replacing the split inside a block must
@@ -157,9 +163,14 @@ export default function Setup({
           })),
         }));
       }
+      setChoosing(false);
+      setBuilding(false);
       if (unmet(next).length) setGap({ plan: next, saving: false });
       else show(next);
     } catch {
+      if (reqId !== buildReqRef.current) return;
+      setChoosing(false);
+      setBuilding(false);
       setError(
         "These choices don’t make a full plan. Try fewer days, more time or more equipment.",
       );
@@ -167,6 +178,7 @@ export default function Setup({
   };
 
   const finishGoals = () => {
+    if (building) return;
     setError(null);
     if (plan && !pending) setEditing(true);
     else if (plan && (initial || edited)) setChoosing(true);
@@ -175,30 +187,29 @@ export default function Setup({
 
   const newDays = !!plan && profile.days !== plan.profile.days;
   const keep = async () => {
-    if (!plan) return;
+    if (!plan || building) return;
     setError(null);
+    setBuilding(true);
+    const reqId = ++buildReqRef.current;
     // The plan's own days win. The other goals are updated around them.
     const next = { ...cleanedProfile(profile), days: plan.profile.days };
     const { schedule } = newDays ? plan.profile : profile;
     try {
-      const [{ keepWorkouts }, { refresh }] = await Promise.all([
-        import("./planner"),
-        import("./setup/refresh"),
+      const [updated] = await Promise.all([
+        requestKeepWorkouts(
+          plan,
+          schedule ? { ...next, schedule } : withoutSchedule(next),
+        ),
         PlanEditor.preload(),
       ]);
-      change(
-        refresh(
-          plan,
-          keepWorkouts(
-            plan,
-            schedule ? { ...next, schedule } : withoutSchedule(next),
-          ),
-        ),
-        true,
-      );
+      if (reqId !== buildReqRef.current) return;
+      change(updated, true);
       setChoosing(false);
+      setBuilding(false);
       setEditing(true);
     } catch {
+      if (reqId !== buildReqRef.current) return;
+      setBuilding(false);
       setError(
         "Couldn’t load the plan builder. Check your connection and try again.",
       );
@@ -305,9 +316,24 @@ export default function Setup({
           finishLabel={
             !plan ? "Build my plan" : pending ? "Update plan" : "Back to plan"
           }
+          busy={building}
           error={error}
           onFinish={finishGoals}
-          onLeave={plan ? () => setEditing(true) : onCancel}
+          onLeave={
+            plan
+              ? () => {
+                  buildReqRef.current += 1;
+                  setBuilding(false);
+                  setEditing(true);
+                }
+              : onCancel
+                ? () => {
+                    buildReqRef.current += 1;
+                    setBuilding(false);
+                    onCancel();
+                  }
+                : undefined
+          }
           leaveLabel={plan ? "Back to plan" : "Cancel"}
           onRestore={plan ? undefined : onRestore}
         />
@@ -317,6 +343,8 @@ export default function Setup({
           title="Update your plan"
           view="choose"
           onClose={() => {
+            buildReqRef.current += 1;
+            setBuilding(false);
             setError(null);
             setChoosing(false);
           }}
@@ -325,13 +353,16 @@ export default function Setup({
               <button
                 type="button"
                 className="fs-primary"
+                disabled={building}
+                aria-busy={building || undefined}
                 onClick={() => void keep()}
               >
-                Keep my workouts
+                {building ? "Updating plan…" : "Keep my workouts"}
               </button>
               <button
                 type="button"
                 className="fs-secondary"
+                disabled={building}
                 onClick={() => void suggest()}
               >
                 Replace with a new suggestion

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { exercise } from "../model";
 import type { Session } from "../model";
+import { SegmentLinks } from "../ui/Segmented";
 import { useApp } from "./context";
 import {
   allTrends,
@@ -43,6 +44,20 @@ export function History({ tab }: { tab: "sessions" | "exercises" }) {
           ? `${plural(history.length, "workout")} logged`
           : undefined
       }
+      pinned={
+        history.length > 0 && (
+          <div className="fl-segment">
+            <SegmentLinks
+              label="History view"
+              current={tab === "sessions" ? "#/history" : "#/exercises"}
+              links={[
+                { href: "#/history", label: "Workouts" },
+                { href: "#/exercises", label: "Exercises" },
+              ]}
+            />
+          </div>
+        )
+      }
     >
       {history.length === 0 ? (
         <div className="fl-empty">
@@ -55,31 +70,24 @@ export function History({ tab }: { tab: "sessions" | "exercises" }) {
           </button>
         </div>
       ) : (
-        <>
-          <nav className="fl-segment" aria-label="History view">
-            <a
-              href="#/history"
-              aria-current={tab === "sessions" ? "page" : undefined}
-            >
-              Workouts
-            </a>
-            <a
-              href="#/exercises"
-              aria-current={tab === "exercises" ? "page" : undefined}
-            >
-              Exercises
-            </a>
-          </nav>
-          {tab === "sessions" ? (
-            <Sessions history={history} />
-          ) : (
-            <Exercises history={history} />
-          )}
-        </>
+        <Entries tab={tab} history={history} />
       )}
     </Page>
   );
 }
+
+const Entries = ({
+  tab,
+  history,
+}: {
+  tab: "sessions" | "exercises";
+  history: Session[];
+}) =>
+  tab === "sessions" ? (
+    <Sessions history={history} />
+  ) : (
+    <Exercises history={history} />
+  );
 
 function Sessions({ history }: { history: Session[] }) {
   const { state } = useApp();
@@ -124,7 +132,7 @@ function Sessions({ history }: { history: Session[] }) {
         <ul className="fl-card fl-list">
           {sessions.map(
             ({ session, date, stats: { logged, planned, minutes } }) => (
-              <li key={session.id}>
+              <li key={session.id} data-item={session.id}>
                 <button
                   className="fl-row"
                   onClick={() => go("session", session.id)}
@@ -174,7 +182,7 @@ function Exercises({ history }: { history: Session[] }) {
     <Section title="Most recent first" hint="Top set">
       <ul className="fl-card fl-list">
         {rows.map(({ id, name, summary }) => (
-          <li key={id}>
+          <li key={id} data-item={id}>
             <button className="fl-row" onClick={() => go("exercise", id)}>
               <span className="fl-row-text">
                 <strong>{name}</strong>

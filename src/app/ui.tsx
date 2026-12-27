@@ -1,7 +1,10 @@
-import { ChevronLeft, X } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { ChevronLeft } from "lucide-react";
+import { useId, useRef } from "react";
 import type { ReactNode } from "react";
-import { go } from "./route";
+import { fit, usePane } from "../ui/pane";
+import { backName, goBack } from "./route";
+
+export { Sheet } from "../ui/Sheet";
 
 export function Page({
   title,
@@ -9,36 +12,46 @@ export function Page({
   back,
   action,
   footer,
+  pinned,
   children,
 }: {
   title: string;
   meta?: ReactNode;
+  /** The logical parent. Back leads to where the person came from instead. */
   back?: { page: string; label: string };
   action?: ReactNode;
   footer?: ReactNode;
+  /** A selector for the content below it. It stays in view while that scrolls. */
+  pinned?: ReactNode;
   children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const scroller = useRef<HTMLDivElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
+  usePane(scroller, heading, edge);
+  // Fixed while the screen is there, although a visit can lose its origin.
+  const label = useRef(back && (backName(back.page) ?? back.label));
   return (
     <main className="fl-page">
-      <div className="fl-scroll">
-        <div className="fl-column">
-          <header className="fl-bar">
-            {back ? (
-              <button className="fl-back" onClick={() => go(back.page)}>
-                <ChevronLeft size={20} aria-hidden />
-                {back.label}
-              </button>
-            ) : (
-              <span className="fl-brand">Formline</span>
-            )}
+      {back && (
+        <header className="fl-bar">
+          <div className="fl-column">
+            <button className="fl-back" onClick={() => goBack(back.page)}>
+              <ChevronLeft size={22} strokeWidth={1.8} aria-hidden />
+              {label.current}
+            </button>
             {action}
-          </header>
+          </div>
+        </header>
+      )}
+      <div className="fl-scroll" ref={scroller} data-pane>
+        <div className="fl-column" ref={fitPane}>
           <h1 className="fl-title" ref={heading} tabIndex={-1}>
             {title}
           </h1>
           {meta && <p className="fl-meta">{meta}</p>}
+          <div ref={edge} />
+          {pinned && <div className="fl-pinned">{pinned}</div>}
           {children}
         </div>
       </div>
@@ -50,6 +63,10 @@ export function Page({
     </main>
   );
 }
+
+/** For the only child of a scroller. */
+export const fitPane = (node: HTMLElement | null) =>
+  fit(node?.parentElement ?? null);
 
 export function Section({
   title,
@@ -69,53 +86,5 @@ export function Section({
       </div>
       {children}
     </section>
-  );
-}
-
-/** Native dialog: focus stays inside, Escape closes, focus returns on close. */
-export function Sheet({
-  title,
-  onClose,
-  footer,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  footer?: ReactNode;
-  children: ReactNode;
-}) {
-  const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const node = dialog.current;
-    const opener = document.activeElement;
-    node?.showModal();
-    return () => {
-      node?.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
-  return (
-    <dialog
-      ref={dialog}
-      className="fl-sheet"
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => event.target === dialog.current && onClose()}
-    >
-      <div className="fl-sheet-body">
-        <div className="fl-sheet-head">
-          <h2 id={id}>{title}</h2>
-          <button className="fl-icon" onClick={onClose} aria-label="Close">
-            <X size={18} aria-hidden />
-          </button>
-        </div>
-        <div className="fl-sheet-scroll">{children}</div>
-        {footer && <div className="fl-sheet-foot">{footer}</div>}
-      </div>
-    </dialog>
   );
 }

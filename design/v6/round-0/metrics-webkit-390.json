@@ -1,0 +1,2162 @@
+{
+  "today-fresh": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          697
+        ],
+        "client": 697,
+        "content": 701,
+        "scroll": 0,
+        "padding": "0px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          24,
+          390,
+          648.8
+        ],
+        "client": 649,
+        "content": 649,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          24,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          47,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          107.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          149.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          245.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          370.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          620.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          697,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          709,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          781,
+          390,
+          63
+        ],
+        "client": 62,
+        "content": 62,
+        "scroll": 0,
+        "padding": "4px 8px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 1 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press 4 × 6 2 Barbell Row 3 × 8 3 Lat Pulldown 4 × 10 4 Dumbbell Lateral Raise 4 × 12 5 Triceps Pushdown 4 × 10 Deload After week 4 Start Upper"
+  },
+  "today-fresh-insets": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          667
+        ],
+        "client": 667,
+        "content": 748,
+        "scroll": 0,
+        "padding": "47px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          71,
+          390,
+          648.8
+        ],
+        "client": 649,
+        "content": 649,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          71,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          94,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          154.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          196.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          292.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          417.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          667.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          667,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          679,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          751,
+          390,
+          93
+        ],
+        "client": 92,
+        "content": 92,
+        "scroll": 0,
+        "padding": "4px 8px 34px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 1 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press 4 × 6 2 Barbell Row 3 × 8 3 Lat Pulldown 4 × 10 4 Dumbbell Lateral Raise 4 × 12 5 Triceps Pushdown 4 × 10 Deload After week 4 Start Upper"
+  },
+  "today-fresh-insets-end": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          667
+        ],
+        "client": 667,
+        "content": 748,
+        "scroll": 81,
+        "padding": "47px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          -10,
+          390,
+          648.8
+        ],
+        "client": 649,
+        "content": 649,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          -10,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          13,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          73.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          115.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          211.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          336.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          586.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          667,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          679,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          751,
+          390,
+          93
+        ],
+        "client": 92,
+        "content": 92,
+        "scroll": 0,
+        "padding": "4px 8px 34px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 1 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press 4 × 6 2 Barbell Row 3 × 8 3 Lat Pulldown 4 × 10 4 Dumbbell Lateral Raise 4 × 12 5 Triceps Pushdown 4 × 10 Deload After week 4 Start Upper"
+  },
+  "today-fresh-end": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          697
+        ],
+        "client": 697,
+        "content": 701,
+        "scroll": 4,
+        "padding": "0px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          20,
+          390,
+          648.8
+        ],
+        "client": 649,
+        "content": 649,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          20,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          43,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          103.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          145.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          241.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          366.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          616.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          697,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          709,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          781,
+          390,
+          63
+        ],
+        "client": 62,
+        "content": 62,
+        "scroll": 0,
+        "padding": "4px 8px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 1 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press 4 × 6 2 Barbell Row 3 × 8 3 Lat Pulldown 4 × 10 4 Dumbbell Lateral Raise 4 × 12 5 Triceps Pushdown 4 × 10 Deload After week 4 Start Upper"
+  },
+  "today": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          697
+        ],
+        "client": 697,
+        "content": 763,
+        "scroll": 0,
+        "padding": "0px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          24,
+          390,
+          710.8
+        ],
+        "client": 711,
+        "content": 711,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          24,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          47,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          107.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          149.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          245.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          370.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          630.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          697,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          709,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          781,
+          390,
+          63
+        ],
+        "client": 62,
+        "content": 62,
+        "scroll": 0,
+        "padding": "4px 8px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 4 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press Try 7 4 × 6 60 kg 2 Barbell Row Try 9 3 × 8 60 kg 3 Lat Pulldown Try 11 4 × 10 60 kg 4 Dumbbell Lateral Raise Try 13 4 × 12 10 kg 5 Triceps Pushdown Try 11 4 × 10 30 kg Last Upper , 20 Dec Deload After week 4 Start Upper"
+  },
+  "today-insets": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          667
+        ],
+        "client": 667,
+        "content": 810,
+        "scroll": 0,
+        "padding": "47px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          71,
+          390,
+          710.8
+        ],
+        "client": 711,
+        "content": 711,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          71,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          94,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          154.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          196.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          292.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          417.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          677.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          667,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          679,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          751,
+          390,
+          93
+        ],
+        "client": 92,
+        "content": 92,
+        "scroll": 0,
+        "padding": "4px 8px 34px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 4 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press Try 7 4 × 6 60 kg 2 Barbell Row Try 9 3 × 8 60 kg 3 Lat Pulldown Try 11 4 × 10 60 kg 4 Dumbbell Lateral Raise Try 13 4 × 12 10 kg 5 Triceps Pushdown Try 11 4 × 10 30 kg Last Upper , 20 Dec Deload After week 4 Start Upper"
+  },
+  "today-insets-end": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          667
+        ],
+        "client": 667,
+        "content": 810,
+        "scroll": 143,
+        "padding": "47px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          -72,
+          390,
+          710.8
+        ],
+        "client": 711,
+        "content": 711,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          -72,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          -49,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          11.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          53.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          149.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          274.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          534.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          667,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          679,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          751,
+          390,
+          93
+        ],
+        "client": 92,
+        "content": 92,
+        "scroll": 0,
+        "padding": "4px 8px 34px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 4 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press Try 7 4 × 6 60 kg 2 Barbell Row Try 9 3 × 8 60 kg 3 Lat Pulldown Try 11 4 × 10 60 kg 4 Dumbbell Lateral Raise Try 13 4 × 12 10 kg 5 Triceps Pushdown Try 11 4 × 10 30 kg Last Upper , 20 Dec Deload After week 4 Start Upper"
+  },
+  "today-end": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          697
+        ],
+        "client": 697,
+        "content": 763,
+        "scroll": 66,
+        "padding": "0px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          -42,
+          390,
+          710.8
+        ],
+        "client": 711,
+        "content": 711,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          -42,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          -19,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          41.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          83.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          179.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          304.8,
+          350,
+          250
+        ],
+        "client": 250,
+        "content": 250,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          564.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          697,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          709,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          781,
+          390,
+          63
+        ],
+        "client": 62,
+        "content": 62,
+        "scroll": 0,
+        "padding": "4px 8px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Upper 59 min 5 exercises 19 sets Block Week 4 of 5 This week 0 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Upper lineup 59 min 1 Barbell Bench Press Try 7 4 × 6 60 kg 2 Barbell Row Try 9 3 × 8 60 kg 3 Lat Pulldown Try 11 4 × 10 60 kg 4 Dumbbell Lateral Raise Try 13 4 × 12 10 kg 5 Triceps Pushdown Try 11 4 × 10 30 kg Last Upper , 20 Dec Deload After week 4 Start Upper"
+  },
+  "today-long": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          697
+        ],
+        "client": 697,
+        "content": 863,
+        "scroll": 0,
+        "padding": "0px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          24,
+          390,
+          810.8
+        ],
+        "client": 811,
+        "content": 811,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          24,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          47,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          107.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          149.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          245.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          370.8,
+          350,
+          350
+        ],
+        "client": 350,
+        "content": 350,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          730.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          697,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          709,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          781,
+          390,
+          63
+        ],
+        "client": 62,
+        "content": 62,
+        "scroll": 0,
+        "padding": "4px 8px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Lower + arms 60 min 7 exercises 22 sets Block Week 4 of 5 This week 1 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Lower + arms lineup 60 min 1 Back Squat Try 7 4 × 6 60 kg 2 Machine Lateral Raise Try 13 4 × 12 10 kg 3 Standing Calf Raise Try 11 4 × 10 30 kg 4 Cable Curl Try 11 3 × 10 10 kg 5 Seated Leg Curl Try 11 3 × 10 10 kg 6 Preacher Curl Try 11 2 × 10 10 kg 7 Lying Leg Curl Try 11 2 × 10 10 kg Last Lower + arms , 21 Dec Deload After week 4 Start Lower + arms"
+  },
+  "today-long-insets": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          667
+        ],
+        "client": 667,
+        "content": 910,
+        "scroll": 0,
+        "padding": "47px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          71,
+          390,
+          810.8
+        ],
+        "client": 811,
+        "content": 811,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          71,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          94,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          154.6,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          196.2,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          292.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          417.8,
+          350,
+          350
+        ],
+        "client": 350,
+        "content": 350,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          777.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          667,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          679,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          751,
+          390,
+          93
+        ],
+        "client": 92,
+        "content": 92,
+        "scroll": 0,
+        "padding": "4px 8px 34px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Lower + arms 60 min 7 exercises 22 sets Block Week 4 of 5 This week 1 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Lower + arms lineup 60 min 1 Back Squat Try 7 4 × 6 60 kg 2 Machine Lateral Raise Try 13 4 × 12 10 kg 3 Standing Calf Raise Try 11 4 × 10 30 kg 4 Cable Curl Try 11 3 × 10 10 kg 5 Seated Leg Curl Try 11 3 × 10 10 kg 6 Preacher Curl Try 11 2 × 10 10 kg 7 Lying Leg Curl Try 11 2 × 10 10 kg Last Lower + arms , 21 Dec Deload After week 4 Start Lower + arms"
+  },
+  "today-long-insets-end": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          667
+        ],
+        "client": 667,
+        "content": 910,
+        "scroll": 243,
+        "padding": "47px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          -172,
+          390,
+          810.8
+        ],
+        "client": 811,
+        "content": 811,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          -172,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          -149,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          -88.4,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          -46.8,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          49.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          174.8,
+          350,
+          350
+        ],
+        "client": 350,
+        "content": 350,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          534.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          667,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          679,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          751,
+          390,
+          93
+        ],
+        "client": 92,
+        "content": 92,
+        "scroll": 0,
+        "padding": "4px 8px 34px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Lower + arms 60 min 7 exercises 22 sets Block Week 4 of 5 This week 1 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Lower + arms lineup 60 min 1 Back Squat Try 7 4 × 6 60 kg 2 Machine Lateral Raise Try 13 4 × 12 10 kg 3 Standing Calf Raise Try 11 4 × 10 30 kg 4 Cable Curl Try 11 3 × 10 10 kg 5 Seated Leg Curl Try 11 3 × 10 10 kg 6 Preacher Curl Try 11 2 × 10 10 kg 7 Lying Leg Curl Try 11 2 × 10 10 kg Last Lower + arms , 21 Dec Deload After week 4 Start Lower + arms"
+  },
+  "today-long-end": {
+    "engine": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "fonts": [
+      "Manrope Variable loaded",
+      "Barlow Condensed loaded",
+      "Barlow Condensed loaded"
+    ],
+    "mode": false,
+    "standalone": true,
+    "viewport": [
+      390,
+      844,
+      844
+    ],
+    "document": [
+      390,
+      844,
+      0
+    ],
+    "boxes": {
+      ".fl-app": {
+        "xywh": [
+          0,
+          0,
+          390,
+          844
+        ],
+        "client": 844,
+        "content": 844,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-scroll": {
+        "xywh": [
+          0,
+          0,
+          390,
+          697
+        ],
+        "client": 697,
+        "content": 863,
+        "scroll": 166,
+        "padding": "0px 0px 28px"
+      },
+      ".fl-scroll>.fl-column": {
+        "xywh": [
+          0,
+          -142,
+          390,
+          810.8
+        ],
+        "client": 811,
+        "content": 811,
+        "scroll": 0,
+        "padding": "0px 20px"
+      },
+      ".fl-eyebrow": {
+        "xywh": [
+          20,
+          -142,
+          350,
+          21
+        ],
+        "client": 21,
+        "content": 21,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-title": {
+        "xywh": [
+          20,
+          -119,
+          350,
+          50.6
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-facts-line": {
+        "xywh": [
+          20,
+          -58.4,
+          350,
+          27.6
+        ],
+        "client": 28,
+        "content": 28,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-block": {
+        "xywh": [
+          20,
+          -16.8,
+          350,
+          46
+        ],
+        "client": 44,
+        "content": 44,
+        "scroll": 0,
+        "padding": "11px 0px"
+      },
+      ".fl-week": {
+        "xywh": [
+          20,
+          79.2,
+          350,
+          75.7
+        ],
+        "client": 76,
+        "content": 76,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-lineup": {
+        "xywh": [
+          20,
+          204.8,
+          350,
+          350
+        ],
+        "client": 350,
+        "content": 350,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-line-link": {
+        "xywh": [
+          20,
+          564.8,
+          350,
+          52
+        ],
+        "client": 51,
+        "content": 51,
+        "scroll": 0,
+        "padding": "0px"
+      },
+      ".fl-footer": {
+        "xywh": [
+          0,
+          697,
+          390,
+          84
+        ],
+        "client": 84,
+        "content": 84,
+        "scroll": 0,
+        "padding": "12px 0px"
+      },
+      ".fl-footer button": {
+        "xywh": [
+          20,
+          709,
+          350,
+          60
+        ],
+        "client": 58,
+        "content": 58,
+        "scroll": 0,
+        "padding": "10px 16px"
+      },
+      ".fl-tabs": {
+        "xywh": [
+          0,
+          781,
+          390,
+          63
+        ],
+        "client": 62,
+        "content": 62,
+        "scroll": 0,
+        "padding": "4px 8px"
+      }
+    },
+    "small": [],
+    "copy": "Today History Plan Settings Next workout Lower + arms 60 min 7 exercises 22 sets Block Week 4 of 5 This week 1 of 4 done Day 1 Upper Day 2 Lower + arms Day 3 Full body A Day 4 Full body B Lower + arms lineup 60 min 1 Back Squat Try 7 4 × 6 60 kg 2 Machine Lateral Raise Try 13 4 × 12 10 kg 3 Standing Calf Raise Try 11 4 × 10 30 kg 4 Cable Curl Try 11 3 × 10 10 kg 5 Seated Leg Curl Try 11 3 × 10 10 kg 6 Preacher Curl Try 11 2 × 10 10 kg 7 Lying Leg Curl Try 11 2 × 10 10 kg Last Lower + arms , 21 Dec Deload After week 4 Start Lower + arms"
+  }
+}

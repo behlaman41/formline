@@ -41,7 +41,7 @@ async function expectFits(page: Page) {
         const name = button.getAttribute("aria-label") ?? button.textContent;
         if (box.width < 43.9 || box.height < 43.9) found.push(`small: ${name}`);
         if (box.left < 0 || box.right > innerWidth) found.push(`wide: ${name}`);
-        const scrolls = button.closest(".wk-top, .wk-dialog-scroll");
+        const scrolls = button.closest(".wk-top, .ui-panel-body");
         if (!scrolls && box.bottom > innerHeight) found.push(`below: ${name}`);
       }
       if (document.documentElement.scrollWidth > innerWidth)

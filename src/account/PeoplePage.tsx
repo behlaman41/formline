@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { dateText } from "../app/data";
 import { go } from "../app/route";
 import { Page, Section, Sheet } from "../app/ui";
+import { SwitchRow } from "../ui/marks";
 import "./account.css";
 import type { Person, SecretLink } from "./client";
 import { useAccounts, useFetched, useTask } from "./context";
@@ -183,10 +184,10 @@ function SignUpSwitch() {
     <Section title="New accounts">
       <div className="fl-card">
         {data && (
-          <label className="ac-switch-row">
-            <span>
-              <b>Anyone can create an account</b>
-              <small>
+          <SwitchRow
+            title="Anyone can create an account"
+            note={
+              <>
                 {data.accounts} of {data.maxAccounts}{" "}
                 {data.maxAccounts === 1 ? "account" : "accounts"}.{" "}
                 {!data.enabled
@@ -194,25 +195,17 @@ function SignUpSwitch() {
                   : full
                     ? "It’s full, so only invite links work."
                     : "Turn this off to let in only people with an invite link."}
-              </small>
-            </span>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={data.enabled}
-              aria-busy={changing.busy}
-              onChange={(event) => {
-                const { checked } = event.target;
-                // Not disabled meanwhile, which would lose the focus.
-                if (changing.busy) return;
-                void changing.run(async () => {
-                  await accounts.allowSignUps(checked);
-                  await reload();
-                });
-              }}
-            />
-            <i aria-hidden="true" />
-          </label>
+              </>
+            }
+            checked={data.enabled}
+            busy={changing.busy}
+            onChange={(on) =>
+              void changing.run(async () => {
+                await accounts.allowSignUps(on);
+                await reload();
+              })
+            }
+          />
         )}
         {(changing.error || error) && (
           <div className="ac-card-foot">

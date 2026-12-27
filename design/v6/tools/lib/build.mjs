@@ -1,0 +1,144 @@
+// Builds a target Formline app folder into a temporary directory using Vite
+// and loads its domain modules via esbuild for deterministic synthetic data.
+
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { performance } from "node:perf_hooks";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+export const REPO_ROOT = resolve(
+  fileURLToPath(new URL("../../../..", import.meta.url)),
+);
+
+export const DEFAULT_LOOK_ROOT =
+  "/private/tmp/claude-502/-Users-AB--t3-scratch-2026-12-24-what-is-a-software-factory-2e8f905a/a4efd89d-436f-45bb-bbf0-f1a0ff56e945/scratchpad/ui-review/look";
+
+/** Resolve a package from the app folder first, falling back to the repo root. */
+export async function importFromApp(appDir, specifier) {
+  const candidates = [
+    join(appDir, "package.json"),
+    join(REPO_ROOT, "package.json"),
+  ];
+  for (const pkg of candidates) {
+    if (!existsSync(pkg)) continue;
+    try {
+      const req = createRequire(pkg);
+      return req(specifier);
+    } catch {
+      try {
+        const req = createRequire(pkg);
+        const resolved = req.resolve(specifier);
+        const mod = await import(pathToFileURL(resolved).href);
+        return mod.default ?? mod;
+      } catch {
+        // try next
+      }
+    }
+  }
+  return await import(specifier);
+}
+
+/** Build the target app once into a temporary directory (never touches dist/). */
+export function buildApp(appDir) {
+  const absApp = resolve(appDir);
+  const viteBinCandidates = [
+    join(absApp, "node_modules/vite/bin/vite.js"),
+    join(REPO_ROOT, "node_modules/vite/bin/vite.js"),
+  ];
+  const viteBin = viteBinCandidates.find((p) => existsSync(p));
+  if (!viteBin) {
+    throw new Error(`Could not find vite binary in ${absApp} or ${REPO_ROOT}`);
+  }
+  const outDir = mkdtempSync(join(tmpdir(), "formline-look-build-"));
+  const t0 = performance.now();
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        viteBin,
+        "build",
+        "--outDir",
+        outDir,
+        "--emptyOutDir",
+        "--logLevel",
+        "warn",
+      ],
+      {
+        cwd: absApp,
+        env: { ...process.env, NODE_ENV: "production" },
+        stdio: ["ignore", "pipe", "inherit"],
+      },
+    );
+  } catch (err) {
+    rmSync(outDir, { recursive: true, force: true });
+    throw err;
+  }
+  const buildMs = Math.round((performance.now() - t0) * 10) / 10;
+  const supportsDark = detectDarkMode(outDir);
+  return {
+    outDir,
+    buildMs,
+    supportsDark,
+    cleanup() {
+      rmSync(outDir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** Detect whether the built CSS declares dark color scheme styles. */
+export function detectDarkMode(buildDir) {
+  try {
+    const entries = readdirSync(buildDir, {
+      recursive: true,
+      withFileTypes: true,
+    });
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".css")) continue;
+      const full = join(entry.parentPath, entry.name);
+      const css = readFileSync(full, "utf8");
+      if (/prefers-color-scheme\s*:\s*dark/i.test(css)) return true;
+      if (/\[data-theme\s*=\s*["']?dark["']?\]/i.test(css)) return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+/** Bundle the target app's pure TS domain modules with esbuild to generate realistic synthetic states. */
+export async function loadAppModules(appDir) {
+  const absApp = resolve(appDir);
+  const { build: esbuild } = await importFromApp(absApp, "esbuild");
+  const result = await esbuild({
+    stdin: {
+      contents: `
+        export * from "./src/model";
+        export * from "./src/planner";
+        export * from "./src/session";
+        export * from "./src/progression";
+        export * from "./src/storage";
+        export * from "./src/app/data";
+        export { applySetup } from "./src/setup/equipment";
+      `,
+      resolveDir: absApp,
+      loader: "ts",
+    },
+    platform: "node",
+    bundle: true,
+    write: false,
+    format: "esm",
+  });
+  const dataUrl =
+    "data:text/javascript;base64," +
+    Buffer.from(result.outputFiles[0].contents).toString("base64");
+  return await import(dataUrl);
+}

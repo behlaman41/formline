@@ -1,10 +1,12 @@
 import { ChevronDown } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { ReactNode } from "react";
 import { exercise } from "../model";
 import type { Day, Entry, LoggedSet, State, Target } from "../model";
 import { prescribe } from "../progression";
+import { usePane } from "../ui/pane";
 import { isDeload, isLogged, loadText, totalPasses } from "./data";
+import { fitPane } from "./ui";
 
 /** A main screen that opens with its subject instead of the app name. */
 export function Screen({
@@ -21,11 +23,12 @@ export function Screen({
   children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const scroller = useRef<HTMLDivElement>(null);
+  usePane(scroller, heading);
   return (
     <main className={`fl-page ${className}`}>
-      <div className="fl-scroll">
-        <div className="fl-column">
+      <div className="fl-scroll" ref={scroller} data-pane>
+        <div className="fl-column" ref={fitPane}>
           {eyebrow && <p className="fl-eyebrow">{eyebrow}</p>}
           <h1 className="fl-title" ref={heading} tabIndex={-1}>
             {title}

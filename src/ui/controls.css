@@ -1,0 +1,732 @@
+/* The shared controls: rails, marks, chips, choice rows, switches, buttons and
+   fields. Loaded last, so a screen's stylesheet only places them. Older class
+   names that mean the same rank share its rule here. */
+
+/* ── Rail: one of a few short answers ───────────────────── */
+
+.ui-rail {
+  --pad: 4px;
+  position: relative;
+  min-width: 0;
+  padding: 0 var(--pad);
+  display: grid;
+  grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+  border-radius: var(--radius-control);
+  background: var(--stone);
+}
+.ui-plate {
+  position: absolute;
+  inset-block: 4px;
+  left: var(--pad);
+  width: calc((100% - 2 * var(--pad)) / var(--cells));
+  transition:
+    transform var(--t-select) var(--e-out),
+    opacity var(--t-mark) var(--e-out);
+}
+.ui-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--plate-inset, 0px);
+  border-radius: var(--radius-inner);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--moss);
+}
+.ui-plate[data-how="still"] {
+  transition: none;
+}
+/* A first answer appears under the finger instead of sliding in from another. */
+.ui-plate[data-how="place"] {
+  transition: opacity var(--t-mark) var(--e-out);
+}
+.ui-plate[data-empty] {
+  opacity: 0;
+  transition-duration: var(--t-select), 80ms;
+}
+/* The hit area is the full height of the rail. The plate is 4px smaller. */
+.ui-cell {
+  --press-inset: 4px var(--plate-inset, 0px);
+  --press-radius: var(--radius-inner);
+  position: relative;
+  min-width: 0;
+  min-height: var(--rail, 48px);
+  margin: 0;
+  padding: 4px 3px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  font: var(--type-segment);
+  text-align: center;
+  text-decoration: none;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+.ui-cell > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ui-cell:is([aria-pressed="true"], [aria-current], :has(input:checked)) {
+  color: var(--moss-ink);
+}
+/* WebKit does not call a radio focus-visible when arrows follow a touch. */
+.ui-cell:is(:focus-visible, :has(input:focus-visible)),
+html[data-input="keys"] .ui-cell:has(input:focus) {
+  outline: 2px solid var(--moss);
+  outline-offset: -1px;
+}
+/* A rail, then one answer of a different kind in a rail of its own. */
+.ui-rails {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px;
+  gap: 8px;
+}
+/* Every pixel goes to the targets: five of 44, a gap and one more fit 292px. */
+.ui-rails > .ui-rail {
+  --pad: 0px;
+  --plate-inset: 3px;
+}
+@media (max-width: 370px) {
+  .ui-rails {
+    grid-template-columns: minmax(0, 1fr) 64px;
+  }
+  .ui-rails > .ui-rail:last-child > .ui-cell {
+    font-size: 0.8125rem;
+  }
+}
+
+/* The real input covers its row, for touch and for assistive technology. */
+:is(.ui-cell, .ui-chip, .ui-day, .ui-option, .ui-check-row, .ui-switch-row)
+  > input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+/* ── Marks ──────────────────────────────────────────────── */
+
+.ui-mark {
+  position: relative;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--edge);
+}
+.ui-mark.is-circle {
+  border-radius: 50%;
+}
+.ui-mark.is-square {
+  border-radius: var(--radius-check);
+}
+.ui-mark.is-bare {
+  flex-basis: 16px;
+  width: 16px;
+  height: 16px;
+  border: 0;
+}
+/* Disc and check are one layer, so the check never fades across its own shade. */
+.ui-mark > svg {
+  position: absolute;
+  inset: -1.5px;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  border-radius: inherit;
+  background: var(--moss);
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.88);
+  transition:
+    opacity 80ms var(--e-out),
+    transform 0s 80ms;
+}
+.ui-mark.is-square > svg {
+  border-radius: var(--radius-check);
+}
+.ui-mark.is-bare > svg {
+  inset: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  background: none;
+  color: var(--moss);
+}
+:is(input:checked ~ .ui-mark, input:checked ~ * .ui-mark) {
+  border-color: var(--moss);
+}
+[aria-pressed="true"] > .ui-mark {
+  border-color: var(--moss);
+}
+:is(
+    input:checked ~ .ui-mark,
+    input:checked ~ * .ui-mark,
+    [aria-pressed="true"] > .ui-mark
+  )
+  > svg {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--t-mark) var(--e-out),
+    transform var(--t-mark) var(--e-out);
+}
+
+/* The wash is a layer under the content. The content itself never fades. */
+:is(.ui-chip, .ui-day-face, .ui-option) {
+  position: relative;
+  isolation: isolate;
+}
+:is(.ui-chip, .ui-day-face, .ui-option)::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--moss-wash);
+  opacity: 0;
+  transition: opacity var(--t-mark) var(--e-out);
+}
+:is(
+  .ui-chip[aria-pressed="true"],
+  .ui-chip:has(> input:checked),
+  .ui-option:has(> input:checked),
+  input:checked + .ui-day-face
+)::before {
+  opacity: 1;
+}
+/* The second pixel of the selected border arrives with the wash. */
+:is(.ui-chip, .ui-day-face)::before {
+  border-radius: calc(var(--radius-inner) - 1px);
+  box-shadow: inset 0 0 0 1px var(--moss);
+}
+
+/* ── Chips: any number of these ─────────────────────────── */
+
+.ui-chips {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ui-chip {
+  min-width: 0;
+  min-height: 48px;
+  margin: 0;
+  padding: 4px 2px;
+  display: grid;
+  grid-template-columns: 16px minmax(0, auto);
+  align-items: center;
+  justify-content: center;
+  column-gap: 6px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-inner);
+  background: var(--paper);
+  font: var(--type-segment);
+  letter-spacing: -0.015em;
+  text-align: left;
+  color: var(--ink);
+  cursor: pointer;
+}
+/* A second line under some names. Equal space above keeps every name level. */
+.ui-chips.has-notes .ui-chip {
+  min-height: 56px;
+  padding-block: 0;
+  grid-template-rows: 1fr auto 1fr;
+}
+.ui-chips.has-notes .ui-chip > * {
+  grid-row: 2;
+}
+.ui-chips.has-notes .ui-chip > small {
+  grid-area: 3 / 2;
+  align-self: start;
+  font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+.ui-chip.is-off {
+  border-style: dashed;
+  background: none;
+  color: var(--ink-secondary);
+}
+.ui-chip:is([aria-pressed="true"], :has(> input:checked)) {
+  border: 1px solid var(--moss);
+  color: var(--ink);
+}
+.ui-chip:has(> input:focus-visible) {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+
+/* ── Weekdays: seven full 44px targets at 320px ─────────── */
+
+.ui-days {
+  container-type: inline-size;
+}
+.ui-days-row {
+  margin-inline: -3px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.ui-day {
+  --press-inset: 0 3px;
+  --press-radius: var(--radius-inner);
+  height: 52px;
+  padding: 0 3px;
+  display: block;
+  cursor: pointer;
+}
+/* The face is a layer of its own. The checkbox stays on top to take the tap. */
+.ui-day > input {
+  z-index: 1;
+}
+.ui-day-face {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-inner);
+  background: var(--paper);
+  font: 600 1.0625rem/1.1765 var(--font-num);
+  color: var(--ink-secondary);
+}
+.ui-day-face .ui-mark {
+  position: absolute;
+  bottom: 3px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+}
+.ui-day-face .ui-mark > svg {
+  width: 12px;
+  height: 12px;
+}
+.ui-day > input:checked + .ui-day-face {
+  border-color: var(--moss);
+  color: var(--ink);
+}
+.ui-day > input:checked + .ui-day-face .ui-mark > svg {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--t-mark) var(--e-out),
+    transform var(--t-mark) var(--e-out);
+}
+.ui-day:has(> input:disabled) {
+  cursor: default;
+}
+.ui-day > input:disabled + .ui-day-face {
+  border-color: transparent;
+  background: var(--stone);
+}
+.ui-day > input:disabled:checked + .ui-day-face {
+  border-color: var(--moss);
+}
+.ui-day > input:focus-visible + .ui-day-face {
+  outline: 2px solid var(--moss);
+  outline-offset: 1px;
+}
+@media (max-width: 359px) {
+  .ui-days-row {
+    margin-inline: -8px;
+  }
+  .ui-day {
+    --press-inset: 0 2px;
+    padding-inline: 2px;
+  }
+}
+/* Safe areas or a split view can leave less than seven targets need. */
+@container (max-width: 291px) {
+  .ui-days-row {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    row-gap: 4px;
+  }
+}
+
+/* ── Rows ───────────────────────────────────────────────── */
+
+.ui-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.ui-row-text > b,
+.ui-row-text > small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ui-row-text > b {
+  font: var(--type-row);
+  color: var(--ink);
+}
+.ui-row-text > small {
+  margin-top: 2px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+
+/* One of several, with room to explain each. */
+.ui-option {
+  min-height: 76px;
+  padding: 12px;
+  display: block;
+  color: var(--ink);
+  cursor: pointer;
+}
+.ui-option + .ui-option,
+.ui-check-row + .ui-check-row,
+.ui-switch-row + .ui-switch-row {
+  border-top: 1px solid var(--hairline-soft);
+}
+.ui-option:has(> input:checked) .ui-row-text > small {
+  color: var(--ink-secondary);
+}
+
+.ui-check-row {
+  min-height: 52px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.ui-switch-row {
+  min-height: 52px;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-content: center;
+  align-items: start;
+  column-gap: 16px;
+  cursor: pointer;
+}
+/* Level with the first line, so a longer note cannot move the knob. */
+.ui-switch {
+  position: relative;
+  width: 44px;
+  height: 28px;
+  margin-block: -3px -4px;
+  border-radius: 14px;
+  background: var(--edge);
+}
+.ui-switch::before,
+.ui-switch::after {
+  content: "";
+  position: absolute;
+}
+.ui-switch::before {
+  inset: 0;
+  border-radius: inherit;
+  background: var(--moss);
+  opacity: 0;
+  transition: opacity var(--t-mark) var(--e-out);
+}
+.ui-switch::after {
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--shadow-thumb);
+  transition: transform var(--t-select) var(--e-out);
+}
+input:checked + .ui-switch::before {
+  opacity: 1;
+}
+input:checked + .ui-switch::after {
+  transform: translateX(16px);
+}
+/* The note keeps its lines while it is covered, so the row keeps its height. */
+.ui-switch-row small {
+  position: relative;
+}
+.ui-switch-row[data-busy] {
+  cursor: progress;
+}
+.ui-switch-row[data-busy] .ui-switch-note {
+  visibility: hidden;
+}
+.ui-switch-busy {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-secondary);
+}
+
+:is(.ui-option, .ui-check-row, .ui-switch-row):has(> input:focus-visible),
+html[data-input="keys"] .ui-option:has(> input:focus) {
+  outline: 2px solid var(--moss);
+  outline-offset: -3px;
+  border-radius: var(--radius-control);
+}
+
+/* Shown only when an answer takes long enough to wonder about. */
+.ui-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation:
+    ui-spin 900ms linear infinite,
+    ui-late 180ms step-end;
+}
+@keyframes ui-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ui-late {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── Buttons ────────────────────────────────────────────── */
+
+.ui-primary,
+.ui-secondary,
+.ui-danger,
+.fs .fs-primary,
+.fs .fs-secondary,
+.fl-primary,
+.fl-secondary,
+.ac-danger-btn,
+.workout :is(.wk-primary, .wk-secondary) {
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  font: var(--type-button);
+  letter-spacing: normal;
+  text-align: center;
+}
+.ui-primary,
+.ui-danger,
+.fs .fs-primary,
+.fl-primary,
+.workout .wk-primary {
+  --press-tint: var(--press-on-dark);
+  background: var(--moss);
+  color: #fff;
+}
+.ui-danger {
+  background: var(--danger);
+}
+/* The edge is inside, so every rank is the same box. */
+.ui-secondary,
+.fs .fs-secondary,
+.fl-secondary,
+.ac-danger-btn,
+.workout .wk-secondary {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--moss);
+}
+.ac-danger-btn {
+  color: var(--danger);
+}
+.ui-quiet,
+.fs .fs-quiet {
+  min-height: 44px;
+  padding: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  font: var(--type-button);
+  color: var(--moss);
+}
+.ui-icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  color: var(--ink-secondary);
+}
+:is(
+  .ui-primary,
+  .ui-secondary,
+  .ui-danger,
+  .fs .fs-primary,
+  .fs .fs-secondary,
+  .fl-primary,
+  .fl-secondary,
+  .ac-danger-btn,
+  .workout .wk-primary,
+  .workout .wk-secondary
+):disabled {
+  background: var(--stone);
+  box-shadow: none;
+  color: var(--ink-secondary);
+  cursor: default;
+}
+:is(.ui-quiet, .fs .fs-quiet):disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+:is(
+  .ui-icon,
+  .fs .fs-icon-btn,
+  .fs .fs-move button,
+  .fl-icon,
+  .wk-icon-btn
+):disabled {
+  color: var(--icon-off);
+  cursor: default;
+}
+
+/* Bare text and open rows have no box, so their press gets some room. */
+:is(.fl-link, .fl-text, .fs-text-btn) {
+  --press-inset: 0 -8px;
+}
+:is(
+  .fl-line-link,
+  .fl-day-head,
+  .fl-lineup .fl-target > summary,
+  .fl-fold > summary,
+  .swap-avoided > summary,
+  .nt-more > summary,
+  .fs-rows > .fs-link-row,
+  .fs button.fs-session,
+  .fs-add,
+  .fs-notes,
+  .fs-block,
+  .wk-actions button
+) {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+}
+/* On ink, black would not show. */
+.fl-toast,
+.fs-undo {
+  --press-tint: var(--press-on-ink);
+}
+
+/* ── Stepper in a row ───────────────────────────────────── */
+
+.ui-stepper {
+  display: inline-grid;
+  grid-template-columns: 44px 48px 44px;
+  align-items: center;
+  border-radius: var(--radius-control);
+  background: var(--stone);
+}
+.ui-stepper button {
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--moss);
+}
+.ui-stepper button:disabled {
+  color: var(--icon-off);
+}
+.ui-stepper output {
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* ── Fields ─────────────────────────────────────────────── */
+
+.ui-input,
+.ac-field input,
+.fs-recent input,
+.fs-kg input,
+.fs-name input,
+.fs-search input,
+.fs-select select,
+.fs-minutes select {
+  min-width: 0;
+  height: 48px;
+  margin: 0;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font: var(--type-body);
+  color: var(--ink);
+  caret-color: var(--moss);
+}
+.fs-recent input {
+  padding: 0 6px;
+}
+.fs-search input {
+  padding-left: 40px;
+}
+:is(
+  .ui-input,
+  .ac-field input,
+  .fs-recent input,
+  .fs-kg input,
+  .fs-search input
+)::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+:is(
+  .ui-input,
+  .ac-field input,
+  .fs-recent input,
+  .fs-kg input,
+  .fs-name input,
+  .fs-search input,
+  .fs-select select,
+  .fs-minutes select
+):focus {
+  /* Transparent, but drawn when the system replaces colours. */
+  outline: 2px solid transparent;
+  border-color: var(--moss);
+  box-shadow: inset 0 0 0 1px var(--moss);
+}
+:is(.ui-input, .ac-field input, .fs-kg input)[aria-invalid="true"],
+:is(.ui-input, .ac-field input, .fs-kg input)[aria-invalid="true"]:focus {
+  border-color: var(--danger);
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+:is(.ui-input, .ac-field input):disabled {
+  border-color: transparent;
+  background: var(--stone);
+  color: var(--ink-secondary);
+  -webkit-text-fill-color: var(--ink-secondary);
+  opacity: 1;
+}
+/* Digits share a width, so typing never moves what is beside them. */
+:is(.fs-recent, .fs-kg) input,
+.fs-minutes select {
+  font-variant-numeric: tabular-nums;
+}
+:is(.fs-recent, .fs-kg) input {
+  text-align: center;
+}
+
+@media (max-width: 370px) {
+  .ui-chips {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ui-cell {
+    letter-spacing: -0.015em;
+  }
+}

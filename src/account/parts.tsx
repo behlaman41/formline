@@ -5,14 +5,12 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Sheet } from "../app/ui";
+import { fit } from "../ui/pane";
 import { useTask } from "./context";
 
-/**
- * In-flow notice bar that shares viewport height with `.fl-app` / `.fs` via a
- * class on `#root` (avoiding WebKit's dynamic `:has()` invalidation bug).
- */
+/** A notice that stays until it is dealt with, in the shell's own row. */
 export function NoticeBar({
   tone,
   label = "Account notice",
@@ -24,22 +22,8 @@ export function NoticeBar({
   text: string;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    const parent = node?.parentElement;
-    if (!node || !parent) return;
-    parent.classList.add("ac-has-notice");
-    return () => {
-      const other = Array.from(parent.children).some(
-        (el) => el !== node && el.classList.contains("ac-notice"),
-      );
-      if (!other) parent.classList.remove("ac-has-notice");
-    };
-  }, []);
   return (
     <aside
-      ref={ref}
       className={`ac-notice is-${tone}`}
       data-tone={tone}
       aria-label={label}
@@ -85,7 +69,7 @@ export const Alone = ({
   children?: ReactNode;
   footer?: ReactNode;
 }) => (
-  <main className="fl-alone ac-enter">
+  <main className="fl-alone ac-enter" ref={fit}>
     <div className="ac-enter-head">
       <p className="ac-brand">
         <span className="ac-brand-mark" aria-hidden />

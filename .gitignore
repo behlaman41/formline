@@ -5,3 +5,6 @@ dist/
 test-results/
 playwright-report/
 releases/
+
+# Round-zero screenshots are large; the capture script regenerates them.
+design/v6/round-0/screens/

@@ -83,6 +83,23 @@ function putCache<T>(cache: Map<string, T>, key: string, value: T): T {
   return value;
 }
 
+/** Returns cached volume options without computing on a miss. */
+export function peekVolumeOptions(
+  profile: Profile,
+): VolumeOption[] | undefined {
+  const clean = cleanedProfile(profile);
+  return optionsCache.get(volumeCacheKey(clean));
+}
+
+/** Stores computed volume options in the LRU cache. */
+export function storeVolumeOptions(
+  profile: Profile,
+  value: VolumeOption[],
+): VolumeOption[] {
+  const clean = cleanedProfile(profile);
+  return putCache(optionsCache, volumeCacheKey(clean), value);
+}
+
 /** Memoized volumeOptions on a cleaned profile. */
 export function cachedVolumeOptions(profile: Profile): VolumeOption[] {
   const clean = cleanedProfile(profile);
@@ -90,6 +107,25 @@ export function cachedVolumeOptions(profile: Profile): VolumeOption[] {
   const hit = optionsCache.get(key);
   if (hit) return hit;
   return putCache(optionsCache, key, volumeOptions(clean));
+}
+
+/** Returns a cached single-level volume option without computing on a miss. */
+export function peekVolumeOption(
+  profile: Profile,
+  level: VolumeLevel,
+): VolumeOption | undefined {
+  const clean = cleanedProfile(profile);
+  return singleCache.get(`${level}:${volumeCacheKey(clean)}`);
+}
+
+/** Stores a computed single-level volume option in the LRU cache. */
+export function storeVolumeOption(
+  profile: Profile,
+  level: VolumeLevel,
+  value: VolumeOption,
+): VolumeOption {
+  const clean = cleanedProfile(profile);
+  return putCache(singleCache, `${level}:${volumeCacheKey(clean)}`, value);
 }
 
 /** Memoized single-level volumeOption (used for logged training preview). */
@@ -102,6 +138,11 @@ export function cachedVolumeOption(
   const hit = singleCache.get(key);
   if (hit) return hit;
   return putCache(singleCache, key, volumeOption(clean, level));
+}
+
+export function clearVolumeCaches(): void {
+  optionsCache.clear();
+  singleCache.clear();
 }
 
 /** Typical-to-longest workout duration text, e.g. "44–53" or "60". */

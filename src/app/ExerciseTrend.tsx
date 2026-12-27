@@ -1,5 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { exercise } from "../model";
+import { Choice } from "../ui/Segmented";
+import { useKept } from "../ui/pane";
 import { useApp } from "./context";
 import {
   at,
@@ -53,7 +55,7 @@ const EverySetList = memo(function EverySetList({
     <Section title="Every set" hint={plural(points.length, "workout")}>
       <ul className="fl-card fl-list">
         {reversed.map(({ session, sets }) => (
-          <li key={session.id}>
+          <li key={session.id} data-item={session.id}>
             <button
               className="fl-row"
               onClick={() => go("session", session.id)}
@@ -88,7 +90,10 @@ export function ExerciseTrend({ id }: { id: string }) {
   const item = exercise(id);
   const points = useMemo(() => trend(state.history, id), [state.history, id]);
   const loaded = useMemo(() => points.some((p) => p.top.kg > 0), [points]);
-  const [metric, setMetric] = useState<Metric>(loaded ? "weight" : "reps");
+  const [metric, setMetric] = useKept<Metric>(
+    "metric",
+    loaded ? "weight" : "reps",
+  );
   const runs = useMemo(() => comparisonRuns(points, id), [points, id]);
   const normal = runs.at(-1) ?? [];
   const first = normal[0];
@@ -114,19 +119,15 @@ export function ExerciseTrend({ id }: { id: string }) {
       )}
       {points.length > 1 && (
         <>
-          <div className="fl-segment" role="group" aria-label="Measure">
-            {(Object.keys(metrics) as Metric[])
+          <Choice
+            className="fl-segment"
+            label="Measure"
+            options={(Object.keys(metrics) as Metric[])
               .filter((key) => loaded || key === "reps")
-              .map((key) => (
-                <button
-                  key={key}
-                  aria-pressed={metric === key}
-                  onClick={() => setMetric(key)}
-                >
-                  {metrics[key].label}
-                </button>
-              ))}
-          </div>
+              .map((key) => [key, metrics[key].label] as const)}
+            value={metric}
+            onChange={(key) => key && setMetric(key)}
+          />
           <Chart points={points} metric={metric} runs={runs} />
           {runs.length > 1 && (
             <p className="fl-hint">
@@ -182,7 +183,7 @@ function Chart({
   const { of, unit, note, label } = metrics[metric];
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(340);
-  const [picked, setPicked] = useState(points.length - 1);
+  const [picked, setPicked] = useKept("picked", points.length - 1);
   useEffect(() => {
     const node = box.current!;
     const watch = new ResizeObserver(() => setWidth(node.clientWidth));

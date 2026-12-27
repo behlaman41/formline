@@ -14,6 +14,8 @@ import {
   equipmentNames,
   hiddenBySetup,
 } from "../setup/equipment";
+import { SwitchRow } from "../ui/marks";
+import { Choice } from "../ui/Segmented";
 import { swapChoices, swapToday } from "../workout/swap";
 import "../workout/swap.css";
 import { useApp } from "./context";
@@ -93,6 +95,7 @@ export function SwapSheet({
   prefer = "today",
   onToday,
   onClose,
+  onBack,
 }: {
   slotId: string;
   /** What to show first. Today needs an open workout with nothing logged. */
@@ -100,6 +103,8 @@ export function SwapSheet({
   /** The workout screen saves its own changes, without a message. */
   onToday?: (session: Session) => void;
   onClose: () => void;
+  /** Leads back to the sheet it was opened from, if there was one. */
+  onBack?: () => void;
 }) {
   const { state, act } = useApp();
   const { plan, active } = state;
@@ -162,30 +167,21 @@ export function SwapSheet({
     <Sheet
       title={`Swap ${name}`}
       onClose={onClose}
+      onBack={onBack}
       footer={
         always ? (
           <div className="swap-avoid-foot">
             <div className="fl-card swap-avoid-card">
-              <label className="fs-switch-row">
-                <span>
-                  <b>
-                    {owned
-                      ? `My gym doesn’t have ${name}`
-                      : `Don’t suggest ${name} again`}
-                  </b>
-                  <small>
-                    Leaves it out of new plans and swaps. You can allow it again
-                    in Plan.
-                  </small>
-                </span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  checked={avoid}
-                  onChange={(event) => setAvoid(event.target.checked)}
-                />
-                <i aria-hidden />
-              </label>
+              <SwitchRow
+                title={
+                  owned
+                    ? `My gym doesn’t have ${name}`
+                    : `Don’t suggest ${name} again`
+                }
+                note="Leaves it out of new plans and swaps. You can allow it again in Plan."
+                checked={avoid}
+                onChange={setAvoid}
+              />
             </div>
           </div>
         ) : undefined
@@ -194,27 +190,15 @@ export function SwapSheet({
       <div className="swap-root">
         {both && (
           <div className="swap-duration">
-            <div
-              className="fl-segment swap-segment"
-              role="group"
-              aria-label="How long"
-            >
-              {(
-                [
-                  ["today", "Just today"],
-                  ["always", "From now on"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  type="button"
-                  key={value}
-                  aria-pressed={length === value}
-                  onClick={() => setChosen(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <Choice<Length>
+              label="How long"
+              options={[
+                ["today", "Just today"],
+                ["always", "From now on"],
+              ]}
+              value={length}
+              onChange={(value) => value && setChosen(value)}
+            />
           </div>
         )}
         <p className="fl-sheet-note swap-note">

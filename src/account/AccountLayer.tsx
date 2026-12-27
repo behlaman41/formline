@@ -15,8 +15,8 @@ const SyncPrompt = loadable(
 );
 
 /**
- * Gives the app its accounts, and shows the two things that come unasked: that
- * sync needs an answer, and that something happened to the account.
+ * Gives the app its accounts, and asks the one thing that comes unasked: which
+ * log to keep when sync needs an answer.
  */
 export function AccountLayer({
   accounts,
@@ -37,7 +37,6 @@ export function AccountLayer({
   );
   return (
     <AccountsContext.Provider value={context}>
-      <Optional>{!quiet && <NoticeGate />}</Optional>
       {children}
       <Optional>
         <Prompt quiet={quiet} open={deciding} setOpen={setDeciding} />
@@ -45,6 +44,11 @@ export function AccountLayer({
     </AccountsContext.Provider>
   );
 }
+
+/** What happened to the account, for the shell's row of notices. */
+export const AccountNotices = ({ quiet }: { quiet: boolean }) => (
+  <Optional>{!quiet && <NoticeGate />}</Optional>
+);
 
 /** Avoids loading account notice UI & CSS unless there is something to show. */
 function NoticeGate() {

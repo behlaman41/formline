@@ -4,6 +4,7 @@ import type { Day, State } from "../model";
 import { dayMinutes } from "../planning/dose";
 import { nextBlock, passProgress } from "../session";
 import { DeloadSheet } from "./Deload";
+import { useKept } from "../ui/pane";
 import { useApp, useSaveStatus } from "./context";
 import {
   at,
@@ -269,7 +270,7 @@ function ActiveStatusText() {
 
 function NextWorkout() {
   const { state, act, ask, begin } = useApp();
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useKept<string | null>("day", null);
   const { active } = state;
   const day = state.plan.days.find((d) => d.id === state.nextDayId);
   if (!day) throw new Error("The next workout is missing from the plan.");

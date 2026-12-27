@@ -1,0 +1,100 @@
+/* One press for everything tappable. press.ts sets data-pressed on contact.
+   The tint is a layer over the control, so nothing shrinks, moves or fades.
+
+   Tune a control with three properties, never with another :active rule:
+   --press-tint    --press-on-light (default), --press-on-dark, --press-on-ink
+   --press-inset   negative to give bare text and open rows a little room
+   --press-radius  when the control has no radius of its own */
+
+:root {
+  /* Inherited. Safe to clear everywhere because every control has a press. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(
+  button,
+  summary,
+  a[href],
+  [data-press],
+  label:has(> input:is([type="radio"], [type="checkbox"]))
+) {
+  position: relative;
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:is(
+  button,
+  summary,
+  a[href],
+  [data-press],
+  label:has(> input:is([type="radio"], [type="checkbox"]))
+)::after {
+  content: "";
+  position: absolute;
+  inset: var(--press-inset, 0);
+  border-radius: var(--press-radius, inherit);
+  background: var(--press-tint, var(--press-on-light));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-press-out) var(--e-out);
+}
+
+/* 57% of the press tint is the 4% ink hover. Never on a touch screen. */
+@media (hover: hover) and (pointer: fine) {
+  :is(
+      button,
+      summary,
+      a[href],
+      [data-press],
+      label:has(> input:is([type="radio"], [type="checkbox"]))
+    ):hover::after {
+    opacity: 0.57;
+  }
+}
+
+/* The attribute is repeated to outrank the hover rule. */
+[data-pressed][data-pressed][data-pressed]::after {
+  opacity: 1;
+  transition: none;
+  animation: ui-press var(--t-press-in) linear;
+}
+@keyframes ui-press {
+  from {
+    opacity: 0.5;
+  }
+}
+
+:is(
+  button:disabled,
+  [aria-disabled="true"],
+  label:has(> input:disabled)
+)::after {
+  display: none;
+}
+
+/* Focus. The ring is for a keyboard. A touch, or a control focused by code
+   after a touch, shows none. Text fields keep theirs, see controls.css. */
+:where(button, summary, a[href], input, select, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+html[data-input="pointer"]
+  :is(button, summary, a[href], [data-press]):focus-visible,
+html[data-input="pointer"]
+  label:has(> input:is([type="radio"], [type="checkbox"]):focus-visible) {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  *::backdrop {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

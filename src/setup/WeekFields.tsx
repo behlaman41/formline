@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import type { Profile } from "../model";
+import { Mark } from "../ui/marks";
 import { MAX_DAYS } from "./edit";
 import {
   MIN_DAYS,
@@ -18,7 +19,7 @@ export const MinutesSelect = ({
   value: number;
   onChange: (minutes: number) => void;
 }) => (
-  <span className="fs-minutes">
+  <span className="fs-minutes" data-press>
     <select
       value={value}
       aria-label={label}
@@ -45,23 +46,32 @@ export default function WeekFields({
   const schedule = profile.schedule ?? [];
   return (
     <>
-      <div className="fs-weekdays" role="group" aria-label="Training weekdays">
-        {weekdays.map(([letter, , name], i) => {
-          const on = schedule.some((d) => d.weekday === i);
-          const next = toggleWeekday(profile, i);
-          return (
-            <label key={name}>
-              <input
-                type="checkbox"
-                checked={on}
-                disabled={!next}
-                aria-label={name}
-                onChange={() => next && onChange(next)}
-              />
-              <span aria-hidden="true">{letter}</span>
-            </label>
-          );
-        })}
+      <div className="ui-days fs-weekdays">
+        <div
+          className="ui-days-row"
+          role="group"
+          aria-label="Training weekdays"
+        >
+          {weekdays.map(([, short, name], i) => {
+            const on = schedule.some((d) => d.weekday === i);
+            const next = toggleWeekday(profile, i);
+            return (
+              <label className="ui-day" key={name}>
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!next}
+                  aria-label={name}
+                  onChange={() => next && onChange(next)}
+                />
+                <span className="ui-day-face" aria-hidden="true">
+                  {short}
+                  <Mark />
+                </span>
+              </label>
+            );
+          })}
+        </div>
       </div>
       {(schedule.length === MIN_DAYS || schedule.length === MAX_DAYS) && (
         <p className="fs-note">

@@ -1,0 +1,103 @@
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { followLink, useRoute } from "../app/route";
+import type { Move } from "../app/route";
+import { dropGhost } from "./Modal";
+import { play } from "./motion";
+
+const SCROLLERS = ".fl-scroll, .fs-scroll, .wk-top";
+
+/**
+ * The frame: exactly as tall as the screen, and never scrolled. Notices take
+ * a row of their own, and the screen gets what is left.
+ */
+export function Shell({
+  notices,
+  screen,
+  children,
+}: {
+  notices: ReactNode;
+  /** What kind of screen it is, for changes that the address does not show. */
+  screen: string;
+  children: ReactNode;
+}) {
+  const { move, turn, page } = useRoute();
+  const stage = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const shown = useRef({ turn, screen });
+
+  // Screens have restored their place by now: their effects ran before this.
+  useLayoutEffect(() => {
+    const was = shown.current;
+    if (was.turn === turn && was.screen === screen) return;
+    shown.current = { turn, screen };
+    dropGhost();
+    // The first screen is simply there.
+    if (was.screen === "opening") return;
+    enter(
+      stage.current!,
+      was.screen === screen ? move : move === "none" ? "return" : move,
+      page,
+    );
+  }, [turn, screen, move, page]);
+
+  // What someone reads stays where it is when a notice above it comes or goes.
+  useLayoutEffect(() => {
+    let height = row.current!.offsetHeight;
+    const watch = new ResizeObserver(() => {
+      const next = row.current!.offsetHeight;
+      const pane = stage.current!.querySelector(SCROLLERS);
+      if (pane && pane.scrollTop > 0) pane.scrollTop += next - height;
+      height = next;
+    });
+    watch.observe(row.current!);
+    return () => watch.disconnect();
+  }, []);
+
+  return (
+    <div className="ui-shell" onClick={followLink}>
+      <div className="ui-notices" ref={row}>
+        {notices}
+      </div>
+      <div className="ui-stage" ref={stage}>
+        <div className="ui-wash" aria-hidden />
+        {children}
+      </div>
+    </div>
+  );
+}
+
+let last: Animation | undefined;
+
+/** Only the new screen moves, and only as far as it takes to explain it. */
+function enter(stage: HTMLElement, move: Move, page: string) {
+  last?.cancel();
+  last = undefined;
+  const main = stage.querySelector("main");
+  const pane = main?.querySelector("[data-pane]") ?? main;
+  const ahead = getComputedStyle(stage).direction === "rtl" ? -1 : 1;
+  const from = (transform: string) => [{ transform }, { transform: "none" }];
+  switch (move) {
+    case "peer":
+    case "return":
+      last = play(
+        stage.querySelector(".ui-wash"),
+        [{ opacity: 0.06 }, { opacity: 0 }],
+        move === "peer" ? "--t-peer" : 150,
+        "--e-out",
+      );
+      break;
+    case "push":
+      last = play(pane, from(`translateX(${20 * ahead}px)`), 200, "--e-enter");
+      break;
+    case "back":
+      last = play(pane, from(`translateX(${-12 * ahead}px)`), 170, "--e-move");
+      break;
+    case "task":
+      last = play(
+        main,
+        from("translateY(12px)"),
+        page === "summary" ? 180 : 200,
+        "--e-enter",
+      );
+  }
+}

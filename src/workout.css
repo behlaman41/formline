@@ -3,7 +3,7 @@
 .workout {
   --wk-pad: 20px;
   position: relative;
-  height: 100dvh;
+  height: 100%;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -30,12 +30,9 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .workout :where(button:disabled) {
-  opacity: 0.35;
   cursor: default;
 }
 
@@ -89,7 +86,6 @@
 /* ── Navigation ─────────────────────────────────────────── */
 
 .wk-nav {
-  margin-top: env(safe-area-inset-top);
   padding: 4px var(--wk-pad) 0;
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) auto minmax(0, 1fr);
@@ -200,7 +196,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  padding: 0 var(--wk-pad) 14px;
+  padding: 0 var(--wk-pad) 8px;
 }
 
 .wk-top::-webkit-scrollbar {
@@ -306,14 +302,15 @@
   height: 48px;
   display: flex;
   align-items: center;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--edge);
   border-radius: 14px;
   background: var(--paper);
   color: var(--moss);
 }
 
 .workout .wk-lifts button:disabled {
-  background: none;
+  border-color: transparent;
+  background: var(--stone);
   color: var(--ink-muted);
 }
 
@@ -395,10 +392,6 @@
   color: var(--ink-secondary);
 }
 
-.wk-question .wk-choice {
-  margin-top: 6px;
-}
-
 .wk-note {
   font-size: 14px;
   line-height: 1.48;
@@ -409,44 +402,8 @@
   margin-top: 4px;
 }
 
-.wk-choice {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-}
-
-.workout .wk-choice button {
-  padding: 0 4px;
-  border: 1px solid var(--hairline);
-  border-left-width: 0;
-  background: var(--pearl);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.15;
-  color: var(--ink-secondary);
-  transition:
-    background 120ms var(--ease),
-    color 120ms var(--ease);
-}
-
-.workout .wk-choice button:first-child {
-  border-left-width: 1px;
-  border-radius: 14px 0 0 14px;
-}
-
-.workout .wk-choice button:last-child {
-  border-radius: 0 14px 14px 0;
-}
-
-.workout .wk-choice button[aria-pressed="true"] {
-  border-color: var(--moss);
-  background: var(--moss);
-  color: #fff;
-}
-
-.workout .wk-choice button:focus-visible {
-  position: relative;
-  outline-offset: 2px;
+.wk-question .ui-rail {
+  margin-top: 6px;
 }
 
 /* ── Pinned editor ──────────────────────────────────────── */
@@ -500,6 +457,10 @@
   font-size: 14px;
   font-weight: 700;
   color: var(--moss);
+}
+
+.workout .wk-rest-actions button:disabled {
+  color: var(--ink-muted);
 }
 
 .workout .wk-rest-actions button + button {
@@ -582,20 +543,21 @@
 .wk-fields {
   display: grid;
   grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Weight, left and right share one row, so the log above stays visible. */
 .wk-fields[data-sides="unequal"] {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2.1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   column-gap: 6px;
 }
 
-.wk-fields > .wk-choice {
+.wk-fields > :has(> .ui-rail) {
   grid-column: 1 / -1;
 }
 
 .wk-sides {
+  grid-column: span 2;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
@@ -605,8 +567,7 @@
   margin-bottom: 6px;
   display: flex;
   justify-content: space-between;
-  font-size: 13px;
-  font-weight: 600;
+  font: var(--type-unit);
   color: var(--ink-secondary);
 }
 
@@ -617,16 +578,11 @@
 
 /* A large number to type into, with roomy steps beneath. */
 .wk-stepper {
-  --digits: 54px;
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--hairline);
-  border-radius: 18px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
   background: var(--pearl);
-}
-
-.wk-fields[data-sides="unequal"] .wk-stepper {
-  --digits: 36px;
 }
 
 .wk-stepper:has(input:focus) {
@@ -634,28 +590,37 @@
   box-shadow: 0 0 0 1px var(--moss);
 }
 
-.wk-stepper[data-invalid] {
-  border-color: #a13a2b;
-  box-shadow: 0 0 0 1px #a13a2b;
+/* Wrong stays red while the field that is wrong has focus. */
+.wk-stepper[data-invalid],
+.wk-stepper[data-invalid]:has(input:focus) {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
 }
 
 .wk-step-value {
-  height: 66px;
-  padding: 4px 4px 0;
+  height: 48px;
+  padding: 0 10px 0 4px;
   display: flex;
   align-items: baseline;
-  justify-content: center;
-  gap: 7px;
+  gap: 4px;
   cursor: text;
 }
 
+/* Three wells are too narrow for a number and its unit side by side. */
 .wk-fields[data-sides="unequal"] .wk-step-value {
-  gap: 4px;
+  padding: 2px 2px 0;
+  flex-direction: column-reverse;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 0;
 }
 
 .workout .wk-step-value input {
+  /* All the room beside the unit, so more digits never move it. */
+  flex: 1 1 0;
+  width: 100%;
   min-width: 0;
-  height: calc(var(--digits) + 2px);
+  height: 48px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -663,35 +628,37 @@
   outline: 0;
   appearance: none;
   background: none;
-  box-shadow: inset 0 -2px 0 var(--hairline);
   color: var(--ink);
   caret-color: var(--moss);
   text-align: center;
-  font: 600 var(--digits) / var(--digits) var(--font-num);
+  font: var(--type-entry);
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
 }
 
-.workout .wk-step-value input:focus {
-  box-shadow: inset 0 -2px 0 var(--moss);
+.workout .wk-fields[data-sides="unequal"] .wk-step-value input {
+  flex: none;
+  height: 29px;
+  font: var(--type-entry-side);
+  font-variant-numeric: tabular-nums;
 }
 
 .wk-step-value input::placeholder {
   color: var(--ink-muted);
-  opacity: 0.6;
+  opacity: 1;
 }
 
 .wk-step-caption {
-  flex-shrink: 0;
-  font-size: 15px;
-  font-weight: 600;
+  /* "added kg" takes two short lines rather than the number's room. */
+  flex: 0 0 min-content;
+  font: var(--type-unit);
+  text-align: center;
   color: var(--ink-secondary);
-  white-space: nowrap;
   cursor: text;
 }
 
 .wk-fields[data-sides="unequal"] .wk-step-caption {
-  font-size: 13px;
+  flex: none;
+  white-space: nowrap;
 }
 
 .wk-step-keys {
@@ -701,7 +668,7 @@
 }
 
 .workout .wk-step-keys button {
-  height: 50px;
+  height: 48px;
   display: grid;
   place-items: center;
   background: var(--paper);
@@ -713,81 +680,22 @@
 }
 
 .workout .wk-step-keys button:disabled {
-  opacity: 1;
-  color: color-mix(in srgb, var(--ink-muted) 45%, var(--paper));
-}
-
-.workout .wk-step-keys button:active:enabled,
-.workout .wk-rest-actions button:active:enabled {
-  background: var(--moss-wash);
+  color: var(--icon-off);
 }
 
 .workout .wk-step-keys button:focus-visible {
   outline-offset: -3px;
 }
 
-/* Five joined numbers, then an answer of a different kind. */
-.wk-rir .wk-choice {
-  grid-auto-flow: row;
-  grid-template-columns: repeat(5, minmax(44px, 1fr)) auto;
-}
-
-.workout .wk-rir .wk-choice button {
-  height: 48px;
-  color: var(--ink);
-  font: 600 22px/1 var(--font-num);
-}
-
-.workout .wk-rir .wk-choice button:nth-child(5) {
-  border-radius: 0 14px 14px 0;
-}
-
-.workout .wk-rir .wk-choice button:last-child {
-  margin-left: 8px;
-  padding: 0 14px;
-  border: 1px dashed var(--ink-muted);
-  border-radius: 14px;
-  background: none;
-  font: 600 14px/1.2 var(--font-body);
-  color: var(--ink-secondary);
-}
-
-.workout .wk-rir .wk-choice button[aria-pressed="true"] {
-  background: var(--moss);
-  color: #fff;
-}
-
-.workout .wk-rir .wk-choice button:last-child[aria-pressed="true"] {
-  border: 1px solid var(--moss);
+/* Five numbers, then an answer of a different kind. */
+.wk-rir .ui-rail:first-child .ui-cell {
+  font: var(--type-target);
 }
 
 .wk-error {
   font-size: 14px;
   font-weight: 500;
-  color: #a13a2b;
-}
-
-.workout :is(.wk-primary, .wk-secondary) {
-  width: 100%;
-  min-height: 60px;
-  padding: 0 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  border-radius: 18px;
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 700;
-  letter-spacing: -0.005em;
-  transition:
-    background 120ms var(--ease),
-    transform 80ms var(--ease);
-}
-
-.workout .wk-primary {
-  background: var(--moss);
-  color: #fff;
+  color: var(--danger);
 }
 
 /* Options sits beside Log, which also keeps Log clear of the spot where
@@ -798,18 +706,20 @@
 }
 
 .workout .wk-more {
-  width: 56px;
+  width: 52px;
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border: 1px solid var(--hairline);
-  border-radius: 18px;
-  background: var(--pearl);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
   color: var(--ink-secondary);
 }
 
-.workout .wk-log-btn {
+.workout .wk-cta .wk-log-btn {
   min-width: 0;
+  min-height: 52px;
+  /* Two lines of echo fit the height, so choosing an effort never grows it. */
+  padding-block: 0;
   justify-content: space-between;
   text-align: left;
   text-wrap: balance;
@@ -837,16 +747,6 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1.1;
-}
-
-.wk-primary:active {
-  transform: scale(0.988);
-}
-
-.workout .wk-secondary {
-  min-height: 52px;
-  background: var(--stone);
-  font-size: 15px;
 }
 
 .wk-details {
@@ -921,74 +821,7 @@
   gap: 12px;
 }
 
-/* ── Dialogs ────────────────────────────────────────────── */
-
-.wk-dialog {
-  width: 100%;
-  max-width: 480px;
-  max-height: 86dvh;
-  margin: auto auto 0;
-  padding: 0;
-  border: 0;
-  border-radius: 24px 24px 0 0;
-  background: var(--paper);
-  color: var(--ink);
-  overflow: hidden;
-  animation: wk-rise 240ms var(--ease);
-}
-
-.wk-dialog::backdrop {
-  background: rgba(22, 24, 22, 0.24);
-}
-
-@keyframes wk-rise {
-  from {
-    transform: translateY(24px);
-    opacity: 0;
-  }
-}
-
-.wk-dialog-body {
-  max-height: 86dvh;
-  padding: 14px 20px max(16px, env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-}
-
-.wk-dialog-head {
-  margin-bottom: 6px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.wk-dialog-head h2 {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.wk-dialog-head .wk-icon-btn {
-  margin-right: -8px;
-}
-
-.wk-dialog-scroll {
-  min-height: 0;
-  margin-inline: -8px;
-  padding-inline: 8px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.wk-dialog-foot {
-  padding-top: 14px;
-  display: grid;
-  gap: 10px;
-  flex-shrink: 0;
-}
+/* ── Lists of actions in sheets ─────────────────────────── */
 
 .wk-actions {
   display: flex;
@@ -1013,7 +846,6 @@
 
 .wk-actions button[aria-pressed="true"] {
   color: var(--moss-ink);
-  font-weight: 600;
 }
 
 .wk-actions small {
@@ -1121,21 +953,6 @@
   color: var(--ink-muted);
 }
 
-@media (hover: hover) {
-  .workout :is(.wk-back, .wk-title, .wk-quiet, .wk-icon-btn):hover:enabled,
-  .wk-exercises button:not([aria-current]):hover {
-    background: rgba(22, 24, 22, 0.035);
-  }
-
-  .workout .wk-primary:hover {
-    background: var(--moss-press);
-  }
-
-  .workout :is(.wk-secondary, .wk-more):hover {
-    background: var(--stone-press);
-  }
-}
-
 /* ── Narrow phones ──────────────────────────────────────── */
 
 @media (max-width: 370px) {
@@ -1153,10 +970,6 @@
     font-size: 13px;
   }
 
-  .wk-dialog-body {
-    padding-inline: 14px;
-  }
-
   .workout .wk-rest-actions button {
     min-width: 48px;
     padding: 0 6px;
@@ -1172,13 +985,7 @@
 
   .wk-fields[data-sides="unequal"],
   .wk-sides {
-    column-gap: 4px;
-  }
-
-  .workout .wk-rir .wk-choice button:last-child {
-    margin-left: 6px;
-    padding: 0 5px;
-    font-size: 13px;
+    column-gap: 6px;
   }
 
   .workout .wk-lift-next {
@@ -1186,7 +993,7 @@
     gap: 6px;
   }
 
-  .workout .wk-log-btn {
+  .workout .wk-cta .wk-log-btn {
     padding-inline: 16px;
     font-size: 16px;
   }
@@ -1194,15 +1001,15 @@
   .wk-echo .wk-figure {
     font-size: 22px;
   }
-
-  .workout .wk-more {
-    width: 50px;
-  }
 }
 
 /* ── Short phones: keep the log button on screen ────────── */
 
 @media (max-height: 700px) and (max-width: 839px) {
+  .workout {
+    --rail: 44px;
+  }
+
   .wk-nav {
     padding-top: 2px;
   }
@@ -1256,38 +1063,25 @@
     row-gap: 6px;
   }
 
-  .wk-stepper {
-    --digits: 36px;
-    border-radius: 14px;
-  }
-
-  .wk-fields[data-sides="unequal"] .wk-stepper {
-    --digits: 26px;
-  }
-
   .wk-step-value {
     height: 44px;
-    padding-top: 2px;
-    gap: 5px;
   }
 
-  .wk-step-caption {
-    font-size: 13px;
+  .workout .wk-step-value input {
+    height: 44px;
+    font-size: 2.25rem;
   }
 
-  .workout .wk-step-keys button,
-  .workout .wk-rir .wk-choice button {
+  .workout .wk-step-keys button {
     height: 44px;
   }
 
   .workout .wk-field-label {
     margin-bottom: 3px;
-    font-size: 12px;
   }
 
-  .workout :is(.wk-primary, .wk-secondary, .wk-more) {
-    min-height: 50px;
-    border-radius: 16px;
+  .workout .wk-cta .wk-log-btn {
+    min-height: 48px;
   }
 
   .wk-summary {
@@ -1308,12 +1102,6 @@
 
 /* Too short to pin anything, such as landscape: scroll the whole page. */
 @media (max-height: 500px) and (max-width: 839px) {
-  .workout {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-  }
-
   .wk-top {
     overflow: visible;
   }
@@ -1322,12 +1110,6 @@
 /* ── Desktop ────────────────────────────────────────────── */
 
 @media (min-width: 840px) {
-  .workout {
-    height: auto;
-    min-height: 100dvh;
-    overflow: visible;
-  }
-
   .wk-nav,
   .wk-layout {
     width: 100%;
@@ -1336,7 +1118,7 @@
   }
 
   .wk-nav {
-    margin-top: max(18px, env(safe-area-inset-top));
+    margin-top: 18px;
     padding-inline: 24px;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   }
@@ -1362,11 +1144,6 @@
     border-radius: 24px;
     box-shadow: 0 12px 32px rgba(22, 24, 22, 0.05);
   }
-
-  .wk-dialog {
-    margin: auto;
-    border-radius: 24px;
-  }
 }
 
 @media (min-width: 1160px) {
@@ -1387,8 +1164,7 @@
 @media (prefers-reduced-motion: reduce) {
   .workout *,
   .workout *::before,
-  .workout *::after,
-  .wk-dialog {
+  .workout *::after {
     transition: none !important;
     animation: none !important;
   }

@@ -350,15 +350,15 @@ for (const [width, height] of [
         await page.evaluate(
           () =>
             document.documentElement.scrollWidth <= innerWidth &&
-            [
-              ...document.querySelectorAll(".fl-scroll, .fl-sheet-scroll"),
-            ].every((node) => node.scrollWidth <= node.clientWidth),
+            [...document.querySelectorAll(".fl-scroll, .ui-panel-body")].every(
+              (node) => node.scrollWidth <= node.clientWidth,
+            ),
         ),
         name,
       ).toBe(true);
       const small = await page
         .locator(
-          "dialog button, dialog summary, .fs-switch-row, .fl-swap, .fl-day .fl-icon, .fl-avoided button, .fl-toast button",
+          "dialog button, dialog summary, .ui-switch-row, .fl-swap, .fl-day .fl-icon, .fl-avoided button, .fl-toast button",
         )
         .evaluateAll((nodes) =>
           nodes
@@ -436,7 +436,7 @@ for (const [width, height] of [
     await app.button(/^Swap exercise/).click();
     await app.button("From now on").click();
     const dialog = page.getByRole("dialog");
-    await dialog.locator(".fl-sheet-scroll").evaluate((el) => {
+    await dialog.locator(".ui-panel-body").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     const dialogBox = (await dialog.boundingBox())!;
@@ -588,7 +588,7 @@ for (const [width, height] of [
     await app.button("From now on").click();
     await page
       .getByRole("dialog")
-      .locator(".fl-sheet-scroll")
+      .locator(".ui-panel-body")
       .evaluate((el) => {
         el.scrollTop = el.scrollHeight;
       });

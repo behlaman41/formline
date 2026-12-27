@@ -33,7 +33,7 @@ import {
   whenNext,
 } from "./data";
 import { Offers } from "./Offers";
-import { go } from "./route";
+import { go, leave } from "./route";
 import {
   Chevron,
   Fact,
@@ -70,7 +70,11 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
   const now = trend([session], id).at(0);
   const before = previousPoint(state.history, session, id);
   return (
-    <section className="fl-card fl-entry" aria-label={exercise(id).name}>
+    <section
+      className="fl-card fl-entry"
+      aria-label={exercise(id).name}
+      data-item={entry.slot.id}
+    >
       <div className="fl-entry-head">
         <button className="fl-link" onClick={() => go("exercise", id)}>
           {exercise(id).name}
@@ -245,10 +249,7 @@ export function Summary({ session }: { session: Session }) {
       eyebrow={`${dateText(at(session), true)}, ${week}`}
       title={`${session.name} finished`}
       footer={
-        <button
-          className="fl-primary"
-          onClick={() => go("today", undefined, true)}
-        >
+        <button className="fl-primary" onClick={() => leave("today")}>
           Done
         </button>
       }

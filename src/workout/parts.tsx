@@ -1,14 +1,14 @@
-import { Check, Minus, Plus, X } from "lucide-react";
+import { Check, Minus, Plus } from "lucide-react";
 import {
   useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
   type Ref,
 } from "react";
 import type { Feedback, Muscle, Session } from "../model";
+import { Choice } from "../ui/Segmented";
 import {
   exerciseOf,
   formatClock,
@@ -18,75 +18,7 @@ import {
   REST_MS,
 } from "./logic";
 
-/** Native modal: the browser supplies the focus trap, Escape and inertness. */
-export function Sheet({
-  title,
-  onClose,
-  children,
-  footer,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  useLayoutEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => {
-      dialog.close();
-      // The control that opened this may be gone, e.g. after the last set.
-      requestAnimationFrame(() => {
-        if (document.activeElement === document.body)
-          document
-            .querySelector<HTMLElement>(".workout [data-heading]")
-            ?.focus({ preventScroll: true });
-      });
-    };
-  }, []);
-  return (
-    <dialog
-      ref={ref}
-      className="wk-dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClose={() => {
-        if (!ref.current?.open) onClose();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div className="wk-dialog-body">
-        <div className="wk-dialog-head">
-          <h2 id={titleId}>{title}</h2>
-          <button
-            type="button"
-            className="wk-icon-btn"
-            aria-label="Close"
-            onClick={onClose}
-          >
-            <X size={18} aria-hidden />
-          </button>
-        </div>
-        <div className="wk-dialog-scroll">{children}</div>
-        {footer && <div className="wk-dialog-foot">{footer}</div>}
-      </div>
-    </dialog>
-  );
-}
-
-/** A decimal point is about half as wide as a digit. */
-const digitsWidth = (value: string) => {
-  const points = value.replace(/\d/g, "").length;
-  // WebKit reserves space for the caret even with zero input padding.
-  return `calc(${Math.max(1, value.length - points * 0.4) + 0.3}ch + 4px)`;
-};
+export { Sheet } from "../ui/Sheet";
 
 export function Stepper({
   label,
@@ -134,8 +66,6 @@ export function Stepper({
           ref={inputRef}
           id={id}
           name={name}
-          // Hugs the digits, so the unit sits right beside them.
-          style={{ width: digitsWidth(value) }}
           inputMode={name === "kg" ? "decimal" : "numeric"}
           autoComplete="off"
           enterKeyHint="done"
@@ -187,34 +117,6 @@ export function Stepper({
           <Plus size={24} aria-hidden />
         </button>
       </span>
-    </div>
-  );
-}
-
-/** One optional answer. Pressing the chosen option again clears it. */
-export function Choice<T extends string | number | boolean | null>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: readonly (readonly [T, string])[];
-  value: T | undefined;
-  onChange: (value: T | undefined) => void;
-}) {
-  return (
-    <div className="wk-choice" role="group" aria-label={label}>
-      {options.map(([option, text]) => (
-        <button
-          key={String(option)}
-          type="button"
-          aria-pressed={value === option}
-          onClick={() => onChange(value === option ? undefined : option)}
-        >
-          {text}
-        </button>
-      ))}
     </div>
   );
 }

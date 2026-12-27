@@ -62,9 +62,11 @@ import {
   type SetValue,
 } from "./workout/logic";
 import { More, Notes, Reason, Rows } from "./notes";
+import { Mark } from "./ui/marks";
+import { useFit } from "./ui/pane";
+import { Choice } from "./ui/Segmented";
 import { clearDrafts, loadDrafts, saveDrafts } from "./workout/drafts";
 import {
-  Choice,
   ExerciseList,
   FeedbackCard,
   RestBar,
@@ -104,7 +106,10 @@ const RIR_OPTIONS = [
 ] as const;
 
 /** Swapping is wired by the app. Without it, nothing about it is shown. */
-type Props = WorkoutProps & { onSwap?: (index: number) => void };
+type Props = WorkoutProps & {
+  /** `back` returns to the sheet that the swap was chosen in. */
+  onSwap?: (index: number, back: () => void) => void;
+};
 
 export default function Workout(props: Props) {
   const session = props.state.active;
@@ -140,6 +145,7 @@ function LiveWorkout({
   const leftRef = useRef<HTMLInputElement>(null);
   const rightRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  useFit(scrollRef);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const rowRef = useRef<HTMLButtonElement>(null);
 
@@ -280,7 +286,7 @@ function LiveWorkout({
       aria-haspopup="dialog"
       onClick={() => {
         setOpen(null);
-        onSwap(at);
+        onSwap(at, () => setOpen(open));
       }}
     >
       Swap exercise<small>Just today or from now on</small>
@@ -539,6 +545,9 @@ function LiveWorkout({
           ))}
         </span>
       </header>
+
+      {/* Every other place on this screen is a control. */}
+      <div data-toast-slot />
 
       <div className="wk-layout" data-mode={mode}>
         <nav className="wk-rail" aria-label="Exercises">
@@ -836,6 +845,7 @@ function LiveWorkout({
               </p>
               <Choice
                 label="Reps in reserve"
+                apart
                 options={RIR_OPTIONS}
                 value={draft.rir}
                 onChange={(rir) => setDraft({ rir })}
@@ -1038,7 +1048,7 @@ function LiveWorkout({
                 onClick={() => setStop(reason)}
               >
                 {label}
-                {stopSet.stop === reason && <Check size={17} aria-hidden />}
+                <Mark shape="circle" />
               </button>
             ))}
           </div>

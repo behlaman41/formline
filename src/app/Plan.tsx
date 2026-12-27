@@ -13,6 +13,7 @@ import { More, Notes, Rows } from "../notes";
 import { dayMinutes } from "../planning/dose";
 import { currentSchedule, planWarnings } from "../planning/explain";
 import { DeloadSheet } from "./Deload";
+import { useKept } from "../ui/pane";
 import { useApp } from "./context";
 import {
   muscleName,
@@ -224,7 +225,8 @@ export function PlanView() {
   const { schedule } = plan.profile;
   const warnings = useMemo(() => getPlanWarnings(plan), [plan]);
   const [swapping, setSwapping] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState(
+  const [expanded, setExpanded] = useKept(
+    "days",
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
   );
   const edited = useMemo(

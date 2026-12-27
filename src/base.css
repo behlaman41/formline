@@ -21,6 +21,93 @@
   --font-body: var(--font-display);
   --font-num: "Barlow Condensed", var(--font-display);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Shared names for design/v6/direction.md, section 2. */
+  --edge: #747c75;
+  --warning: #754808;
+  --warning-wash: #f4ead4;
+  --danger: #92362f;
+  --danger-wash: #f8e9e6;
+  --press-on-light: rgb(24 32 27 / 0.07);
+  --press-on-dark: rgb(0 0 0 / 0.12);
+  --press-on-ink: rgb(255 255 255 / 0.14);
+  /* An icon that can do nothing right now. Disabled text uses --ink-secondary. */
+  --icon-off: #a3aaa4;
+  --scrim: rgb(24 32 27 / 0.3);
+
+  --radius-check: 6px;
+  --radius-inner: 10px;
+  --radius-control: 14px;
+  --radius-card: 16px;
+  --radius-dialog: 20px;
+  --radius-sheet: 24px;
+
+  --shadow-thumb: 0 1px 3px rgb(24 32 27 / 0.16);
+  --shadow-sheet: 0 -8px 28px rgb(24 32 27 / 0.12);
+  --shadow-toast: 0 4px 16px rgb(24 32 27 / 0.14);
+
+  --gutter: 20px;
+
+  /* Space, named by size. 4 between related lines, 8 between controls, 12 and
+     16 for insets, 20 between groups, 24 before a section. */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+
+  /* Type roles, for the font property. Titles add their tracking. */
+  --type-subject: 700 2.125rem/1.147 var(--font-display);
+  --type-page: 700 1.75rem/1.2143 var(--font-display);
+  --type-sheet: 700 1.3125rem/1.2381 var(--font-display);
+  --type-section: 700 1.125rem/1.3333 var(--font-display);
+  --type-row: 600 1rem/1.3125 var(--font-body);
+  --type-body: 500 1rem/1.4375 var(--font-body);
+  --type-button: 700 1rem/1.25 var(--font-body);
+  --type-support: 500 0.875rem/1.3571 var(--font-body);
+  --type-segment: 600 0.875rem/1.2857 var(--font-body);
+  --type-unit: 600 0.8125rem/1.3077 var(--font-body);
+  --type-target: 600 1.375rem/1.0909 var(--font-num);
+  --type-timer: 600 1.75rem/1.1429 var(--font-num);
+  --type-entry: 600 2.75rem/1.0909 var(--font-num);
+  --type-entry-side: 600 1.75rem/1.1429 var(--font-num);
+  --track-subject: -0.025em;
+  --track-page: -0.02em;
+  --track-section: -0.01em;
+
+  /* Motion: one duration and one curve per purpose. */
+  --t-press-in: 48ms;
+  --t-press-out: 96ms;
+  --t-mark: 100ms;
+  --t-select: 160ms;
+  --t-move: 180ms;
+  --t-enter: 220ms;
+  --t-exit: 150ms;
+  --t-peer: 120ms;
+  --t-snap: 90ms;
+  --e-out: cubic-bezier(0.2, 0, 0, 1);
+  --e-move: cubic-bezier(0.22, 0.7, 0.2, 1);
+  --e-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --e-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@media (max-width: 359px) {
+  :root {
+    --gutter: 14px;
+  }
+}
+
+@media (max-height: 680px) {
+  :root {
+    --type-subject: 700 1.875rem/1.1667 var(--font-display);
+    --type-page: 700 1.625rem/1.1923 var(--font-display);
+    --type-entry: 600 2.25rem/1.1111 var(--font-num);
+  }
 }
 
 *,
@@ -56,6 +143,48 @@ textarea {
 
 button {
   cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
+}
+
+/* Type roles as classes, for markup that has no rule of its own. */
+.type-subject {
+  font: var(--type-subject);
+  letter-spacing: var(--track-subject);
+}
+.type-page {
+  font: var(--type-page);
+  letter-spacing: var(--track-page);
+}
+.type-sheet {
+  font: var(--type-sheet);
+  letter-spacing: var(--track-section);
+}
+.type-section {
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.type-row {
+  font: var(--type-row);
+}
+.type-body {
+  font: var(--type-body);
+}
+.type-support {
+  font: var(--type-support);
+}
+.type-unit {
+  font: var(--type-unit);
+}
+.type-target,
+.type-timer,
+.type-entry {
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+}
+.type-timer {
+  font: var(--type-timer);
+  font-variant-numeric: tabular-nums;
+}
+.type-entry {
+  font: var(--type-entry);
+  font-variant-numeric: tabular-nums;
 }

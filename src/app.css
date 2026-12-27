@@ -6,59 +6,11 @@
   --amber-wash: #f4ead4;
 }
 
-.fl-app {
-  height: 100dvh;
-  display: flex;
-  flex-direction: column-reverse;
-  background: var(--pearl);
-}
-
-/* A save warning shares the viewport with the shell. Otherwise it pushes
-   Resume and the tabs below the scroll area on small phones. */
-#root:has(> .fl-unsaved + .fl-app) {
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-}
-
-.fl-unsaved + .fl-app {
-  flex: 1;
-  min-height: 0;
-}
-
-.fl-page {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.fl-scroll {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 28px
-    env(safe-area-inset-left);
-}
-
-.fl-column {
-  width: 100%;
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 0 20px;
-}
-
 .fl-app button:focus-visible,
 .fl-app a:focus-visible,
 .fl-app summary:focus-visible,
 .fl-plot:focus-visible,
 .fl-alone button:focus-visible,
-.fl-sheet button:focus-visible,
-.fl-sheet summary:focus-visible,
-.fl-toast button:focus-visible,
 .fl-unsaved button:focus-visible {
   outline: 2px solid var(--moss);
   outline-offset: 2px;
@@ -122,69 +74,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-/* Navigation */
-
-.fl-tabs {
-  flex-shrink: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 4px max(8px, env(safe-area-inset-right))
-    max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
-  background: var(--paper);
-  border-top: 1px solid var(--hairline);
-}
-
-.fl-tabs a {
-  min-height: 54px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  border-radius: 12px;
-  color: var(--ink-muted);
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.fl-tabs a[aria-current] {
-  color: var(--moss);
-}
-
-.fl-bar {
-  min-height: 44px;
-  margin-top: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-/* The page title is the header. Only pages reached from another keep a bar. */
-.fl-bar:has(> .fl-brand:only-child) {
-  display: none;
-}
-
-.fl-bar:has(> .fl-brand:only-child) + .fl-title {
-  margin-top: 26px;
-}
-
-.fl-back {
-  min-height: 44px;
-  margin-left: -8px;
-  padding: 0 10px 0 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
 }
 
 /* Type */
@@ -293,56 +182,7 @@
   color: var(--ink-muted);
 }
 
-/* Buttons */
-
-.fl-primary,
-.fl-secondary {
-  width: 100%;
-  min-height: 50px;
-  padding: 10px 16px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 1px solid transparent;
-  border-radius: 14px;
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.005em;
-  transition:
-    background 120ms var(--ease),
-    transform 80ms var(--ease);
-}
-
-.fl-primary {
-  background: var(--moss);
-  color: #fff;
-}
-
-.fl-secondary {
-  border-color: var(--hairline);
-  background: var(--paper);
-  color: var(--moss);
-}
-
-.fl-primary:active:not(:disabled) {
-  background: var(--moss-press);
-  transform: scale(0.99);
-}
-
-.fl-secondary:active:not(:disabled) {
-  background: var(--moss-wash);
-}
-
-.fl-primary:disabled,
-.fl-secondary:disabled {
-  border-color: transparent;
-  background: var(--stone);
-  color: var(--ink-muted);
-  cursor: default;
-}
+/* Text buttons and icons. The other ranks are in ui/controls.css. */
 
 .fl-text,
 .fl-link {
@@ -398,12 +238,6 @@
   padding: 12px env(safe-area-inset-right) 12px env(safe-area-inset-left);
   border-top: 1px solid var(--hairline);
   background: var(--pearl);
-}
-
-.fl-footer .fl-primary {
-  min-height: 60px;
-  border-radius: 18px;
-  font-size: 17px;
 }
 
 .fl-today .fl-footer {
@@ -790,7 +624,6 @@
   gap: 12px;
   cursor: pointer;
   list-style: none;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .fl-target > summary::-webkit-details-marker {
@@ -1284,37 +1117,6 @@
 
 .fl-segment {
   margin-top: 18px;
-  padding: 4px;
-  display: flex;
-  gap: 4px;
-  border-radius: 14px;
-  background: var(--stone);
-}
-
-.fl-segment > * {
-  flex: 1;
-  min-height: 44px;
-  padding: 0 6px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--ink-secondary);
-  font-size: 15px;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.fl-segment > [aria-current],
-.fl-segment > [aria-pressed="true"] {
-  background: var(--paper);
-  color: var(--moss-ink);
-  font-weight: 600;
-  box-shadow:
-    0 1px 3px rgba(22, 24, 22, 0.08),
-    inset 0 0 0 1.25px var(--moss-ring);
 }
 
 .fl-empty {
@@ -1515,59 +1317,7 @@
   padding-left: 20px;
 }
 
-/* Sheets */
-
-.fl-sheet {
-  width: 100%;
-  max-width: 520px;
-  max-height: min(86dvh, 760px);
-  margin: auto auto 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  border-radius: 24px 24px 0 0;
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 -12px 34px rgba(22, 24, 22, 0.12);
-  animation: fl-rise 240ms var(--ease);
-}
-
-.fl-sheet::backdrop {
-  background: rgba(22, 24, 22, 0.28);
-}
-
-.fl-sheet-body {
-  max-height: inherit;
-  padding: 14px 20px max(20px, env(safe-area-inset-bottom));
-  display: flex;
-  flex-direction: column;
-}
-
-.fl-sheet-head {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.fl-sheet-head .fl-icon {
-  margin-right: -10px;
-}
-
-.fl-sheet-head h2 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 19px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
-}
-
-.fl-sheet-scroll {
-  min-height: 0;
-  overflow-y: auto;
-}
+/* Text in sheets */
 
 .fl-sheet-note {
   margin: 6px 0 16px;
@@ -1580,90 +1330,10 @@
   margin: 6px 0 18px;
 }
 
-.fl-sheet-foot {
-  flex-shrink: 0;
-}
-
-.fl-sheet-foot .fl-pair {
-  margin-top: 4px;
-}
-
-@keyframes fl-rise {
-  from {
-    transform: translateY(32px);
-    opacity: 0;
-  }
-}
-
-/* Messages. These also sit above Setup and Workout. */
-
-.fl-toasts {
-  position: fixed;
-  z-index: 60;
-  top: calc(env(safe-area-inset-top) + 10px);
-  left: 12px;
-  right: 12px;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
-/* Clear of the page heading, start button and tabs. */
-body:has(.fl-app) .fl-toasts {
-  top: auto;
-  bottom: calc(env(safe-area-inset-bottom) + 148px);
-}
-
-/* Leaves room to scroll the last row out from under a message. */
-body:has(.fl-toast) .fl-scroll {
-  padding-bottom: 104px;
-}
-
-.fl-toast {
-  max-width: 480px;
-  min-height: 48px;
-  padding: 2px 6px 2px 16px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: 14px;
-  background: var(--ink);
-  color: #fff;
-  font-size: 15px;
-  line-height: 1.4;
-  box-shadow: 0 8px 24px rgba(22, 24, 22, 0.18);
-  pointer-events: auto;
-}
-
-.fl-toast:not(:has(button)) {
-  pointer-events: none;
-}
-
-.fl-toast span {
-  padding: 8px 10px 8px 0;
-}
-
-.fl-toast button {
-  min-width: 60px;
-  min-height: 44px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: #cfe3d8;
-  font-weight: 600;
-}
-
-.fl-toast button:focus-visible {
-  outline-color: #cfe3d8;
-  outline-offset: -3px;
-}
-
 /* In flow, so it never hides the controls of the screen below it. */
 .fl-unsaved {
-  position: sticky;
-  z-index: 50;
-  top: 0;
-  padding: calc(env(safe-area-inset-top) + 8px) 16px 4px;
+  padding: 8px max(16px, env(safe-area-inset-right)) 4px
+    max(16px, env(safe-area-inset-left));
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1673,7 +1343,7 @@ body:has(.fl-toast) .fl-scroll {
   color: #6f2517;
   border-bottom: 1px solid #ecc9bf;
   font-size: 14px;
-  line-height: 1.4;
+  line-height: 19px;
 }
 
 .fl-unsaved p {
@@ -1692,7 +1362,6 @@ body:has(.fl-toast) .fl-scroll {
 }
 
 .fl-alone {
-  min-height: 100dvh;
   max-width: 440px;
   margin: 0 auto;
   padding: 24px 20px;
@@ -1710,36 +1379,12 @@ body:has(.fl-toast) .fl-scroll {
 }
 
 @media (hover: hover) {
-  .fl-primary:hover:not(:disabled) {
-    background: var(--moss-press);
-  }
-
-  .fl-secondary:hover:not(:disabled) {
-    background: var(--moss-tint);
-  }
-
-  .fl-row:hover,
-  .fl-card summary:hover {
-    background: var(--stone-soft);
-  }
-
-  .fl-icon:hover,
-  .fl-back:hover,
   .fl-tabs a:hover {
     background: rgba(22, 24, 22, 0.04);
   }
 }
 
 @media (max-width: 370px) {
-  .fl-column {
-    padding: 0 14px;
-  }
-
-  .fl-sheet-body {
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
   .fl-insight {
     margin: 0 -14px;
     padding: 14px 14px 14px 18px;
@@ -1782,8 +1427,7 @@ body:has(.fl-toast) .fl-scroll {
     margin-top: 12px;
   }
 
-  .fl-column > .fl-title:first-child,
-  .fl-bar:has(> .fl-brand:only-child) + .fl-title {
+  .fl-column > .fl-title:first-child {
     margin-top: 14px;
   }
 
@@ -1820,55 +1464,9 @@ body:has(.fl-toast) .fl-scroll {
     padding-top: 8px;
     padding-bottom: 8px;
   }
-
-  .fl-footer .fl-primary {
-    min-height: 52px;
-  }
-
-  .fl-tabs a {
-    min-height: 48px;
-  }
 }
 
 @media (min-width: 840px) {
-  body:has(.fl-app) .fl-toasts {
-    left: 208px;
-    bottom: 96px;
-  }
-
-  .fl-app {
-    flex-direction: row;
-  }
-
-  .fl-tabs {
-    width: 208px;
-    padding: 26px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    background: none;
-    border-top: 0;
-    border-right: 1px solid var(--hairline);
-  }
-
-  .fl-tabs a {
-    min-height: 46px;
-    padding: 0 12px;
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 12px;
-    font-size: 15px;
-  }
-
-  .fl-tabs a[aria-current] {
-    background: var(--moss-wash);
-    color: var(--moss-ink);
-  }
-
-  .fl-scroll {
-    padding-bottom: 56px;
-  }
-
   .fl-title {
     font-size: 32px;
   }
@@ -1877,20 +1475,9 @@ body:has(.fl-toast) .fl-scroll {
     margin: 0;
     border-radius: 0 14px 14px 0;
   }
-
-  .fl-sheet {
-    margin: auto;
-    border-radius: 24px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fl-sheet {
-    animation: none;
-  }
-
-  .fl-primary,
-  .fl-secondary,
   .fl-chevron {
     transition: none;
   }

@@ -1,0 +1,169 @@
+/* Reusable continuous-tracking slider with snapped output and 90 ms settle. */
+.fl-slider {
+  position: relative;
+  width: 100%;
+}
+
+.fl-slider-control {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.fl-slider-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.fl-slider-input:focus-visible {
+  outline: none;
+}
+
+.fl-slider-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  cursor: pointer;
+  touch-action: pan-y pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.fl-slider-lane {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.fl-slider-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 4px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--edge);
+  overflow: hidden;
+}
+
+.fl-slider-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--moss);
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.fl-slider-thumb-wrap {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transform: translate3d(0, 0, 0);
+}
+
+.fl-slider.is-active .fl-slider-thumb-wrap,
+.fl-slider.is-active .fl-slider-fill {
+  will-change: transform;
+}
+
+.fl-slider-halo {
+  position: absolute;
+  left: -20px;
+  top: -20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgb(58 84 68 / 0.1);
+  opacity: 0;
+  transition: opacity var(--t-press-out) var(--e-out);
+}
+
+@keyframes fl-slider-halo-in {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.fl-slider.is-engaged .fl-slider-halo {
+  opacity: 1;
+  animation: fl-slider-halo-in var(--t-press-in) linear both;
+  transition: none;
+}
+
+.fl-slider-thumb {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--paper);
+  border: 2px solid var(--moss);
+  box-shadow: var(--shadow-thumb);
+}
+
+.fl-slider-control:has(.fl-slider-input:focus-visible) .fl-slider-thumb {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+
+.fl-slider.is-disabled .fl-slider-hit,
+.fl-slider.is-disabled .fl-slider-input {
+  cursor: default;
+}
+
+.fl-slider.is-disabled .fl-slider-fill {
+  background: var(--edge);
+}
+
+.fl-slider.is-disabled .fl-slider-thumb {
+  border-color: var(--edge);
+  background: var(--stone);
+  box-shadow: none;
+}
+
+.fl-slider-ends {
+  margin-top: -2px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.8125rem;
+  line-height: 1.308;
+  font-weight: 600;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fl-slider:not(.is-engaged):not(.is-disabled):hover .fl-slider-halo {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fl-slider-halo,
+  .fl-slider-thumb-wrap,
+  .fl-slider-fill {
+    transition: none !important;
+    animation: none !important;
+  }
+}

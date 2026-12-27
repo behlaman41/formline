@@ -1,0 +1,195 @@
+/* The one sheet and the one dialog. Modal.tsx plays them. */
+
+.ui-modal {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.ui-modal[open],
+.ui-modal.is-leaving {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* The scrim is an element, so it can be handed on and fade from any point. */
+.ui-modal::backdrop {
+  background: none;
+}
+
+.ui-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  touch-action: none;
+}
+
+.ui-panel {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  max-height: min(
+    90vh,
+    calc(100vh - env(safe-area-inset-top) - 12px - var(--keyboard, 0px)),
+    760px
+  );
+  max-height: min(
+    90dvh,
+    calc(100dvh - env(safe-area-inset-top) - 12px - var(--keyboard, 0px)),
+    760px
+  );
+  margin-bottom: var(--keyboard, 0px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--paper);
+  box-shadow: var(--shadow-sheet);
+}
+
+.ui-panel-head {
+  flex-shrink: 0;
+  min-height: 52px;
+  padding: 8px max(var(--gutter), env(safe-area-inset-right)) 0
+    max(var(--gutter), env(safe-area-inset-left));
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.ui-panel-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 9px 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+/* Where focus starts. It is not a control, so it has no ring. */
+.ui-panel-head h2:focus {
+  outline: none;
+}
+
+.ui-icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink-secondary);
+}
+
+.ui-panel-back {
+  margin-left: -12px;
+}
+
+.ui-panel-close {
+  margin-right: -11px;
+}
+
+.ui-panel-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Rings of controls at the edge stay clear of it. */
+  padding: 4px max(var(--gutter), env(safe-area-inset-right)) 8px
+    max(var(--gutter), env(safe-area-inset-left));
+}
+
+.ui-panel-body:last-child {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.ui-panel-foot {
+  flex-shrink: 0;
+  padding: 8px max(var(--gutter), env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(var(--gutter), env(safe-area-inset-left));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.ui-panel-text {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 23px;
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+
+.ui-panel button:focus-visible,
+.ui-panel a:focus-visible,
+.ui-panel input:focus-visible,
+.ui-panel summary:focus-visible {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+}
+
+/* Leaving. What it covers is live again, but not for the tap that closed it. */
+.ui-modal.is-leaving {
+  z-index: 100;
+  touch-action: none;
+}
+
+@media (min-width: 360px) {
+  .ui-modal.is-dialog {
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .is-dialog > .ui-panel {
+    max-width: 360px;
+    border-radius: var(--radius-dialog);
+  }
+
+  .is-dialog > .ui-panel > .ui-panel-head {
+    min-height: 0;
+    padding: 20px 20px 0;
+  }
+
+  .is-dialog > .ui-panel > .ui-panel-head h2 {
+    padding: 0;
+  }
+
+  .is-dialog > .ui-panel > .ui-panel-body {
+    padding: 12px 20px;
+  }
+
+  .is-dialog > .ui-panel > .ui-panel-foot {
+    padding: 8px 20px 20px;
+  }
+}
+
+@media (min-width: 840px) {
+  .ui-modal.is-sheet {
+    justify-content: center;
+  }
+
+  .is-sheet > .ui-panel {
+    border-radius: var(--radius-sheet);
+  }
+}

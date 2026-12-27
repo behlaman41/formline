@@ -1,7 +1,67 @@
 import { useSyncExternalStore } from "react";
 
-/** Hash routes keep the back button and reloads working offline. */
-export function parseRoute(hash: string): { page: string; id: string } {
+/**
+ * Hash routes keep the back button and reloads working offline.
+ *
+ * What is on screen changes at once, in the same commit as the tap. The
+ * browser's history follows, because going back in it takes a moment. Read the
+ * route from here, not from `location.hash`.
+ */
+export interface Route {
+  page: string;
+  id: string;
+}
+
+/** How a screen relates to the one before it. */
+export type Move =
+  /** Opened, or the browser went there by itself and animates it. */
+  | "none"
+  /** Between tabs. */
+  | "peer"
+  | "push"
+  | "back"
+  /** Into something that takes the whole screen, and out of it again. */
+  | "task"
+  | "return";
+
+interface Visit extends Route {
+  key: string;
+  /** How many screens of this app come before it. */
+  index: number;
+  /** The page before it, never its id. Null when it was opened from outside. */
+  from: string | null;
+}
+export interface Nav extends Visit {
+  move: Move;
+  turn: number;
+}
+/** All that is kept in the browser's history. Nothing in it is personal. */
+interface Mark {
+  key: string;
+  index: number;
+  from: string | null;
+  /** How many layers of a sheet are open above the screen. */
+  layer: number;
+}
+
+const TABS = ["today", "history", "exercises", "plan", "settings"];
+const TASKS = ["workout", "new", "edit", "summary"];
+const ENTRY = ["create", "signin", "join", "recover"];
+/** Screens that a detail can go back to, as its Back button names them. */
+const NAMES: Record<string, string> = {
+  today: "Today",
+  history: "History",
+  exercises: "Exercises",
+  exercise: "Trend",
+  session: "Workout",
+  summary: "Summary",
+  plan: "Plan",
+  settings: "Settings",
+  account: "Account",
+  people: "People",
+};
+
+export function parseRoute(hash: string): Route {
   const [page = "", ...rest] = hash.replace(/^#\/?/, "").split("/");
   let id = rest.join("/");
   try {
@@ -11,21 +71,316 @@ export function parseRoute(hash: string): { page: string; id: string } {
   }
   return { page: page || "today", id };
 }
+const hashOf = ({ page, id }: Route) =>
+  `#/${page}${id ? `/${encodeURIComponent(id)}` : ""}`;
+const same = (a: Route, b: Route) => a.page === b.page && a.id === b.id;
 
-export function go(page: string, id?: string, replace = false) {
-  const hash = `#/${page}${id ? `/${encodeURIComponent(id)}` : ""}`;
-  if (hash === location.hash) return;
-  if (replace) location.replace(hash);
-  else location.hash = hash;
+/** What a change of screen means, for the motion that explains it. */
+export function moveBetween(from: string, to: string): Move {
+  if (TASKS.includes(to)) return "task";
+  if (TABS.includes(to))
+    return TASKS.includes(from) || ENTRY.includes(from) ? "return" : "peer";
+  return "push";
 }
 
-export function useRoute() {
-  const hash = useSyncExternalStore(
-    (listener) => {
-      addEventListener("hashchange", listener);
-      return () => removeEventListener("hashchange", listener);
+let count = 0;
+const newKey = () =>
+  `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}${count++}`;
+
+let nav: Nav | null = null;
+/** The screens of this launch, by index. */
+const visits: Visit[] = [];
+const listeners = new Set<() => void>();
+const leaving = new Set<() => void>();
+
+const readMark = (): Mark | null => {
+  const mark = (history.state as { formline?: Mark } | null)?.formline;
+  return mark && typeof mark.key === "string" ? mark : null;
+};
+
+/** Runs while the old screen is still there, to remember where it was. */
+export function onLeave(remember: () => void) {
+  leaving.add(remember);
+  return () => void leaving.delete(remember);
+}
+
+function show(visit: Visit, move: Move) {
+  for (const remember of leaving) remember();
+  visits[visit.index] = visit;
+  nav = { ...visit, move, turn: (nav?.turn ?? 0) + 1 };
+  for (const listener of listeners) listener();
+}
+
+/* The browser's history. Going back in it is asynchronous, so writes wait
+   for a step that is under way. */
+
+type Step =
+  | { kind: "push" | "replace"; visit: Visit; layer: number }
+  | { kind: "travel"; by: number };
+const steps: Step[] = [];
+let travelling: ReturnType<typeof setTimeout> | undefined;
+/** Layers that the browser's history has, once every step is done. */
+let layered = 0;
+
+function write({ kind, visit, layer }: Step & { kind: "push" | "replace" }) {
+  const { key, index, from } = visit;
+  const mark: Mark = { key, index, from, layer };
+  try {
+    history[kind === "push" ? "pushState" : "replaceState"](
+      { formline: mark },
+      "",
+      hashOf(visit),
+    );
+  } catch {
+    // Safari limits how often this may be called. The screen is right anyway.
+  }
+}
+
+function run() {
+  while (travelling === undefined && steps.length) {
+    const step = steps.shift()!;
+    if (step.kind !== "travel") write(step);
+    else {
+      travelling = setTimeout(arrived, 600);
+      history.go(step.by);
+    }
+  }
+}
+
+function arrived() {
+  clearTimeout(travelling);
+  travelling = undefined;
+  run();
+  if (travelling === undefined) follow();
+}
+
+const travel = (by: number) => {
+  if (by) steps.push({ kind: "travel", by });
+};
+
+/** Brings the screen in line with wherever the browser went by itself. */
+function follow() {
+  const now = start();
+  const mark = readMark();
+  const route = parseRoute(location.hash);
+  if (!mark) {
+    // A link, a typed address or a hash that was set directly.
+    layered = 0;
+    if (same(route, now)) {
+      write({ kind: "replace", visit: now, layer: 0 });
+      return;
+    }
+    const visit = {
+      ...route,
+      key: newKey(),
+      index: now.index + 1,
+      from: now.page,
+    };
+    visits.length = visit.index;
+    write({ kind: "replace", visit, layer: 0 });
+    show(visit, moveBetween(now.page, route.page));
+  } else if (mark.key !== now.key) {
+    layered = mark.layer;
+    const known = visits[mark.index];
+    show(
+      known?.key === mark.key
+        ? known
+        : { ...route, key: mark.key, index: mark.index, from: mark.from },
+      expected,
+    );
+  } else {
+    const before = layered;
+    layered = mark.layer;
+    // The system's Back closes what is on top, and nothing below it.
+    if (layered < before && layered < wanted()) overlays.at(-1)?.dismiss();
+  }
+  expected = "none";
+  balance();
+}
+/** A Back of ours to a screen from before a reload. */
+let expected: Move = "none";
+
+/** The current screen. Sets up history on first use. */
+function start(): Nav {
+  if (nav) return nav;
+  const route = parseRoute(location.hash);
+  const mark = readMark();
+  const visit: Visit = {
+    ...route,
+    key: mark?.key ?? newKey(),
+    index: mark?.index ?? 0,
+    from: mark?.from ?? null,
+  };
+  nav = { ...visit, move: "none", turn: 0 };
+  visits[visit.index] = visit;
+  layered = mark?.layer ?? 0;
+  if (!mark) write({ kind: "replace", visit, layer: 0 });
+  addEventListener("popstate", () => {
+    if (travelling !== undefined) arrived();
+    else follow();
+  });
+  // For browsers that report a link only this way. Otherwise it changes nothing.
+  addEventListener("hashchange", () => {
+    if (travelling === undefined) follow();
+  });
+  // A sheet that was open before a reload is gone, and so is its place.
+  balance();
+  return nav;
+}
+
+/** The screen that is shown, or about to be. */
+export const here = (): Nav => start();
+
+export const go = (page: string, id = "", replace = false) =>
+  open(page, id, replace);
+
+function open(page: string, id: string, replace: boolean, move?: Move) {
+  const now = start();
+  const route = { page, id };
+  if (same(route, now)) {
+    // Opening without an address still leaves a complete one behind.
+    if (replace && location.hash !== hashOf(now) && !steps.length && !layered)
+      write({ kind: "replace", visit: now, layer: 0 });
+    return;
+  }
+  const visit: Visit = {
+    ...route,
+    key: newKey(),
+    index: replace ? now.index : now.index + 1,
+    from: replace ? now.from : now.page,
+  };
+  if (replace) travel(-layered);
+  // The place of an open sheet is taken over instead of being left behind.
+  else travel(-Math.max(0, layered - 1));
+  steps.push({
+    kind: replace || layered ? "replace" : "push",
+    visit,
+    layer: 0,
+  });
+  layered = 0;
+  visits.length = visit.index;
+  show(visit, move ?? moveBetween(now.page, page));
+  run();
+}
+
+/** The name of the screen that `goBack` leads to. */
+export const backName = (parent: string) => {
+  const { from } = here();
+  return NAMES[from ?? parent] ?? NAMES[parent];
+};
+
+/**
+ * Returns to the screen this one was opened from, where it was left. One that
+ * was opened from outside the app leads to its logical parent instead.
+ */
+export function goBack(parent: string) {
+  const now = start();
+  if (now.from === null || !now.index || !NAMES[now.from]) {
+    // The browser has nothing of ours to go back to.
+    open(parent, "", true, "back");
+    return;
+  }
+  const by = -1 - layered;
+  const known = visits[now.index - 1];
+  layered = 0;
+  if (known) show(known, TASKS.includes(now.page) ? "return" : "back");
+  else expected = "back";
+  travel(by);
+  run();
+}
+
+/** Leaves a task for a tab, without a second copy of it in the history. */
+export function leave(page: string) {
+  const now = start();
+  const before = visits[now.index - 1];
+  if (now.from === page && before?.page === page) goBack(page);
+  else go(page, "", true);
+}
+
+/* Sheets. Each layer has a place in the history, so Back closes it first. */
+
+interface Overlay {
+  /** One, or two for a view inside a sheet that leads back to the first. */
+  layers: number;
+  /** Closes the top layer. */
+  dismiss: () => void;
+}
+const overlays: Overlay[] = [];
+const wanted = () => overlays.reduce((sum, { layers }) => sum + layers, 0);
+let balancing: ReturnType<typeof setTimeout> | undefined;
+
+/** Soon, so a sheet that takes over from another changes nothing. */
+function balance() {
+  if (balancing !== undefined) return;
+  balancing = setTimeout(() => {
+    balancing = undefined;
+    if (travelling !== undefined || steps.length) return;
+    const target = wanted();
+    if (target < layered) {
+      travel(target - layered);
+      layered = target;
+      run();
+    } else
+      while (layered < target)
+        write({ kind: "push", visit: start(), layer: ++layered });
+  });
+}
+
+/** Puts a sheet on top. Returns how to change its layers and take it away. */
+export function openOverlay(dismiss: () => void, layers = 1) {
+  start();
+  const overlay: Overlay = { layers, dismiss };
+  overlays.push(overlay);
+  balance();
+  watchers.forEach((watcher) => watcher());
+  return {
+    setLayers(next: number) {
+      overlay.layers = next;
+      balance();
     },
-    () => location.hash,
-  );
-  return parseRoute(hash);
+    close() {
+      const at = overlays.indexOf(overlay);
+      if (at >= 0) overlays.splice(at, 1);
+      balance();
+      watchers.forEach((watcher) => watcher());
+    },
+  };
+}
+
+/** Whether a sheet or a dialog waits for an answer. One that leaves does not. */
+export const overlayOpen = () => overlays.length > 0;
+const watchers = new Set<() => void>();
+export const watchOverlays = (watcher: () => void) => {
+  watchers.add(watcher);
+  return () => void watchers.delete(watcher);
+};
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+export const useRoute = (): Nav => useSyncExternalStore(subscribe, here);
+
+/**
+ * Lets a plain tap on any link to a screen change it at once. Everything else
+ * about links stays with the browser, such as opening one in a new tab.
+ */
+export function followLink(event: {
+  target: EventTarget;
+  defaultPrevented: boolean;
+  preventDefault: () => void;
+  button: number;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}) {
+  const { button, metaKey, ctrlKey, shiftKey, altKey } = event;
+  if (event.defaultPrevented || button) return;
+  if (metaKey || ctrlKey || shiftKey || altKey) return;
+  const link = (event.target as Element).closest('a[href^="#/"]');
+  if (!link || link.hasAttribute("target")) return;
+  event.preventDefault();
+  const { page, id } = parseRoute(link.getAttribute("href")!);
+  go(page, id);
 }

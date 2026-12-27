@@ -1,134 +1,7 @@
-import { ArrowLeft, Minus, Plus, X } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type ReactNode,
-} from "react";
+import { Minus, Plus } from "lucide-react";
 import type { Profile } from "../model";
 
-export function Sheet({
-  title,
-  view,
-  onClose,
-  onBack,
-  footer,
-  children,
-}: {
-  title: string;
-  /** Changes when the sheet shows different content, so focus and scroll restart. */
-  view: string;
-  onClose: () => void;
-  onBack?: () => void;
-  footer?: ReactNode;
-  children: ReactNode;
-}) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
-  const shown = useRef(view);
-  const pressedOutside = useRef(false);
-  const id = useId();
-  useLayoutEffect(() => {
-    const el = dialog.current!;
-    if (!el.open) el.showModal();
-    return () => el.close();
-  }, []);
-  useEffect(() => {
-    if (shown.current === view) return;
-    shown.current = view;
-    scroll.current?.scrollTo(0, 0);
-    heading.current?.focus();
-  }, [view]);
-  return (
-    <dialog
-      ref={dialog}
-      className="fs-dialog"
-      aria-labelledby={id}
-      onCancel={(e) => {
-        e.preventDefault();
-        (onBack ?? onClose)();
-      }}
-      onPointerDown={(e) => {
-        pressedOutside.current = e.target === e.currentTarget;
-      }}
-      onClick={(e) => {
-        if (pressedOutside.current && e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="fs-sheet">
-        <div className="fs-grabber" aria-hidden="true" />
-        <div className="fs-sheet-head">
-          {onBack && (
-            <button
-              type="button"
-              className="fs-icon-btn fs-sheet-back"
-              onClick={onBack}
-              aria-label="Back"
-            >
-              <ArrowLeft size={19} aria-hidden="true" />
-            </button>
-          )}
-          <h2 id={id} ref={heading} tabIndex={-1} className="fs-sheet-title">
-            {title}
-          </h2>
-          <button
-            type="button"
-            className="fs-icon-btn fs-sheet-close"
-            onClick={onClose}
-            aria-label="Close"
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="fs-sheet-scroll" ref={scroll}>
-          {children}
-        </div>
-        {footer && <div className="fs-sheet-foot">{footer}</div>}
-      </div>
-    </dialog>
-  );
-}
-
-export function Segments<T extends string | number>({
-  label,
-  value,
-  options,
-  onChange,
-  className = "",
-}: {
-  label: string;
-  value: T;
-  options: readonly { value: T; label: string; long?: string }[];
-  onChange: (value: T) => void;
-  className?: string;
-}) {
-  const name = useId();
-  return (
-    <div
-      className={`fs-segments ${className}`}
-      role="radiogroup"
-      aria-label={label}
-      style={{
-        gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))`,
-      }}
-    >
-      {options.map((o) => (
-        <label key={o.value} data-value={o.value}>
-          <input
-            type="radio"
-            name={name}
-            checked={o.value === value}
-            onChange={() => onChange(o.value)}
-            aria-label={o.long}
-          />
-          <span>{o.label}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
+export { Sheet } from "../ui/Sheet";
 
 export function Stepper({
   label,
@@ -144,7 +17,7 @@ export function Stepper({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="fs-stepper" role="group" aria-label={label}>
+    <div className="ui-stepper" role="group" aria-label={label}>
       <button
         type="button"
         aria-label={`Fewer ${label.toLowerCase()}`}

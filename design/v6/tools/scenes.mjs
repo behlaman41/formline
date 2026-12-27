@@ -1,0 +1,1547 @@
+// Data-driven scene definitions for Formline stills and motion interactions.
+//
+// Selectors intentionally prefer ARIA roles and visible names over CSS class
+// names so scenes survive UI restyling and structural refactors.
+//
+// To add a still scene: append an object to `buildStillScenes(meta)`.
+// To add a motion scene: append an object to `buildMotionScenes(meta)`.
+
+const MAIN_NAV = { role: "navigation", name: "Main" };
+const DIALOG = { role: "dialog" };
+
+/**
+ * Every still screen & state to capture at each viewport size, browser, and theme.
+ */
+export function buildStillScenes(meta) {
+  const sessionRoute = `#/session/${meta.latestSessionId}`;
+  const trendRoute = `#/exercise/${meta.firstTrendExerciseId}`;
+
+  return [
+    // --- Setup steps ---
+    {
+      id: "still-setup-goal",
+      title: "Setup: Choose your goal",
+      fixture: "new",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "heading", name: /Choose your goal/i } }],
+    },
+    {
+      id: "still-setup-priorities",
+      title: "Setup: Muscle priorities",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "heading", name: /muscle priorities|Specialize/i } },
+      ],
+    },
+    {
+      id: "still-setup-time",
+      title: "Setup: Plan your time",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "heading", name: /Plan your time/i } },
+      ],
+    },
+    {
+      id: "still-setup-equipment",
+      title: "Setup: Equipment and effort",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "heading", name: /Equipment and effort/i } },
+      ],
+    },
+    {
+      id: "still-setup-volume",
+      title: "Setup: Training volume levels",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { scrollTo: { role: "heading", name: /Training volume/i } },
+      ],
+    },
+    {
+      id: "still-setup-review",
+      title: "Setup: Plan review",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Build my plan" }, afterMs: 220 },
+        { waitVisible: { role: "button", name: "Accept plan" } },
+      ],
+    },
+
+    // --- Plan editor ---
+    {
+      id: "still-plan-editor",
+      title: "Plan editor (existing plan)",
+      fixture: "month",
+      route: "#/edit",
+      setup: [{ waitVisible: { role: "button", name: "Save changes" } }],
+    },
+    {
+      id: "still-plan-editor-day",
+      title: "Plan editor: Day sheet",
+      fixture: "month",
+      route: "#/edit",
+      setup: [
+        { waitVisible: { role: "button", name: "Save changes" } },
+        {
+          tap: [
+            { role: "button", name: /exercises?/i },
+            { fallbackCss: ".fs-session" },
+          ],
+          afterMs: 260,
+        },
+        { waitVisible: DIALOG },
+      ],
+    },
+
+    // --- Today ---
+    {
+      id: "still-today-fresh",
+      title: "Today: Fresh new user",
+      fixture: "fresh",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "button", name: /^Start / } }],
+    },
+    {
+      id: "still-today-midblock",
+      title: "Today: Mid-block (1 month)",
+      fixture: "month",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "button", name: /^Start / } }],
+    },
+    {
+      id: "still-today-deload",
+      title: "Today: Deload week",
+      fixture: "deload",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "button", name: /^Start / } }],
+    },
+    {
+      id: "still-today-offers",
+      title: "Today: With volume offers",
+      fixture: "offers",
+      route: "#/today",
+      setup: [
+        { waitVisible: { role: "button", name: /^Start / } },
+        { scrollTo: { role: "heading", name: /Your call/i } },
+      ],
+    },
+
+    // --- Workout ---
+    {
+      id: "still-workout-logging",
+      title: "Workout: Logging a set",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [{ waitVisible: { role: "button", name: /^Log set / } }],
+    },
+    {
+      id: "still-workout-resting",
+      title: "Workout: Rest timer active",
+      fixture: "workoutResting",
+      restRemainingMs: 85_000,
+      route: "#/workout",
+      setup: [{ waitVisible: { role: "timer" } }],
+    },
+    {
+      id: "still-workout-last-set",
+      title: "Workout: Last set of exercise",
+      fixture: "workoutLastSet",
+      route: "#/workout",
+      setup: [{ waitVisible: { role: "button", name: /^Log set / } }],
+    },
+    {
+      id: "still-workout-ending-early",
+      title: "Workout: Ending early dialog",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        { tap: { role: "button", name: "Finish", exact: true }, afterMs: 260 },
+        { waitVisible: DIALOG },
+      ],
+    },
+
+    // --- Finish & summary ---
+    {
+      id: "still-workout-finish",
+      title: "Workout: Finish complete dialog",
+      fixture: "workoutComplete",
+      route: "#/workout",
+      setup: [
+        {
+          tap: [
+            { role: "button", name: "Finish workout" },
+            { role: "button", name: "Finish", exact: true },
+          ],
+          afterMs: 260,
+        },
+        { waitVisible: DIALOG },
+      ],
+    },
+    {
+      id: "still-summary",
+      title: "Workout summary",
+      fixture: "month",
+      route: `#/summary/${meta.latestSessionId}`,
+      setup: [{ waitVisible: { role: "heading", level: 1 } }],
+    },
+
+    // --- History ---
+    {
+      id: "still-history-workouts",
+      title: "History: Workouts (1 month)",
+      fixture: "month",
+      route: "#/history",
+      setup: [{ waitVisible: { role: "heading", name: "History" } }],
+    },
+    {
+      id: "still-history-long",
+      title: "History: Workouts (long log)",
+      fixture: "long",
+      route: "#/history",
+      setup: [{ waitVisible: { role: "heading", name: "History" } }],
+    },
+    {
+      id: "still-history-exercises",
+      title: "History: Exercises",
+      fixture: "month",
+      route: "#/exercises",
+      setup: [{ waitVisible: { role: "heading", name: "History" } }],
+    },
+    {
+      id: "still-history-session",
+      title: "History: Past session",
+      fixture: "month",
+      route: sessionRoute,
+      setup: [{ waitVisible: { role: "heading", level: 1 } }],
+    },
+    {
+      id: "still-history-trend",
+      title: "History: Exercise trend",
+      fixture: "month",
+      route: trendRoute,
+      setup: [{ waitVisible: { role: "slider" } }],
+    },
+
+    // --- Plan ---
+    {
+      id: "still-plan",
+      title: "Plan tab",
+      fixture: "month",
+      route: "#/plan",
+      setup: [{ waitVisible: { role: "button", name: "Edit plan and goals" } }],
+    },
+
+    // --- Swap sheet (from Today, Plan, mid-workout) ---
+    {
+      id: "still-swap-today",
+      title: "Swap sheet (from Today)",
+      fixture: "month",
+      route: "#/today",
+      setup: [
+        { tap: { fallbackCss: "details.fl-target > summary" }, afterMs: 160 },
+        { tap: { role: "button", name: /Swap/i }, afterMs: 280 },
+        { waitVisible: DIALOG },
+      ],
+    },
+    {
+      id: "still-swap-plan",
+      title: "Swap sheet (from Plan)",
+      fixture: "month",
+      route: "#/plan",
+      setup: [
+        { tap: { role: "button", name: /^Swap / }, afterMs: 280 },
+        { waitVisible: DIALOG },
+      ],
+    },
+    {
+      id: "still-swap-workout",
+      title: "Swap sheet (mid-workout)",
+      fixture: "workoutFresh",
+      route: "#/workout",
+      setup: [
+        { tap: { role: "button", name: "Set options" }, afterMs: 260 },
+        { tap: { role: "button", name: /^Swap exercise/ }, afterMs: 280 },
+        { waitVisible: DIALOG },
+      ],
+    },
+
+    // --- Settings signed in ---
+    {
+      id: "still-settings-signed-in",
+      title: "Settings (signed in)",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/settings",
+      setup: [{ waitVisible: { role: "button", name: "Manage account" } }],
+    },
+
+    // --- Account screens ---
+    {
+      id: "still-account-welcome",
+      title: "Account: Welcome",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/create",
+      setup: [{ waitVisible: { role: "heading", name: /Welcome to Formline/i } }],
+    },
+    {
+      id: "still-account-signup",
+      title: "Account: Sign up (ready)",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/create",
+      setup: [
+        { waitVisible: { role: "textbox", name: "Your name" } },
+        {
+          fill: {
+            target: { role: "textbox", name: "Your name" },
+            value: "Alex Rivera",
+          },
+        },
+      ],
+    },
+    {
+      id: "still-account-signin",
+      title: "Account: Sign in",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/signin",
+      setup: [{ waitVisible: { role: "heading", name: /^Sign in$/i } }],
+    },
+    {
+      id: "still-account-join",
+      title: "Account: Join via invite",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/join/demo-invite-code",
+      setup: [{ waitVisible: { role: "heading", name: /Join Formline/i } }],
+    },
+    {
+      id: "still-account-recover",
+      title: "Account: Recover account",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/recover/demo-recovery-code",
+      setup: [{ waitVisible: { role: "heading", name: /Get back into your account/i } }],
+    },
+    {
+      id: "still-account-closed",
+      title: "Account: Sign-ups closed",
+      fixture: "new",
+      accountMode: "closed",
+      route: "#/create",
+      setup: [{ waitVisible: { text: /New accounts are closed/i } }],
+    },
+    {
+      id: "still-account-full",
+      title: "Account: Instance full",
+      fixture: "new",
+      accountMode: "full",
+      route: "#/create",
+      setup: [{ waitVisible: { text: /This Formline is full/i } }],
+    },
+    {
+      id: "still-account-manage",
+      title: "Account: Manage account",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/account",
+      setup: [
+        { waitVisible: { role: "heading", name: "Account" } },
+        { waitVisible: { text: /iPhone 16 Pro/i } },
+      ],
+    },
+    {
+      id: "still-account-people",
+      title: "Account: Invites and people",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/people",
+      setup: [
+        { waitVisible: { role: "heading", name: /Invites and people/i } },
+        { waitVisible: { text: /Maya Lin/i } },
+      ],
+    },
+  ];
+}
+
+/**
+ * Every motion interaction to record, measure, and turn into a filmstrip.
+ */
+export function buildMotionScenes(meta) {
+  const sessionRoute = `#/session/${meta.latestSessionId}`;
+  const trendRoute = `#/exercise/${meta.firstTrendExerciseId}`;
+
+  return [
+    // ==================== 1. TAB CHANGES ====================
+    {
+      id: "motion-tab-today-to-history",
+      title: "Tab: Today -> History",
+      fixture: "month",
+      route: "#/today",
+      action: {
+        kind: "tap",
+        target: { role: "link", name: "History", within: MAIN_NAV },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-tab-history-to-plan",
+      title: "Tab: History -> Plan",
+      fixture: "month",
+      route: "#/history",
+      action: {
+        kind: "tap",
+        target: { role: "link", name: "Plan", within: MAIN_NAV },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-tab-plan-to-settings",
+      title: "Tab: Plan -> Settings",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/plan",
+      action: {
+        kind: "tap",
+        target: { role: "link", name: "Settings", within: MAIN_NAV },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-tab-settings-to-today",
+      title: "Tab: Settings -> Today",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/settings",
+      action: {
+        kind: "tap",
+        target: { role: "link", name: "Today", within: MAIN_NAV },
+      },
+      settleWaitMs: 420,
+    },
+
+    // ==================== 2. PUSH NAVIGATIONS & BACK ====================
+    {
+      id: "motion-push-session",
+      title: "Push: History -> Past session",
+      fixture: "month",
+      route: "#/history",
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /Week \d|Deload/i },
+          { fallbackCss: ".fl-list .fl-row" },
+        ],
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-back-session",
+      title: "Back: Past session -> History",
+      fixture: "month",
+      route: sessionRoute,
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /History|Back/i },
+          { role: "link", name: /History/i },
+        ],
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-push-trend",
+      title: "Push: Exercises -> Exercise trend",
+      fixture: "month",
+      route: "#/exercises",
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /kg|reps|workouts/i },
+          { fallbackCss: ".fl-list .fl-row" },
+        ],
+      },
+      settleWaitMs: 450,
+    },
+    {
+      id: "motion-back-trend",
+      title: "Back: Exercise trend -> Exercises",
+      fixture: "month",
+      route: trendRoute,
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /Exercises|History|Back/i },
+          { role: "link", name: /Exercises|History/i },
+        ],
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-push-plan-editor",
+      title: "Push: Plan -> Plan editor",
+      fixture: "month",
+      route: "#/plan",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Edit plan and goals" },
+      },
+      settleWaitMs: 450,
+    },
+    {
+      id: "motion-back-plan-editor",
+      title: "Back: Plan editor -> Plan",
+      fixture: "month",
+      route: "#/edit",
+      setup: [{ waitVisible: { role: "button", name: "Cancel" } }],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Cancel" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-push-manage-account",
+      title: "Push: Settings -> Manage account",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/settings",
+      setup: [{ waitVisible: { role: "button", name: "Manage account" } }],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Manage account" },
+      },
+      settleWaitMs: 450,
+    },
+    {
+      id: "motion-back-manage-account",
+      title: "Back: Manage account -> Settings",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/account",
+      setup: [{ waitVisible: { role: "heading", name: "Account" } }],
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /^Settings$/i },
+          { role: "link", name: /^Settings$/i },
+        ],
+      },
+      settleWaitMs: 420,
+    },
+
+    // ==================== 3. SHEETS & DIALOGS (OPEN + CLOSE) ====================
+    {
+      id: "motion-sheet-swap-open",
+      title: "Sheet open: Swap exercise",
+      fixture: "month",
+      route: "#/plan",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Swap / },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-swap-close",
+      title: "Sheet close: Swap exercise",
+      fixture: "month",
+      route: "#/plan",
+      setup: [
+        { tap: { role: "button", name: /^Swap / }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Close", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-deload-open",
+      title: "Sheet open: Deload timing",
+      fixture: "month",
+      route: "#/today",
+      setup: [{ scrollTo: { role: "button", name: /^Deload / } }],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Deload / },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-deload-close",
+      title: "Sheet close: Deload timing",
+      fixture: "month",
+      route: "#/today",
+      setup: [
+        { scrollTo: { role: "button", name: /^Deload / } },
+        { tap: { role: "button", name: /^Deload / }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Close", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-all-muscles-open",
+      title: "Sheet open: All muscles (Setup)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "button", name: /^Adjust all muscles/ } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Adjust all muscles/ },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-all-muscles-close",
+      title: "Sheet close: All muscles (Setup)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: /^Adjust all muscles/ }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Done", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-stations-open",
+      title: "Sheet open: Benches, racks & stations",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "button", name: /Benches, racks and stations/i } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /Benches, racks and stations/i },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-stations-close",
+      title: "Sheet close: Benches, racks & stations",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        {
+          tap: { role: "button", name: /Benches, racks and stations/i },
+          afterMs: 320,
+        },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /This is what I have|Close/i, within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-avoid-open",
+      title: "Sheet open: Exercises to avoid",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "button", name: /Exercises to avoid/i } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /Exercises to avoid/i },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-avoid-close",
+      title: "Sheet close: Exercises to avoid",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: /Exercises to avoid/i }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Done", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-editor-day-open",
+      title: "Sheet open: Plan editor day",
+      fixture: "month",
+      route: "#/edit",
+      setup: [{ waitVisible: { role: "button", name: "Save changes" } }],
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /exercises?/i },
+          { fallbackCss: ".fs-session" },
+        ],
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-editor-day-close",
+      title: "Sheet close: Plan editor day",
+      fixture: "month",
+      route: "#/edit",
+      setup: [
+        { waitVisible: { role: "button", name: "Save changes" } },
+        {
+          tap: [
+            { role: "button", name: /exercises?/i },
+            { fallbackCss: ".fs-session" },
+          ],
+          afterMs: 320,
+        },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Done", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-workout-list-open",
+      title: "Sheet open: Workout exercise list",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /exercise \d+ of|exercises/i },
+          { fallbackCss: ".wk-title" },
+        ],
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-workout-list-close",
+      title: "Sheet close: Workout exercise list",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        {
+          tap: [
+            { role: "button", name: /exercise \d+ of|exercises/i },
+            { fallbackCss: ".wk-title" },
+          ],
+          afterMs: 320,
+        },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Close", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-workout-options-open",
+      title: "Sheet open: Workout set options",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Set options" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-workout-options-close",
+      title: "Sheet close: Workout set options",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        { tap: { role: "button", name: "Set options" }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Close", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-workout-target-open",
+      title: "Sheet open: Workout target details",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Target / },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-workout-target-close",
+      title: "Sheet close: Workout target details",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        { tap: { role: "button", name: /^Target / }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Close", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-sheet-workout-finish-open",
+      title: "Dialog open: Finish workout",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Finish", exact: true },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-sheet-workout-finish-close",
+      title: "Dialog close: Finish workout",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        { tap: { role: "button", name: "Finish", exact: true }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Close", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-dialog-confirm-open",
+      title: "Dialog open: Confirm new plan",
+      fixture: "month",
+      route: "#/plan",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "New plan" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-dialog-confirm-close",
+      title: "Dialog close: Confirm new plan",
+      fixture: "month",
+      route: "#/plan",
+      setup: [
+        { tap: { role: "button", name: "New plan" }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Cancel", within: DIALOG },
+      },
+      settleWaitMs: 380,
+    },
+
+    // ==================== 4. SETUP STEP FORWARD & BACK ====================
+    {
+      id: "motion-setup-forward",
+      title: "Setup: Step forward (Priorities -> Time)",
+      fixture: "new",
+      route: "#/today",
+      setup: [{ tap: { role: "button", name: "Continue" } }],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Continue" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-setup-back",
+      title: "Setup: Step back (Time -> Priorities)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /Priorities/i },
+      },
+      settleWaitMs: 420,
+    },
+
+    // ==================== 5. SLIDERS & STEPPERS ====================
+    {
+      id: "motion-slider-time-slow",
+      title: "Slider: Time per session (slow touch drag)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "slider", name: "Time per session" } },
+      ],
+      action: {
+        kind: "dragSlider",
+        target: { role: "slider", name: "Time per session" },
+        fromPct: 0.4,
+        toPct: 0.9,
+        steps: 18,
+        stepDelayMs: 25,
+      },
+      settleWaitMs: 220,
+    },
+    {
+      id: "motion-slider-time-fast",
+      title: "Slider: Time per session (fast touch drag)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "slider", name: "Time per session" } },
+      ],
+      action: {
+        kind: "dragSlider",
+        target: { role: "slider", name: "Time per session" },
+        fromPct: 0.4,
+        toPct: 0.9,
+        steps: 12,
+        stepDelayMs: 8,
+      },
+      settleWaitMs: 260,
+    },
+    {
+      id: "motion-slider-trend-scrub",
+      title: "Slider: Exercise trend chart scrub",
+      fixture: "month",
+      route: trendRoute,
+      setup: [{ waitVisible: { role: "slider" } }],
+      action: {
+        kind: "dragChart",
+        target: { role: "slider" },
+        fromPct: 0.9,
+        toPct: 0.15,
+        steps: 14,
+        stepDelayMs: 20,
+      },
+      settleWaitMs: 240,
+    },
+    {
+      id: "motion-stepper-workout-weight",
+      title: "Stepper: Workout weight increase",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Increase weight by/i },
+      },
+      settleWaitMs: 320,
+    },
+    {
+      id: "motion-stepper-workout-reps",
+      title: "Stepper: Workout reps increase",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Increase reps by/i },
+      },
+      settleWaitMs: 320,
+    },
+    {
+      id: "motion-stepper-editor-sets",
+      title: "Stepper: Plan editor sets increase",
+      fixture: "month",
+      route: "#/edit",
+      setup: [
+        { waitVisible: { role: "button", name: "Save changes" } },
+        {
+          tap: [
+            { role: "button", name: /exercises?/i },
+            { fallbackCss: ".fs-session" },
+          ],
+          afterMs: 300,
+        },
+        {
+          tap: { role: "button", name: / sets? · /, within: DIALOG },
+          afterMs: 180,
+        },
+        { waitVisible: { role: "button", name: "More sets", within: DIALOG } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "More sets", within: DIALOG },
+      },
+      settleWaitMs: 320,
+    },
+
+    // ==================== 6. CHOOSING OPTIONS (INC. CHANGING EXISTING) ====================
+    {
+      id: "motion-option-goal",
+      title: "Option: Change goal radio (Balanced -> Specialize)",
+      fixture: "new",
+      route: "#/today",
+      action: {
+        kind: "tap",
+        target: {
+          role: "radio",
+          name: /Specialize/i,
+          within: { role: "radiogroup", name: "Goal" },
+        },
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-option-muscle-chip",
+      title: "Option: Toggle muscle priority chip",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "group", name: "Priority muscles" } },
+      ],
+      action: {
+        kind: "tap",
+        target: {
+          role: "button",
+          name: /^Chest/i,
+          within: { role: "group", name: "Priority muscles" },
+        },
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-option-days",
+      title: "Option: Change training days segment (4 -> 5)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "radiogroup", name: "Training days a week" } },
+      ],
+      action: {
+        kind: "tap",
+        target: {
+          role: "radio",
+          name: /5/,
+          within: { role: "radiogroup", name: "Training days a week" },
+        },
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-option-experience",
+      title: "Option: Change lifting experience segment",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { scrollTo: { role: "radiogroup", name: "Lifting experience" } },
+      ],
+      action: {
+        kind: "tap",
+        target: {
+          role: "radio",
+          name: /Advanced/i,
+          within: { role: "radiogroup", name: "Lifting experience" },
+        },
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-option-equipment-checkbox",
+      title: "Option: Toggle equipment checkbox tile",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { waitVisible: { role: "checkbox", name: "Barbell" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "checkbox", name: "Barbell" },
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-option-volume-level",
+      title: "Option: Change training volume level",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { scrollTo: { role: "radiogroup", name: "Training volume" } },
+      ],
+      action: {
+        kind: "tap",
+        target: {
+          role: "radio",
+          name: /^High/i,
+          within: { role: "radiogroup", name: "Training volume" },
+        },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-option-switch",
+      title: "Option: Toggle switch (Calorie deficit)",
+      fixture: "new",
+      route: "#/today",
+      action: {
+        kind: "tap",
+        target: { role: "switch", name: /calorie deficit/i },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-option-history-segment",
+      title: "Option: History segmented switch (Workouts -> Exercises)",
+      fixture: "month",
+      route: "#/history",
+      action: {
+        kind: "tap",
+        target: {
+          role: "link",
+          name: "Exercises",
+          within: { role: "navigation", name: "History view" },
+        },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-option-workout-rir",
+      title: "Option: Change RIR chip in workout (2 -> 1)",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        {
+          tap: {
+            role: "button",
+            name: "2",
+            exact: true,
+            within: { role: "group", name: "Reps in reserve" },
+          },
+          afterMs: 140,
+        },
+      ],
+      action: {
+        kind: "tap",
+        target: {
+          role: "button",
+          name: "1",
+          exact: true,
+          within: { role: "group", name: "Reps in reserve" },
+        },
+      },
+      settleWaitMs: 340,
+    },
+    {
+      id: "motion-option-check-row",
+      title: "Option: Toggle checkbox row in Avoid sheet",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: /Exercises to avoid/i }, afterMs: 320 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "checkbox", within: DIALOG, nth: 0 },
+      },
+      settleWaitMs: 340,
+    },
+
+    // ==================== 7. PRESSING EACH RANK OF BUTTON ====================
+    {
+      id: "motion-button-primary",
+      title: "Button press: Primary (Continue)",
+      fixture: "new",
+      route: "#/today",
+      action: {
+        kind: "press",
+        target: { role: "button", name: "Continue" },
+        holdMs: 120,
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-button-secondary",
+      title: "Button press: Secondary (New plan)",
+      fixture: "month",
+      route: "#/plan",
+      action: {
+        kind: "press",
+        target: { role: "button", name: "New plan" },
+        holdMs: 120,
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-button-text-link",
+      title: "Button press: Text/link (Change name)",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/account",
+      setup: [{ waitVisible: { role: "button", name: "Change name" } }],
+      action: {
+        kind: "press",
+        target: { role: "button", name: "Change name" },
+        holdMs: 120,
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-button-icon",
+      title: "Button press: Icon (Swap exercise)",
+      fixture: "month",
+      route: "#/plan",
+      action: {
+        kind: "press",
+        target: { role: "button", name: /^Swap / },
+        holdMs: 120,
+      },
+      settleWaitMs: 360,
+    },
+    {
+      id: "motion-button-danger",
+      title: "Button press: Danger (Sign out everywhere)",
+      fixture: "month",
+      accountMode: "signed-in",
+      route: "#/account",
+      setup: [{ scrollTo: { role: "button", name: "Sign out everywhere" } }],
+      action: {
+        kind: "press",
+        target: { role: "button", name: "Sign out everywhere" },
+        holdMs: 120,
+      },
+      settleWaitMs: 360,
+    },
+
+    // ==================== 8. WORKOUT LIFECYCLE ====================
+    {
+      id: "motion-workout-start",
+      title: "Workout: Start workout from Today",
+      fixture: "month",
+      route: "#/today",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Start / },
+      },
+      settleWaitMs: 460,
+    },
+    {
+      id: "motion-workout-log-set",
+      title: "Workout: Log set 1",
+      fixture: "workoutFresh",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Log set 1" },
+      },
+      settleWaitMs: 480,
+    },
+    {
+      id: "motion-rest-start",
+      title: "Workout: Rest timer starting & ticking",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Log set 2/ },
+      },
+      settleWaitMs: 750,
+    },
+    {
+      id: "motion-rest-end",
+      title: "Workout: Rest timer ending -> Rest done",
+      fixture: "workoutResting",
+      restRemainingMs: 550,
+      route: "#/workout",
+      action: {
+        kind: "wait",
+        waitMs: 900,
+      },
+      settleWaitMs: 120,
+    },
+    {
+      id: "motion-workout-finish",
+      title: "Workout: Confirm finish -> Summary",
+      fixture: "workoutComplete",
+      route: "#/workout",
+      setup: [
+        {
+          tap: [
+            { role: "button", name: "Finish workout" },
+            { role: "button", name: "Finish", exact: true },
+          ],
+          afterMs: 300,
+        },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Finish workout", within: DIALOG },
+      },
+      settleWaitMs: 480,
+    },
+
+    // ==================== 9. TOAST APPEAR & LEAVE ====================
+    {
+      id: "motion-toast-appear",
+      title: "Toast: Appearing (accept volume offer)",
+      fixture: "offers",
+      route: "#/today",
+      setup: [
+        { scrollTo: { role: "button", name: /Add one set|Remove one set/i } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /Add one set|Remove one set/i },
+      },
+      settleWaitMs: 450,
+    },
+    {
+      id: "motion-toast-leave",
+      title: "Toast: Leaving (6s auto-dismiss)",
+      fixture: "offers",
+      route: "#/today",
+      setup: [
+        { scrollTo: { role: "button", name: /Add one set|Remove one set/i } },
+        {
+          tap: { role: "button", name: /Add one set|Remove one set/i },
+          afterMs: 180,
+        },
+        // Clicking Undo produces a non-undo "Undone" toast that dismisses at 6,000 ms
+        { tap: { role: "button", name: "Undo" }, afterMs: 5600 },
+      ],
+      action: {
+        kind: "wait",
+        waitMs: 750,
+      },
+      settleWaitMs: 120,
+    },
+
+    // ==================== 10. EXPANDING & COLLAPSING SECTIONS ====================
+    {
+      id: "motion-expand-today-row",
+      title: "Expand: Today exercise lineup row",
+      fixture: "month",
+      route: "#/today",
+      setup: [{ scrollTo: { fallbackCss: "details.fl-target > summary" } }],
+      action: {
+        kind: "tap",
+        target: { fallbackCss: "details.fl-target > summary" },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-collapse-today-row",
+      title: "Collapse: Today exercise lineup row",
+      fixture: "month",
+      route: "#/today",
+      setup: [
+        { scrollTo: { fallbackCss: "details.fl-target > summary" } },
+        { tap: { fallbackCss: "details.fl-target > summary" }, afterMs: 240 },
+      ],
+      action: {
+        kind: "tap",
+        target: { fallbackCss: "details.fl-target > summary" },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-expand-plan-day",
+      title: "Expand: Plan day accordion",
+      fixture: "month",
+      route: "#/plan",
+      setup: [
+        {
+          scrollTo: {
+            role: "button",
+            name: /exercises?/i,
+            within: { role: "region", name: "Workouts" },
+            nth: 1,
+          },
+        },
+      ],
+      action: {
+        kind: "tap",
+        target: {
+          role: "button",
+          name: /exercises?/i,
+          within: { role: "region", name: "Workouts" },
+          nth: 1,
+        },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-collapse-plan-day",
+      title: "Collapse: Plan day accordion",
+      fixture: "month",
+      route: "#/plan",
+      setup: [
+        {
+          scrollTo: {
+            role: "button",
+            name: /exercises?/i,
+            within: { role: "region", name: "Workouts" },
+            nth: 0,
+          },
+        },
+      ],
+      action: {
+        kind: "tap",
+        target: {
+          role: "button",
+          name: /exercises?/i,
+          within: { role: "region", name: "Workouts" },
+          nth: 0,
+        },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-expand-setup-effort",
+      title: "Expand: Setup effort and block length",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { scrollTo: { role: "button", name: /^Effort and block length/ } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Effort and block length/ },
+      },
+      settleWaitMs: 380,
+    },
+    {
+      id: "motion-collapse-setup-effort",
+      title: "Collapse: Setup effort and block length",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { scrollTo: { role: "button", name: /^Effort and block length/ } },
+        {
+          tap: { role: "button", name: /^Effort and block length/ },
+          afterMs: 240,
+        },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /^Effort and block length/ },
+      },
+      settleWaitMs: 380,
+    },
+
+    // ==================== 11. SCROLLING LONG HISTORY (TOUCH FLING) ====================
+    {
+      id: "motion-scroll-history-fling",
+      title: "Scroll: History long log (touch fling)",
+      fixture: "long",
+      route: "#/history",
+      setup: [{ waitVisible: { role: "heading", name: "History" } }],
+      action: {
+        kind: "fling",
+        target: [
+          { fallbackCss: ".fl-scroll" },
+          { role: "main" },
+        ],
+        distanceY: -540,
+        steps: 6,
+        stepDelayMs: 10,
+      },
+      settleWaitMs: 750,
+    },
+
+    // ==================== 12. TEXT FIELD FOCUS ====================
+    {
+      id: "motion-input-focus-workout",
+      title: "Focus: Workout weight input",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      action: {
+        kind: "focus",
+        target: { role: "textbox", name: /Weight/i },
+      },
+      settleWaitMs: 340,
+    },
+    {
+      id: "motion-input-focus-search",
+      title: "Focus: Avoid sheet search field",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: /Exercises to avoid/i }, afterMs: 320 },
+        { waitVisible: { role: "searchbox", name: "Search exercises", within: DIALOG } },
+      ],
+      action: {
+        kind: "focus",
+        target: { role: "searchbox", name: "Search exercises", within: DIALOG },
+      },
+      settleWaitMs: 340,
+    },
+  ];
+}

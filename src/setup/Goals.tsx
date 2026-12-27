@@ -1,13 +1,8 @@
-import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  TriangleAlert,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, TriangleAlert } from "lucide-react";
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -32,6 +27,7 @@ import {
   muscleNames,
   musclesProblem,
   reconcileGoal,
+  same,
   setGoal,
 } from "./edit";
 import {
@@ -44,10 +40,15 @@ import {
   setupSummary,
   type Confirmed,
 } from "./equipment";
-import { GoalGlyph, Segments, Sheet } from "./parts";
+import { useFit } from "../ui/pane";
+import { Mark, SwitchRow } from "../ui/marks";
+import { Segments } from "../ui/Segmented";
+import { GoalGlyph, Sheet } from "./parts";
 import { seedSchedule, withoutSchedule } from "./schedule";
 import { applyExtraMinutes } from "./volume-meta";
+import { warmPlannerWorker } from "./worker-client";
 import WeekFields from "./WeekFields";
+import Slider from "../ui/Slider";
 
 const VolumePicker = loadable(() => import("./VolumePicker"), { inline: true });
 const OtherVolume = loadable(() => import("./OtherVolume"), { inline: true });
@@ -213,7 +214,11 @@ function MuscleStep({
           <h2 id="focus-muscles">Priority muscles</h2>
           <span className="fs-count">{focused(profile).length} chosen</span>
         </div>
-        <div className="fs-tiles" role="group" aria-labelledby="focus-muscles">
+        <div
+          className="ui-chips has-notes"
+          role="group"
+          aria-labelledby="focus-muscles"
+        >
           {gridOrder.map((m) => {
             const level = profile.priorities[m];
             const on = level === "emphasize";
@@ -221,20 +226,15 @@ function MuscleStep({
               <button
                 type="button"
                 key={m}
-                className={`fs-tile ${level === "off" ? "is-off" : ""}`}
+                className={`ui-chip ${level === "off" ? "is-off" : ""}`}
                 aria-pressed={on}
                 onClick={() => toggle(m)}
               >
-                {on && <Check size={16} strokeWidth={2.6} aria-hidden="true" />}
-                <span>
-                  {muscleNames[m]}
-                  {!on && level !== usual && (
-                    <small>
-                      {" "}
-                      {levels.find((l) => l.value === level)!.label}
-                    </small>
-                  )}
-                </span>
+                <Mark />
+                <span>{muscleNames[m]}</span>
+                {!on && level !== usual && (
+                  <small> {levels.find((l) => l.value === level)!.label}</small>
+                )}
               </button>
             );
           })}
@@ -313,7 +313,6 @@ function LevelSheet({
             <div className="fs-muscle" key={m}>
               <span>{muscleNames[m]}</span>
               <Segments
-                className="is-levels"
                 label={`${muscleNames[m]} priority`}
                 value={profile.priorities[m]}
                 options={levels}
@@ -410,16 +409,16 @@ function AvoidSheet({
               <legend>{muscleNames[m]}</legend>
               <div className="fs-surface">
                 {list.map((x) => (
-                  <label className="fs-check-row" key={x.id}>
+                  <label className="ui-check-row" key={x.id}>
                     <input
                       type="checkbox"
                       checked={profile.excluded.includes(x.id)}
                       onChange={() => toggle(x.id)}
                     />
-                    <span>{x.name}</span>
-                    <i aria-hidden="true">
-                      <Check size={14} strokeWidth={2.6} />
-                    </i>
+                    <span className="ui-row-text">
+                      <b>{x.name}</b>
+                    </span>
+                    <Mark shape="square" />
                   </label>
                 ))}
               </div>
@@ -473,23 +472,21 @@ function SetupSheet({
         {shown.map((a) => {
           const uses = exercisesFor(a, profile.equipment);
           return (
-            <label className="fs-check-row" key={a}>
+            <label className="ui-check-row" key={a}>
               <input
                 type="checkbox"
                 checked={has(a)}
                 aria-label={accessoryNames[a]}
                 onChange={() => onConfirm({ [a]: !has(a) })}
               />
-              <span>
-                {accessoryNames[a]}
+              <span className="ui-row-text">
+                <b>{accessoryNames[a]}</b>
                 <small>
                   For {uses[0].name}
                   {uses.length > 1 && ` and ${uses.length - 1} more`}
                 </small>
               </span>
-              <i aria-hidden="true">
-                <Check size={14} strokeWidth={2.6} />
-              </i>
+              <Mark shape="square" />
             </label>
           );
         })}
@@ -540,6 +537,47 @@ const steps = [
   },
 ];
 
+function TimeSessionField({
+  minutes,
+  onChange,
+}: {
+  minutes: number;
+  onChange: (minutes: number) => void;
+}) {
+  const [preview, setPreview] = useState(minutes);
+  useEffect(() => {
+    setPreview(minutes);
+  }, [minutes]);
+  return (
+    <Field
+      title="Time per session"
+      aside={
+        <span className="fs-time-readout" aria-hidden="true">
+          <b>{preview}</b>
+          <span>min</span>
+        </span>
+      }
+    >
+      <Slider
+        min={20}
+        max={120}
+        step={5}
+        value={minutes}
+        label="Time per session"
+        valueText={(v) => `${v} minutes`}
+        ends={["20", "120"]}
+        onPreview={setPreview}
+        onChange={onChange}
+      />
+    </Field>
+  );
+}
+
+const STEP_SHIFT_PX = 16;
+const STEP_MOVE_MS = 180;
+const STEP_MIN_MS = 70;
+const STEP_EASE = "cubic-bezier(0.22, 0.7, 0.2, 1)";
+
 export default function Goals({
   startStep = 0,
   startSection,
@@ -555,6 +593,7 @@ export default function Goals({
   onChange,
   onConfirm,
   finishLabel,
+  busy = false,
   error,
   onFinish,
   onLeave,
@@ -576,6 +615,7 @@ export default function Goals({
   /** Records what someone says they have, or don't have. */
   onConfirm: (choices: Confirmed) => void;
   finishLabel: string;
+  busy?: boolean;
   error: string | null;
   onFinish: () => void;
   onLeave?: () => void;
@@ -589,19 +629,127 @@ export default function Goals({
   const [cleared, setCleared] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const volumeHeading = useRef<HTMLHeadingElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useFit(scrollRef);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const prevStepRef = useRef(step);
+  const stepAnimRef = useRef<Animation | null>(null);
+  const stepAnimGenRef = useRef(0);
   const first = useRef(step);
   useEffect(() => {
-    if (first.current !== step) heading.current?.focus();
+    if (first.current !== step) heading.current?.focus({ preventScroll: true });
     first.current = -1;
-    // Warm-preload later setup chunks once past the opening screen so step 3
-    // and Build my plan open with zero wait.
+    // Warm-preload later setup chunks and idle worker thread once past the
+    // opening screen so Step 4 and Build my plan open without main-thread stalls.
     if (step >= 1) {
+      warmPlannerWorker();
       void VolumePicker.preload().catch(() => {});
       void OtherVolume.preload().catch(() => {});
       void import("./PlanEditor").catch(() => {});
       void import("../planner").catch(() => {});
     }
   }, [step]);
+  useLayoutEffect(() => {
+    const prev = prevStepRef.current;
+    prevStepRef.current = step;
+    const body = bodyRef.current;
+    const scroller = scrollRef.current;
+    if (prev === step) return;
+    if (scroller && !(startSection === "volume" && step === 3)) {
+      scroller.scrollTop = 0;
+    }
+    if (!body || typeof body.animate !== "function") return;
+
+    const reduced =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let currentX = 0;
+    const running = stepAnimRef.current;
+    if (running && running.playState === "running") {
+      try {
+        const tf = getComputedStyle(body).transform;
+        if (tf && tf !== "none") {
+          currentX = new DOMMatrix(tf).m41;
+        }
+      } catch {
+        currentX = 0;
+      }
+      running.cancel();
+    }
+    stepAnimRef.current = null;
+    stepAnimGenRef.current += 1;
+    const gen = stepAnimGenRef.current;
+
+    if (reduced) {
+      body.style.willChange = "";
+      return;
+    }
+
+    const rtl = getComputedStyle(body).direction === "rtl" ? -1 : 1;
+    const dir = (step > prev ? 1 : -1) * rtl;
+    let fromX = dir * STEP_SHIFT_PX;
+    let duration = STEP_MOVE_MS;
+    if (running && running.playState !== "finished" && currentX !== 0) {
+      if (Math.sign(currentX) === dir) {
+        fromX = currentX;
+      } else {
+        fromX = dir * Math.max(6, STEP_SHIFT_PX - Math.abs(currentX));
+      }
+      duration = Math.max(
+        STEP_MIN_MS,
+        Math.min(
+          STEP_MOVE_MS,
+          Math.round((Math.abs(fromX) / STEP_SHIFT_PX) * STEP_MOVE_MS),
+        ),
+      );
+    }
+
+    body.style.willChange = "transform";
+    const anim = body.animate(
+      [
+        { transform: `translate3d(${fromX}px, 0, 0)` },
+        { transform: "translate3d(0, 0, 0)" },
+      ],
+      { duration, easing: STEP_EASE },
+    );
+    stepAnimRef.current = anim;
+    const cleanup = () => {
+      if (stepAnimGenRef.current !== gen) return;
+      stepAnimRef.current = null;
+      body.style.willChange = "";
+    };
+    anim.addEventListener("finish", cleanup, { once: true });
+    anim.addEventListener("cancel", cleanup, { once: true });
+  }, [step, startSection]);
+  useEffect(() => {
+    const stopMotion = () => {
+      const running = stepAnimRef.current;
+      if (running) {
+        running.cancel();
+        stepAnimRef.current = null;
+      }
+      if (bodyRef.current) bodyRef.current.style.willChange = "";
+    };
+    const onVisibility = () => {
+      if (document.hidden) stopMotion();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    const mq =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    const onMotionPref = () => {
+      if (mq?.matches) stopMotion();
+    };
+    mq?.addEventListener?.("change", onMotionPref);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      mq?.removeEventListener?.("change", onMotionPref);
+      stopMotion();
+    };
+  }, []);
   useEffect(() => {
     if (startSection === "volume" && step === 3 && volumeHeading.current) {
       volumeHeading.current.scrollIntoView({ block: "start" });
@@ -633,7 +781,10 @@ export default function Goals({
 
   const next = () => {
     if (problem) return;
-    if (step === 1) onChange(reconcileGoal(profile));
+    if (step === 1) {
+      const reconciled = reconcileGoal(profile);
+      if (!same(reconciled, profile)) onChange(reconciled);
+    }
     if (step < steps.length - 1) setStep(step + 1);
     else onFinish();
   };
@@ -681,8 +832,8 @@ export default function Goals({
           <i key={s.title} className={i <= step ? "is-on" : ""} />
         ))}
       </div>
-      <div className="fs-scroll" key={step}>
-        <div className="fs-column">
+      <div className="fs-scroll" ref={scrollRef}>
+        <div className="fs-column fs-step-body" ref={bodyRef}>
           <h1 className="fs-heading" ref={heading} tabIndex={-1}>
             {title}
           </h1>
@@ -696,7 +847,7 @@ export default function Goals({
                 aria-label="Goal"
               >
                 {goals.map((g) => (
-                  <label className="fs-goal" key={g.id}>
+                  <label className="ui-option fs-goal" key={g.id}>
                     <input
                       type="radio"
                       name="goal"
@@ -704,13 +855,11 @@ export default function Goals({
                       onChange={() => onChange(setGoal(profile, g.id))}
                     />
                     <GoalGlyph goal={g.id} />
-                    <span>
+                    <span className="ui-row-text">
                       <b>{g.name}</b>
                       <small>{g.text}</small>
                     </span>
-                    <i aria-hidden="true">
-                      <Check size={13} strokeWidth={3} />
-                    </i>
+                    <Mark shape="circle" />
                   </label>
                 ))}
               </div>
@@ -731,51 +880,41 @@ export default function Goals({
                 </Field>
               )}
               <div className="fs-surface fs-cut">
-                <label className="fs-switch-row">
-                  <span>
-                    <b>I’m in a calorie deficit</b>
-                    <small>
-                      Sets hold steady by default. You may be offered fewer if
-                      the work gets too much.
-                    </small>
-                  </span>
-                  <input
-                    type="checkbox"
-                    role="switch"
-                    checked={profile.cutting}
-                    onChange={(e) =>
-                      onChange(
-                        clearCutOptIn({
-                          ...profile,
-                          cutting: e.target.checked,
-                        }),
-                      )
-                    }
-                  />
-                  <i aria-hidden="true" />
-                </label>
+                <SwitchRow
+                  title="I’m in a calorie deficit"
+                  note="Sets hold steady by default. You may be offered fewer if the work gets too much."
+                  checked={profile.cutting}
+                  onChange={(cutting) =>
+                    onChange(clearCutOptIn({ ...profile, cutting }))
+                  }
+                />
                 {canAllowCutAdditions(profile) && (
-                  <label className="fs-switch-row">
-                    <span>
-                      <b>Suggest extra sets anyway</b>
-                      <small>You approve each one before it’s added.</small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={!!profile.allowCutAdditions}
-                      onChange={(e) =>
-                        set({ allowCutAdditions: e.target.checked })
-                      }
-                    />
-                    <i aria-hidden="true" />
-                  </label>
+                  <SwitchRow
+                    title="Suggest extra sets anyway"
+                    note="You approve each one before it’s added."
+                    checked={!!profile.allowCutAdditions}
+                    onChange={(allowCutAdditions) => set({ allowCutAdditions })}
+                  />
                 )}
               </div>
+              {onRestore && (
+                <button
+                  type="button"
+                  className="fs-quiet fs-restore-in-pane"
+                  onClick={onRestore}
+                >
+                  Restore a backup
+                </button>
+              )}
             </>
           )}
 
-          {step === 1 && <MuscleStep profile={profile} onChange={onChange} />}
+          {step === 1 && (
+            <>
+              <MuscleStep profile={profile} onChange={onChange} />
+              <FocusLine profile={profile} />
+            </>
+          )}
 
           {step === 2 && (
             <>
@@ -805,67 +944,28 @@ export default function Goals({
                   onChange={setDays}
                 />
               </Field>
-              {!profile.schedule && (
-                <Field
-                  title="Time per session"
-                  aside={
-                    <>
-                      <b>{profile.minutes}</b> min
-                    </>
-                  }
-                >
-                  <input
-                    className="fs-range"
-                    type="range"
-                    min={20}
-                    max={120}
-                    step={5}
-                    value={profile.minutes}
-                    aria-label="Time per session"
-                    aria-valuetext={`${profile.minutes} minutes`}
-                    style={
-                      {
-                        "--fill": `${profile.minutes - 20}%`,
-                      } as React.CSSProperties
-                    }
-                    onChange={(e) => set({ minutes: Number(e.target.value) })}
-                  />
-                  <div className="fs-range-ends" aria-hidden="true">
-                    <span>20</span>
-                    <span>120</span>
-                  </div>
-                </Field>
-              )}
+              {/* Above what it swaps, so it stays under the thumb that toggles it. */}
               <section className="fs-field fs-week">
                 <div className="fs-surface">
-                  <label className="fs-switch-row">
-                    <span>
-                      <b>Choose weekdays</b>
-                      <small>
-                        Optional. Set your real days and a time limit for each.
-                      </small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      role="switch"
-                      checked={!!profile.schedule}
-                      onChange={(e) => {
-                        setCleared(false);
-                        onChange(
-                          e.target.checked
-                            ? {
-                                ...profile,
-                                schedule: seedSchedule(
-                                  profile.days,
-                                  profile.minutes,
-                                ),
-                              }
-                            : withoutSchedule(profile),
-                        );
-                      }}
-                    />
-                    <i aria-hidden="true" />
-                  </label>
+                  <SwitchRow
+                    title="Choose weekdays"
+                    note="Optional. Set your real days and a time limit for each."
+                    checked={!!profile.schedule}
+                    onChange={(on) => {
+                      setCleared(false);
+                      onChange(
+                        on
+                          ? {
+                              ...profile,
+                              schedule: seedSchedule(
+                                profile.days,
+                                profile.minutes,
+                              ),
+                            }
+                          : withoutSchedule(profile),
+                      );
+                    }}
+                  />
                 </div>
                 {cleared && (
                   <p className="fs-note" role="status">
@@ -878,6 +978,12 @@ export default function Goals({
                   <WeekFields profile={profile} onChange={onChange} />
                 )}
               </section>
+              {!profile.schedule && (
+                <TimeSessionField
+                  minutes={profile.minutes}
+                  onChange={(minutes) => set({ minutes })}
+                />
+              )}
               <Field title="Lifting experience">
                 <Segments
                   label="Lifting experience"
@@ -896,9 +1002,9 @@ export default function Goals({
           {step === 3 && (
             <>
               <Field title="What can you use?">
-                <div className="fs-tiles">
+                <div className="ui-chips">
                   {equipment.map((t) => (
-                    <label className="fs-tile" key={t}>
+                    <label className="ui-chip" key={t}>
                       <input
                         type="checkbox"
                         checked={profile.equipment.includes(t)}
@@ -911,7 +1017,7 @@ export default function Goals({
                           })
                         }
                       />
-                      <Check size={16} strokeWidth={2.6} aria-hidden="true" />
+                      <Mark />
                       <span>{equipmentNames[t]}</span>
                     </label>
                   ))}
@@ -1062,21 +1168,23 @@ export default function Goals({
       </div>
       <footer className="fs-foot">
         <div className="fs-column">
-          {problem || error ? (
+          {(problem || error) && (
             <p className="fs-problem" role="alert">
               {problem || error}
             </p>
-          ) : (
-            step === 1 && <FocusLine profile={profile} />
           )}
-          <button type="submit" className="fs-primary" disabled={!!problem}>
-            {steps[step].next || finishLabel}
+          <button
+            type="submit"
+            className="fs-primary"
+            disabled={!!problem || busy}
+            aria-busy={busy || undefined}
+          >
+            {busy
+              ? finishLabel === "Update plan"
+                ? "Updating plan…"
+                : "Building plan…"
+              : steps[step].next || finishLabel}
           </button>
-          {step === 0 && onRestore && (
-            <button type="button" className="fs-quiet" onClick={onRestore}>
-              Restore a backup
-            </button>
-          )}
         </div>
       </footer>
       {checking && (

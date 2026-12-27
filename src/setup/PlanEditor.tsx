@@ -21,6 +21,8 @@ import {
 } from "../model";
 import { dayMinutes, eligibleExercises } from "../planning/dose";
 import { currentSchedule } from "../planning/explain";
+import { Dialog } from "../ui/Dialog";
+import { fit } from "../ui/pane";
 import { More, Notes } from "../notes";
 import * as edit from "./edit";
 import { refresh } from "./refresh";
@@ -32,7 +34,8 @@ import {
 } from "./equipment";
 import { numbers, SearchBox } from "./Goals";
 import { orderNote, resetOrder, suggestedOrder } from "./order";
-import { Segments, Sheet, Stepper } from "./parts";
+import { Segments } from "../ui/Segmented";
+import { Sheet, Stepper } from "./parts";
 import {
   moveToWeekday,
   setDayMinutes,
@@ -418,7 +421,7 @@ export default function PlanEditor({
         )}
       </header>
 
-      <div className="fs-scroll">
+      <div className="fs-scroll" ref={fit}>
         <div className="fs-column">
           <div className="fs-intro">
             <div className="fs-title-row">
@@ -1084,11 +1087,11 @@ export default function PlanEditor({
       )}
 
       {view?.kind === "discard" && (
-        <Sheet
+        <Dialog
           title="Discard your changes?"
-          view="discard"
+          body="Your edits to this plan have not been saved."
           onClose={closeSheet}
-          footer={
+          actions={
             <>
               <button type="button" className="fs-primary" onClick={closeSheet}>
                 Keep editing
@@ -1098,11 +1101,7 @@ export default function PlanEditor({
               </button>
             </>
           }
-        >
-          <p className="fs-note">
-            Your edits to this plan have not been saved.
-          </p>
-        </Sheet>
+        />
       )}
     </div>
   );

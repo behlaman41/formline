@@ -126,7 +126,6 @@ ul.nt-list.is-caution {
   color: var(--ink);
   cursor: pointer;
   list-style: none;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .nt-more > summary::-webkit-details-marker {

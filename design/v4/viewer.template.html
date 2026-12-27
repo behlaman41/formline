@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Formline · V4 design review</title>
+<style>
+@font-face{font-family:DM;src:url(data:font/woff2;base64,__DM__) format("woff2");font-weight:100 1000;font-display:swap}
+:root{--ink:#1e3029;--moss:#335548;--muted:#596961;--edge:#cdd4cf;--paper:#fdfefd;--base:#e9eeeb;color:var(--ink);background:var(--base);font:15px/1.4 DM,system-ui,sans-serif}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+button,select{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;touch-action:manipulation}
+button{min-height:44px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:550;padding:0 14px;border-radius:9px}
+button:hover{background:#203a2a0b}
+button:focus-visible,select:focus-visible,iframe:focus-visible{outline:3px solid var(--moss);outline-offset:3px}
+svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+header{background:var(--paper);border-bottom:1px solid var(--edge);position:sticky;top:0;z-index:1}
+.rail,.tools,main{max-width:1320px;margin:0 auto;padding:0 34px}
+.rail,.identity,.tools,.switch,.tools-right,.caption,.pager{display:flex;align-items:center}
+.rail,.tools,.caption{justify-content:space-between;gap:16px}
+.rail{min-height:66px}
+.identity{gap:10px;flex:none}
+h1{font-size:22px;letter-spacing:-.05em;font-weight:720}
+.identity svg{width:27px;height:27px;color:var(--moss)}
+.identity span{font-size:14px;color:var(--muted);padding-left:12px;border-left:1px solid var(--edge);margin-left:4px}
+.switch{background:#e9eeeb;padding:3px;border-radius:11px}
+.switch button{font-size:14px;min-height:39px}
+.switch button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 4px #20312820;font-weight:650}
+.tools{margin:10px auto 2px}
+.tools-right{gap:12px}
+.tools-right select{max-width:170px;color:var(--muted);font-size:14px;min-height:44px}
+#people{display:flex;gap:2px}
+#people button{border-radius:20px;min-height:39px;font-size:14px;padding:0 17px}
+#people button[aria-pressed=true]{background:var(--moss);color:white}
+.board{display:grid;max-width:calc(3 * var(--phone) + 72px);margin:auto;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(16px,2.4vw,36px);align-items:start}
+.board.solo{grid-template-columns:minmax(0,1fr);justify-items:center}
+.study{min-width:0;width:100%;max-width:var(--phone);margin-inline:auto}
+.caption{margin:0 0 6px}
+.caption button{padding:0 6px;width:100%;justify-content:space-between}
+.caption button span{display:flex;align-items:baseline;gap:10px}
+.caption b{font-weight:530;font-size:13px;color:var(--muted)}
+h2{font-size:19px;font-weight:650;letter-spacing:-.03em}
+.surface{position:relative;border-radius:23px;overflow:hidden;outline:1px solid #23352715;background:var(--paper);box-shadow:0 6px 16px #1b392009,0 25px 60px -40px #0d211944;isolation:isolate}
+iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0}
+.pager{gap:8px;justify-content:center;padding:8px 0;color:var(--muted);font-size:14px}
+.pager button{width:44px;padding:0}
+#phoneStep{display:none}
+#mobileStep{display:none}
+[hidden]{display:none!important}
+@media(max-width:950px){
+.rail,.tools,main{padding:0 18px}.identity span{display:none}.switch button{padding:0 11px}.board{gap:16px}
+}
+@media(max-width:720px){
+.rail{min-height:60px}.rail,.tools,main{padding:0 12px}.rail,.tools{gap:4px}.tools{margin:8px auto 10px;max-width:442px}
+.identity{gap:6px}.identity svg{width:22px}h1{font-size:18px}.switch{display:none}
+#mobileStep{display:block;max-width:40%;font-weight:570;min-height:44px}
+#reset{width:42px;padding:0}#reset span,.caption,#people button:first-child{display:none}
+#people button{padding:0 12px}.board{display:block}
+.tools-right select{font-size:13px;width:90px}
+.surface{border-radius:16px}.pager{padding:12px 0 16px;font-size:13px}
+}
+</style></head>
+<body>
+<header><div class="rail"><div class="identity"><svg viewBox="0 0 28 28" aria-hidden="true" style="stroke-width:3.4"><path d="M3 23 10 5h15M10 23l4-10h8M17 23l1-2.5"/></svg><h1>Formline</h1><span>V4 mockups</span></div>
+<nav class="switch" aria-label="Show a screen"></nav><select id="mobileStep" aria-label="Show a screen"></select>
+<button type="button" id="reset" aria-label="Reset previews"><svg viewBox="0 0 24 24"><path d="M4 5v6h6M4.7 11A8.2 8.2 0 1 1 7 18"/></svg><span>Reset</span></button></div></header>
+<div class="tools"><nav id="people" aria-label="Design"></nav><div class="tools-right"><select id="size" aria-label="Phone size"><option value="390">390 × 844</option><option value="320">320 × 568</option></select></div></div>
+<main><div class="board"></div>
+<div class="pager"><button id="back" aria-label="Previous screen"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><span id="readout" aria-live="polite"></span><button id="forward" aria-label="Next screen"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div></main>
+<script>
+const pages=__PAGES__;
+const models=["Neon","Fable","Opus"];
+const states=["priorities","plan","today","workout","summary"];
+const names=["Priorities","Plan","Today","Workout","Summary"];
+const urls=pages.map(file=>URL.createObjectURL(new Blob([Uint8Array.from(atob(file),s=>s.charCodeAt(0))],{type:"text/html;charset=utf-8"})));
+const el=q=>document.querySelector(q), all=q=>Array.from(document.querySelectorAll(q)), compact=matchMedia('(max-width:720px)');
+let step=3, selected=compact.matches?0:-1;
+const add=(parent,label,act)=>{const b=document.createElement('button'); b.type='button';b.textContent=label;b.onclick=act;el(parent).append(b);return b};
+names.forEach((name,i)=>{add('.switch',name,()=>jump(i));el('#mobileStep').add(new Option(name,i))});
+el('#mobileStep').onchange=e=>jump(+e.target.value);
+['Compare',...models].forEach((name,i)=>add('#people',name,()=>view(i-1)));
+models.forEach((name,i)=>{
+const article=document.createElement('article');article.className="study";
+article.innerHTML='<div class="caption"><h2 style="width:100%"><button><span><b>'+String.fromCharCode(65+i)+'</b>'+name+'</span><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6"/></svg></button></h2></div><div class="surface"><iframe title="'+name+' mobile design" sandbox="allow-scripts allow-same-origin"></iframe></div>';
+article.querySelector("button").onclick=()=>view(selected===i?-1:i);
+el('.board').append(article)
+});
+function fit(){
+ const w=+el('#size').value,h=w===390?844:568;
+ const max=selected===-1?Math.max(248,Math.floor((window.innerHeight-206)*w/h)):w;
+ document.documentElement.style.setProperty('--phone',Math.min(w,max)+'px');
+ all('iframe').forEach(frame=>{
+ const box=frame.parentElement; const scale=box.getBoundingClientRect().width/w;
+ if(!scale)return;
+ frame.width=w;frame.height=h;frame.style.transform='scale('+scale+')';box.style.height=(h*scale)+'px';
+ });
+}
+function view(i){
+ selected=i<0&&compact.matches?0:i;
+ el('.board').classList.toggle("solo",selected>=0);
+ all('#people button').forEach((b,j)=>b.setAttribute("aria-pressed",selected===j-1));
+ all('.study').forEach((s,j)=>{
+ s.hidden=selected>=0&&selected!==j;
+ s.querySelector('.caption button').setAttribute('aria-label',selected===j?'Compare all designs':'Enlarge '+models[j]);
+ s.querySelector('.caption path').setAttribute('d',selected===j?'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6':'M4 10V4h6m4 0h6v6M4 14v6h6m4 0h6v-6')
+ });fit()
+}
+function jump(i){
+ step=(i+states.length)%states.length;
+ el('#mobileStep').selectedIndex=step;
+ all('.switch button').forEach((b,j)=>b.setAttribute('aria-pressed',j===step));
+ el('#readout').textContent=names[step]+' · '+(step+1)+' of 5';
+ view(selected);
+ all('iframe').forEach((frame,j)=>{const next=frame.cloneNode(false);next.removeAttribute('src');frame.replaceWith(next);next.getBoundingClientRect();next.src=urls[j]+'#'+states[step]});
+ window.scrollTo(0,0);
+}
+el('#reset').onclick=()=>jump(step);
+el('#back').onclick=()=>jump(step-1);
+el('#forward').onclick=()=>jump(step+1);
+el('#size').onchange=fit;
+window.addEventListener('resize',fit);
+document.addEventListener('keydown',e=>{
+ if(e.target.closest('select,button')||e.altKey||e.metaKey||e.ctrlKey)return;
+ if(e.key==='ArrowRight')jump(step+1);
+ if(e.key==='ArrowLeft')jump(step-1);
+ if(e.key==='Escape'&&!compact.matches)view(-1);
+});
+compact.addEventListener('change',()=>view(compact.matches?Math.max(0,selected):-1));
+jump(step);
+</script>
+</body></html>

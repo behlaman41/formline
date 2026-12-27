@@ -1,0 +1,108 @@
+name: Check and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Runs on main queue up, so deploys never overlap and an older commit cannot
+# finish after a newer one. If several are waiting, only the newest runs. A new
+# push to a pull request cancels the run it replaces.
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Types, tests and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      # Includes the server's tests.
+      - run: npm test
+      - run: npm run build
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # The runner image includes Google Chrome. WebKit is not installed, so
+      # playwright.config.ts leaves it out.
+      - run: npm run test:pwa
+      - run: npx playwright test --workers=2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: playwright-results
+          path: test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  image:
+    name: Production image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: docker build --build-arg COMMIT_SHA="$GITHUB_SHA" --tag formline .
+      - name: Start it with the memory it has on Fly
+        run: |
+          docker run --detach --name formline --memory 256m --publish 8080:8080 formline
+          curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 1 \
+            http://127.0.0.1:8080/healthz | jq --exit-status '.commit == env.GITHUB_SHA'
+          curl --fail --silent --show-error --output /dev/null http://127.0.0.1:8080/
+      - if: failure()
+        run: docker logs formline
+
+  deploy:
+    name: Deploy to Fly.io
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, browser, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - name: Check the deploy token
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::The repository secret FLY_API_TOKEN is missing. See docs/DEPLOY.md."
+            exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
+        with:
+          version: 0.5.25
+      - run: flyctl deploy --remote-only --ha=false --build-arg COMMIT_SHA="$GITHUB_SHA"
+      - name: Check that the site serves this commit
+        run: |
+          app=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml)
+          url="https://$app.fly.dev/healthz"
+          for attempt in {1..12}; do
+            body=$(curl --fail --silent --show-error --max-time 15 "$url") || body=
+            if jq --exit-status '.commit == env.GITHUB_SHA' <<< "$body" > /dev/null; then
+              echo "$url reports $GITHUB_SHA"
+              exit 0
+            fi
+            echo "Attempt $attempt: ${body:-no answer}"
+            sleep 5
+          done
+          echo "::error::$url does not report commit $GITHUB_SHA."
+          exit 1

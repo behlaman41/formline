@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formline V4 combined mockup</title>
+<style>
+  .fv{font-family:var(--font-sans,system-ui,-apple-system,"Segoe UI",sans-serif);color:var(--foreground,#18201B);font-size:14px;line-height:1.4}
+  .fv *{box-sizing:border-box}
+  .fv-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+  .fv-tabs button{font:inherit;font-weight:600;min-height:40px;padding:0 14px;border-radius:var(--radius,10px);border:1px solid var(--border,#D8DBD3);background:transparent;color:var(--muted-foreground,#626C65);cursor:pointer}
+  .fv-tabs button:hover{color:var(--foreground,#18201B)}
+  .fv-tabs button[aria-selected="true"]{background:var(--primary,#3A5444);border-color:var(--primary,#3A5444);color:var(--primary-foreground,#fff)}
+  .fv-tabs button:focus-visible{outline:2px solid var(--ring,#3A5444);outline-offset:2px}
+  .fv-stage{display:grid;grid-template-columns:minmax(0,340px) minmax(0,340px);gap:24px;justify-content:center;align-items:start}
+  .fv figure{margin:0;min-width:0}
+  .fv figcaption{display:flex;justify-content:space-between;gap:8px;margin:0 0 8px;font-weight:600}
+  .fv figcaption span{font-weight:400;color:var(--muted-foreground,#626C65);white-space:nowrap}
+  .fv img{display:block;width:100%;height:auto;border:1px solid var(--border,#D8DBD3);border-radius:calc(var(--radius,10px) + 8px)}
+  .fv img.compact{width:82%;margin:0 auto}
+  .fv-note{margin:12px 0 0;color:var(--muted-foreground,#626C65);font-size:13px}
+  @media (max-width:619px){
+    .fv-stage{grid-template-columns:minmax(0,390px)}
+    #fv-side{display:none}
+    .fv-tabs button{padding:0 11px}
+  }
+</style>
+</head>
+<body>
+<div class="fv">
+  <div class="fv-tabs" role="tablist" aria-label="Screen" id="fv-tabs">
+    <button role="tab" id="t-priorities" data-s="priorities" aria-controls="fv-main" aria-selected="false" tabindex="-1">Priorities</button>
+    <button role="tab" id="t-plan" data-s="plan" aria-controls="fv-main" aria-selected="false" tabindex="-1">Plan</button>
+    <button role="tab" id="t-today" data-s="today" aria-controls="fv-main" aria-selected="false" tabindex="-1">Today</button>
+    <button role="tab" id="t-workout" data-s="workout" aria-controls="fv-main" aria-selected="true" tabindex="0">Workout</button>
+    <button role="tab" id="t-summary" data-s="summary" aria-controls="fv-main" aria-selected="false" tabindex="-1">Summary</button>
+    <button role="tab" id="t-compact" data-s="compact" aria-controls="fv-main" aria-selected="false" tabindex="-1">Workout, small phone</button>
+  </div>
+  <div class="fv-stage">
+    <figure id="fv-main" role="tabpanel" aria-labelledby="t-workout">
+      <figcaption><b id="fv-main-t">Workout</b><span id="fv-main-d">390 × 844</span></figcaption>
+      <img id="fv-main-i" width="780" height="1688" src="/Users/AB/Projects/Repos/Personal/formline/design/v4/combined/workout.png" alt="Workout screen: Incline Dumbbell Press, set 1 saved at 25 kg × 8, set 2 of 3 being edited at 25 kg × 8, rest 1:42, large editable weight and reps with plus and minus beneath, and a Log set 2 button echoing 25 kg × 8.">
+    </figure>
+    <figure id="fv-side" aria-label="Companion screen">
+      <figcaption><b id="fv-side-t">Today</b><span id="fv-side-d">390 × 844</span></figcaption>
+      <img id="fv-side-i" width="780" height="1688" src="/Users/AB/Projects/Repos/Personal/formline/design/v4/combined/today.png" alt="Today screen: Monday Push, 57 min, 6 exercises, 20 sets, block week 1 of 5, this week's four training days, the Push lineup and a Start Push button.">
+    </figure>
+  </div>
+  <p class="fv-note">Captured from the interactive prototype. On a wide view the second screen shows Today, or Workout when Today is selected.</p>
+</div>
+<script>
+(function(){
+  var D='/Users/AB/Projects/Repos/Personal/formline/design/v4/combined/';
+  var S={
+    priorities:{t:'Priorities',f:'priorities.png',d:'390 × 844',a:'Priorities screen: step 2 of 4, Specialize, with Side delts and Calves selected as priority muscles, a link to adjust all muscles and a Continue to review button.'},
+    plan:{t:'Plan',f:'plan.png',d:'390 × 844',a:'Plan review screen: Side delts + calves focus, 4 days a week with 60 minutes each, a 5-week block of four building weeks then one lighter week, the weekly training days Monday Push 57 min (tight), Tuesday Legs 50 min, Thursday Pull 44 min, Friday Shoulders + calves 31 min, two plan notes and an Accept plan button.'},
+    today:{t:'Today',f:'today.png',d:'390 × 844',a:"Today screen: Monday Push, 57 min, 6 exercises, 20 sets, block week 1 of 5, this week's four training days, the Push lineup and a Start Push button."},
+    workout:{t:'Workout',f:'workout.png',d:'390 × 844',a:'Workout screen: Incline Dumbbell Press, set 1 saved at 25 kg × 8, set 2 of 3 being edited at 25 kg × 8, rest 1:42, large editable weight and reps with plus and minus beneath, and a Log set 2 button echoing 25 kg × 8.'},
+    summary:{t:'Summary',f:'summary.png',d:'390 × 844',a:'Summary screen: Push complete, 20 of 20 sets logged, a baseline note, best sets for six exercises, Legs next and a Done button.'},
+    compact:{t:'Workout, small phone',f:'workout-compact.png',d:'320 × 568',a:'Workout screen on a small 320 by 568 phone: the same logging controls in a compact sheet, with the set list scrolling above.'}
+  };
+  var tabs=[].slice.call(document.querySelectorAll('#fv-tabs [role=tab]'));
+  function put(p,k){
+    var s=S[k], img=document.getElementById('fv-'+p+'-i');
+    document.getElementById('fv-'+p+'-t').textContent=s.t;
+    document.getElementById('fv-'+p+'-d').textContent=s.d;
+    img.src=D+s.f; img.alt=s.a;
+    img.width=k==='compact'?640:780; img.height=k==='compact'?1136:1688;
+    img.className=k==='compact'?'compact':'';
+  }
+  function show(k,focus){
+    tabs.forEach(function(b){var on=b.getAttribute('data-s')===k;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;if(on&&focus)b.focus()});
+    document.getElementById('fv-main').setAttribute('aria-labelledby','t-'+k);
+    put('main',k); put('side',k==='today'?'workout':'today');
+  }
+  tabs.forEach(function(b,i){
+    b.addEventListener('click',function(){show(b.getAttribute('data-s'))});
+    b.addEventListener('keydown',function(e){
+      var j=e.key==='ArrowRight'?i+1:e.key==='ArrowLeft'?i-1:e.key==='Home'?0:e.key==='End'?tabs.length-1:-2;
+      if(j===-2)return; e.preventDefault(); j=(j+tabs.length)%tabs.length; show(tabs[j].getAttribute('data-s'),true);
+    });
+  });
+})();
+</script>
+</body>
+</html>

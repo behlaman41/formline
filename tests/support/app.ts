@@ -1,0 +1,478 @@
+import { readFile } from "node:fs/promises";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+export interface Lift {
+  name: string;
+  sets: number;
+  muscle: string;
+}
+export interface Backup {
+  format: string;
+  version: number;
+  state: {
+    history: unknown[];
+    active: unknown;
+    [key: string]: unknown;
+  };
+}
+export interface Attempt {
+  kg?: string;
+  reps?: string;
+  rir?: "0" | "1" | "2" | "3" | "4+" | "Not sure";
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Drives Formline the way a lifter does. Reads only what is on screen. */
+export class App {
+  readonly setup: SetupScreen;
+  readonly editor: EditorScreen;
+  readonly workout: WorkoutScreen;
+
+  constructor(
+    readonly page: Page,
+    readonly url: string,
+  ) {
+    this.setup = new SetupScreen(this);
+    this.editor = new EditorScreen(this);
+    this.workout = new WorkoutScreen(this);
+  }
+
+  async open() {
+    await this.page.goto(this.url);
+  }
+
+  button(name: string | RegExp) {
+    return this.page.getByRole("button", {
+      name,
+      exact: typeof name === "string",
+    });
+  }
+  heading(name: string | RegExp) {
+    return this.page.getByRole("heading", {
+      name,
+      level: 1,
+      exact: typeof name === "string",
+    });
+  }
+  sheet(name: string | RegExp) {
+    return this.page.getByRole("dialog", { name });
+  }
+  region(name: string | RegExp) {
+    return this.page.getByRole("region", {
+      name,
+      exact: typeof name === "string",
+    });
+  }
+  toast(text: string | RegExp) {
+    return this.page.getByRole("status").getByText(text);
+  }
+
+  /**
+   * Checks a confirmation is still there once the next screen has settled,
+   * rather than for the instant before the screen changes.
+   */
+  async expectNotice(text: string, landed: Locator) {
+    await expect(landed).toBeVisible();
+    await this.page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    await expect(this.toast(text)).toBeVisible();
+  }
+
+  async tab(name: "Today" | "History" | "Plan" | "Settings") {
+    await this.page
+      .getByRole("navigation", { name: "Main" })
+      .getByRole("link", { name })
+      .click();
+  }
+
+  /**
+   * Waits until the app would let the page close without a warning, which it
+   * only does once every change is stored.
+   */
+  async saved() {
+    await expect
+      .poll(() =>
+        this.page.evaluate(() =>
+          dispatchEvent(new Event("beforeunload", { cancelable: true })),
+        ),
+      )
+      .toBe(true);
+  }
+
+  async reload() {
+    await this.saved();
+    await this.page.reload();
+  }
+
+  /** Waits for the first visit's download to finish and take over. */
+  async readyOffline() {
+    await this.page.evaluate(async () => {
+      const { serviceWorker } = navigator;
+      await serviceWorker.ready;
+      if (!serviceWorker.controller)
+        await new Promise((resolve) =>
+          serviceWorker.addEventListener("controllerchange", resolve, {
+            once: true,
+          }),
+        );
+    });
+  }
+
+  /** The Plan tab as day names and "exercise, n sets" lines. */
+  async savedPlan() {
+    await this.tab("Plan");
+    const workouts = this.region("Workouts");
+    await expect(workouts).toBeVisible();
+    for (const row of await workouts.getByRole("button").all()) {
+      if ((await row.getAttribute("aria-expanded")) === "false")
+        await row.click();
+    }
+    return {
+      name: await this.page.getByRole("heading", { level: 1 }).innerText(),
+      days: await workouts.locator(".fl-day-name").allInnerTexts(),
+      lifts: (await workouts.getByRole("listitem").allInnerTexts()).map(
+        (text) => text.replace(/\s*\n\s*/g, ", "),
+      ),
+    };
+  }
+
+  async start(day: string) {
+    await this.button(`Start ${day}`).click();
+    await expect(this.workout.screen).toBeVisible();
+  }
+
+  /** Exports from Settings and returns the downloaded file. */
+  async exportBackup() {
+    await this.tab("Settings");
+    const downloading = this.page.waitForEvent("download");
+    await this.button("Export backup").click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toMatch(
+      /^formline-\d{4}-\d\d-\d\d\.json$/,
+    );
+    const path = await download.path();
+    return {
+      path,
+      data: JSON.parse(await readFile(path, "utf8")) as Backup,
+    };
+  }
+
+  /** Picks a file through the restore control on the current screen. */
+  async chooseBackup(file: string | { name: string; content: string }) {
+    const choosing = this.page.waitForEvent("filechooser");
+    await this.button(/^Restore (a )?backup$/).click();
+    const chooser = await choosing;
+    await chooser.setFiles(
+      typeof file === "string"
+        ? file
+        : {
+            name: file.name,
+            mimeType: "application/json",
+            buffer: Buffer.from(file.content),
+          },
+    );
+  }
+}
+
+class SetupScreen {
+  constructor(private readonly app: App) {}
+
+  /** Finds an option by its visible text, which can differ from its label. */
+  async choose(group: string, option: string) {
+    const { page } = this.app;
+    // Levels for each muscle live in the detail sheet behind the quick grid.
+    const detail = group.endsWith(" priority");
+    if (detail) await this.app.button(/^Adjust all muscles/).click();
+    await page
+      .getByRole("radiogroup", { name: group, exact: true })
+      .locator("label")
+      .filter({ has: page.getByText(option, { exact: true }) })
+      .getByRole("radio")
+      .check();
+    if (detail) {
+      const sheet = this.app.sheet("All muscles");
+      await sheet.getByRole("button", { name: "Done" }).click();
+      await expect(sheet).toBeHidden();
+    }
+  }
+
+  /** The quick grid on the priorities step. */
+  focusTile(muscle: string) {
+    return this.app.page
+      .getByRole("group", { name: "Priority muscles" })
+      .getByRole("button", { name: new RegExp(`^${escape(muscle)}`) });
+  }
+
+  async next(heading: string) {
+    await this.app.button("Continue").click();
+    // The priorities step is titled after the goal when that is Specialize.
+    await expect(
+      this.app.heading(
+        heading === "Set muscle priorities"
+          ? /^(Set muscle priorities|Specialize)$/
+          : heading,
+      ),
+    ).toBeVisible();
+  }
+
+  async toggleEquipment(name: string, on: boolean) {
+    await this.app.page.getByRole("checkbox", { name }).setChecked(on);
+  }
+
+  async build() {
+    await this.app.button("Build my plan").click();
+    await expect(this.app.button("Accept plan")).toBeVisible();
+  }
+
+  /**
+   * A real two-day plan cut down in the editor, so tests that need several
+   * workouts stay quick. Leaving out bodyweight means every first load is blank.
+   * No muscle appears twice, so its feedback and recovery have one source.
+   */
+  async shortPlan(perDay: number) {
+    const { app } = this;
+    await app.open();
+    await this.next("Set muscle priorities");
+    await this.next("Plan your time");
+    await this.choose("Training days a week", "2");
+    await this.next("Equipment and effort");
+    await this.toggleEquipment("Bodyweight", false);
+    await this.build();
+    const names = await app.editor.dayNames();
+    const days: { name: string; lifts: Lift[] }[] = [];
+    const used = new Set<string>();
+    for (const name of names) {
+      const day = await app.editor.openDay(name);
+      let kept = 0;
+      for (const { name: lift, muscle } of await day.lifts()) {
+        if (kept === perDay || used.has(muscle)) await day.remove(lift);
+        else {
+          kept++;
+          used.add(muscle);
+        }
+      }
+      days.push({ name, lifts: await day.lifts() });
+      await day.done();
+    }
+    await app.button("Accept plan").click();
+    await expect(app.heading(names[0])).toBeVisible();
+    return days;
+  }
+}
+
+class EditorScreen {
+  constructor(private readonly app: App) {}
+
+  private get days() {
+    return this.app.page.locator(".fs-session");
+  }
+
+  dayNames() {
+    return this.days.locator("b").allInnerTexts();
+  }
+
+  async openDay(name: string) {
+    await this.days
+      .filter({ has: this.app.page.getByText(name, { exact: true }) })
+      .click();
+    const sheet = this.openSheet(name);
+    await expect(sheet.dialog).toBeVisible();
+    return sheet;
+  }
+
+  /** A day sheet the app has already opened. */
+  openSheet(name: string) {
+    return new DaySheet(this.app, this.app.sheet(name));
+  }
+
+  /** Every day with its exercises, read by opening each one. */
+  async read() {
+    const plan: { name: string; lifts: Lift[] }[] = [];
+    for (const name of await this.dayNames()) {
+      const day = await this.openDay(name);
+      plan.push({ name, lifts: await day.lifts() });
+      await day.done();
+    }
+    return plan;
+  }
+}
+
+class DaySheet {
+  constructor(
+    private readonly app: App,
+    readonly dialog: Locator,
+  ) {}
+
+  private row(name: string) {
+    return this.dialog.getByRole("button", {
+      name: new RegExp(`^${escape(name)}\\s*\\d+ sets? · `),
+    });
+  }
+
+  async lifts(): Promise<Lift[]> {
+    const rows = await this.dialog
+      .getByRole("button", { name: / sets? · / })
+      .allInnerTexts();
+    return rows.map((text) => {
+      const [name, detail] = text.split(/\s*\n\s*/);
+      const parts = detail.split(" · ");
+      return { name, sets: parseInt(parts[0]), muscle: parts.at(-1)! };
+    });
+  }
+
+  private async expand(name: string) {
+    const row = this.row(name);
+    if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
+    await expect(row).toHaveAttribute("aria-expanded", "true");
+  }
+
+  async remove(name: string) {
+    await this.expand(name);
+    await this.dialog
+      .getByRole("button", { name: "Remove", exact: true })
+      .click();
+    await expect(this.row(name)).toHaveCount(0);
+  }
+
+  async undo() {
+    await this.dialog.getByRole("button", { name: "Undo" }).click();
+  }
+
+  async addSets(name: string, by: number) {
+    await this.expand(name);
+    const label = by > 0 ? "More sets" : "Fewer sets";
+    for (let i = 0; i < Math.abs(by); i++)
+      await this.dialog.getByRole("button", { name: label }).click();
+  }
+
+  async moveDown(name: string) {
+    await this.dialog
+      .getByRole("button", { name: `Move ${name} down`, exact: true })
+      .click();
+  }
+
+  private async pick(sheet: string, query?: string) {
+    const picker = this.app.sheet(sheet);
+    await expect(picker).toBeVisible();
+    if (query)
+      await picker
+        .getByRole("searchbox", { name: "Search exercises" })
+        .fill(query);
+    const choice = picker
+      .getByRole("button", { name: / reps$/, disabled: false })
+      .first();
+    const name = (await choice.innerText()).split(/\s*\n\s*/)[0];
+    await choice.click();
+    await expect(this.row(name)).toBeVisible();
+    return name;
+  }
+
+  /** Swaps for the first other exercise offered for the same muscle. */
+  async swap(name: string) {
+    await this.expand(name);
+    await this.dialog
+      .getByRole("button", { name: "Swap", exact: true })
+      .click();
+    return this.pick("Swap exercise");
+  }
+
+  async add(query: string) {
+    await this.dialog.getByRole("button", { name: "Add exercise" }).click();
+    return this.pick("Add exercise", query);
+  }
+
+  async rename(name: string) {
+    const input = this.dialog.getByRole("textbox", { name: "Day name" });
+    await input.fill(name);
+    await input.press("Enter");
+    return new DaySheet(this.app, this.app.sheet(name));
+  }
+
+  async done() {
+    await this.dialog
+      .getByRole("button", { name: "Done", exact: true })
+      .click();
+    await expect(this.dialog).toBeHidden();
+  }
+}
+
+class WorkoutScreen {
+  constructor(private readonly app: App) {}
+
+  get screen() {
+    return this.app.page.getByRole("main", { name: "Active workout" });
+  }
+  get weight() {
+    return this.app.page.getByRole("textbox", { name: "Weight" });
+  }
+  get reps() {
+    return this.app.page.getByRole("textbox", { name: "Reps" });
+  }
+  /** Ledger row, announced as "Set 1, logged. 60 kg × 8, 2 in reserve. ...". */
+  set(n: number) {
+    return this.app.page
+      .getByRole("list", { name: "Working sets" })
+      .getByRole("button", { name: new RegExp(`^Set ${n}, `) });
+  }
+  effort(rir: NonNullable<Attempt["rir"]>) {
+    return this.app.page
+      .getByRole("group", { name: "Reps in reserve" })
+      .getByRole("button", { name: rir, exact: true });
+  }
+
+  async fill({ kg, reps, rir }: Attempt) {
+    if (kg !== undefined) await this.weight.fill(kg);
+    if (reps !== undefined) await this.reps.fill(reps);
+    // Tapping a chosen answer clears it, so leave one that is already there.
+    if (rir !== undefined) {
+      const effort = this.effort(rir);
+      if ((await effort.getAttribute("aria-pressed")) !== "true")
+        await effort.click();
+      await expect(effort).toHaveAttribute("aria-pressed", "true");
+    }
+  }
+
+  async log(n: number, attempt: Attempt) {
+    await this.fill(attempt);
+    await this.app.button(`Log set ${n}`).click();
+  }
+
+  /** Logs every set of the open exercise at its target reps. */
+  async logAll(lift: Lift, attempt: Attempt, sets = lift.sets) {
+    await expect(this.app.heading(lift.name)).toBeVisible();
+    for (let n = 1; n <= sets; n++) await this.log(n, attempt);
+    await expect(this.app.heading(`${lift.name} complete`)).toBeVisible();
+  }
+
+  async answer(question: string, answer: string) {
+    const choice = this.app.page
+      .getByRole("group", { name: question })
+      .getByRole("button", { name: answer, exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-pressed", "true");
+  }
+
+  /** The large button under a completed exercise, not the arrow beside it. */
+  async nextExercise() {
+    await this.screen.getByText("Next exercise", { exact: true }).click();
+  }
+
+  /** The screen shown straight after a workout. */
+  summary(day: string) {
+    return this.app.heading(`${day} finished`);
+  }
+
+  /** Confirms the end of a workout in which every set is accounted for. */
+  async finish() {
+    await this.app.button("Finish workout").click();
+    await this.app
+      .sheet("Finish workout?")
+      .getByRole("button", { name: "Finish workout" })
+      .click();
+  }
+}

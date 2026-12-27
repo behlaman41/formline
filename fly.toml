@@ -1,0 +1,36 @@
+# Fly.io configuration for Formline. See docs/DEPLOY.md.
+# GitHub Actions reads the app name from here, so rename it only in this file.
+app = "formline"
+primary_region = "sin"
+
+# The server finishes open requests on SIGTERM and exits within 5 seconds.
+kill_signal = "SIGTERM"
+kill_timeout = "10s"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+
+  # The app is static and works offline, so the machine sleeps when unused. The
+  # first request after that waits for it to start.
+  #
+  # Change this when accounts add SQLite on a volume. A volume belongs to one
+  # machine and SQLite allows one writer, so there must be exactly one machine
+  # and it should stay up: auto_stop_machines = "off", min_machines_running = 1.
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  # A deploy only succeeds once this passes.
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+
+# One machine. The count is not a setting in this file: always deploy with
+# --ha=false, or the first deploy creates a second machine.
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

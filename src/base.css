@@ -1,0 +1,61 @@
+:root {
+  --pearl: #f0f1ed;
+  --paper: #fbfbf8;
+  --stone: #eceee8;
+  --stone-press: #e1e5de;
+  --stone-soft: #f6f7f2;
+  --hairline: #d8dbd3;
+  --hairline-soft: #e6e8e1;
+  --ink: #18201b;
+  --ink-secondary: #49544d;
+  --ink-muted: #5b665f;
+  --ink-rest: #59655d;
+  --moss: #3a5444;
+  --moss-press: #2b4034;
+  --moss-ink: #243c31;
+  --moss-wash: #e0e8de;
+  --moss-tint: #f0f5ee;
+  --moss-ring: rgba(56, 86, 72, 0.48);
+  --font-display:
+    "Manrope Variable", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: var(--font-display);
+  --font-num: "Barlow Condensed", var(--font-display);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--pearl);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}

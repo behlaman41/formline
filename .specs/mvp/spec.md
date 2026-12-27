@@ -1,0 +1,89 @@
+# MVP spec: formline
+
+## User and result
+
+One person training for muscle growth, logging on their own phone. Success: they get a sensible editable split, complete sessions without a signal, and understand why the next targets changed.
+
+## Requirements
+
+| ID | Requirement |
+|---|---|
+| REQ-001 | Use the approved Neon Round 4 plan and workout direction across all screens. |
+| REQ-002 | Setup asks for goal, days per week, minutes per session, experience, equipment, priority muscles and exercises to avoid. Nothing about the user is prefilled as fact. |
+| REQ-003 | Rank feasible schedules by goals and available time. Explain the choice and any trade-offs. |
+| REQ-004 | Days can be added, removed, renamed and reordered. Exercises can be added, removed, swapped and reordered, and their sets edited. Warnings do not block a valid edit. |
+| REQ-005 | The next session comes from a completion queue. No backlog, missed-day count or streak. |
+| REQ-006 | Sets record weight, reps and RIR. Planned targets are stored separately from actual results and never overwritten. |
+| REQ-007 | Planning, logging and progression work offline. A reload resumes the active session. |
+| REQ-008 | Routine rep and load targets adapt to comparable complete performances, effort and later sets. Users can overwrite them. |
+| REQ-009 | Gather feedback per muscle per session. Offer at most one set change per muscle per pass with lifter approval and a time check. |
+| REQ-010 | Begin with four building passes at a configurable 2 RIR and a movable lighter fifth. Include a next-block handoff. |
+| REQ-011 | Each changed target shows its reason. |
+| REQ-012 | The app can be installed and opened offline after its first load. |
+| REQ-013 | Data can be exported to a file and restored. |
+
+Accessibility: 44 px minimum touch targets, labelled controls, WCAG AA contrast, reduced-motion support, and no meaning carried by colour alone.
+
+## Program and progression
+
+The [build contract](build.md) and [methodology](../../research/hypertrophy/training-methodology-v1.md) define the current behavior. The [initial proposal](initial-proposal.md) is historical. Preserve the approved direction and completion queue. Use guided autonomy and explain each change in language a lifter can act on.
+
+A pass is a trip through the scheduled days. A completed or explicitly skipped session advances the queue. Time off creates no debt. Never assume recovery or invent a weight. Keep actual results separate from the plan. Preserve history through edits, deloads and new blocks.
+
+## Edge cases
+
+- No matching exercise: name the muscle and offer to change equipment or remove the slot.
+- No load history: show a blank weight and help the user find one. Never invent it.
+- Plan edited mid-block: keep past sessions unchanged and resolve the next day by its ID, not its position.
+- Storage failure: keep the entry on screen and say it is not saved.
+
+## Non-goals
+
+Accounts, cloud sync, social features, coaching chat, nutrition, wearables, medical advice and native apps.
+
+## Acceptance criteria
+
+| ID | Check |
+|---|---|
+| AC-001 | The user has approved a mockup direction in writing. |
+| AC-002 | Different goals at equal availability change the allocation. Respect time, equipment and exclusions or explain what cannot fit. |
+| AC-003 | Every suggestion shows its reason, and setup starts with no assumed personal data. |
+| AC-004 | Day and exercise edits survive a reload, and untouched slots stay unchanged. |
+| AC-005 | A session can be started, logged and finished in airplane mode. |
+| AC-006 | A reload mid-session loses no confirmed set, and planned values still match the original plan. |
+| AC-007 | After a 10-day pause the next workout stays in order with no backlog. Explain any suggestion to revisit load. |
+| AC-008 | Two comparable successes lead to a rep opportunity and eventually a weight step. Failure, unknown effort or unusual later-set collapse blocks the increase. |
+| AC-009 | 5 unilateral sets, logged as 5 per side, count as 5 when planning next week. |
+| AC-010 | Skipping an exercise holds its target and does not reduce that muscle's planned volume. |
+| AC-011 | Combine feedback for a muscle once per pass, including delayed recovery. Extra sets require confirmation and remaining time. |
+| AC-012 | A deload never adds sets or repeats indefinitely. A new block returns to starting volume and uses comparable normal loads. |
+| AC-013 | The installed app opens offline. |
+| AC-014 | Export, clear and restore returns the same plan, history and next session. |
+
+## Focused training and logging
+
+| ID | User-visible check |
+|---|---|
+| AC-015 | A new Specialize plan defaults to Focused. With a full gym, four 60-minute days on Mon/Tue/Thu/Fri, intermediate experience and side delts and calves emphasized, push starts with presses followed by a fly, triceps and one lateral raise. Pull pairs back with biceps. |
+| AC-016 | Generated focused days fit the selected equipment and time. Each day has at most one lateral raise, elbow curl and calf raise. Missing priority work is disclosed. Manual edits remain possible and restoring suggested order preserves the focused grouping. |
+| AC-017 | A new plan keeps history. The default starts normal weight suggestions from new logs. Earlier comparable lifts can be included by choice. Existing discomfort guidance is preserved. |
+| AC-018 | Plan explanations and workout details open on demand. The next workout opens on the saved plan. A warning about discomfort stays visible on the workout. |
+
+## V4 · Workout experience
+
+A returning lifter can review a focused split, start today's workout, read the last set and current draft at a glance, adjust weight, reps and effort, and finish without losing history. If equipment is busy, the lifter can change an unlogged movement for today without editing future sessions. Keep prior backups, manual overrides, comfort warnings and deloads intact. No changes to split selection, progression rules, accounts or notifications.
+
+## Volume levels
+
+| ID | User-visible check |
+|---|---|
+| AC-019 | A new plan without a chosen level starts lean for beginners, standard for intermediate and high for advanced lifters, and records the level. Recent weekly sets for a muscle win over the level. |
+| AC-020 | A plan or backup saved without a level opens, edits, continues and restores with the same numbers as before. An unknown level is rejected. |
+| AC-021 | In a specialization no other growing muscle is asked for less than its minimum. Back stays at 10 sets for an intermediate lifter. |
+| AC-022 | No day exceeds its minutes, or 8, 10 or 12 direct sets per muscle for lean, standard and high. Ten to twelve chest sets become two presses and a fly. |
+| AC-023 | A focused day has a second lateral raise, curl or calf raise only above lean, and only when six sets on every day open to that muscle cannot hold the week. |
+| AC-024 | When a level does not fit, the plan names each muscle that falls short and suggests more minutes, another day or a lower level, whichever are possible. |
+| AC-025 | Formline does not offer an extra set that takes a muscle past the top of its weekly range, and says why. |
+| AC-026 | With at least two completed normal weeks, usual weekly sets can be read from the log. Lighter weeks, skipped sets and single sides are left out. |
+
+AC-024 and AC-026 describe the engine. Choosing a level and starting from logged training in setup are a separate task.

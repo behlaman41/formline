@@ -1,0 +1,610 @@
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { ChangeEvent, ReactNode } from "react";
+import {
+  CalendarDays,
+  Dumbbell,
+  History as HistoryIcon,
+  Settings as Gear,
+} from "lucide-react";
+import "./app.css";
+import { DamageDownload, downloadJson } from "./app/Backup";
+import { Context } from "./app/context";
+import type { AppContext, Question } from "./app/context";
+import { at, dateText, message, plural } from "./app/data";
+import { ExerciseTrend } from "./app/ExerciseTrend";
+import { History } from "./app/History";
+import { PlanView } from "./app/Plan";
+import { go, parseRoute, useRoute } from "./app/route";
+import { createSaver } from "./app/saver";
+import type { SaveStatus } from "./app/saver";
+import { SessionLog, Summary } from "./app/SessionLog";
+import { Settings } from "./app/Settings";
+import { Today } from "./app/Today";
+import { Sheet } from "./app/ui";
+import { exercises } from "./model";
+import type { Plan, Session, State } from "./model";
+import { finish, fresh, revise, start } from "./session";
+import Setup from "./Setup";
+import {
+  StorageError,
+  exportData,
+  importData,
+  loadState,
+  replaceState,
+  saveState,
+} from "./storage";
+import ActiveWorkout from "./workout/ActiveWorkout";
+
+type Load =
+  { kind: "loading" } | { kind: "ready" } | { kind: "failed"; error: unknown };
+const isCorrupt = (error: unknown) =>
+  error instanceof StorageError && error.code === "corrupt";
+
+interface Notice {
+  text: string;
+  afterSave?: boolean;
+  undo?: () => void;
+}
+
+export default function App() {
+  const [load, setLoad] = useState<Load>({ kind: "loading" });
+  const [state, setState] = useState<State | null>(null);
+  const [status, setStatus] = useState<SaveStatus>({ kind: "saved" });
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [startingOver, setStartingOver] = useState(false);
+  const route = useRoute();
+  const file = useRef<HTMLInputElement>(null);
+  /** The newest state, so callbacks never build on an earlier render. */
+  const latest = useRef<State | null>(null);
+  const [saver] = useState(() =>
+    createSaver(
+      (next, replace) => (replace ? replaceState(next) : saveState(next)),
+      setStatus,
+    ),
+  );
+
+  const commit = useCallback(
+    (next: State, replace = false) => {
+      latest.current = next;
+      setState(next);
+      void saver.save(next, replace);
+    },
+    [saver],
+  );
+
+  const open = useCallback(async () => {
+    setLoad({ kind: "loading" });
+    try {
+      const saved = await loadState();
+      latest.current = saved;
+      setState(saved);
+      setLoad({ kind: "ready" });
+      const { page } = parseRoute(location.hash);
+      if (saved?.active) go("workout", undefined, true);
+      else if (!saved || page === "workout") go("today", undefined, true);
+    } catch (error) {
+      setLoad({ kind: "failed", error });
+    }
+  }, []);
+  useEffect(() => void open(), [open]);
+
+  useEffect(() => {
+    const ready = () =>
+      setNotice({
+        text: "An update is ready. It opens the next time you launch Formline.",
+      });
+    addEventListener("formline:update-ready", ready);
+    return () => removeEventListener("formline:update-ready", ready);
+  }, []);
+
+  useEffect(() => {
+    if (status.kind === "saved") return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    addEventListener("beforeunload", warn);
+    return () => removeEventListener("beforeunload", warn);
+  }, [status.kind]);
+
+  // Keep confirmations through navigation and start their timer only once
+  // IndexedDB has committed the snapshot.
+  const visible = notice?.afterSave && status.kind !== "saved" ? null : notice;
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setTimeout(
+      () => setNotice(null),
+      visible.undo ? 10_000 : 6_000,
+    );
+    return () => clearTimeout(timer);
+  }, [visible]);
+
+  // Never claim success beside a failed save, or offer undo beneath an editor.
+  const editing = ["workout", "new", "edit"].includes(route.page);
+  useEffect(() => {
+    if (status.kind === "failed") setNotice(null);
+    else if (editing) setNotice((current) => (current?.undo ? null : current));
+  }, [status.kind, editing]);
+
+  /** Domain functions throw readable errors. Nothing is saved when they do. */
+  const attempt = useCallback((work: () => void) => {
+    try {
+      work();
+    } catch (error) {
+      setNotice({ text: message(error) });
+    }
+  }, []);
+
+  const act = useCallback<AppContext["act"]>(
+    (done, change) =>
+      attempt(() => {
+        const before = latest.current;
+        if (!before) return;
+        const after = change(before);
+        if (after === before) {
+          setNotice({ text: "Your plan has moved on, so nothing changed." });
+          return;
+        }
+        commit(after);
+        setNotice({
+          text: done,
+          undo: () => {
+            if (latest.current === after) {
+              commit(before);
+              setNotice({ text: "Undone" });
+            } else
+              setNotice({
+                text: "You’ve made changes since, so this can’t be undone here.",
+              });
+          },
+        });
+      }),
+    [attempt, commit],
+  );
+
+  const backup = useCallback(
+    () =>
+      attempt(() => latest.current && downloadJson(exportData(latest.current))),
+    [attempt],
+  );
+  const restore = useCallback(() => file.current?.click(), []);
+
+  const readBackup = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const chosen = input.files?.[0];
+    if (!chosen) return;
+    try {
+      const backup = importData(await chosen.text());
+      const replace = () => {
+        // A temporary read failure doesn't tell us whether the log is damaged.
+        commit(backup, load.kind === "failed" && isCorrupt(load.error));
+        setLoad({ kind: "ready" });
+        setStartingOver(false);
+        go(backup.active ? "workout" : "today", undefined, true);
+        setNotice({ text: "Backup restored", afterSave: true });
+      };
+      const current = latest.current;
+      const last = backup.history.at(-1);
+      const contents = `This backup has “${backup.plan.name}” and ${plural(backup.history.length, "workout")}${last ? `, the latest on ${dateText(at(last))}` : ""}.`;
+      if (!current && load.kind === "ready") replace();
+      else
+        setQuestion({
+          title: "Replace what’s on this device?",
+          body: current
+            ? `${contents} It replaces your current plan and ${plural(current.history.length, "logged workout")}${current.active ? ", including the workout in progress" : ""}. Export a backup first if you might want them back.`
+            : `${contents} It replaces the data that couldn’t be opened.`,
+          action: "Replace with backup",
+          onConfirm: replace,
+        });
+    } catch (error) {
+      setNotice({ text: `${message(error)} Nothing was changed.` });
+    } finally {
+      input.value = "";
+    }
+  };
+
+  const updateWorkout = (session: Session) => {
+    const current = latest.current;
+    // A late timer must not bring back a workout that was finished or replaced.
+    if (current?.active?.id !== session.id) return;
+    commit({ ...current, active: session });
+  };
+
+  const finishWorkout = (session: Session) =>
+    attempt(() => {
+      const current = latest.current;
+      if (current?.active?.id !== session.id) return;
+      commit(finish({ ...current, active: session }, Date.now()));
+      go("summary", session.id, true);
+    });
+
+  const context = useMemo<AppContext | null>(
+    () =>
+      state && {
+        state,
+        status,
+        act,
+        ask: setQuestion,
+        begin: () =>
+          attempt(() => {
+            const current = latest.current;
+            if (!current) return;
+            commit(start(current, Date.now()));
+            setNotice(null);
+            go("workout");
+          }),
+        backup,
+        restore,
+      },
+    [state, status, act, attempt, backup, restore, commit],
+  );
+
+  const startPlan = (plan: Plan, reuseWeights = false) =>
+    attempt(() => {
+      commit(
+        fresh(plan, Date.now(), latest.current ?? undefined, reuseWeights),
+      );
+      go("today", undefined, true);
+      setNotice({
+        text: "New plan started. Your history is still here.",
+        afterSave: true,
+      });
+    });
+
+  let view: ReactNode;
+  if (load.kind === "loading") view = <Loading />;
+  else if (load.kind === "failed" && !startingOver)
+    view = (
+      <LoadFailed
+        error={load.error}
+        onRetry={open}
+        onRestore={restore}
+        onStartOver={() =>
+          setQuestion({
+            title: "Start with a new plan?",
+            body: "Saving the plan replaces the data that couldn’t be opened. If you have a backup, restore it instead.",
+            action: "Build a new plan",
+            onConfirm: () => setStartingOver(true),
+          })
+        }
+      />
+    );
+  else if (!context)
+    view = (
+      <Setup
+        onRestore={restore}
+        onCancel={startingOver ? () => setStartingOver(false) : undefined}
+        onSave={(plan) =>
+          attempt(() => {
+            commit(fresh(plan, Date.now()), startingOver);
+            setLoad({ kind: "ready" });
+            setStartingOver(false);
+            go("today", undefined, true);
+          })
+        }
+      />
+    );
+  else
+    view = (
+      <Context.Provider value={context}>
+        <Routed
+          route={route}
+          state={context.state}
+          onChange={updateWorkout}
+          onFinish={finishWorkout}
+          onNew={startPlan}
+          onEdit={(plan) =>
+            attempt(() => {
+              const current = latest.current;
+              if (!current) return;
+              const replacing = plan.days.every(
+                (day) => !current.plan.days.some((old) => old.id === day.id),
+              );
+              if (
+                replacing &&
+                !current.blockComplete &&
+                current.history.some(
+                  (log) =>
+                    log.blockId === current.blockId &&
+                    log.pass === current.pass &&
+                    log.deload,
+                )
+              ) {
+                setQuestion({
+                  title: "End your lighter week?",
+                  body: "You’ve already logged part of this lighter week. Replacing every workout starts a new block at week 1. Your logged workouts stay in history. Cancel to keep editing.",
+                  action: "Start new block",
+                  onConfirm: () => startPlan(plan),
+                });
+                return;
+              }
+              const revised = revise(current, plan);
+              const ended = revised.blockComplete && !current.blockComplete;
+              commit(revised);
+              go(ended ? "today" : "plan", undefined, true);
+              setNotice({
+                text: ended ? "Plan saved. Block complete." : "Plan saved",
+                afterSave: true,
+              });
+            })
+          }
+        />
+      </Context.Provider>
+    );
+
+  return (
+    <>
+      {status.kind === "failed" && (
+        <SaveFailed
+          error={status.error}
+          onRetry={saver.retry}
+          onExport={backup}
+        />
+      )}
+      <Guard onExport={state ? backup : undefined}>{view}</Guard>
+      <input
+        ref={file}
+        type="file"
+        accept="application/json,.json"
+        hidden
+        aria-label="Backup file"
+        onChange={readBackup}
+      />
+      {question && (
+        <Sheet
+          title={question.title}
+          onClose={() => setQuestion(null)}
+          footer={
+            <div className="fl-pair">
+              <button
+                className="fl-primary"
+                onClick={() => {
+                  setQuestion(null);
+                  question.onConfirm();
+                }}
+              >
+                {question.action}
+              </button>
+              <button
+                className="fl-secondary"
+                onClick={() => setQuestion(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          }
+        >
+          <p className="fl-sheet-note">{question.body}</p>
+        </Sheet>
+      )}
+      <div className="fl-toasts" role="status">
+        {visible && (
+          <div className="fl-toast">
+            <span>{visible.text}</span>
+            {visible.undo && <button onClick={visible.undo}>Undo</button>}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Routed({
+  route: { page, id },
+  state,
+  onChange,
+  onFinish,
+  onNew,
+  onEdit,
+}: {
+  route: { page: string; id: string };
+  state: State;
+  onChange: (session: Session) => void;
+  onFinish: (session: Session) => void;
+  onNew: (plan: State["plan"], reuseWeights?: boolean) => void;
+  onEdit: (plan: State["plan"]) => void;
+}) {
+  if (page === "workout" && state.active)
+    return (
+      <ActiveWorkout
+        state={state}
+        onChange={onChange}
+        onFinish={onFinish}
+        onExit={() => go("today", undefined, true)}
+      />
+    );
+  if (page === "new" && !state.active)
+    return (
+      <Setup
+        key="new"
+        hasHistory={state.history.length > 0}
+        onSave={onNew}
+        onCancel={() => go("plan", undefined, true)}
+      />
+    );
+  if (page === "edit" && !state.active)
+    return (
+      <Setup
+        key="edit"
+        initial={state.plan}
+        onSave={onEdit}
+        onCancel={() =>
+          go(state.blockComplete ? "today" : "plan", undefined, true)
+        }
+      />
+    );
+
+  const session = state.history.find((s) => s.id === id);
+  const [tab, view] =
+    page === "plan"
+      ? ["plan", <PlanView key={page} />]
+      : page === "settings"
+        ? ["settings", <Settings key={page} />]
+        : page === "history" || page === "exercises"
+          ? [
+              "history",
+              <History
+                key={page}
+                tab={page === "history" ? "sessions" : "exercises"}
+              />,
+            ]
+          : page === "exercise" && exercises.some((x) => x.id === id)
+            ? ["history", <ExerciseTrend key={id} id={id} />]
+            : page === "session" && session
+              ? ["history", <SessionLog key={id} session={session} />]
+              : page === "summary" && session
+                ? ["today", <Summary key={id} session={session} />]
+                : [
+                    "today",
+                    <Today key={`today-${state.nextDayId}-${state.pass}`} />,
+                  ];
+  const tabs = [
+    { page: "today", label: "Today", Icon: Dumbbell },
+    { page: "history", label: "History", Icon: HistoryIcon },
+    { page: "plan", label: "Plan", Icon: CalendarDays },
+    { page: "settings", label: "Settings", Icon: Gear },
+  ];
+  return (
+    <div className="fl-app">
+      <nav className="fl-tabs" aria-label="Main">
+        {tabs.map(({ page: to, label, Icon }) => (
+          <a
+            key={to}
+            href={`#/${to}`}
+            aria-current={tab === to ? "page" : undefined}
+          >
+            <Icon size={20} strokeWidth={1.75} aria-hidden />
+            {label}
+          </a>
+        ))}
+      </nav>
+      {view}
+    </div>
+  );
+}
+
+function Loading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 600);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <main className="fl-alone" aria-busy>
+      {slow && <p role="status">Opening your training log…</p>}
+    </main>
+  );
+}
+
+function LoadFailed({
+  error,
+  onRetry,
+  onRestore,
+  onStartOver,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  onRestore: () => void;
+  onStartOver: () => void;
+}) {
+  // Newer data is intact, so replacing it is never offered as a fix.
+  const newer = error instanceof StorageError && error.code === "unsupported";
+  return (
+    <main className="fl-alone">
+      <h1 className="fl-title">Your data didn’t open</h1>
+      <p className="fl-lead" role="alert">
+        {message(error)}
+      </p>
+      <div className="fl-stack">
+        <button
+          className="fl-primary"
+          onClick={newer ? () => location.reload() : onRetry}
+        >
+          {newer ? "Reload Formline" : "Try again"}
+        </button>
+        {isCorrupt(error) && (
+          <>
+            <button className="fl-secondary" onClick={onRestore}>
+              Restore a backup
+            </button>
+            <DamageDownload recovery />
+            <button className="fl-text" onClick={onStartOver}>
+              Start with a new plan
+            </button>
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function SaveFailed({
+  error,
+  onRetry,
+  onExport,
+}: {
+  error: unknown;
+  onRetry: () => void;
+  onExport: () => void;
+}) {
+  const reload =
+    error instanceof StorageError &&
+    (error.code === "conflict" || error.code === "unsupported");
+  return (
+    <div className="fl-unsaved" role="alert">
+      <p>
+        <strong>Not saved.</strong> {message(error)}
+        {!reload && " Your changes are still here while this page stays open."}
+      </p>
+      <div>
+        <button onClick={reload ? () => location.reload() : onRetry}>
+          {reload ? "Reload" : "Try again"}
+        </button>
+        <button onClick={onExport}>Export copy</button>
+      </div>
+    </div>
+  );
+}
+
+/** A display fault must never cost the user their log. */
+class Guard extends Component<
+  { children: ReactNode; onExport?: () => void },
+  { error: unknown }
+> {
+  state = { error: null as unknown };
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <main className="fl-alone">
+        <h1 className="fl-title">This screen couldn’t open</h1>
+        <p className="fl-lead" role="alert">
+          {message(this.state.error)} Your saved training is untouched.
+        </p>
+        <div className="fl-stack">
+          <button
+            className="fl-primary"
+            onClick={() => {
+              go("today", undefined, true);
+              location.reload();
+            }}
+          >
+            Reload Formline
+          </button>
+          {this.props.onExport && (
+            <button className="fl-secondary" onClick={this.props.onExport}>
+              Export backup
+            </button>
+          )}
+        </div>
+      </main>
+    );
+  }
+}

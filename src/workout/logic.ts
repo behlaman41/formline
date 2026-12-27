@@ -1,0 +1,345 @@
+import { exercise } from "../model";
+import type {
+  Entry,
+  Exercise,
+  Feedback,
+  LoggedSet,
+  Muscle,
+  Session,
+  State,
+} from "../model";
+
+/** Pure rules behind the live workout screen. No clock, storage or React. */
+
+export type SetValue = Entry["sets"][number];
+export const REST_MS = 120_000;
+export const MAX_KG = 999;
+export const MAX_REPS = 200;
+
+/** What is being typed. Text keeps "82." and a blank load representable. */
+export interface Draft {
+  kg: string;
+  reps: string;
+  /** undefined is unanswered, null is an explicit "not sure". */
+  rir: number | null | undefined;
+  /** Bilateral work always stays "both". */
+  side: "both" | "one" | "unequal";
+  /** Used instead of reps while side is "unequal". */
+  left: string;
+  right: string;
+}
+
+export const isLogged = (set: SetValue | undefined): set is LoggedSet =>
+  set !== null && set !== undefined && set !== "skip";
+
+// Only paired movements have a per-hand load. A pullover or goblet squat
+// can use one dumbbell held with both hands.
+const paired = new Set<Exercise["id"]>([
+  "incline-dumbbell-press",
+  "dumbbell-bench-press",
+  "dumbbell-floor-press",
+  "db-shoulder-press",
+  "db-lateral-raise",
+  "db-reverse-fly",
+  "dumbbell-shrug",
+  "dumbbell-curl",
+  "incline-db-curl",
+  "hammer-curl",
+  "db-romanian-deadlift",
+]);
+export const usesPair = (item: Exercise) => paired.has(item.id);
+
+export const exerciseOf = (entry: Entry): Exercise =>
+  exercise(entry.slot.exerciseId);
+export const muscleOf = (entry: Entry): Muscle => exerciseOf(entry).muscleGroup;
+export const muscleName = (muscle: Muscle): string =>
+  muscle.replaceAll("_", " ");
+export const isBodyweight = (entry: Entry): boolean =>
+  exerciseOf(entry).type === "bodyweight";
+
+export const isDone = (entry: Entry): boolean =>
+  entry.sets.every((set) => set !== null);
+export const loggedSets = (entry: Entry): LoggedSet[] =>
+  entry.sets.filter(isLogged);
+
+const round = (value: number) => Math.round(value * 100) / 100;
+export const formatNumber = (value: number): string => String(round(value));
+
+/** Bodyweight exercises can have no library increment, so plates decide. */
+export const incrementOf = (entry: Entry): number =>
+  entry.slot.increment || exerciseOf(entry).loadIncrement || 2.5;
+
+export function parseKg(text: string): number | null {
+  const clean = text.trim().replace(",", ".");
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(clean)) return null;
+  const value = round(Number(clean));
+  return value <= MAX_KG ? value : null;
+}
+
+export function parseReps(text: string): number | null {
+  if (!/^\d+$/.test(text.trim())) return null;
+  const value = Number(text);
+  return value >= 1 && value <= MAX_REPS ? value : null;
+}
+
+/** Step a field, starting from zero when it is blank. */
+export function step(
+  value: number | null,
+  delta: number,
+  min: number,
+  max: number,
+): string {
+  return formatNumber(Math.min(max, Math.max(min, (value ?? 0) + delta)));
+}
+
+/**
+ * A new load stays blank until the user picks one. After that, today's most
+ * recent load carries to the next set. RIR is never filled in for the user.
+ */
+export function draftFor(entry: Entry, index: number): Draft {
+  const set = entry.sets[index];
+  if (isLogged(set))
+    return {
+      kg: formatNumber(set.kg),
+      reps: String(set.reps),
+      rir: set.rir,
+      side: set.partial ? "one" : set.sides ? "unequal" : "both",
+      left: String(set.sides?.left ?? set.reps),
+      right: String(set.sides?.right ?? set.reps),
+    };
+  const carried = entry.sets.slice(0, index).findLast(isLogged)?.kg;
+  const kg = carried ?? entry.target.kg ?? (isBodyweight(entry) ? 0 : null);
+  return {
+    kg: kg === null ? "" : formatNumber(kg),
+    reps: String(entry.target.reps),
+    rir: undefined,
+    side: "both",
+    left: String(entry.target.reps),
+    right: String(entry.target.reps),
+  };
+}
+
+/** The optional extra rep is a bonus, so only the baseline counts here. */
+export const fellShort = (entry: Entry, set: LoggedSet): boolean =>
+  set.partial === true || set.reps < entry.target.reps;
+
+/** Reps that count towards the target: the weaker side when they differ. */
+export function draftReps(draft: Draft): number | null {
+  if (draft.side !== "unequal") return parseReps(draft.reps);
+  const left = parseReps(draft.left);
+  const right = parseReps(draft.right);
+  return left === null || right === null ? null : Math.min(left, right);
+}
+
+/** Build the stored set. A stop reason survives edits only while it applies. */
+export function toLogged(
+  entry: Entry,
+  draft: Draft,
+  before: SetValue,
+): LoggedSet | null {
+  const kg = parseKg(draft.kg);
+  const reps = draftReps(draft);
+  if (kg === null || reps === null) return null;
+  const set: LoggedSet = { kg, reps, rir: draft.rir ?? null };
+  if (draft.side === "one") set.partial = true;
+  if (draft.side === "unequal") {
+    const sides = { left: Number(draft.left), right: Number(draft.right) };
+    // Matching counts are an ordinary completed pair.
+    if (sides.left !== sides.right) set.sides = sides;
+  }
+  if (isLogged(before) && before.stop && fellShort(entry, set))
+    set.stop = before.stop;
+  return set;
+}
+
+export const replaceEntry = (
+  session: Session,
+  at: number,
+  sets: SetValue[],
+): Session => ({
+  ...session,
+  entries: session.entries.map((entry, i) =>
+    i === at ? { ...entry, sets } : entry,
+  ),
+});
+
+/** The next exercise with open sets, looking forward first, then wrapping. */
+export function nextOpenEntry(session: Session, from: number): number | null {
+  const { length } = session.entries;
+  for (let n = 1; n <= length; n++) {
+    const at = (from + n) % length;
+    if (!isDone(session.entries[at])) return at;
+  }
+  return null;
+}
+
+export interface Previous {
+  session: Session;
+  entry: Entry;
+}
+
+/**
+ * The latest earlier session with this exercise actually logged. Lighter
+ * passes never stand in for normal work. The same slot wins when one session
+ * trained the exercise twice.
+ */
+export function previousWork(state: State, entry: Entry): Previous | null {
+  for (const session of state.history.toReversed()) {
+    if (session.deload) continue;
+    const matches = session.entries.filter(
+      (item) =>
+        item.slot.exerciseId === entry.slot.exerciseId &&
+        item.sets.some(isLogged),
+    );
+    const match =
+      matches.find((item) => item.slot.id === entry.slot.id) ?? matches[0];
+    if (match) return { session, entry: match };
+  }
+  return null;
+}
+
+/** The exposure a recovery answer belongs to, unless it already has one. */
+export function recoverySource(state: State, muscle: Muscle): Session | null {
+  const source = state.history.findLast((session) =>
+    session.entries.some(
+      (entry) => muscleOf(entry) === muscle && entry.sets.some(isLogged),
+    ),
+  );
+  return source && !source.feedback[muscle]?.recovery ? source : null;
+}
+
+export const muscleTrained = (session: Session, muscle: Muscle): boolean =>
+  session.entries.some(
+    (entry) => muscleOf(entry) === muscle && entry.sets.some(isLogged),
+  );
+
+const answered = (feedback?: Feedback): boolean =>
+  feedback?.workload !== undefined ||
+  feedback?.discomfort !== undefined ||
+  feedback?.pump !== undefined;
+
+/**
+ * Ask once, after the muscle's last exercise. Exercises can be done out of
+ * order, so an earlier slot asks when it was the one that finished the muscle.
+ */
+export function asksFeedback(session: Session, at: number): boolean {
+  const muscle = muscleOf(session.entries[at]);
+  const same = session.entries.filter((entry) => muscleOf(entry) === muscle);
+  if (!same.every(isDone) || !muscleTrained(session, muscle)) return false;
+  return (
+    same.at(-1) === session.entries[at] || !answered(session.feedback[muscle])
+  );
+}
+
+/** Muscles with logged work and no answers, for a workout that ends early. */
+export const unaskedMuscles = (session: Session): Muscle[] => [
+  ...new Set(
+    session.entries
+      .map(muscleOf)
+      .filter(
+        (muscle) =>
+          muscleTrained(session, muscle) && !answered(session.feedback[muscle]),
+      ),
+  ),
+];
+
+/** Choosing the same answer again clears it. Nothing is ever assumed. */
+export function answerFeedback(
+  session: Session,
+  muscle: Muscle,
+  patch: Feedback,
+): Session {
+  const merged = { ...session.feedback[muscle], ...patch };
+  const kept = Object.fromEntries(
+    Object.entries(merged).filter(([, value]) => value !== undefined),
+  ) as Feedback;
+  const { [muscle]: _, ...others } = session.feedback;
+  return {
+    ...session,
+    feedback: Object.keys(kept).length ? { ...others, [muscle]: kept } : others,
+  };
+}
+
+export function answerRecovery(
+  session: Session,
+  muscle: Muscle,
+  answer: Session["recovery"][Muscle],
+): Session {
+  const { [muscle]: _, ...others } = session.recovery;
+  return {
+    ...session,
+    recovery: answer ? { ...others, [muscle]: answer } : others,
+  };
+}
+
+/** Unlogged sets become explicit skips. App stamps the finish time. */
+export const closeSession = (session: Session): Session => ({
+  ...session,
+  restUntil: null,
+  entries: session.entries.map((entry) => ({
+    ...entry,
+    sets: entry.sets.map((set) => set ?? "skip"),
+  })),
+});
+
+export function countSets(session: Session) {
+  const sets = session.entries.flatMap((entry) => entry.sets);
+  return {
+    total: sets.length,
+    logged: sets.filter(isLogged).length,
+    open: sets.filter((set) => set === null).length,
+  };
+}
+
+export function formatLoad(entry: Entry, kg: number, unit = true): string {
+  const load = `${formatNumber(kg)}${unit ? " kg" : ""}`;
+  if (!isBodyweight(entry)) return load;
+  return kg === 0 ? "BW" : `BW+${load}`;
+}
+
+export const formatSet = (entry: Entry, set: LoggedSet, unit = true): string =>
+  `${formatLoad(entry, set.kg, unit)} × ${set.reps}`;
+
+/** Both counts for an unequal pair, otherwise an empty string. */
+export const formatSides = ({ sides }: LoggedSet): string =>
+  sides ? `L ${sides.left}, R ${sides.right}` : "";
+
+/** The same, in words, for screen readers. */
+export const speakSides = ({ sides }: LoggedSet): string =>
+  sides ? `${sides.left} left, ${sides.right} right` : "";
+
+export const formatRir = (rir: number): string => (rir >= 4 ? "4+" : `${rir}`);
+
+export function formatClock(ms: number): string {
+  const seconds = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export function bestSet(entry: Entry): LoggedSet | null {
+  return loggedSets(entry).reduce<LoggedSet | null>(
+    (best, set) =>
+      !best || set.kg > best.kg || (set.kg === best.kg && set.reps > best.reps)
+        ? set
+        : best,
+    null,
+  );
+}
+
+export const STOP_REASONS = [
+  ["effort", "Reached my target effort"],
+  ["failure", "Couldn’t do another rep"],
+  ["interrupted", "Got interrupted"],
+  ["discomfort", "Discomfort"],
+  ["unknown", "Not sure"],
+] as const satisfies readonly (readonly [
+  NonNullable<LoggedSet["stop"]>,
+  string,
+])[];
+
+export const STOP_SHORT: Record<NonNullable<LoggedSet["stop"]>, string> = {
+  effort: "Target effort",
+  failure: "No reps left",
+  interrupted: "Interrupted",
+  discomfort: "Discomfort",
+  unknown: "Stopped early",
+};

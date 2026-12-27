@@ -1,0 +1,169 @@
+/* Explanations that open on a tap. Shared by setup, the shell and the workout,
+   so the same text reads the same way wherever it is revealed. */
+
+.nt-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+details[open] > .nt-body {
+  animation: nt-in 200ms var(--ease);
+}
+
+@keyframes nt-in {
+  from {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+}
+
+/* The instruction itself, before the reasons for it. */
+p.nt-lead {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+ul.nt-list,
+ul.nt-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+ul.nt-list {
+  display: grid;
+  gap: 10px;
+  color: var(--ink);
+}
+
+.nt-list > li {
+  position: relative;
+  min-width: 0;
+  max-width: 60ch;
+  padding-left: 15px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.nt-list > li::before {
+  content: "";
+  position: absolute;
+  top: calc(0.725em - 2.5px);
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--moss);
+  opacity: 0.55;
+}
+
+.nt-detail {
+  display: block;
+  color: var(--ink-secondary);
+}
+
+.nt-list b {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.nt-run {
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* Worth acting on, so it sits on its own ground. */
+ul.nt-list.is-caution {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--amber-wash);
+}
+
+.nt-list.is-caution > li::before {
+  background: var(--amber);
+  opacity: 1;
+}
+
+.nt-rows > li {
+  padding: 8px 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.nt-rows > li + li {
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.nt-rows > li > :first-child {
+  min-width: 0;
+  color: var(--ink-secondary);
+}
+
+.nt-rows > li > :last-child {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--ink);
+}
+
+.nt-more > summary {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.nt-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+.nt-more > summary:focus-visible {
+  outline: 2px solid var(--moss);
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+.nt-more > .nt-body {
+  padding-bottom: 8px;
+}
+
+/* A closed row already has room under its label. */
+.nt-body > .nt-more:last-child {
+  margin-bottom: -10px;
+}
+
+.nt-chevron {
+  flex-shrink: 0;
+  color: var(--ink-rest);
+  transition: transform 180ms var(--ease);
+}
+
+.nt-more[open] > summary > .nt-chevron {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  details[open] > .nt-body {
+    animation: none;
+  }
+
+  .nt-chevron {
+    transition: none;
+  }
+}

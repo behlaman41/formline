@@ -1,5 +1,6 @@
+import { useMemo } from "react";
 import { Notes } from "../notes";
-import { canApply, reviewVolume } from "../progression";
+import { reviewVolume } from "../progression";
 import { decide } from "../session";
 import { useApp } from "./context";
 import { muscleName } from "./data";
@@ -9,9 +10,12 @@ import { Section } from "./ui";
 /** Set changes never happen without an answer here. */
 export function Offers() {
   const { state, act } = useApp();
-  if (state.active || state.blockComplete) return null;
-  const { offers, holds } = reviewVolume(state);
-  if (!offers.length && !holds.length) return null;
+  const active = !!state.active || state.blockComplete;
+  const { offers, holds } = useMemo(
+    () => (active ? { offers: [], holds: [] } : reviewVolume(state)),
+    [active, state],
+  );
+  if (active || (!offers.length && !holds.length)) return null;
   return (
     <>
       {offers.length > 0 && (
@@ -19,7 +23,8 @@ export function Offers() {
           <div className="fl-card">
             {offers.map((offer) => {
               const muscle = muscleName(offer.muscle);
-              const fits = canApply(state, offer);
+              // Every offer returned by reviewVolume(state) applies to `state`
+              // by definition of canApply(state, offer).
               return (
                 <div
                   className="fl-offer"
@@ -34,15 +39,9 @@ export function Offers() {
                       : "try one fewer set"}
                   </h3>
                   <p>{offer.reason}</p>
-                  {!fits && (
-                    <p>
-                      This no longer fits your plan, so it can’t be applied.
-                    </p>
-                  )}
                   <div className="fl-pair">
                     <button
                       className="fl-primary"
-                      disabled={!fits}
                       onClick={() =>
                         act(
                           offer.delta > 0

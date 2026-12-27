@@ -8,7 +8,6 @@ import {
   type Profile,
   type Slot,
 } from "../model";
-import { planWarnings } from "../planner";
 import { scheduleWith, scheduleWithout } from "./schedule";
 
 export const MAX_DAYS = 6;
@@ -265,19 +264,3 @@ const stable = (value: unknown): string =>
   );
 export const same = (a: unknown, b: unknown): boolean =>
   stable(a) === stable(b);
-
-/** Keeps the saved warnings and reasons in step with an edited plan. */
-export function refresh(before: Plan, next: Plan): Plan {
-  const reworked =
-    !same(before.days, next.days) ||
-    !same(before.profile.schedule, next.profile.schedule) ||
-    before.profile.minutes !== next.profile.minutes;
-  return {
-    ...next,
-    warnings: planWarnings(next),
-    reasons:
-      reworked && !next.reasons.includes(EDITED_REASON)
-        ? [...next.reasons, EDITED_REASON]
-        : next.reasons,
-  };
-}

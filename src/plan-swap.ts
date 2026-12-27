@@ -9,7 +9,7 @@ import {
 } from "./model";
 import { available, mustPrecede } from "./movements";
 import { prescribe } from "./progression";
-import { refresh } from "./setup/edit";
+import { refresh } from "./setup/refresh";
 import { rankSwaps, type Swap } from "./setup/equipment";
 import { isLogged } from "./workout/logic";
 

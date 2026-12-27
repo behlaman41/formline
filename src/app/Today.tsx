@@ -1,10 +1,10 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import type { Day, State } from "../model";
-import { dayMinutes } from "../planner";
+import { dayMinutes } from "../planning/dose";
 import { nextBlock, passProgress } from "../session";
 import { DeloadSheet } from "./Deload";
-import { useApp } from "./context";
+import { useApp, useSaveStatus } from "./context";
 import {
   at,
   dateText,
@@ -254,8 +254,21 @@ export function Today() {
   return <NextWorkout />;
 }
 
+function ActiveStatusText() {
+  const status = useSaveStatus();
+  return (
+    <p className={status.kind === "failed" ? "fl-warn" : undefined}>
+      {status.kind === "saved"
+        ? "Workout saved on this device."
+        : status.kind === "saving"
+          ? "Saving your workout…"
+          : "Keep this window open or export a copy before reloading. Your latest changes haven’t been saved."}
+    </p>
+  );
+}
+
 function NextWorkout() {
-  const { state, status, act, ask, begin } = useApp();
+  const { state, act, ask, begin } = useApp();
   const [picked, setPicked] = useState<string | null>(null);
   const { active } = state;
   const day = state.plan.days.find((d) => d.id === state.nextDayId);
@@ -297,13 +310,7 @@ function NextWorkout() {
         </p>
         <SetTicks entries={active.entries} />
         <div className="fl-status">
-          <p className={status.kind === "failed" ? "fl-warn" : undefined}>
-            {status.kind === "saved"
-              ? "Workout saved on this device."
-              : status.kind === "saving"
-                ? "Saving your workout…"
-                : "Keep this window open or export a copy before reloading. Your latest changes haven’t been saved."}
-          </p>
+          <ActiveStatusText />
           <button
             className="fl-link"
             onClick={() =>

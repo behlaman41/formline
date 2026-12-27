@@ -11,7 +11,6 @@ export interface Question {
 
 export interface AppContext {
   state: State;
-  status: SaveStatus;
   /**
    * Apply a domain change. The label is announced with an undo, which needs the
    * state to be untouched since. `undo` can take back just this change instead,
@@ -29,9 +28,14 @@ export interface AppContext {
 }
 
 export const Context = createContext<AppContext | null>(null);
+export const StatusContext = createContext<SaveStatus>({ kind: "saved" });
 
 export function useApp(): AppContext {
   const app = useContext(Context);
   if (!app) throw new Error("Missing app context");
   return app;
+}
+
+export function useSaveStatus(): SaveStatus {
+  return useContext(StatusContext);
 }

@@ -188,28 +188,37 @@ export interface Previous {
  * trained the exercise twice.
  */
 export function previousWork(state: State, entry: Entry): Previous | null {
-  for (const session of [...state.history].reverse()) {
+  const history = state.history;
+  const exId = entry.slot.exerciseId;
+  const slotId = entry.slot.id;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const session = history[i]!;
     if (session.deload) continue;
-    const matches = session.entries.filter(
-      (item) =>
-        item.slot.exerciseId === entry.slot.exerciseId &&
-        item.sets.some(isLogged),
-    );
-    const match =
-      matches.find((item) => item.slot.id === entry.slot.id) ?? matches[0];
-    if (match) return { session, entry: match };
+    let first: Entry | null = null;
+    for (let j = 0; j < session.entries.length; j++) {
+      const item = session.entries[j]!;
+      if (item.slot.exerciseId !== exId || !item.sets.some(isLogged)) continue;
+      if (item.slot.id === slotId) return { session, entry: item };
+      first ??= item;
+    }
+    if (first) return { session, entry: first };
   }
   return null;
 }
 
 /** The exposure a recovery answer belongs to, unless it already has one. */
 export function recoverySource(state: State, muscle: Muscle): Session | null {
-  const source = state.history.findLast((session) =>
-    session.entries.some(
-      (entry) => muscleOf(entry) === muscle && entry.sets.some(isLogged),
-    ),
-  );
-  return source && !source.feedback[muscle]?.recovery ? source : null;
+  const history = state.history;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const session = history[i]!;
+    if (
+      session.entries.some(
+        (entry) => muscleOf(entry) === muscle && entry.sets.some(isLogged),
+      )
+    )
+      return !session.feedback[muscle]?.recovery ? session : null;
+  }
+  return null;
 }
 
 export const muscleTrained = (session: Session, muscle: Muscle): boolean =>

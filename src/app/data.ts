@@ -1,5 +1,10 @@
 import { exercise } from "../model";
-import { comparablePlaces, performedContext } from "../progression/context";
+import {
+  earlierEffort,
+  performedContext,
+  sameContext,
+  type Context,
+} from "../progression/context";
 import type {
   Day,
   LoggedSet,
@@ -24,8 +29,8 @@ export function muscleName(muscle: Muscle): string {
   return words[0].toUpperCase() + words.slice(1);
 }
 
-export const number = (value: number) =>
-  new Intl.NumberFormat("en", { maximumFractionDigits: 2 }).format(value);
+const numberFmt = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+export const number = (value: number) => numberFmt.format(value);
 
 export function loadText(kg: number, exerciseId: string): string {
   // Bodyweight exercises log added weight, so zero means none was added.
@@ -58,14 +63,32 @@ export const effortText = (target: Target) =>
 
 export const at = (session: Session) => session.finishedAt ?? session.startedAt;
 
+// Built once. Each formats in UTC a moment shifted by the local offset, so the
+// text always follows the device's current time zone, even if it changes while
+// the app stays open.
+const utc = (options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat("en-GB", { ...options, timeZone: "UTC" });
+const shortThisYear = utc({ day: "numeric", month: "short" });
+const shortOtherYear = utc({ day: "numeric", month: "short", year: "numeric" });
+const longThisYear = utc({ weekday: "long", day: "numeric", month: "long" });
+const longOtherYear = utc({
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
 export function dateText(ms: number, long = false): string {
-  const thisYear = new Date(ms).getFullYear() === new Date().getFullYear();
-  return new Intl.DateTimeFormat("en-GB", {
-    weekday: long ? "long" : undefined,
-    day: "numeric",
-    month: long ? "long" : "short",
-    year: thisYear ? undefined : "numeric",
-  }).format(ms);
+  const date = new Date(ms);
+  const thisYear = date.getFullYear() === new Date().getFullYear();
+  const fmt = long
+    ? thisYear
+      ? longThisYear
+      : longOtherYear
+    : thisYear
+      ? shortThisYear
+      : shortOtherYear;
+  return fmt.format(ms - date.getTimezoneOffset() * 60_000);
 }
 
 /** Whole calendar days between two moments, in local time. */
@@ -81,11 +104,18 @@ export const isLogged = (set: LoggedSet | "skip" | null): set is LoggedSet =>
   set !== null && set !== "skip";
 
 export function sessionStats(session: Session) {
-  const sets = session.entries.flatMap((entry) => entry.sets);
+  let logged = 0;
+  let planned = 0;
+  const entries = session.entries;
+  for (let i = 0; i < entries.length; i++) {
+    const sets = entries[i]!.sets;
+    planned += sets.length;
+    for (let j = 0; j < sets.length; j++) if (isLogged(sets[j]!)) logged++;
+  }
   const minutes = Math.round((at(session) - session.startedAt) / 60_000);
   return {
-    logged: sets.filter(isLogged).length,
-    planned: sets.length,
+    logged,
+    planned,
     // A workout left open overnight says nothing about training time.
     minutes: minutes >= 1 && minutes <= 240 ? minutes : null,
   };
@@ -100,69 +130,178 @@ export interface Point {
   work: number;
 }
 
+function pointForSession(
+  session: Session,
+  exerciseId: string,
+  unilateral?: boolean,
+): Point | null {
+  let sets: LoggedSet[] | null = null;
+  const entries = session.entries;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!;
+    if (entry.slot.exerciseId !== exerciseId) continue;
+    const raw = entry.sets;
+    for (let j = 0; j < raw.length; j++) {
+      const s = raw[j]!;
+      if (isLogged(s)) {
+        sets ??= [];
+        sets.push(s);
+      }
+    }
+  }
+  if (!sets) return null;
+  const isUnilateral = unilateral ?? exercise(exerciseId).isUnilateral;
+  let top: LoggedSet | null = null;
+  let work = 0;
+  for (let i = 0; i < sets.length; i++) {
+    const set = sets[i]!;
+    if (
+      !set.partial &&
+      set.reps > 0 &&
+      (!top || set.kg > top.kg || (set.kg === top.kg && set.reps > top.reps))
+    ) {
+      top = set;
+    }
+    const reps = set.sides
+      ? set.sides.left + set.sides.right
+      : isUnilateral && !set.partial
+        ? 2 * set.reps
+        : set.reps;
+    work += set.kg * reps;
+  }
+  return top ? { session, sets, top, work } : null;
+}
+
 /** One point per workout in which this exercise was logged, oldest first. */
 export function trend(history: Session[], exerciseId: string): Point[] {
-  return history.flatMap((session) => {
-    const sets = session.entries
-      .filter((entry) => entry.slot.exerciseId === exerciseId)
-      .flatMap((entry) => entry.sets.filter(isLogged));
-    const whole = sets.filter((set) => !set.partial && set.reps > 0);
-    if (!whole.length) return [];
-    const top = whole.reduce((best, set) =>
-      set.kg > best.kg || (set.kg === best.kg && set.reps > best.reps)
-        ? set
-        : best,
-    );
-    const unilateral = exercise(exerciseId).isUnilateral;
-    const work = sets.reduce((sum, set) => {
-      const reps = set.sides
-        ? set.sides.left + set.sides.right
-        : unilateral && !set.partial
-          ? 2 * set.reps
-          : set.reps;
-      return sum + set.kg * reps;
-    }, 0);
-    return [{ session, sets, top, work }];
+  let unilateral: boolean | undefined;
+  const out: Point[] = [];
+  for (let i = 0; i < history.length; i++) {
+    const point = pointForSession(history[i]!, exerciseId, unilateral);
+    if (point) {
+      unilateral ??= exercise(exerciseId).isUnilateral;
+      out.push(point);
+    }
+  }
+  return out;
+}
+
+/** Latest point for an exercise, scanning backwards so recent work is O(1). */
+export function lastTrendPoint(
+  history: Session[],
+  exerciseId: string,
+): Point | undefined {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const point = pointForSession(history[i]!, exerciseId);
+    if (point) return point;
+  }
+  return undefined;
+}
+
+/**
+ * All exercise trends in one O(N) pass over history, ordered most-recent first
+ * (by last session appearance, matching History's Exercises list).
+ */
+export function allTrends(
+  history: Session[],
+): { id: string; points: Point[] }[] {
+  const byId = new Map<string, Point[]>();
+  const lastSeen = new Map<string, number>();
+  for (let i = 0; i < history.length; i++) {
+    const session = history[i]!;
+    const entries = session.entries;
+    // Collect distinct exercise IDs in this session to avoid duplicating points
+    // when an exercise appears in two slots of the same session.
+    const seenHere = new Set<string>();
+    for (let j = 0; j < entries.length; j++) {
+      const id = entries[j]!.slot.exerciseId;
+      lastSeen.set(id, i);
+      if (seenHere.has(id)) continue;
+      seenHere.add(id);
+      const point = pointForSession(session, id);
+      if (!point) continue;
+      let list = byId.get(id);
+      if (!list) byId.set(id, (list = []));
+      list.push(point);
+    }
+  }
+  // Order by most recent session appearance (matches [...history].reverse().flatMap(...)).
+  const orderedIds = [...byId.keys()].sort((a, b) => {
+    const diff = (lastSeen.get(b) ?? -1) - (lastSeen.get(a) ?? -1);
+    if (diff !== 0) return diff;
+    // Tie within the same session: preserve entry order in that session.
+    const s = history[lastSeen.get(a)!]!;
+    const ai = s.entries.findIndex((e) => e.slot.exerciseId === a);
+    const bi = s.entries.findIndex((e) => e.slot.exerciseId === b);
+    return ai - bi;
   });
+  return orderedIds.map((id) => ({ id, points: byId.get(id)! }));
+}
+
+function singleIndex(session: Session, id: string): number {
+  let found = -1;
+  const entries = session.entries;
+  for (let i = 0; i < entries.length; i++) {
+    if (entries[i]!.slot.exerciseId === id) {
+      if (found >= 0) return -1;
+      found = i;
+    }
+  }
+  return found;
+}
+
+interface WorkCtx {
+  sets: number;
+  rir: number;
+  performed: Context;
+  effort: number | null;
+}
+
+function workContextOf(session: Session, id: string): WorkCtx | null {
+  const index = singleIndex(session, id);
+  if (index < 0) return null;
+  const target = session.entries[index]!.target;
+  return {
+    sets: target.sets,
+    rir: target.rir,
+    performed: performedContext(session, index),
+    effort: earlierEffort(session, index),
+  };
+}
+
+function contextsMatch(a: WorkCtx | null, b: WorkCtx | null): boolean {
+  if (!a || !b) return false;
+  if (a.sets !== b.sets || a.rir !== b.rir) return false;
+  if (!sameContext(a.performed, b.performed)) return false;
+  return (
+    a.effort === null || b.effort === null || Math.abs(a.effort - b.effort) < 2
+  );
 }
 
 /** Compare logged workouts using the planned order as a proxy. Raw entries
  * stay visible even where a top-set delta would be misleading. */
 export function sameWorkContext(a: Session, b: Session, id: string) {
-  const place = (session: Session) => {
-    const indices = session.entries.flatMap((entry, index) =>
-      entry.slot.exerciseId === id ? [index] : [],
-    );
-    // The chart combines multiple slots into one point. Such an aggregate
-    // has no single preceding workload, so show the raw sets only.
-    return indices.length === 1 ? { session, index: indices[0] } : null;
-  };
-  const left = place(a),
-    right = place(b);
-  if (!left || !right) return false;
-  const first = a.entries[left.index].target;
-  const last = b.entries[right.index].target;
-  return (
-    first.sets === last.sets &&
-    first.rir === last.rir &&
-    comparablePlaces([left, right], performedContext(b, right.index)).length ===
-      2
-  );
+  return contextsMatch(workContextOf(a, id), workContextOf(b, id));
 }
 
 /** Do not bridge a change of exercise order, even if it later changes back. */
 export function comparisonRuns(points: Point[], id: string) {
   const runs: Point[][] = [];
-  for (const point of points) {
+  let headCtx: WorkCtx | null = null;
+  let tailCtx: WorkCtx | null = null;
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]!;
     if (point.session.deload) continue;
+    const ctx = workContextOf(point.session, id);
     const last = runs.at(-1);
-    if (
-      last &&
-      sameWorkContext(last[0].session, point.session, id) &&
-      sameWorkContext(last.at(-1)!.session, point.session, id)
-    )
+    if (last && contextsMatch(headCtx, ctx) && contextsMatch(tailCtx, ctx)) {
       last.push(point);
-    else runs.push([point]);
+      tailCtx = ctx;
+    } else {
+      runs.push([point]);
+      headCtx = ctx;
+      tailCtx = ctx;
+    }
   }
   return runs;
 }
@@ -186,9 +325,14 @@ export function previousPoint(
   exerciseId: string,
 ): Point | undefined {
   const index = history.findIndex((item) => item.id === session.id);
-  return trend(index < 0 ? history : history.slice(0, index), exerciseId)
-    .filter((point) => !point.session.deload)
-    .at(-1);
+  const start = index < 0 ? history.length - 1 : index - 1;
+  for (let i = start; i >= 0; i--) {
+    const s = history[i]!;
+    if (s.deload) continue;
+    const point = pointForSession(s, exerciseId);
+    if (point) return point;
+  }
+  return undefined;
 }
 
 /** State as it will be the next time this day comes up, or null at block end. */
@@ -200,9 +344,11 @@ export function whenNext(state: State, day: Day): State | null {
 
 export function setsPerMuscle(days: Day[]): Map<Muscle, number> {
   const sets = new Map<Muscle, number>();
-  for (const slot of days.flatMap((day) => day.slots)) {
-    const muscle = exercise(slot.exerciseId).muscleGroup;
-    sets.set(muscle, (sets.get(muscle) ?? 0) + slot.sets);
+  for (const day of days) {
+    for (const slot of day.slots) {
+      const muscle = exercise(slot.exerciseId).muscleGroup;
+      sets.set(muscle, (sets.get(muscle) ?? 0) + slot.sets);
+    }
   }
   return sets;
 }
@@ -233,12 +379,12 @@ export const weekdayName = (day: number) =>
 export function usualMinutes(day: Day, history: Session[]) {
   const times: number[] = [];
   for (let i = history.length - 1; i >= 0 && times.length < 5; i--) {
-    const s = history[i];
+    const s = history[i]!;
     if (s.dayId !== day.id || s.deload || s.finishedAt == null) continue;
     if (
       s.entries.length !== day.slots.length ||
       s.entries.some((entry, index) => {
-        const slot = day.slots[index];
+        const slot = day.slots[index]!;
         return (
           slot.exerciseId !== entry.slot.exerciseId ||
           slot.id !== entry.slot.id ||
@@ -262,7 +408,7 @@ export function usualMinutes(day: Day, history: Session[]) {
   if (times.length < 3) return null;
   times.sort((a, b) => a - b);
   const mid = Math.floor(times.length / 2);
-  const median = Math.round((times[mid] + times[times.length - 1 - mid]) / 2);
-  if (times.at(-1)! - times[0] > median / 3) return null;
+  const median = Math.round((times[mid]! + times[times.length - 1 - mid]!) / 2);
+  if (times.at(-1)! - times[0]! > median / 3) return null;
   return { minutes: median, samples: times.length };
 }

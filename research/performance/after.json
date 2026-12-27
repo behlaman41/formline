@@ -1,0 +1,760 @@
+{
+  "timestamp": "2026-12-27T20:04:51.603Z",
+  "config": {
+    "runs": 5,
+    "cpuThrottle": 4,
+    "network": "Slow 4G (1.6Mbps/750Kbps/150ms)"
+  },
+  "build": {
+    "totalFiles": 19,
+    "files": [
+      {
+        "path": "assets/index-BzwA01l9.js",
+        "type": "js",
+        "raw": 635866,
+        "gzip": 202135,
+        "br": 185207
+      },
+      {
+        "path": "assets/style-BI_G28Bl.css",
+        "type": "css",
+        "raw": 109888,
+        "gzip": 19150,
+        "br": 17600
+      },
+      {
+        "path": "assets/manrope-latin-wght-normal-B6Sd7_ZV.woff2",
+        "type": "font",
+        "raw": 24532,
+        "gzip": 24532,
+        "br": 24532
+      },
+      {
+        "path": "third-party-notices.txt",
+        "type": "other",
+        "raw": 22763,
+        "gzip": 3528,
+        "br": 3157
+      },
+      {
+        "path": "assets/barlow-condensed-latin-600-normal-DepVgxBB.woff2",
+        "type": "font",
+        "raw": 22308,
+        "gzip": 22308,
+        "br": 22308
+      },
+      {
+        "path": "assets/barlow-condensed-latin-500-normal-BgYH2mbd.woff2",
+        "type": "font",
+        "raw": 21424,
+        "gzip": 21424,
+        "br": 21424
+      },
+      {
+        "path": "assets/manrope-latin-ext-wght-normal-C-cYlMBm.woff2",
+        "type": "font",
+        "raw": 15160,
+        "gzip": 15160,
+        "br": 15160
+      },
+      {
+        "path": "icons/icon-512.png",
+        "type": "icon",
+        "raw": 14845,
+        "gzip": 14845,
+        "br": 14845
+      },
+      {
+        "path": "assets/manrope-cyrillic-wght-normal-DfGDO6bq.woff2",
+        "type": "font",
+        "raw": 14352,
+        "gzip": 14352,
+        "br": 14352
+      },
+      {
+        "path": "assets/manrope-greek-wght-normal-DYTlBpHj.woff2",
+        "type": "font",
+        "raw": 9268,
+        "gzip": 9268,
+        "br": 9268
+      },
+      {
+        "path": "icons/icon-maskable-512.png",
+        "type": "icon",
+        "raw": 9175,
+        "gzip": 9175,
+        "br": 9175
+      },
+      {
+        "path": "assets/manrope-vietnamese-wght-normal-CYN2vEce.woff2",
+        "type": "font",
+        "raw": 8388,
+        "gzip": 8388,
+        "br": 8388
+      },
+      {
+        "path": "sw.js",
+        "type": "js",
+        "raw": 7858,
+        "gzip": 3377,
+        "br": 3174
+      },
+      {
+        "path": "icons/icon-192.png",
+        "type": "icon",
+        "raw": 4954,
+        "gzip": 4954,
+        "br": 4954
+      },
+      {
+        "path": "icons/apple-touch-icon.png",
+        "type": "icon",
+        "raw": 3030,
+        "gzip": 3030,
+        "br": 3030
+      },
+      {
+        "path": "assets/manrope-cyrillic-ext-wght-normal-CjXd_BBD.woff2",
+        "type": "font",
+        "raw": 2588,
+        "gzip": 2588,
+        "br": 2588
+      },
+      {
+        "path": "index.html",
+        "type": "html",
+        "raw": 1146,
+        "gzip": 519,
+        "br": 433
+      },
+      {
+        "path": "manifest.webmanifest",
+        "type": "other",
+        "raw": 708,
+        "gzip": 307,
+        "br": 265
+      },
+      {
+        "path": "icons/icon.svg",
+        "type": "icon",
+        "raw": 521,
+        "gzip": 320,
+        "br": 288
+      }
+    ],
+    "byType": {
+      "js": {
+        "count": 2,
+        "raw": 643724,
+        "gzip": 205512,
+        "br": 188381
+      },
+      "css": {
+        "count": 1,
+        "raw": 109888,
+        "gzip": 19150,
+        "br": 17600
+      },
+      "font": {
+        "count": 8,
+        "raw": 118020,
+        "gzip": 118020,
+        "br": 118020
+      },
+      "other": {
+        "count": 2,
+        "raw": 23471,
+        "gzip": 3835,
+        "br": 3422
+      },
+      "icon": {
+        "count": 5,
+        "raw": 32525,
+        "gzip": 32324,
+        "br": 32292
+      },
+      "html": {
+        "count": 1,
+        "raw": 1146,
+        "gzip": 519,
+        "br": 433
+      }
+    },
+    "precache": {
+      "count": 18,
+      "raw": 920916,
+      "gzip": 375983,
+      "br": 356974,
+      "byType": {
+        "font": {
+          "count": 8,
+          "raw": 118020,
+          "gzip": 118020,
+          "br": 118020
+        },
+        "js": {
+          "count": 1,
+          "raw": 635866,
+          "gzip": 202135,
+          "br": 185207
+        },
+        "css": {
+          "count": 1,
+          "raw": 109888,
+          "gzip": 19150,
+          "br": 17600
+        },
+        "icon": {
+          "count": 5,
+          "raw": 32525,
+          "gzip": 32324,
+          "br": 32292
+        },
+        "html": {
+          "count": 1,
+          "raw": 1146,
+          "gzip": 519,
+          "br": 433
+        },
+        "other": {
+          "count": 2,
+          "raw": 23471,
+          "gzip": 3835,
+          "br": 3422
+        }
+      },
+      "files": [
+        {
+          "path": "assets/barlow-condensed-latin-500-normal-BgYH2mbd.woff2",
+          "type": "font",
+          "raw": 21424,
+          "br": 21424
+        },
+        {
+          "path": "assets/barlow-condensed-latin-600-normal-DepVgxBB.woff2",
+          "type": "font",
+          "raw": 22308,
+          "br": 22308
+        },
+        {
+          "path": "assets/index-BzwA01l9.js",
+          "type": "js",
+          "raw": 635866,
+          "br": 185207
+        },
+        {
+          "path": "assets/manrope-cyrillic-ext-wght-normal-CjXd_BBD.woff2",
+          "type": "font",
+          "raw": 2588,
+          "br": 2588
+        },
+        {
+          "path": "assets/manrope-cyrillic-wght-normal-DfGDO6bq.woff2",
+          "type": "font",
+          "raw": 14352,
+          "br": 14352
+        },
+        {
+          "path": "assets/manrope-greek-wght-normal-DYTlBpHj.woff2",
+          "type": "font",
+          "raw": 9268,
+          "br": 9268
+        },
+        {
+          "path": "assets/manrope-latin-ext-wght-normal-C-cYlMBm.woff2",
+          "type": "font",
+          "raw": 15160,
+          "br": 15160
+        },
+        {
+          "path": "assets/manrope-latin-wght-normal-B6Sd7_ZV.woff2",
+          "type": "font",
+          "raw": 24532,
+          "br": 24532
+        },
+        {
+          "path": "assets/manrope-vietnamese-wght-normal-CYN2vEce.woff2",
+          "type": "font",
+          "raw": 8388,
+          "br": 8388
+        },
+        {
+          "path": "assets/style-BI_G28Bl.css",
+          "type": "css",
+          "raw": 109888,
+          "br": 17600
+        },
+        {
+          "path": "icons/apple-touch-icon.png",
+          "type": "icon",
+          "raw": 3030,
+          "br": 3030
+        },
+        {
+          "path": "icons/icon-192.png",
+          "type": "icon",
+          "raw": 4954,
+          "br": 4954
+        },
+        {
+          "path": "icons/icon-512.png",
+          "type": "icon",
+          "raw": 14845,
+          "br": 14845
+        },
+        {
+          "path": "icons/icon-maskable-512.png",
+          "type": "icon",
+          "raw": 9175,
+          "br": 9175
+        },
+        {
+          "path": "icons/icon.svg",
+          "type": "icon",
+          "raw": 521,
+          "br": 288
+        },
+        {
+          "path": "index.html",
+          "type": "html",
+          "raw": 1146,
+          "br": 433
+        },
+        {
+          "path": "manifest.webmanifest",
+          "type": "other",
+          "raw": 708,
+          "br": 265
+        },
+        {
+          "path": "third-party-notices.txt",
+          "type": "other",
+          "raw": 22763,
+          "br": 3157
+        }
+      ]
+    }
+  },
+  "firstVisit": {
+    "runs": 5,
+    "fcpMs": 1688,
+    "usableMs": 1769.9,
+    "swReadyMs": 1771.9,
+    "longTaskCount": 1,
+    "maxLongTaskMs": 75,
+    "tbtMs": 25,
+    "pageRequests": 7,
+    "pageCompressedBytes": 206208,
+    "pageRawBytes": 772474,
+    "pageByType": {
+      "html": {
+        "count": 1,
+        "compressed": 1180,
+        "raw": 1146
+      },
+      "js": {
+        "count": 1,
+        "compressed": 185990,
+        "raw": 635866
+      },
+      "css": {
+        "count": 1,
+        "compressed": 18375,
+        "raw": 109888
+      },
+      "icon": {
+        "count": 2,
+        "compressed": 0,
+        "raw": 1042
+      },
+      "other": {
+        "count": 1,
+        "compressed": 663,
+        "raw": 0
+      },
+      "font": {
+        "count": 1,
+        "compressed": 0,
+        "raw": 24532
+      }
+    },
+    "totalServerRequests": 23,
+    "totalServerBytes": 563398,
+    "allRuns": [
+      {
+        "fcpMs": 1744,
+        "usableMs": 1787.5,
+        "tbtMs": 41
+      },
+      {
+        "fcpMs": 1680,
+        "usableMs": 1723,
+        "tbtMs": 25
+      },
+      {
+        "fcpMs": 1700,
+        "usableMs": 1771.1,
+        "tbtMs": 25
+      },
+      {
+        "fcpMs": 1688,
+        "usableMs": 1764.7,
+        "tbtMs": 27
+      },
+      {
+        "fcpMs": 1688,
+        "usableMs": 1769.9,
+        "tbtMs": 25
+      }
+    ]
+  },
+  "repeatLaunch": {
+    "1m": {
+      "label": "1m",
+      "workouts": 14,
+      "stateJsonBytes": 49439,
+      "usableMs": 131.3,
+      "fcpMs": 100,
+      "idbReadMs": 1.8,
+      "longTaskCount": 0,
+      "maxLongTaskMs": 0,
+      "tbtMs": 0,
+      "serverHits": 0,
+      "allRuns": [
+        {
+          "usableMs": 161.8,
+          "idbReadMs": 2.2,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 115.5,
+          "idbReadMs": 2,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 131.3,
+          "idbReadMs": 1.8,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 126,
+          "idbReadMs": 1.1,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 136.8,
+          "idbReadMs": 1.8,
+          "tbtMs": 0
+        }
+      ]
+    },
+    "1y": {
+      "label": "1y",
+      "workouts": 206,
+      "stateJsonBytes": 678796,
+      "usableMs": 147.8,
+      "fcpMs": 116,
+      "idbReadMs": 7.8,
+      "longTaskCount": 0,
+      "maxLongTaskMs": 0,
+      "tbtMs": 0,
+      "serverHits": 0,
+      "allRuns": [
+        {
+          "usableMs": 166.3,
+          "idbReadMs": 10,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 131.9,
+          "idbReadMs": 7.8,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 147.8,
+          "idbReadMs": 7.8,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 146,
+          "idbReadMs": 11.3,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 147.9,
+          "idbReadMs": 7.7,
+          "tbtMs": 0
+        }
+      ]
+    },
+    "5y": {
+      "label": "5y",
+      "workouts": 1006,
+      "stateJsonBytes": 3310721,
+      "usableMs": 202.9,
+      "fcpMs": 148,
+      "idbReadMs": 36.2,
+      "longTaskCount": 0,
+      "maxLongTaskMs": 0,
+      "tbtMs": 0,
+      "serverHits": 0,
+      "allRuns": [
+        {
+          "usableMs": 229.4,
+          "idbReadMs": 35.1,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 196.6,
+          "idbReadMs": 36.2,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 179.6,
+          "idbReadMs": 37.7,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 210.9,
+          "idbReadMs": 36.8,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 202.9,
+          "idbReadMs": 35.1,
+          "tbtMs": 0
+        }
+      ]
+    }
+  },
+  "interactions": {
+    "1y": {
+      "label": "1y",
+      "workouts": 206,
+      "metrics": {
+        "tabTodayToHistory": {
+          "ms": 151.7,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "historyToExercises": {
+          "ms": 98.3,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "exercisesToTrend": {
+          "ms": 99,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToPlan": {
+          "ms": 149,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 64,
+          "tbtMs": 14
+        },
+        "openPlanEditor": {
+          "ms": 99.6,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToSettings": {
+          "ms": 93.5,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToToday": {
+          "ms": 98.9,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "openSwapSheet": {
+          "ms": 311.8,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "startWorkout": {
+          "ms": 127.8,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "logSetPaint": {
+          "ms": 80.2,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "logSetSaved": {
+          "ms": 82.5,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        }
+      }
+    },
+    "5y": {
+      "label": "5y",
+      "workouts": 1006,
+      "metrics": {
+        "tabTodayToHistory": {
+          "ms": 258.4,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 126,
+          "tbtMs": 76
+        },
+        "historyToExercises": {
+          "ms": 132.8,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "exercisesToTrend": {
+          "ms": 132.3,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToPlan": {
+          "ms": 213.9,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 70,
+          "tbtMs": 20
+        },
+        "openPlanEditor": {
+          "ms": 98.7,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToSettings": {
+          "ms": 141.9,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 52,
+          "tbtMs": 2
+        },
+        "tabToToday": {
+          "ms": 115.7,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "openSwapSheet": {
+          "ms": 302.8,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "startWorkout": {
+          "ms": 183.6,
+          "longTaskCount": 2,
+          "maxLongTaskMs": 67,
+          "tbtMs": 19
+        },
+        "logSetPaint": {
+          "ms": 131.4,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 67,
+          "tbtMs": 17
+        },
+        "logSetSaved": {
+          "ms": 133.4,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 67,
+          "tbtMs": 17
+        }
+      }
+    }
+  },
+  "setupUI": {
+    "openFinalStep": {
+      "ms": 154.7,
+      "maxLongTaskMs": 90,
+      "tbtMs": 40
+    },
+    "buildPlan": {
+      "ms": 114.7,
+      "maxLongTaskMs": 0,
+      "tbtMs": 0
+    }
+  },
+  "micro": {
+    "planner": {
+      "generatePlan_balanced4_cold": 12.52,
+      "generatePlan_spec6SchedFlex_cold": 29.01,
+      "volumeOptions_balanced4_cold": 18.93,
+      "volumeOptions_balanced4Sched_cold": 48.42,
+      "volumeOptions_spec6SchedFocused_cold": 130.79,
+      "volumeOptions_spec6SchedFlex_cold": 164.15
+    },
+    "derived": {
+      "1m": {
+        "workouts": 14,
+        "jsonBytes": 49439,
+        "loadStateMs": 0.58,
+        "saveStateMs": 1.25,
+        "structuredCloneMs": 0.3,
+        "exportDataMs": 0.29,
+        "importDataMs": 0.54,
+        "syncDocumentOfMs": 0.29,
+        "syncSameJsonMs": 0.12,
+        "syncUploadBytesMs": 0.14,
+        "prescribeDayMs": 0.1,
+        "reviewVolumeMs": 0.06,
+        "reviewVolumeQualifyingMs": 0.37,
+        "reviewVolumeQualifyingOffers": 0,
+        "allExercisesTrendMs": 0.06,
+        "singleTrendMs": 0,
+        "singleComparisonRunsMs": 0,
+        "usualMinutesAllDaysMs": 0.03
+      },
+      "1y": {
+        "workouts": 206,
+        "jsonBytes": 678796,
+        "loadStateMs": 4.87,
+        "saveStateMs": 12.67,
+        "structuredCloneMs": 3.75,
+        "exportDataMs": 2.36,
+        "importDataMs": 4.95,
+        "syncDocumentOfMs": 3.16,
+        "syncSameJsonMs": 1.36,
+        "syncUploadBytesMs": 1.97,
+        "prescribeDayMs": 0.42,
+        "reviewVolumeMs": 0.05,
+        "reviewVolumeQualifyingMs": 1.83,
+        "reviewVolumeQualifyingOffers": 0,
+        "allExercisesTrendMs": 0.54,
+        "singleTrendMs": 0.01,
+        "singleComparisonRunsMs": 0,
+        "usualMinutesAllDaysMs": 0.01
+      },
+      "5y": {
+        "workouts": 1006,
+        "jsonBytes": 3310721,
+        "loadStateMs": 23.9,
+        "saveStateMs": 66.57,
+        "structuredCloneMs": 19.17,
+        "exportDataMs": 10.83,
+        "importDataMs": 24.07,
+        "syncDocumentOfMs": 15.33,
+        "syncSameJsonMs": 6.55,
+        "syncUploadBytesMs": 9.3,
+        "prescribeDayMs": 1.57,
+        "reviewVolumeMs": 0.06,
+        "reviewVolumeQualifyingMs": 7.44,
+        "reviewVolumeQualifyingOffers": 0,
+        "allExercisesTrendMs": 2.17,
+        "singleTrendMs": 0.05,
+        "singleComparisonRunsMs": 0.02,
+        "usualMinutesAllDaysMs": 0.01
+      }
+    }
+  }
+}

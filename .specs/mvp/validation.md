@@ -265,3 +265,19 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 | Server memory test | `server/testing/load.test.ts` failed once in four local full runs at 192 MB against its 190 MB limit, while other browser tests ran on the same Mac. The last GitHub run peaked at 161 MB. `fly.toml` now gives the machine 256 MB of swap. | Watch |
 | A lasting swap arriving on a second signed-in device, a real phone, a screen reader | Not run. | Untested |
 
+
+## Speed
+
+28 December 2026. Local runs on one Mac. Synthetic data only.
+
+| Check | Expected and observed result | Result |
+|---|---|---|
+| Measured gain | `research/performance/results.md`, Chrome at 4× CPU slowdown, medians of 5. Reopening with a 5-year log 712 → 203 ms, with a 1-year log 229 → 148 ms. Logging a set 119 → 83 ms (1 year) and 267 → 133 ms (5 years). Back to Today with a 5-year log 548 → 116 ms. The first visit is not faster. | Pass, below the 10× asked for |
+| Same answers | An old-against-new comparison of every changed planner, progression and history function over 25,040 generated profiles and 82,817 log states found no difference in any plan, prescription or volume offer. | Pass |
+| Saved data | Same record, same backup and same sync document. 89,100 backup files with one field changed were accepted or refused exactly as before, with the same message. | Pass |
+| Appearance | The stylesheet has the same rules in the same order as before, and computed styles matched on every compared screen at 320, 390 and 1024 px. All font subsets are kept. | Pass |
+| One script file | Splitting the script was tried and dropped: only the first visit gained (about 0.3 s), and a part that failed to download left a screen Safari could not reopen without a reload. | Decided |
+| Review | Two independent reviews found a hang on an absurd imported weight, looser checks on imported numbers, a changed spacing on account screens, dates that went stale after a time zone change, and failures when a part of the script did not load. All fixed and retested. | Fixed |
+| Regression | `npm run check` clean. `npx vitest run` passed 1,736 tests. `npm run test:pwa`, `research/programming-v3/check.mjs` (421 plans), `research/volume/check.mjs` and `research/swaps/check.mjs` passed. | Pass |
+| Browser | `npx playwright test` with local WebKit 2359 and the V1, V2 and V3 builds: 267 passed, 47 skipped, none failed. | Pass |
+| A real phone | Not run. Timings on a real iPhone or Android phone are unknown. | Untested |

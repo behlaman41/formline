@@ -10,7 +10,7 @@ import type {
   State,
 } from "../model";
 import { Reason } from "../notes";
-import { dayMinutes } from "../planner";
+import { dayMinutes } from "../planning/dose";
 import { prescribe } from "../progression";
 import { useApp } from "./context";
 import {

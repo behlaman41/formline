@@ -1,6 +1,4 @@
-import {
-  browserSupportsWebAuthn,
-  platformAuthenticatorIsAvailable,
+import type {
   startAuthentication,
   startRegistration,
 } from "@simplewebauthn/browser";
@@ -10,15 +8,24 @@ type CreationOptions = Parameters<typeof startRegistration>[0]["optionsJSON"];
 type RequestOptions = Parameters<typeof startAuthentication>[0]["optionsJSON"];
 
 /** False in old browsers, some in-app browsers, and over plain HTTP. */
-export const canUsePasskeys = () => browserSupportsWebAuthn();
+export const canUsePasskeys = () =>
+  globalThis?.PublicKeyCredential !== undefined &&
+  typeof globalThis.PublicKeyCredential === "function";
 
 /** Said before someone tries, and again if the device refuses. */
 export const NO_SCREEN_LOCK =
   "This device can’t make a passkey. Turn on a screen lock, or try another device.";
 
 /** Whether the device itself can check who is there. Unsure counts as yes. */
-export const hasScreenLock = () =>
-  platformAuthenticatorIsAvailable().catch(() => true);
+export const hasScreenLock = async () => {
+  try {
+    const { platformAuthenticatorIsAvailable } =
+      await import("@simplewebauthn/browser");
+    return await platformAuthenticatorIsAvailable();
+  } catch {
+    return true;
+  }
+};
 
 /** The browser's name for what went wrong, whoever wrapped it. */
 function nameOf(error: unknown): string {
@@ -53,6 +60,7 @@ function explain(error: unknown): AccountError {
 
 export async function createPasskey(options: unknown) {
   try {
+    const { startRegistration } = await import("@simplewebauthn/browser");
     return await startRegistration({ optionsJSON: options as CreationOptions });
   } catch (error) {
     throw explain(error);
@@ -61,6 +69,7 @@ export async function createPasskey(options: unknown) {
 
 export async function provePasskey(options: unknown) {
   try {
+    const { startAuthentication } = await import("@simplewebauthn/browser");
     return await startAuthentication({
       optionsJSON: options as RequestOptions,
     });

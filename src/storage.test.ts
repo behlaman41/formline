@@ -566,3 +566,343 @@ describe("persistence", () => {
     }
   });
 });
+
+describe("fastCheckSession parity with checkSession", () => {
+  const fullAccepts = (value: unknown, finished: boolean) => {
+    try {
+      storage.checkSession(value, "session", finished);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const baseSession = (finished: boolean): Session => ({
+    id: "sess-1",
+    blockId: "block-1",
+    dayId: "day-1",
+    name: "Upper",
+    pass: 1,
+    deload: false,
+    startedAt: 1_700_000_000_000,
+    finishedAt: finished ? 1_700_000_003_600 : null,
+    index: 1,
+    restUntil: 1_700_000_001_000,
+    entries: [
+      {
+        slot: {
+          id: "slot-1",
+          exerciseId: "barbell-bench-press",
+          sets: 3,
+          increment: 2.5,
+        },
+        target: {
+          kg: 60,
+          reps: 8,
+          rir: 2,
+          sets: 3,
+          reason: "Hold",
+          tryExtra: false,
+        },
+        sets: [
+          { kg: 60, reps: 8, rir: 2, stop: "effort" },
+          "skip",
+          ...(finished ? [{ kg: 60, reps: 8, rir: null }] : [null]),
+        ],
+      },
+      {
+        slot: {
+          id: "slot-2",
+          exerciseId: "one-arm-dumbbell-row",
+          sets: 2,
+        },
+        target: {
+          kg: null,
+          reps: 10,
+          rir: 2,
+          sets: 2,
+          reason: "First",
+        },
+        sets: [
+          {
+            kg: 24,
+            reps: 10,
+            rir: 2,
+            partial: false,
+            sides: { left: 10, right: 11 },
+          },
+          { kg: 24, reps: 10, rir: 2 },
+        ],
+      },
+    ],
+    feedback: {
+      chest: { workload: "right", discomfort: false, pump: "good" },
+      back: { recovery: "ready" },
+    },
+    recovery: { chest: "ready", back: "early" },
+  });
+
+  const weirdNumbers: unknown[] = [
+    -1,
+    -0.1,
+    0,
+    0.5,
+    10.5,
+    101,
+    201,
+    Number.MAX_SAFE_INTEGER,
+    Number.MAX_SAFE_INTEGER + 1,
+    1e300,
+    8_640_000_000_000_001,
+    NaN,
+    Infinity,
+    -Infinity,
+    "1",
+    null,
+    undefined,
+    true,
+    {},
+    [],
+  ];
+
+  it("accepts and rejects the exact same mutated sessions as checkSession", () => {
+    const cases: { name: string; value: unknown; finished: boolean }[] = [];
+    const add = (
+      name: string,
+      finished: boolean,
+      mutate: (s: Record<string, unknown>) => void,
+    ) => {
+      const s = structuredClone(baseSession(finished)) as unknown as Record<
+        string,
+        unknown
+      >;
+      mutate(s);
+      cases.push({ name, value: s, finished });
+    };
+
+    for (const finished of [true, false]) {
+      cases.push({
+        name: `valid(${finished})`,
+        value: baseSession(finished),
+        finished,
+      });
+      for (const bad of [null, undefined, 1, "x", []])
+        cases.push({ name: `root=${String(bad)}`, value: bad, finished });
+
+      // Missing required session keys & extra keys (defined and undefined)
+      for (const key of Object.keys(baseSession(finished))) {
+        add(`delete session.${key}`, finished, (s) => {
+          delete s[key];
+        });
+        add(`undef session.${key}`, finished, (s) => {
+          s[key] = undefined;
+        });
+      }
+      add("session extra defined", finished, (s) => {
+        s.extra = 1;
+      });
+      add("session extra undefined", finished, (s) => {
+        s.extra = undefined;
+      });
+
+      // Numeric fields on session, slot, target, set, sides
+      for (const v of weirdNumbers) {
+        for (const f of [
+          "pass",
+          "startedAt",
+          "finishedAt",
+          "index",
+          "restUntil",
+        ])
+          add(`session.${f}=${String(v)}`, finished, (s) => {
+            s[f] = v;
+          });
+        for (const f of ["sets", "increment"])
+          add(`slot.${f}=${String(v)}`, finished, (s) => {
+            (
+              (s.entries as Record<string, unknown>[])[0]!.slot as Record<
+                string,
+                unknown
+              >
+            )[f] = v;
+          });
+        for (const f of ["kg", "reps", "rir", "sets"])
+          add(`target.${f}=${String(v)}`, finished, (s) => {
+            (
+              (s.entries as Record<string, unknown>[])[0]!.target as Record<
+                string,
+                unknown
+              >
+            )[f] = v;
+          });
+        for (const f of ["kg", "reps", "rir"])
+          add(`set.${f}=${String(v)}`, finished, (s) => {
+            (
+              (s.entries as Record<string, unknown>[])[0]!.sets as Record<
+                string,
+                unknown
+              >[]
+            )[0]![f] = v;
+          });
+        for (const f of ["left", "right"])
+          add(`sides.${f}=${String(v)}`, finished, (s) => {
+            (
+              (
+                (s.entries as Record<string, unknown>[])[1]!.sets as Record<
+                  string,
+                  unknown
+                >[]
+              )[0]!.sides as Record<string, unknown>
+            )[f] = v;
+          });
+      }
+
+      // Extra keys with defined and undefined values across nested objects
+      for (const extraVal of [1, undefined]) {
+        const tag = extraVal === undefined ? "undef" : "def";
+        add(`entry extra ${tag}`, finished, (s) => {
+          (s.entries as Record<string, unknown>[])[0]!.bogus = extraVal;
+        });
+        add(`slot extra ${tag}`, finished, (s) => {
+          (
+            (s.entries as Record<string, unknown>[])[0]!.slot as Record<
+              string,
+              unknown
+            >
+          ).bogus = extraVal;
+        });
+        add(`target extra ${tag}`, finished, (s) => {
+          (
+            (s.entries as Record<string, unknown>[])[0]!.target as Record<
+              string,
+              unknown
+            >
+          ).bogus = extraVal;
+        });
+        add(`set extra ${tag}`, finished, (s) => {
+          (
+            (s.entries as Record<string, unknown>[])[0]!.sets as Record<
+              string,
+              unknown
+            >[]
+          )[0]!.bogus = extraVal;
+        });
+        add(`sides extra ${tag}`, finished, (s) => {
+          (
+            (
+              (s.entries as Record<string, unknown>[])[1]!.sets as Record<
+                string,
+                unknown
+              >[]
+            )[0]!.sides as Record<string, unknown>
+          ).bogus = extraVal;
+        });
+        add(`feedback muscle extra ${tag}`, finished, (s) => {
+          (s.feedback as Record<string, unknown>).bogus = extraVal;
+        });
+        add(`feedback.chest extra ${tag}`, finished, (s) => {
+          (
+            (s.feedback as Record<string, unknown>).chest as Record<
+              string,
+              unknown
+            >
+          ).bogus = extraVal;
+        });
+        add(`recovery muscle extra ${tag}`, finished, (s) => {
+          (s.recovery as Record<string, unknown>).bogus = extraVal;
+        });
+      }
+
+      // Optional known keys explicitly set to undefined (allowed by checkSession)
+      add("feedback.chest known undef", finished, (s) => {
+        (
+          (s.feedback as Record<string, unknown>).chest as Record<
+            string,
+            unknown
+          >
+        ).workload = undefined;
+      });
+      add("feedback.quads undef", finished, (s) => {
+        (s.feedback as Record<string, unknown>).quads = undefined;
+      });
+      add("recovery.quads undef", finished, (s) => {
+        (s.recovery as Record<string, unknown>).quads = undefined;
+      });
+      add("feedback untrained muscle", finished, (s) => {
+        (s.feedback as Record<string, unknown>).quads = { workload: "easy" };
+      });
+      add("recovery untrained muscle", finished, (s) => {
+        (s.recovery as Record<string, unknown>).quads = "ready";
+      });
+
+      // Sparse arrays, duplicate slot ids, unilateral/partial rules, enums
+      add("sparse entries", finished, (s) => {
+        const arr = s.entries as unknown[];
+        delete arr[0];
+      });
+      add("sparse sets", finished, (s) => {
+        const arr = (s.entries as Record<string, unknown>[])[0]!
+          .sets as unknown[];
+        delete arr[0];
+      });
+      add("duplicate slot id", finished, (s) => {
+        const entries = s.entries as Record<string, unknown>[];
+        (entries[1]!.slot as Record<string, unknown>).id = "slot-1";
+      });
+      add("sides on bilateral", finished, (s) => {
+        (
+          (s.entries as Record<string, unknown>[])[0]!.sets as Record<
+            string,
+            unknown
+          >[]
+        )[0]!.sides = { left: 8, right: 8 };
+      });
+      add("sides with partial true", finished, (s) => {
+        (
+          (s.entries as Record<string, unknown>[])[1]!.sets as Record<
+            string,
+            unknown
+          >[]
+        )[0]!.partial = true;
+      });
+      add("sides mismatch reps", finished, (s) => {
+        (
+          (
+            (s.entries as Record<string, unknown>[])[1]!.sets as Record<
+              string,
+              unknown
+            >[]
+          )[0]!.sides as Record<string, unknown>
+        ).left = 9;
+      });
+      add("unknown stop", finished, (s) => {
+        (
+          (s.entries as Record<string, unknown>[])[0]!.sets as Record<
+            string,
+            unknown
+          >[]
+        )[0]!.stop = "tired";
+      });
+      add("unknown exerciseId", finished, (s) => {
+        (
+          (s.entries as Record<string, unknown>[])[0]!.slot as Record<
+            string,
+            unknown
+          >
+        ).exerciseId = "nope";
+      });
+      add("blank id", finished, (s) => {
+        s.id = "   ";
+      });
+      add("finishedAt before startedAt", finished, (s) => {
+        s.finishedAt = (s.startedAt as number) - 1;
+      });
+    }
+
+    for (const c of cases) {
+      expect(storage.fastCheckSession(c.value, c.finished), c.name).toBe(
+        fullAccepts(c.value, c.finished),
+      );
+    }
+  });
+});

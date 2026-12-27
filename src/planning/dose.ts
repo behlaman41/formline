@@ -212,7 +212,11 @@ export const capital = (text: string) =>
   text.charAt(0).toUpperCase() + text.slice(1);
 export const plural = (n: number, word: string) =>
   `${n} ${word}${n === 1 ? "" : "s"}`;
-export const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+export function sum(values: readonly number[]): number {
+  let total = 0;
+  for (let i = 0; i < values.length; i++) total += values[i]!;
+  return total;
+}
 export function list(items: string[], word = "and"): string {
   if (items.length < 2) return items.join("");
   return `${items.slice(0, -1).join(", ")} ${word} ${items[items.length - 1]}`;
@@ -265,7 +269,16 @@ export function eligibleExercises(
 export const validSets = (slot: Slot) =>
   Number.isFinite(slot.sets) && slot.sets > 0 ? slot.sets : 0;
 
+const SET_MINUTES = new Map<string, number>(
+  exercises.map((x) => [
+    x.id,
+    (SLOW.has(x.id) ? SLOW_SET : FAST_SET) + (x.isUnilateral ? SECOND_SIDE : 0),
+  ]),
+);
+
 export function setMinutes(id: string): number {
+  const known = SET_MINUTES.get(id);
+  if (known !== undefined) return known;
   return (
     (SLOW.has(id) ? SLOW_SET : FAST_SET) +
     (byId.get(id)?.isUnilateral ? SECOND_SIDE : 0)

@@ -1,14 +1,14 @@
 import type { State } from "../model";
-import { exportData, importData } from "../storage";
+import { exportCompactData, validateBackup } from "../storage";
 
 /** What is uploaded: the value of a backup file. Throws if it is invalid. */
 export const documentOf = (state: State): unknown =>
-  JSON.parse(exportData(state));
+  JSON.parse(exportCompactData(state));
 
 /** The training data in a document, or null if this app cannot read it. */
 export function readDocument(document: unknown): State | null {
   try {
-    return importData(JSON.stringify(document));
+    return structuredClone(validateBackup(document));
   } catch {
     return null;
   }
@@ -34,17 +34,25 @@ export function sameJson(a: unknown, b: unknown): boolean {
     Array.isArray(a) !== Array.isArray(b)
   )
     return false;
-  if (Array.isArray(a) && Array.isArray(b))
-    return a.length === b.length && a.every((item, i) => sameJson(item, b[i]));
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameJson(a[i], b[i])) return false;
+    return true;
+  }
   const left = a as Record<string, unknown>;
   const right = b as Record<string, unknown>;
-  const present = (object: Record<string, unknown>) =>
-    Object.keys(object).filter((key) => object[key] !== undefined);
-  const keys = present(left);
-  return (
-    keys.length === present(right).length &&
-    keys.every(
-      (key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]),
-    )
-  );
+  let leftCount = 0;
+  for (const key in left) {
+    if (!Object.hasOwn(left, key)) continue;
+    const lv = left[key];
+    if (lv === undefined) continue;
+    leftCount++;
+    if (!Object.hasOwn(right, key) || !sameJson(lv, right[key])) return false;
+  }
+  let rightCount = 0;
+  for (const key in right) {
+    if (!Object.hasOwn(right, key)) continue;
+    if (right[key] !== undefined) rightCount++;
+  }
+  return leftCount === rightCount;
 }

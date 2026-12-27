@@ -90,11 +90,11 @@ function memo<T>(size: number) {
     return value;
   };
 }
-const weeks = memo<Solved>(48);
-const drafts = memo<Solved>(48);
+const weeks = /*#__PURE__*/ memo<Solved>(48);
+const drafts = /*#__PURE__*/ memo<Solved>(48);
 /** First attempts from the last few quick looks, so a draft can go on from them. */
-const looks = new Map<string, Candidate[]>();
-const picks = memo<Known>(4);
+const looks = /*#__PURE__*/ new Map<string, Candidate[]>();
+const picks = /*#__PURE__*/ memo<Known>(4);
 
 /** Exercise choices do not depend on time or level, so weeks share them. */
 const knownFor = ({ profile }: Prepared) =>

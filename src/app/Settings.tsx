@@ -2,13 +2,14 @@ import { KeptCopies } from "../account/AccountPage";
 import { AccountSection } from "../account/AccountSection";
 import { useAccounts } from "../account/context";
 import { DamageDownload } from "./Backup";
-import { useApp } from "./context";
+import { useApp, useSaveStatus } from "./context";
 import { plural } from "./data";
 import { isIOS, isStandalone, useInstall, useOfflineWorker } from "./install";
 import { Page, Section } from "./ui";
 
 export function Settings() {
-  const { state, status, backup, restore } = useApp();
+  const { state, backup, restore } = useApp();
+  const status = useSaveStatus();
   const install = useInstall();
   const offline = useOfflineWorker();
   const { sync } = useAccounts().view;

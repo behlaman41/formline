@@ -19,9 +19,11 @@ import {
   type Plan,
   type Slot,
 } from "../model";
-import { currentSchedule, dayMinutes, eligibleExercises } from "../planner";
+import { dayMinutes, eligibleExercises } from "../planning/dose";
+import { currentSchedule } from "../planning/explain";
 import { More, Notes } from "../notes";
 import * as edit from "./edit";
+import { refresh } from "./refresh";
 import {
   equipmentNames,
   hiddenBySetup,
@@ -39,7 +41,7 @@ import {
   weekOf,
   withoutSchedule,
 } from "./schedule";
-import { volumeSummary } from "./volume";
+import { volumeSummary } from "./volume-meta";
 import { MinutesSelect } from "./WeekFields";
 
 type View =
@@ -314,7 +316,7 @@ export default function PlanEditor({
   const change = (next: Plan, undoText?: string) => {
     setMessage("");
     setUndo(undoText ? { plan, text: undoText } : null);
-    onChange(next);
+    onChange(refresh(plan, next), true);
   };
   const stopReordering = () => {
     setReordering(false);

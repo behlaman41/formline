@@ -2,7 +2,7 @@ import { Check, ChevronRight, TriangleAlert } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 import type { Profile, VolumeLevel } from "../model";
 import { Notes } from "../notes";
-import { defaultVolume } from "../planner";
+import { defaultVolume } from "../planning/levels";
 import type { RecentTraining } from "../planning/recent";
 import type { VolumeOption } from "../planning/volume";
 import {

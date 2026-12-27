@@ -43,6 +43,7 @@ import {
 import { dayCap, levelOf } from "./levels";
 import { FOCUSED_DAY_MUSCLES } from "./focused";
 import { anotherDayHelps, fitOf } from "./fit";
+import { prepare, solve } from "./solve";
 import { isFocused } from "./solve";
 import { MAIN_PATTERNS } from "./search";
 import type { Criterion } from "./search";
@@ -412,7 +413,7 @@ function shortNote({ profile, days }: Plan): string[] {
     );
   const day = anotherDayHelps(profile);
   const easier =
-    down && !fitOf({ ...profile, volume: down }).solved.short.length;
+    down && !solve(prepare({ ...profile, volume: down })).short.length;
   const also = [
     ...(day ? ["another training day"] : []),
     ...(easier ? [`the ${down} volume level`] : []),

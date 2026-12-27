@@ -3,7 +3,7 @@ import {
   accessories,
   equipment,
   exercise,
-  exercises,
+  hasExercise,
   muscles,
   volumeLevels,
   type Day,
@@ -137,10 +137,22 @@ function perMuscle(
   return present;
 }
 
+const MUSCLE_SET = new Set<string>(muscles);
+const STOP_SET = new Set<string>([
+  "effort",
+  "failure",
+  "interrupted",
+  "discomfort",
+  "unknown",
+]);
+const RECOVERY_SET = new Set<string>(["early", "ready", "sore"]);
+const WORKLOAD_SET = new Set<string>(["easy", "right", "hard"]);
+const PUMP_SET = new Set<string>(["low", "good", "high"]);
+
 function exerciseId(value: unknown, path: string): string {
-  if (!exercises.some((item) => item.id === value))
+  if (typeof value !== "string" || !hasExercise(value))
     fail(path, "is not a known exercise");
-  return value as string;
+  return value;
 }
 
 function checkSlot(value: unknown, path: string): Slot {
@@ -355,7 +367,341 @@ function checkEntry(value: unknown, path: string, finished: boolean): Entry {
 
 const MAX_DATE_MS = 8_640_000_000_000_000;
 
-function checkSession(
+const inRange = (
+  v: unknown,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+): v is number =>
+  typeof v === "number" && Number.isFinite(v) && v >= min && v <= max;
+
+const isWhole = (
+  v: unknown,
+  min: number,
+  max = Number.MAX_SAFE_INTEGER,
+): v is number => inRange(v, min, max) && Number.isInteger(v);
+
+/**
+ * Allocation-free fast path for validating sessions (the bulk of a multi-year
+ * log). Returns false on any violation so `checkSession` can run and produce
+ * the exact same path-qualified error message.
+ */
+function fastCheckLoggedSet(value: unknown, unilateral: boolean): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const set = value as Fields;
+  let hasKg = false;
+  let hasReps = false;
+  let hasRir = false;
+  for (const key in set) {
+    if (!Object.hasOwn(set, key)) continue;
+    const v = set[key];
+    switch (key) {
+      case "kg":
+        if (!inRange(v, 0)) return false;
+        hasKg = true;
+        break;
+      case "reps":
+        if (!isWhole(v, 0)) return false;
+        hasReps = true;
+        break;
+      case "rir":
+        if (v === undefined) return false;
+        if (v !== null && !inRange(v, 0, 10)) return false;
+        hasRir = true;
+        break;
+      case "partial":
+        if (v !== undefined && typeof v !== "boolean") return false;
+        break;
+      case "stop":
+        if (v !== undefined && (typeof v !== "string" || !STOP_SET.has(v)))
+          return false;
+        break;
+      case "sides":
+        if (v !== undefined) {
+          if (!unilateral || set.partial) return false;
+          if (typeof v !== "object" || v === null || Array.isArray(v))
+            return false;
+          const sides = v as Fields;
+          let hasLeft = false;
+          let hasRight = false;
+          for (const sk in sides) {
+            if (!Object.hasOwn(sides, sk)) continue;
+            const sv = sides[sk];
+            if (sk === "left") {
+              if (!isWhole(sv, 1, 200)) return false;
+              hasLeft = true;
+            } else if (sk === "right") {
+              if (!isWhole(sv, 1, 200)) return false;
+              hasRight = true;
+            } else {
+              return false;
+            }
+          }
+          if (!hasLeft || !hasRight) return false;
+        }
+        break;
+      default:
+        return false;
+    }
+  }
+  if (!hasKg || !hasReps || !hasRir) return false;
+  if (set.sides !== undefined) {
+    const sides = set.sides as { left: number; right: number };
+    if (Math.min(sides.left, sides.right) !== set.reps) return false;
+  }
+  return true;
+}
+
+function fastCheckSlot(value: unknown): Slot | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return null;
+  const slot = value as Fields;
+  let hasId = false;
+  let hasEx = false;
+  let hasSets = false;
+  for (const key in slot) {
+    if (!Object.hasOwn(slot, key)) continue;
+    const v = slot[key];
+    switch (key) {
+      case "id":
+        if (typeof v !== "string" || !v.trim()) return null;
+        hasId = true;
+        break;
+      case "exerciseId":
+        if (typeof v !== "string" || !hasExercise(v)) return null;
+        hasEx = true;
+        break;
+      case "sets":
+        if (!isWhole(v, 1, 100)) return null;
+        hasSets = true;
+        break;
+      case "increment":
+        if (v !== undefined && (!inRange(v, 0) || v === 0)) return null;
+        break;
+      default:
+        return null;
+    }
+  }
+  return hasId && hasEx && hasSets ? (value as Slot) : null;
+}
+
+function fastCheckTarget(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const t = value as Fields;
+  let req = 0;
+  for (const key in t) {
+    if (!Object.hasOwn(t, key)) continue;
+    const v = t[key];
+    switch (key) {
+      case "kg":
+        if (v === undefined) return false;
+        if (v !== null && !inRange(v, 0)) return false;
+        req |= 1;
+        break;
+      case "reps":
+        if (!isWhole(v, 1)) return false;
+        req |= 2;
+        break;
+      case "rir":
+        if (!inRange(v, 0, 10)) return false;
+        req |= 4;
+        break;
+      case "sets":
+        if (!isWhole(v, 1, 100)) return false;
+        req |= 8;
+        break;
+      case "reason":
+        if (typeof v !== "string") return false;
+        req |= 16;
+        break;
+      case "tryExtra":
+        if (v !== undefined && typeof v !== "boolean") return false;
+        break;
+      default:
+        return false;
+    }
+  }
+  return req === 31;
+}
+
+export function fastCheckSession(value: unknown, finished: boolean): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    return false;
+  const s = value as Fields;
+  let req = 0;
+  let startedAt = 0;
+  let finishedAt: unknown;
+  let index = 0;
+  for (const key in s) {
+    if (!Object.hasOwn(s, key)) continue;
+    const v = s[key];
+    switch (key) {
+      case "id":
+        if (typeof v !== "string" || !v.trim()) return false;
+        req |= 1;
+        break;
+      case "blockId":
+        if (typeof v !== "string" || !v.trim()) return false;
+        req |= 2;
+        break;
+      case "dayId":
+        if (typeof v !== "string" || !v.trim()) return false;
+        req |= 4;
+        break;
+      case "name":
+        if (typeof v !== "string") return false;
+        req |= 8;
+        break;
+      case "pass":
+        if (!isWhole(v, 1)) return false;
+        req |= 16;
+        break;
+      case "deload":
+        if (typeof v !== "boolean") return false;
+        req |= 32;
+        break;
+      case "startedAt":
+        if (!inRange(v, 0, MAX_DATE_MS)) return false;
+        startedAt = v;
+        req |= 64;
+        break;
+      case "finishedAt":
+        if (v === undefined) return false;
+        finishedAt = v;
+        req |= 128;
+        break;
+      case "index":
+        if (!isWhole(v, 0)) return false;
+        index = v;
+        req |= 256;
+        break;
+      case "restUntil":
+        if (v === undefined) return false;
+        if (v !== null && !inRange(v, 0)) return false;
+        req |= 512;
+        break;
+      case "entries":
+        if (!Array.isArray(v) || v.length === 0) return false;
+        req |= 1024;
+        break;
+      case "feedback":
+        if (typeof v !== "object" || v === null || Array.isArray(v))
+          return false;
+        req |= 2048;
+        break;
+      case "recovery":
+        if (typeof v !== "object" || v === null || Array.isArray(v))
+          return false;
+        req |= 4096;
+        break;
+      default:
+        return false;
+    }
+  }
+  if (req !== 8191) return false;
+  if (finished) {
+    if (!inRange(finishedAt, startedAt, MAX_DATE_MS)) return false;
+  } else if (finishedAt !== null) {
+    return false;
+  }
+
+  const entries = s.entries as unknown[];
+  if (index > entries.length) return false;
+  const seenSlots = new Set<string>();
+  const trained = new Set<Muscle>();
+  for (let i = 0; i < entries.length; i++) {
+    if (!(i in entries)) return false;
+    const rawEntry = entries[i];
+    if (
+      typeof rawEntry !== "object" ||
+      rawEntry === null ||
+      Array.isArray(rawEntry)
+    )
+      return false;
+    const e = rawEntry as Fields;
+    let eReq = 0;
+    for (const ek in e) {
+      if (!Object.hasOwn(e, ek)) continue;
+      if (ek === "slot") eReq |= 1;
+      else if (ek === "target") eReq |= 2;
+      else if (ek === "sets") eReq |= 4;
+      else return false;
+    }
+    if (eReq !== 7) return false;
+    const slot = fastCheckSlot(e.slot);
+    if (!slot || seenSlots.has(slot.id)) return false;
+    seenSlots.add(slot.id);
+    const ex = exercise(slot.exerciseId);
+    trained.add(ex.muscleGroup);
+    if (!fastCheckTarget(e.target)) return false;
+    const sets = e.sets;
+    if (!Array.isArray(sets)) return false;
+    for (let j = 0; j < sets.length; j++) {
+      if (!(j in sets)) return false;
+      const item = sets[j];
+      if (item === "skip") continue;
+      if (item === null) {
+        if (finished) return false;
+        continue;
+      }
+      if (!fastCheckLoggedSet(item, ex.isUnilateral)) return false;
+    }
+  }
+
+  const fb = s.feedback as Fields;
+  for (const m in fb) {
+    if (!Object.hasOwn(fb, m)) continue;
+    if (!MUSCLE_SET.has(m)) return false;
+    const fv = fb[m];
+    if (fv === undefined) continue;
+    if (!trained.has(m as Muscle)) return false;
+    if (typeof fv !== "object" || fv === null || Array.isArray(fv))
+      return false;
+    const fObj = fv as Fields;
+    for (const fk in fObj) {
+      if (!Object.hasOwn(fObj, fk)) continue;
+      const val = fObj[fk];
+      if (fk === "workload") {
+        if (
+          val !== undefined &&
+          (typeof val !== "string" || !WORKLOAD_SET.has(val))
+        )
+          return false;
+      } else if (fk === "discomfort") {
+        if (val !== undefined && typeof val !== "boolean") return false;
+      } else if (fk === "pump") {
+        if (
+          val !== undefined &&
+          (typeof val !== "string" || !PUMP_SET.has(val))
+        )
+          return false;
+      } else if (fk === "recovery") {
+        if (
+          val !== undefined &&
+          (typeof val !== "string" || !RECOVERY_SET.has(val))
+        )
+          return false;
+      } else {
+        return false;
+      }
+    }
+  }
+
+  const rec = s.recovery as Fields;
+  for (const m in rec) {
+    if (!Object.hasOwn(rec, m)) continue;
+    if (!MUSCLE_SET.has(m)) return false;
+    const rv = rec[m];
+    if (rv === undefined) continue;
+    if (!trained.has(m as Muscle)) return false;
+    if (typeof rv !== "string" || !RECOVERY_SET.has(rv)) return false;
+  }
+
+  return true;
+}
+
+export function checkSession(
   value: unknown,
   path: string,
   finished: boolean,
@@ -435,7 +781,20 @@ function checkSession(
   return value as Session;
 }
 
-function checkState(value: unknown): State {
+interface HistorySummary {
+  sessionIds: Set<string>;
+  maxPassByBlock: Map<string, number>;
+  daysByBlockPass: Map<string, Map<number, Set<string>>>;
+}
+
+/**
+ * Only populated for immutable states (e.g. from React reducers that never
+ * mutate `state.history` in place), so logging a set does not re-walk years
+ * of unchanged historical sessions.
+ */
+const validatedHistory = new WeakMap<readonly Session[], HistorySummary>();
+
+function checkState(value: unknown, immutable = false): State {
   const raw = fields(
     value,
     "state",
@@ -479,42 +838,64 @@ function checkState(value: unknown): State {
   // Past sessions may refer to days, slots and blocks the plan no longer has.
   // List order is authoritative. Start times can go backwards when the device
   // clock is corrected, so they are not compared between sessions.
-  const history = list(raw.history, "history", (item, at) =>
-    checkSession(item, at, true),
-  );
+  if (!Array.isArray(raw.history)) fail("history", "should be a list");
+  const history = raw.history as Session[];
+  let summary = immutable ? validatedHistory.get(history) : undefined;
+  if (!summary) {
+    for (let i = 0; i < history.length; i++) {
+      if (!(i in history) || !fastCheckSession(history[i], true))
+        checkSession(history[i], `history[${i}]`, true);
+    }
+    const sessionIds = new Set<string>();
+    const maxPassByBlock = new Map<string, number>();
+    const daysByBlockPass = new Map<string, Map<number, Set<string>>>();
+    for (let i = 0; i < history.length; i++) {
+      const s = history[i];
+      if (sessionIds.has(s.id)) fail("sessions", "has duplicates");
+      sessionIds.add(s.id);
+      const prevMax = maxPassByBlock.get(s.blockId);
+      if (prevMax === undefined || s.pass > prevMax)
+        maxPassByBlock.set(s.blockId, s.pass);
+      let byPass = daysByBlockPass.get(s.blockId);
+      if (!byPass) daysByBlockPass.set(s.blockId, (byPass = new Map()));
+      let byDay = byPass.get(s.pass);
+      if (!byDay) byPass.set(s.pass, (byDay = new Set()));
+      if (byDay.has(s.dayId)) fail("workouts in a pass", "has duplicates");
+      byDay.add(s.dayId);
+    }
+    summary = { sessionIds, maxPassByBlock, daysByBlockPass };
+    if (immutable) validatedHistory.set(history, summary);
+  }
+
   if (raw.loadStart !== undefined)
     whole(raw.loadStart, "state.loadStart", 0, history.length);
-  const active =
-    raw.active === null ? null : checkSession(raw.active, "active", false);
-  unique(
-    [...history, ...(active ? [active] : [])].map((session) => session.id),
-    "sessions",
-  );
+  let active: Session | null = null;
+  if (raw.active !== null) {
+    if (!fastCheckSession(raw.active, false))
+      checkSession(raw.active, "active", false);
+    active = raw.active as Session;
+  }
 
-  unique(
-    history.map(({ blockId, pass, dayId }) =>
-      JSON.stringify([blockId, pass, dayId]),
-    ),
-    "workouts in a pass",
-  );
   const planned = new Set(plan.days.map((day) => day.id));
   if (!planned.has(nextDayId)) fail("state.nextDayId", "is not in the plan");
-  const block = history.filter((session) => session.blockId === blockId);
-  if (block.some((session) => session.pass > pass))
+
+  if (active && summary.sessionIds.has(active.id))
+    fail("sessions", "has duplicates");
+  if ((summary.maxPassByBlock.get(blockId) ?? 0) > pass)
     fail("history", "is ahead of the current pass");
+
+  const finished = summary.daysByBlockPass.get(blockId)?.get(pass);
+
   // Day completion and history must agree in both directions, or a workout
   // would be lost or repeated. A completed day may have left the plan since.
-  const finished = new Set(
-    block
-      .filter((session) => session.pass === pass)
-      .map((session) => session.dayId),
-  );
   for (const day of done)
-    if (!finished.has(day))
+    if (!finished?.has(day))
       fail("state.doneDayIds", "names a day with no completed session");
-  for (const day of finished)
-    if (planned.has(day) && !done.includes(day))
-      fail("state.doneDayIds", "is missing a completed day");
+  if (finished) {
+    for (const day of finished)
+      if (planned.has(day) && !done.includes(day))
+        fail("state.doneDayIds", "is missing a completed day");
+  }
   if (!raw.blockComplete && done.includes(nextDayId))
     fail("state.nextDayId", "is already done in this pass");
 
@@ -528,9 +909,14 @@ function checkState(value: unknown): State {
 }
 
 /** Throws a StorageError with `code` when `value` is not a consistent State. */
-function assertState(value: unknown, code: StorageErrorCode, message: string) {
+function assertState(
+  value: unknown,
+  code: StorageErrorCode,
+  message: string,
+  immutable = false,
+) {
   try {
-    return checkState(value);
+    return checkState(value, immutable);
   } catch (cause) {
     throw new StorageError(code, `${message} (${(cause as Error).message})`, {
       cause,
@@ -555,18 +941,18 @@ export function exportData(state: State): string {
   );
 }
 
-/** Reads a backup without saving it. Pass the result to saveState. */
-export function importData(json: string): State {
-  let backup: unknown;
-  try {
-    backup = JSON.parse(json);
-  } catch (cause) {
-    throw new StorageError(
-      "corrupt",
-      "This file is not a readable Formline backup.",
-      { cause },
-    );
-  }
+/** Compact JSON backup for sync uploads (no indentation). */
+export function exportCompactData(state: State): string {
+  assertState(state, "invalid", "This data could not be exported.");
+  return JSON.stringify({
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    state,
+  });
+}
+
+/** Validates an already-parsed backup object without re-serializing to JSON. */
+export function validateBackup(backup: unknown): State {
   const header = backup as Fields | null;
   if (typeof header !== "object" || header?.format !== BACKUP_FORMAT)
     throw new StorageError("corrupt", "This file is not a Formline backup.");
@@ -581,6 +967,21 @@ export function importData(json: string): State {
     throw new StorageError("corrupt", "This backup is damaged.", { cause });
   }
   return assertState(header.state, "corrupt", "This backup is damaged.");
+}
+
+/** Reads a backup without saving it. Pass the result to saveState. */
+export function importData(json: string): State {
+  let backup: unknown;
+  try {
+    backup = JSON.parse(json);
+  } catch (cause) {
+    throw new StorageError(
+      "corrupt",
+      "This file is not a readable Formline backup.",
+      { cause },
+    );
+  }
+  return validateBackup(backup);
 }
 
 // ---------------------------------------------------------------------------
@@ -819,12 +1220,14 @@ function forgetBase(store: IDBObjectStore) {
   };
 }
 
-function write(state: State, replace: boolean): Promise<void> {
+function write(state: State, replace: boolean, clone = true): Promise<void> {
   let copy: State;
   try {
     // Copied now, so a change made while waiting cannot leak into this save.
-    copy = structuredClone(state);
-    assertState(copy, "invalid", "This change was not saved.");
+    // Callers that never mutate state in place (such as the React app) can
+    // skip the redundant deep clone because IndexedDB clones on put().
+    copy = clone ? structuredClone(state) : state;
+    assertState(copy, "invalid", "This change was not saved.", !clone);
   } catch (cause) {
     return Promise.reject(
       cause instanceof StorageError
@@ -844,17 +1247,35 @@ function write(state: State, replace: boolean): Promise<void> {
             "Your stored log was cleared. Export a copy before reloading to keep this window’s changes.",
           );
         if (current !== undefined) {
-          let stored: Snapshot | null = null;
-          try {
-            stored = readSnapshot(current);
-          } catch (error) {
-            if (
-              !replace ||
-              !(error instanceof StorageError && error.code === "corrupt")
-            )
-              throw error;
-            store.put(current, DAMAGED);
-            forgetBase(store);
+          let stored: Pick<Snapshot, "revision" | "saveId"> | null = null;
+          // Deliberate fast path: if the record's random 128-bit saveId and
+          // revision match what this window last loaded or wrote, skip
+          // re-validating the stored state. Even if the stored payload were
+          // damaged in place while keeping the same header fields, overwriting
+          // it with this window's already-validated in-memory `copy` is safe
+          // and recovers the log instead of failing.
+          const raw = current as Partial<Snapshot> | null;
+          if (
+            typeof raw === "object" &&
+            raw !== null &&
+            raw.version === RECORD_VERSION &&
+            known?.saveId !== undefined &&
+            raw.revision === known.revision &&
+            raw.saveId === known.saveId
+          ) {
+            stored = { revision: raw.revision, saveId: raw.saveId };
+          } else {
+            try {
+              stored = readSnapshot(current);
+            } catch (error) {
+              if (
+                !replace ||
+                !(error instanceof StorageError && error.code === "corrupt")
+              )
+                throw error;
+              store.put(current, DAMAGED);
+              forgetBase(store);
+            }
           }
           // Permission to replace covers unreadable data only. A log this window
           // has not seen is kept, even if opening it failed a moment ago.
@@ -891,8 +1312,11 @@ function write(state: State, replace: boolean): Promise<void> {
  * without writing when the state is invalid, the stored data is unreadable or
  * another window has saved.
  */
-export function saveState(state: State): Promise<void> {
-  return write(state, false);
+export function saveState(
+  state: State,
+  options?: { immutable?: boolean },
+): Promise<void> {
+  return write(state, false, !options?.immutable);
 }
 
 /**
@@ -900,8 +1324,11 @@ export function saveState(state: State): Promise<void> {
  * failed load. The unreadable record is set aside. Readable data this window
  * has not loaded is a conflict, as in saveState.
  */
-export function replaceState(state: State): Promise<void> {
-  return write(state, true);
+export function replaceState(
+  state: State,
+  options?: { immutable?: boolean },
+): Promise<void> {
+  return write(state, true, !options?.immutable);
 }
 
 /** Asks the browser not to evict the only copy of the user's training log. */

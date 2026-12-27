@@ -12,6 +12,7 @@ import {
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -158,6 +159,10 @@ function LiveWorkout({
   const { entries } = session;
   const at = Math.min(session.index, entries.length - 1);
   const entry = entries[at];
+  const previous = useMemo(
+    () => (entry ? previousWork(state, entry) : null),
+    [state.history, entry?.slot.id, entry?.slot.exerciseId],
+  );
   const slotId = entry?.slot.id ?? "";
   const pick = picked?.slot === slotId ? picked.set : null;
   const firstOpen = entry ? entry.sets.indexOf(null) : -1;
@@ -297,7 +302,6 @@ function LiveWorkout({
       (draft.side === "unequal" &&
         (draft.left !== base.left || draft.right !== base.right)));
 
-  const previous = previousWork(state, entry);
   const previousSet = previous?.entry.sets[selected];
   const kg = draft ? parseKg(draft.kg) : null;
   const reps = draft ? parseReps(draft.reps) : null;

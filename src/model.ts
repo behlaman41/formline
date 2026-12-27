@@ -9,8 +9,12 @@ export const muscles: Muscle[] = [
   ...new Set(library.map((x) => x.muscleGroup)),
 ];
 export const equipment: Equipment[] = [...new Set(library.map((x) => x.type))];
+const exercisesById = new Map<string, Exercise>(library.map((x) => [x.id, x]));
+export function hasExercise(id: string): boolean {
+  return exercisesById.has(id);
+}
 export function exercise(id: string): Exercise {
-  const item = exercises.find((x) => x.id === id);
+  const item = exercisesById.get(id);
   if (!item) throw new Error("Unknown exercise");
   return item;
 }

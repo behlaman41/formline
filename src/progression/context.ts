@@ -1,8 +1,9 @@
 import {
   exercise,
+  exercises,
+  muscles,
   type Entry,
   type LoggedSet,
-  type Muscle,
   type Session,
   type Slot,
 } from "../model";
@@ -29,64 +30,104 @@ export function reserve(set: LoggedSet): number | null {
 }
 
 export function hadDiscomfort(session: Session, entry: Entry): boolean {
-  return (
+  if (
     session.feedback[exercise(entry.slot.exerciseId).muscleGroup]
-      ?.discomfort === true ||
-    entry.sets.some((set) => isLogged(set) && set.stop === "discomfort")
-  );
+      ?.discomfort === true
+  )
+    return true;
+  const { sets } = entry;
+  for (let i = 0; i < sets.length; i++) {
+    const set = sets[i];
+    if (isLogged(set) && set.stop === "discomfort") return true;
+  }
+  return false;
 }
 
-const worked = (id: string): Muscle[] => [
-  exercise(id).muscleGroup,
-  ...overlaps(id),
-];
+// Precomputed muscle bitmask per exercise (muscles fit in one 31-bit int).
+if (muscles.length > 31)
+  throw new Error("workedMask assumes at most 31 muscles");
+const muscleBit = new Map(muscles.map((m, i) => [m, 1 << i]));
+const workedMask = new Map<string, number>();
+for (const ex of exercises) {
+  let mask = muscleBit.get(ex.muscleGroup) ?? 0;
+  for (const m of overlaps(ex.id)) mask |= muscleBit.get(m) ?? 0;
+  workedMask.set(ex.id, mask);
+}
 
 function related(first: string, second: string): boolean {
-  const muscles = worked(second);
-  return worked(first).some((muscle) => muscles.includes(muscle));
+  return ((workedMask.get(first) ?? 0) & (workedMask.get(second) ?? 0)) !== 0;
 }
 
-function describe(lifts: { id: string; sets: number }[]): Context {
-  const done = lifts.filter((x) => x.sets > 0);
-  return {
-    lifts: [...new Set(done.map((x) => x.id))].sort().join(),
-    sets: done.reduce((total, x) => total + x.sets, 0),
-  };
+function describeIds(ids: string[], sets: number): Context {
+  if (!ids.length) return { lifts: "", sets: 0 };
+  if (ids.length === 1) return { lifts: ids[0]!, sets };
+  ids.sort();
+  let lifts = ids[0]!;
+  for (let i = 1; i < ids.length; i++) {
+    if (ids[i] !== ids[i - 1]) lifts += "," + ids[i];
+  }
+  return { lifts, sets };
 }
 
-export const plannedContext = (slots: Slot[], index: number): Context =>
-  describe(
-    slots
-      .slice(0, index)
-      .filter((s) => related(s.exerciseId, slots[index]!.exerciseId))
-      .map((s) => ({ id: s.exerciseId, sets: s.sets })),
-  );
-
-const earlier = (session: Session, index: number): Entry[] =>
-  session.entries
-    .slice(0, index)
-    .filter((e) =>
-      related(e.slot.exerciseId, session.entries[index]!.slot.exerciseId),
-    );
+export function plannedContext(slots: Slot[], index: number): Context {
+  const targetMask = workedMask.get(slots[index]!.exerciseId) ?? 0;
+  const ids: string[] = [];
+  let sets = 0;
+  for (let i = 0; i < index; i++) {
+    const s = slots[i]!;
+    if (
+      s.sets > 0 &&
+      ((workedMask.get(s.exerciseId) ?? 0) & targetMask) !== 0
+    ) {
+      ids.push(s.exerciseId);
+      sets += s.sets;
+    }
+  }
+  return describeIds(ids, sets);
+}
 
 /** The same, counting only sets that were done. */
-export const performedContext = (session: Session, index: number): Context =>
-  describe(
-    earlier(session, index).map((e) => ({
-      id: e.slot.exerciseId,
-      sets: e.sets.filter(isLogged).length,
-    })),
-  );
+export function performedContext(session: Session, index: number): Context {
+  const entries = session.entries;
+  const targetMask = workedMask.get(entries[index]!.slot.exerciseId) ?? 0;
+  const ids: string[] = [];
+  let sets = 0;
+  for (let i = 0; i < index; i++) {
+    const e = entries[i]!;
+    if (((workedMask.get(e.slot.exerciseId) ?? 0) & targetMask) === 0) continue;
+    let logged = 0;
+    for (let j = 0; j < e.sets.length; j++) if (isLogged(e.sets[j]!)) logged++;
+    if (logged > 0) {
+      ids.push(e.slot.exerciseId);
+      sets += logged;
+    }
+  }
+  return describeIds(ids, sets);
+}
 
 export const sameContext = (a: Context, b: Context): boolean =>
   a.lifts === b.lifts && Math.abs(a.sets - b.sets) <= SETS_APART;
 
 /** Average reserve across the earlier related work, or null when not logged. */
-function earlierEffort(session: Session, index: number): number | null {
-  const known = earlier(session, index)
-    .flatMap((e) => e.sets.filter(isLogged).map(reserve))
-    .filter((rir) => rir !== null);
-  return known.length ? known.reduce((a, b) => a + b, 0) / known.length : null;
+export function earlierEffort(session: Session, index: number): number | null {
+  const entries = session.entries;
+  const targetMask = workedMask.get(entries[index]!.slot.exerciseId) ?? 0;
+  let total = 0;
+  let count = 0;
+  for (let i = 0; i < index; i++) {
+    const e = entries[i]!;
+    if (((workedMask.get(e.slot.exerciseId) ?? 0) & targetMask) === 0) continue;
+    for (let j = 0; j < e.sets.length; j++) {
+      const set = e.sets[j]!;
+      if (!isLogged(set)) continue;
+      const rir = reserve(set);
+      if (rir !== null) {
+        total += rir;
+        count++;
+      }
+    }
+  }
+  return count ? total / count : null;
 }
 
 export interface Place {
@@ -94,24 +135,46 @@ export interface Place {
   index: number;
 }
 
-const trainedAt = ({ session, index }: Place): boolean =>
-  session.entries[index]!.sets.some(isLogged);
+function trainedAt({ session, index }: Place): boolean {
+  const sets = session.entries[index]!.sets;
+  for (let i = 0; i < sets.length; i++) if (isLogged(sets[i]!)) return true;
+  return false;
+}
 
-const plannedAt = ({ session, index }: Place): Context =>
-  plannedContext(
-    session.entries.map((e) => e.slot),
-    index,
-  );
+function plannedAt({ session, index }: Place): Context {
+  const entries = session.entries;
+  const targetMask = workedMask.get(entries[index]!.slot.exerciseId) ?? 0;
+  const ids: string[] = [];
+  let sets = 0;
+  for (let i = 0; i < index; i++) {
+    const s = entries[i]!.slot;
+    if (
+      s.sets > 0 &&
+      ((workedMask.get(s.exerciseId) ?? 0) & targetMask) !== 0
+    ) {
+      ids.push(s.exerciseId);
+      sets += s.sets;
+    }
+  }
+  return describeIds(ids, sets);
+}
 
 /** Whether earlier related work ended by choice, not from pain or a cut-off. */
-export const settled = ({ session, index }: Place): boolean =>
-  earlier(session, index).every(
-    (e) =>
-      !hadDiscomfort(session, e) &&
-      e.sets
-        .filter(isLogged)
-        .every((set) => !set.partial && set.stop !== "interrupted"),
-  );
+export function settled({ session, index }: Place): boolean {
+  const entries = session.entries;
+  const targetId = entries[index]!.slot.exerciseId;
+  for (let i = 0; i < index; i++) {
+    const e = entries[i]!;
+    if (!related(e.slot.exerciseId, targetId)) continue;
+    if (hadDiscomfort(session, e)) return false;
+    for (let j = 0; j < e.sets.length; j++) {
+      const set = e.sets[j]!;
+      if (isLogged(set) && (set.partial || set.stop === "interrupted"))
+        return false;
+    }
+  }
+  return true;
+}
 
 /**
  * What the lifter usually does before this exercise under the current plan.
@@ -121,7 +184,8 @@ export const settled = ({ session, index }: Place): boolean =>
  */
 export function usualContext(places: Place[], planned: Context): Context {
   let newer: { place: Place; done: Context; asPlanned: boolean } | null = null;
-  for (const place of [...places].reverse()) {
+  for (let i = places.length - 1; i >= 0; i--) {
+    const place = places[i]!;
     if (!trainedAt(place)) continue;
     if (!sameContext(plannedAt(place), planned)) break;
     const done = performedContext(place.session, place.index);
@@ -155,7 +219,8 @@ export function comparablePlaces(
 ): Place[] {
   const habit = !sameContext(context, planned);
   const run: Place[] = [];
-  for (const place of [...places].reverse()) {
+  for (let i = places.length - 1; i >= 0; i--) {
+    const place = places[i]!;
     const replanned =
       trainedAt(place) && !sameContext(plannedAt(place), planned);
     // A habit belongs to the plan it formed under.
@@ -164,19 +229,27 @@ export function comparablePlaces(
       sameContext(performedContext(place.session, place.index), context) &&
       (!habit || settled(place))
     )
-      run.unshift(place);
+      run.push(place);
     else if (replanned) break;
   }
+  run.reverse();
 
-  const efforts = run
-    .map((p) => earlierEffort(p.session, p.index))
-    .filter((rir) => rir !== null)
-    .sort((a, b) => a - b);
-  const usual = efforts[Math.floor(efforts.length / 2)];
-  return usual === undefined
-    ? run
-    : run.filter((p) => {
-        const effort = earlierEffort(p.session, p.index);
-        return effort === null || Math.abs(effort - usual) < EFFORT_APART;
-      });
+  const efforts: number[] = [];
+  const perPlace: (number | null)[] = new Array(run.length);
+  for (let i = 0; i < run.length; i++) {
+    const p = run[i]!;
+    const e = earlierEffort(p.session, p.index);
+    perPlace[i] = e;
+    if (e !== null) efforts.push(e);
+  }
+  if (!efforts.length) return run;
+  efforts.sort((a, b) => a - b);
+  const usual = efforts[Math.floor(efforts.length / 2)]!;
+  const out: Place[] = [];
+  for (let i = 0; i < run.length; i++) {
+    const effort = perPlace[i];
+    if (effort === null || Math.abs(effort - usual) < EFFORT_APART)
+      out.push(run[i]!);
+  }
+  return out;
 }

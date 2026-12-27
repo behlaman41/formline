@@ -15,29 +15,20 @@ import {
   Settings as Gear,
 } from "lucide-react";
 import { AccountLayer } from "./account/AccountLayer";
-import { AccountPage } from "./account/AccountPage";
 import { Accounts } from "./account/client";
-import { Enter, ENTER_PAGES, type EnterPage } from "./account/Enter";
-import { PeoplePage } from "./account/PeoplePage";
+import type { EnterPage } from "./account/Enter";
 import "./app.css";
 import { DamageDownload, downloadJson } from "./app/Backup";
-import { Context } from "./app/context";
+import { Context, StatusContext } from "./app/context";
 import type { AppContext, Question } from "./app/context";
 import { at, dateText, message, plural } from "./app/data";
-import { ExerciseTrend } from "./app/ExerciseTrend";
-import { History } from "./app/History";
-import { PlanView } from "./app/Plan";
+import { loadable } from "./app/loadable";
 import { go, parseRoute, useRoute } from "./app/route";
 import { createSaver } from "./app/saver";
 import type { SaveStatus } from "./app/saver";
-import { SessionLog, Summary } from "./app/SessionLog";
-import { Settings } from "./app/Settings";
-import { Today } from "./app/Today";
 import { Sheet } from "./app/ui";
-import { exercises } from "./model";
+import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
-import { finish, fresh, revise, start } from "./session";
-import Setup from "./Setup";
 import {
   StorageError,
   acceptVersion,
@@ -49,8 +40,47 @@ import {
   replaceState,
   saveState,
 } from "./storage";
-import ActiveWorkout from "./workout/ActiveWorkout";
 import { carryDrafts } from "./workout/drafts";
+
+const Setup = loadable(() => import("./Setup"));
+const ActiveWorkout = loadable(() => import("./workout/ActiveWorkout"));
+const Today = loadable(() =>
+  import("./app/Today").then((m) => ({ default: m.Today })),
+);
+const History = loadable(() =>
+  import("./app/History").then((m) => ({ default: m.History })),
+);
+const ExerciseTrend = loadable(() =>
+  import("./app/ExerciseTrend").then((m) => ({ default: m.ExerciseTrend })),
+);
+const PlanView = loadable(() =>
+  import("./app/Plan").then((m) => ({ default: m.PlanView })),
+);
+const Settings = loadable(() =>
+  import("./app/Settings").then((m) => ({ default: m.Settings })),
+);
+const SessionLog = loadable(() =>
+  import("./app/SessionLog").then((m) => ({ default: m.SessionLog })),
+);
+const Summary = loadable(() =>
+  import("./app/SessionLog").then((m) => ({ default: m.Summary })),
+);
+const Enter = loadable(() =>
+  import("./account/Enter").then((m) => ({ default: m.Enter })),
+);
+const AccountPage = loadable(() =>
+  import("./account/AccountPage").then((m) => ({ default: m.AccountPage })),
+);
+const PeoplePage = loadable(() =>
+  import("./account/PeoplePage").then((m) => ({ default: m.PeoplePage })),
+);
+
+const ENTER_PAGES: readonly EnterPage[] = [
+  "create",
+  "signin",
+  "join",
+  "recover",
+];
 
 type Load =
   { kind: "loading" } | { kind: "ready" } | { kind: "failed"; error: unknown };
@@ -87,7 +117,10 @@ export default function App() {
   const finished = useRef(false);
   const [saver] = useState(() =>
     createSaver(
-      (next, replace) => (replace ? replaceState(next) : saveState(next)),
+      (next, replace) =>
+        replace
+          ? replaceState(next, { immutable: true })
+          : saveState(next, { immutable: true }),
       (next) => {
         setStatus(next);
         if (next.kind !== "saved") return;
@@ -144,10 +177,38 @@ export default function App() {
     setLoad({ kind: "loading" });
     try {
       const saved = await loadState();
+      const { page } = parseRoute(location.hash);
+      // Preload the exact landing screen chunk before revealing the UI so the
+      // first rendered frame is complete with zero blank flash.
+      const landing = isEnterPage(page)
+        ? Enter.preload()
+        : page === "account"
+          ? AccountPage.preload()
+          : !saved
+            ? Setup.preload()
+            : saved.active
+              ? ActiveWorkout.preload()
+              : page === "history" || page === "exercises"
+                ? History.preload()
+                : page === "exercise"
+                  ? ExerciseTrend.preload()
+                  : page === "session"
+                    ? SessionLog.preload()
+                    : page === "summary"
+                      ? Summary.preload()
+                      : page === "plan"
+                        ? PlanView.preload()
+                        : page === "settings"
+                          ? Settings.preload()
+                          : page === "people"
+                            ? PeoplePage.preload()
+                            : page === "new" || page === "edit"
+                              ? Setup.preload()
+                              : Today.preload();
+      await landing.catch(() => {});
       latest.current = saved;
       setState(saved);
       setLoad({ kind: "ready" });
-      const { page } = parseRoute(location.hash);
       if (ACCOUNT_PAGES.includes(page)) return;
       if (saved?.active) go("workout", undefined, true);
       else if (!saved || page === "workout") go("today", undefined, true);
@@ -161,6 +222,73 @@ export default function App() {
   useEffect(() => {
     if (load.kind === "ready") void accounts.start();
   }, [load.kind, accounts]);
+
+  // Warm-preload all remaining lazy chunks once the first screen is usable,
+  // page load has settled, and the browser is idle so tab switches and
+  // workouts never wait on the network without competing with first paint.
+  useEffect(() => {
+    if (load.kind !== "ready") return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let idleId: number | undefined;
+    const w = window as Window & {
+      requestIdleCallback?: (
+        cb: () => void,
+        opts?: { timeout: number },
+      ) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const warm = () => {
+      if (cancelled) return;
+      for (const item of [
+        Today,
+        History,
+        ExerciseTrend,
+        SessionLog,
+        Summary,
+        PlanView,
+        ActiveWorkout,
+        Settings,
+        AccountPage,
+        PeoplePage,
+        Enter,
+        Setup,
+      ]) {
+        void item.preload().catch(() => {});
+      }
+      void import("./planner").catch(() => {});
+      void import("./app/SwapSheet").catch(() => {});
+      void import("./setup/PlanEditor").catch(() => {});
+      void import("./setup/VolumePicker").catch(() => {});
+      void import("./setup/OtherVolume").catch(() => {});
+    };
+    const schedule = () => {
+      if (cancelled) return;
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        if (w.requestIdleCallback) {
+          idleId = w.requestIdleCallback(warm, { timeout: 2000 });
+        } else {
+          warm();
+        }
+      }, 1500);
+    };
+    if (document.readyState === "complete") {
+      schedule();
+      return () => {
+        cancelled = true;
+        if (timer !== undefined) clearTimeout(timer);
+        if (idleId !== undefined) w.cancelIdleCallback?.(idleId);
+      };
+    }
+    addEventListener("load", schedule, { once: true });
+    return () => {
+      cancelled = true;
+      removeEventListener("load", schedule);
+      if (timer !== undefined) clearTimeout(timer);
+      if (idleId !== undefined) w.cancelIdleCallback?.(idleId);
+    };
+  }, [load.kind]);
 
   useEffect(() => {
     const ready = () =>
@@ -341,46 +469,62 @@ export default function App() {
   };
 
   const finishWorkout = (session: Session) =>
-    attempt(() => {
-      const current = latest.current;
-      if (current?.active?.id !== session.id) return;
-      finished.current = true;
-      commit(finish({ ...current, active: session }, Date.now()));
-      go("summary", session.id, true);
-    });
+    void import("./session").then(({ finish }) =>
+      attempt(() => {
+        const current = latest.current;
+        if (current?.active?.id !== session.id) return;
+        finished.current = true;
+        commit(finish({ ...current, active: session }, Date.now()));
+        go("summary", session.id, true);
+      }),
+    );
+
+  /** Session actions live in the planner chunk (already loaded on Today and PlanEditor). */
+  const withSession = useCallback(
+    (run: (mod: typeof import("./session")) => void) =>
+      void import("./session").then(run, () =>
+        setNotice({
+          text: "Couldn’t complete that action. Check your connection and try again.",
+        }),
+      ),
+    [],
+  );
 
   const context = useMemo<AppContext | null>(
     () =>
       state && {
         state,
-        status,
         act,
         ask: setQuestion,
         begin: () =>
-          attempt(() => {
-            const current = latest.current;
-            if (!current) return;
-            commit(start(current, Date.now()));
-            setNotice(null);
-            go("workout");
-          }),
+          withSession(({ start }) =>
+            attempt(() => {
+              const current = latest.current;
+              if (!current) return;
+              commit(start(current, Date.now()));
+              setNotice(null);
+              go("workout");
+            }),
+          ),
         backup,
         restore,
       },
-    [state, status, act, attempt, backup, restore, commit],
+    [state, act, attempt, backup, restore, commit, withSession],
   );
 
   const startPlan = (plan: Plan, reuseWeights = false) =>
-    attempt(() => {
-      commit(
-        fresh(plan, Date.now(), latest.current ?? undefined, reuseWeights),
-      );
-      go("today", undefined, true);
-      setNotice({
-        text: "New plan started. Your history is still here.",
-        afterSave: true,
-      });
-    });
+    withSession(({ fresh }) =>
+      attempt(() => {
+        commit(
+          fresh(plan, Date.now(), latest.current ?? undefined, reuseWeights),
+        );
+        go("today", undefined, true);
+        setNotice({
+          text: "New plan started. Your history is still here.",
+          afterSave: true,
+        });
+      }),
+    );
 
   let view: ReactNode;
   if (load.kind === "loading") view = <Loading />;
@@ -421,60 +565,67 @@ export default function App() {
         onRestore={restore}
         onCancel={startingOver ? () => setStartingOver(false) : undefined}
         onSave={(plan) =>
-          attempt(() => {
-            commit(fresh(plan, Date.now()), startingOver);
-            setLoad({ kind: "ready" });
-            setStartingOver(false);
-            go("today", undefined, true);
-          })
+          withSession(({ fresh }) =>
+            attempt(() => {
+              commit(fresh(plan, Date.now()), startingOver);
+              setLoad({ kind: "ready" });
+              setStartingOver(false);
+              go("today", undefined, true);
+            }),
+          )
         }
       />
     );
   else
     view = (
       <Context.Provider value={context}>
-        <Routed
-          route={route}
-          state={context.state}
-          onChange={updateWorkout}
-          onFinish={finishWorkout}
-          onNew={startPlan}
-          onEdit={(plan) =>
-            attempt(() => {
-              const current = latest.current;
-              if (!current) return;
-              const replacing = plan.days.every(
-                (day) => !current.plan.days.some((old) => old.id === day.id),
-              );
-              if (
-                replacing &&
-                !current.blockComplete &&
-                current.history.some(
-                  (log) =>
-                    log.blockId === current.blockId &&
-                    log.pass === current.pass &&
-                    log.deload,
-                )
-              ) {
-                setQuestion({
-                  title: "End your lighter week?",
-                  body: "You’ve already logged part of this lighter week. Replacing every workout starts a new block at week 1. Your logged workouts stay in history. Cancel to keep editing.",
-                  action: "Start new block",
-                  onConfirm: () => startPlan(plan),
-                });
-                return;
-              }
-              const revised = revise(current, plan);
-              const ended = revised.blockComplete && !current.blockComplete;
-              commit(revised);
-              go(ended ? "today" : "plan", undefined, true);
-              setNotice({
-                text: ended ? "Plan saved. Block complete." : "Plan saved",
-                afterSave: true,
-              });
-            })
-          }
-        />
+        <StatusContext.Provider value={status}>
+          <Routed
+            route={route}
+            state={context.state}
+            onChange={updateWorkout}
+            onFinish={finishWorkout}
+            onNew={startPlan}
+            onEdit={(plan) =>
+              withSession(({ revise }) =>
+                attempt(() => {
+                  const current = latest.current;
+                  if (!current) return;
+                  const replacing = plan.days.every(
+                    (day) =>
+                      !current.plan.days.some((old) => old.id === day.id),
+                  );
+                  if (
+                    replacing &&
+                    !current.blockComplete &&
+                    current.history.some(
+                      (log) =>
+                        log.blockId === current.blockId &&
+                        log.pass === current.pass &&
+                        log.deload,
+                    )
+                  ) {
+                    setQuestion({
+                      title: "End your lighter week?",
+                      body: "You’ve already logged part of this lighter week. Replacing every workout starts a new block at week 1. Your logged workouts stay in history. Cancel to keep editing.",
+                      action: "Start new block",
+                      onConfirm: () => startPlan(plan),
+                    });
+                    return;
+                  }
+                  const revised = revise(current, plan);
+                  const ended = revised.blockComplete && !current.blockComplete;
+                  commit(revised);
+                  go(ended ? "today" : "plan", undefined, true);
+                  setNotice({
+                    text: ended ? "Plan saved. Block complete." : "Plan saved",
+                    afterSave: true,
+                  });
+                }),
+              )
+            }
+          />
+        </StatusContext.Provider>
       </Context.Provider>
     );
 
@@ -497,7 +648,12 @@ export default function App() {
           onExport={backup}
         />
       )}
-      <Guard onExport={state ? backup : undefined}>{view}</Guard>
+      <Guard
+        resetKey={`${route.page}/${route.id}`}
+        onExport={state ? backup : undefined}
+      >
+        {view}
+      </Guard>
       <input
         ref={file}
         type="file"
@@ -609,7 +765,7 @@ function Routed({
                     tab={page === "history" ? "sessions" : "exercises"}
                   />,
                 ]
-              : page === "exercise" && exercises.some((x) => x.id === id)
+              : page === "exercise" && hasExercise(id)
                 ? ["history", <ExerciseTrend key={id} id={id} />]
                 : page === "session" && session
                   ? ["history", <SessionLog key={id} session={session} />]
@@ -731,12 +887,16 @@ function SaveFailed({
 
 /** A display fault must never cost the user their log. */
 class Guard extends Component<
-  { children: ReactNode; onExport?: () => void },
+  { children: ReactNode; resetKey?: string; onExport?: () => void },
   { error: unknown }
 > {
   state = { error: null as unknown };
   static getDerivedStateFromError(error: unknown) {
     return { error };
+  }
+  componentDidUpdate(prevProps: { resetKey?: string }) {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey)
+      this.setState({ error: null });
   }
   render() {
     if (!this.state.error) return this.props.children;

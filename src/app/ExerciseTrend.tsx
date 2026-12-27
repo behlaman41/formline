@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { exercise } from "../model";
 import { useApp } from "./context";
 import {
@@ -41,13 +41,55 @@ const metrics: Record<
   },
 };
 
+const EverySetList = memo(function EverySetList({
+  points,
+  id,
+}: {
+  points: Point[];
+  id: string;
+}) {
+  const reversed = useMemo(() => [...points].reverse(), [points]);
+  return (
+    <Section title="Every set" hint={plural(points.length, "workout")}>
+      <ul className="fl-card fl-list">
+        {reversed.map(({ session, sets }) => (
+          <li key={session.id}>
+            <button
+              className="fl-row"
+              onClick={() => go("session", session.id)}
+            >
+              <span className="fl-row-date fl-num">
+                {dateText(at(session))}
+              </span>
+              <span className="fl-row-text">
+                <strong className="fl-num fl-sets">
+                  {sets.map((set, i) => (
+                    <span key={i}>
+                      {setText(set, id)}
+                      {set.partial && " (partial)"}
+                    </span>
+                  ))}
+                </strong>
+                <span>
+                  {session.name}
+                  {session.deload && ", deload"}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+});
+
 export function ExerciseTrend({ id }: { id: string }) {
   const { state } = useApp();
   const item = exercise(id);
-  const points = trend(state.history, id);
-  const loaded = points.some((p) => p.top.kg > 0);
+  const points = useMemo(() => trend(state.history, id), [state.history, id]);
+  const loaded = useMemo(() => points.some((p) => p.top.kg > 0), [points]);
   const [metric, setMetric] = useState<Metric>(loaded ? "weight" : "reps");
-  const runs = comparisonRuns(points, id);
+  const runs = useMemo(() => comparisonRuns(points, id), [points, id]);
   const normal = runs.at(-1) ?? [];
   const first = normal[0];
   const latest = normal.at(-1);
@@ -106,38 +148,7 @@ export function ExerciseTrend({ id }: { id: string }) {
           One workout logged. The trend line starts with the next one.
         </p>
       )}
-      {points.length > 0 && (
-        <Section title="Every set" hint={plural(points.length, "workout")}>
-          <ul className="fl-card fl-list">
-            {[...points].reverse().map(({ session, sets }) => (
-              <li key={session.id}>
-                <button
-                  className="fl-row"
-                  onClick={() => go("session", session.id)}
-                >
-                  <span className="fl-row-date fl-num">
-                    {dateText(at(session))}
-                  </span>
-                  <span className="fl-row-text">
-                    <strong className="fl-num fl-sets">
-                      {sets.map((set, i) => (
-                        <span key={i}>
-                          {setText(set, id)}
-                          {set.partial && " (partial)"}
-                        </span>
-                      ))}
-                    </strong>
-                    <span>
-                      {session.name}
-                      {session.deload && ", deload"}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
+      {points.length > 0 && <EverySetList points={points} id={id} />}
     </Page>
   );
 }

@@ -1112,4 +1112,32 @@ describe("volume timing edge cases", () => {
     state = answer(passes(1, state, waiting));
     expect(volumeOffers(state)).toMatchObject([{ delta: -1 }]);
   });
+
+  it("handles very large loads without looping in maxShownAt", () => {
+    let state = makeState([two()[0]!]);
+    for (let i = 0; i < 4; i++) {
+      state = train(state, "A", (entry) => [
+        { kg: entry.slot.id === bench.id ? 1e13 : 40, reps: 8, rir: 2 },
+        { kg: entry.slot.id === bench.id ? 1e13 : 40, reps: 8, rir: 2 },
+        { kg: entry.slot.id === bench.id ? 1e13 : 40, reps: 8, rir: 2 },
+      ]);
+    }
+    expect(prescribe(bench, state).kg).toBe(1e13);
+  });
+
+  it("treats a negative loadStart like Array.prototype.slice", () => {
+    let state = makeState([two()[0]!]);
+    state = train(state, "A", () => [
+      { kg: 60, reps: 8, rir: 2 },
+      { kg: 60, reps: 8, rir: 2 },
+      { kg: 60, reps: 8, rir: 2 },
+    ]);
+    state = train(state, "A", () => [
+      { kg: 70, reps: 8, rir: 2 },
+      { kg: 70, reps: 8, rir: 2 },
+      { kg: 70, reps: 8, rir: 2 },
+    ]);
+    const sliced = { ...state, loadStart: -1 };
+    expect(prescribe(bench, sliced).kg).toBe(70);
+  });
 });

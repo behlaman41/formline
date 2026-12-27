@@ -1,5 +1,5 @@
 import { ChevronRight, Repeat2 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   dayLimit,
   exercise,
@@ -10,7 +10,8 @@ import {
 import { overlaps } from "../movements";
 import { allowAgain } from "../plan-swap";
 import { More, Notes, Rows } from "../notes";
-import { currentSchedule, dayMinutes, planWarnings } from "../planner";
+import { dayMinutes } from "../planning/dose";
+import { currentSchedule, planWarnings } from "../planning/explain";
 import { DeloadSheet } from "./Deload";
 import { useApp } from "./context";
 import {
@@ -23,7 +24,7 @@ import {
 } from "./data";
 import { go } from "./route";
 import { EDITED_REASON } from "../setup/edit";
-import { volumeSummary } from "../setup/volume";
+import { volumeSummary } from "../setup/volume-meta";
 import { Chevron, Screen } from "./Screen";
 import { SwapSheet } from "./SwapSheet";
 import { Section } from "./ui";
@@ -33,6 +34,16 @@ const goals = {
   specialize: "Priority muscles",
   maintain: "Maintenance",
 };
+
+const cachedPlanWarnings = new WeakMap<State["plan"], string[]>();
+function getPlanWarnings(plan: State["plan"]): string[] {
+  let found = cachedPlanWarnings.get(plan);
+  if (!found) {
+    found = planWarnings(plan);
+    cachedPlanWarnings.set(plan, found);
+  }
+  return found;
+}
 
 function ContributingWork({ days }: { days: Day[] }) {
   const sources = new Map<Muscle, Map<string, number>>();
@@ -211,19 +222,29 @@ export function PlanView() {
   const { state, ask } = useApp();
   const { plan, baseline, active } = state;
   const { schedule } = plan.profile;
-  const warnings = planWarnings(plan);
+  const warnings = useMemo(() => getPlanWarnings(plan), [plan]);
   const [swapping, setSwapping] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
   );
-  const edited =
-    plan.reasons.includes(EDITED_REASON) ||
-    JSON.stringify(plan.days) !== JSON.stringify(baseline.days);
-  const start = setsPerMuscle(baseline.days);
-  const sets = [...setsPerMuscle(plan.days)].sort((a, b) => b[1] - a[1]);
-  const most = Math.max(...sets.map(([, n]) => n));
-  const limits = plan.days.map((day) => dayLimit(plan, day));
-  const volumeLine = volumeSummary(plan);
+  const edited = useMemo(
+    () =>
+      plan.reasons.includes(EDITED_REASON) ||
+      JSON.stringify(plan.days) !== JSON.stringify(baseline.days),
+    [plan, baseline],
+  );
+  const { start, sets, most, limits, volumeLine, usualByDay } = useMemo(() => {
+    const s = setsPerMuscle(baseline.days);
+    const list = [...setsPerMuscle(plan.days)].sort((a, b) => b[1] - a[1]);
+    return {
+      start: s,
+      sets: list,
+      most: Math.max(...list.map(([, n]) => n)),
+      limits: plan.days.map((day) => dayLimit(plan, day)),
+      volumeLine: volumeSummary(plan),
+      usualByDay: plan.days.map((day) => usualMinutes(day, state.history)),
+    };
+  }, [plan, baseline, state.history]);
 
   return (
     <Screen title={plan.name} className="fl-plan">
@@ -293,7 +314,7 @@ export function PlanView() {
         )}
         {plan.days.map((day, index) => {
           const open = expanded.has(day.id);
-          const time = usualMinutes(day, state.history);
+          const time = usualByDay[index];
           const limit = limits[index];
           const weekday = schedule?.[index]?.weekday;
           const following = schedule?.[index + 1]?.weekday;

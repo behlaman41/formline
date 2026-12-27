@@ -1,17 +1,13 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { Context } from "./app/context";
+import { loadable } from "./app/loadable";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
-import {
-  defaultProfile,
-  defaultVolume,
-  generatePlan,
-  keepWorkouts,
-  targetSets,
-} from "./planner";
+import { defaultProfile, targetSets } from "./planning/dose";
+import { defaultVolume } from "./planning/levels";
 import { recentFromHistory } from "./planning/recent";
 import "./setup.css";
-import { EDITED_REASON, muscleNames, newId, refresh, same } from "./setup/edit";
+import { EDITED_REASON, muscleNames, newId, same } from "./setup/edit";
 import {
   applySetup,
   confirmedFrom,
@@ -21,9 +17,10 @@ import {
 } from "./setup/equipment";
 import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
-import PlanEditor from "./setup/PlanEditor";
 import { withoutSchedule } from "./setup/schedule";
-import { cleanedProfile, hasActiveRecent } from "./setup/volume";
+import { cleanedProfile, hasActiveRecent } from "./setup/volume-meta";
+
+const PlanEditor = loadable(() => import("./setup/PlanEditor"));
 
 const named = (list: Muscle[]) => {
   const names = list.map((m, i) =>
@@ -110,11 +107,10 @@ export default function Setup({
     return () => removeEventListener("beforeunload", warn);
   }, [unsaved]);
 
-  const change = (next: Plan, exact = false) => {
+  const change = (next: Plan, _exact = false) => {
     if (!plan) return;
-    const fresh = exact ? next : refresh(plan, next);
-    setPlan(fresh);
-    setProfile(fresh.profile);
+    setPlan(next);
+    setProfile(next.profile);
   };
 
   const unmet = (next: Plan) =>
@@ -128,7 +124,21 @@ export default function Setup({
     setEditing(true);
   };
 
-  const suggest = () => {
+  const suggest = async () => {
+    setError(null);
+    let generatePlan: typeof import("./planner").generatePlan;
+    try {
+      const [planner] = await Promise.all([
+        import("./planner"),
+        PlanEditor.preload(),
+      ]);
+      generatePlan = planner.generatePlan;
+    } catch {
+      setError(
+        "Couldn’t load the plan builder. Check your connection and try again.",
+      );
+      return;
+    }
     setChoosing(false);
     try {
       const next = generatePlan(cleanedProfile(profile));
@@ -160,23 +170,39 @@ export default function Setup({
     setError(null);
     if (plan && !pending) setEditing(true);
     else if (plan && (initial || edited)) setChoosing(true);
-    else suggest();
+    else void suggest();
   };
 
   const newDays = !!plan && profile.days !== plan.profile.days;
-  const keep = () => {
+  const keep = async () => {
     if (!plan) return;
+    setError(null);
     // The plan's own days win. The other goals are updated around them.
     const next = { ...cleanedProfile(profile), days: plan.profile.days };
     const { schedule } = newDays ? plan.profile : profile;
-    change(
-      keepWorkouts(
-        plan,
-        schedule ? { ...next, schedule } : withoutSchedule(next),
-      ),
-    );
-    setChoosing(false);
-    setEditing(true);
+    try {
+      const [{ keepWorkouts }, { refresh }] = await Promise.all([
+        import("./planner"),
+        import("./setup/refresh"),
+        PlanEditor.preload(),
+      ]);
+      change(
+        refresh(
+          plan,
+          keepWorkouts(
+            plan,
+            schedule ? { ...next, schedule } : withoutSchedule(next),
+          ),
+        ),
+        true,
+      );
+      setChoosing(false);
+      setEditing(true);
+    } catch {
+      setError(
+        "Couldn’t load the plan builder. Check your connection and try again.",
+      );
+    }
   };
 
   const save = () => {
@@ -290,18 +316,34 @@ export default function Setup({
         <Sheet
           title="Update your plan"
           view="choose"
-          onClose={() => setChoosing(false)}
+          onClose={() => {
+            setError(null);
+            setChoosing(false);
+          }}
           footer={
             <>
-              <button type="button" className="fs-primary" onClick={keep}>
+              <button
+                type="button"
+                className="fs-primary"
+                onClick={() => void keep()}
+              >
                 Keep my workouts
               </button>
-              <button type="button" className="fs-secondary" onClick={suggest}>
+              <button
+                type="button"
+                className="fs-secondary"
+                onClick={() => void suggest()}
+              >
                 Replace with a new suggestion
               </button>
             </>
           }
         >
+          {error && (
+            <p className="fs-alert" role="alert">
+              {error}
+            </p>
+          )}
           {(edited || plan.reasons.includes(EDITED_REASON)) && (
             <p className="fs-alert fs-choice-alert">
               This plan has your own changes. A new suggestion replaces your

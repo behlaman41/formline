@@ -1,11 +1,5 @@
 import type { Day, Exercise, Muscle, Profile, TrainingDay } from "../model";
-import {
-  isCompound,
-  mustPrecede,
-  overlaps,
-  pattern,
-  sequenceDay,
-} from "../movements";
+import { movement, mustPrecede, pattern, sequenceDay } from "../movements";
 import { dayCap, floorSets, levelOf } from "./levels";
 import { daySets, daysBetween, neighbours } from "./calendar";
 import {
@@ -50,7 +44,7 @@ interface Pick {
 interface Lift {
   id: string;
   minutes: number;
-  uses: Muscle[];
+  uses: readonly Muscle[];
 }
 /** One muscle's exercises on each day, and what the week score needs to know. */
 interface Picks {
@@ -61,6 +55,12 @@ interface Picks {
 }
 type Picker = (muscle: Muscle, sets: number[], main?: boolean) => Picks;
 
+const LARGE_SET = new Set<Muscle>(LARGE);
+const ARMS_SET = new Set<Muscle>(ARMS);
+const DELTS_SET = new Set<Muscle>(DELTS);
+const TORSO_SET = new Set<Muscle>(TORSO);
+const THIGHS_SET = new Set<Muscle>(THIGHS);
+
 /** Split a muscle's sets into exercises, distinct within each day. */
 function pickExercises(
   profile: Profile,
@@ -68,74 +68,126 @@ function pickExercises(
   options: Exercise[],
   counts: number[],
   main: boolean,
+  wanted: readonly string[],
 ): Picks {
-  const used = new Map<string, number>();
-  const split = counts.map((sets) => {
+  const numDays = counts.length;
+  let maxLen = 0;
+  const split: number[][] = new Array(numDays);
+  for (let d = 0; d < numDays; d++) {
+    const sets = counts[d]!;
+    if (!sets) {
+      split[d] = [];
+      continue;
+    }
     const size = Math.min(options.length, sets > 8 ? 3 : sets > 4 ? 2 : 1);
-    return sets
-      ? Array.from(
-          { length: size },
-          (_, i) => Math.floor(sets / size) + (i < sets % size ? 1 : 0),
-        )
-      : [];
-  });
-  const variety = Math.max(
-    TORSO.includes(muscle) ? 4 : 3,
-    ...split.map((x) => x.length),
+    if (size > maxLen) maxLen = size;
+    const base = Math.floor(sets / size);
+    const rem = sets % size;
+    const arr: number[] = new Array(size);
+    for (let i = 0; i < size; i++) arr[i] = base + (i < rem ? 1 : 0);
+    split[d] = arr;
+  }
+  const variety = Math.min(
+    options.length,
+    Math.max(TORSO_SET.has(muscle) ? 4 : 3, maxLen),
   );
-  const days = counts.map((): Pick[] => []);
-  const uses = (x: Exercise) =>
-    (used.get(x.id) ?? 0) + (UNLOADED.has(x.id) ? 100 : 0);
+  const used = new Uint8Array(variety);
+  const days: Pick[][] = new Array(numDays);
+  for (let d = 0; d < numDays; d++) days[d] = [];
   // Main lifts for every day first, then the second exercises.
-  for (let nth = 0; nth < 3; nth++)
-    split.forEach((sets, day) => {
-      if (sets[nth] === undefined) return;
-      const best = options
-        .slice(0, variety)
-        .filter((x) => !days[day].some((y) => y.exercise.id === x.id))
-        .reduce((a, b) => (uses(b) < uses(a) ? b : a));
-      used.set(best.id, (used.get(best.id) ?? 0) + 1);
-      days[day].push({ exercise: best, sets: sets[nth] });
-    });
-
-  const wanted = (MAIN_PATTERNS[muscle] ?? []).filter((p) =>
-    options.some((x) => pattern(x.id) === p),
-  );
-  const slots = days.flat();
-  const covers = (p: string) =>
-    slots.filter((s) => pattern(s.exercise.id) === p).length;
-  // Same sets, but trade a smaller or repeated lift for a missing main one.
-  for (const p of main ? wanted : []) {
-    if (covers(p) || !slots.length) continue;
-    const lift = options.find(
-      (x) =>
-        pattern(x.id) === p &&
-        !(profile.experience === "beginner" && SKILLED.has(x.id)),
-    );
-    const spare = slots.findLast((s) => {
-      const now = pattern(s.exercise.id);
-      return !wanted.includes(now) || covers(now) > 1;
-    });
-    if (lift && spare) spare.exercise = lift;
+  for (let nth = 0; nth < maxLen; nth++) {
+    for (let day = 0; day < numDays; day++) {
+      const sets = split[day]![nth];
+      if (sets === undefined) continue;
+      const dayPicks = days[day]!;
+      let bestIdx = -1;
+      let bestScore = Infinity;
+      for (let i = 0; i < variety; i++) {
+        const x = options[i]!;
+        let dup = false;
+        for (let k = 0; k < dayPicks.length; k++) {
+          if (dayPicks[k]!.exercise.id === x.id) {
+            dup = true;
+            break;
+          }
+        }
+        if (dup) continue;
+        const score = used[i]! + (UNLOADED.has(x.id) ? 100 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          bestIdx = i;
+        }
+      }
+      used[bestIdx]!++;
+      dayPicks.push({ exercise: options[bestIdx]!, sets });
+    }
   }
 
-  const compounds = days.map((day) =>
-    day
-      .filter((x) => isCompound(x.exercise.id))
-      .map((x) => ({
-        id: x.exercise.id as string,
-        minutes: TRANSITION + x.sets * setMinutes(x.exercise.id),
-        uses: overlaps(x.exercise.id),
-      })),
-  );
-  return {
-    days,
-    minutes: days.map((day) =>
-      sum(day.map((x) => TRANSITION + x.sets * setMinutes(x.exercise.id))),
-    ),
-    compounds,
-    missing: wanted.filter((p) => !covers(p)).length,
+  let totalSlots = 0;
+  for (let d = 0; d < numDays; d++) totalSlots += days[d]!.length;
+
+  const covers = (p: string) => {
+    let n = 0;
+    for (let d = 0; d < numDays; d++) {
+      const dp = days[d]!;
+      for (let k = 0; k < dp.length; k++)
+        if (movement(dp[k]!.exercise.id).pattern === p) n++;
+    }
+    return n;
   };
+  // Same sets, but trade a smaller or repeated lift for a missing main one.
+  if (main && wanted.length && totalSlots) {
+    const beginner = profile.experience === "beginner";
+    for (let w = 0; w < wanted.length; w++) {
+      const p = wanted[w]!;
+      if (covers(p)) continue;
+      let lift: Exercise | undefined;
+      for (let i = 0; i < options.length; i++) {
+        const x = options[i]!;
+        if (movement(x.id).pattern === p && !(beginner && SKILLED.has(x.id))) {
+          lift = x;
+          break;
+        }
+      }
+      if (!lift) continue;
+      let spare: Pick | undefined;
+      outer: for (let d = numDays - 1; d >= 0; d--) {
+        const dp = days[d]!;
+        for (let k = dp.length - 1; k >= 0; k--) {
+          const s = dp[k]!;
+          const now = movement(s.exercise.id).pattern;
+          if (!wanted.includes(now) || covers(now) > 1) {
+            spare = s;
+            break outer;
+          }
+        }
+      }
+      if (spare) spare.exercise = lift;
+    }
+  }
+
+  const compounds: Lift[][] = new Array(numDays);
+  const minutes: number[] = new Array(numDays);
+  for (let d = 0; d < numDays; d++) {
+    const dp = days[d]!;
+    const comp: Lift[] = [];
+    let mins = 0;
+    for (let k = 0; k < dp.length; k++) {
+      const x = dp[k]!;
+      const id = x.exercise.id;
+      const m = TRANSITION + x.sets * setMinutes(id);
+      mins += m;
+      const mov = movement(id);
+      if (mov.role !== "accessory") {
+        comp.push({ id, minutes: m, uses: mov.overlaps });
+      }
+    }
+    compounds[d] = comp;
+    minutes[d] = mins;
+  }
+  let missing = 0;
+  for (let w = 0; w < wanted.length; w++) if (!covers(wanted[w]!)) missing++;
+  return { days, minutes, compounds, missing };
 }
 
 /** Exercise choices by muscle and sets. They are the same at every level. */
@@ -146,7 +198,7 @@ const DIGIT = 16;
 /** The leading digit keeps weeks of different lengths apart. */
 function rowKey(sets: number[], main: boolean): number {
   let key = main ? 2 : 1;
-  for (const n of sets) key = key * DIGIT + n;
+  for (let i = 0; i < sets.length; i++) key = key * DIGIT + sets[i]!;
   return key;
 }
 
@@ -157,14 +209,29 @@ function picker(profile: Profile, pool: Pool, shared: Known): Picker {
     Muscle,
     Map<number, Picks>
   >;
+  const wantedByMuscle = Object.fromEntries(
+    ORDER.map((m) => [
+      m,
+      (MAIN_PATTERNS[m] ?? []).filter((p) =>
+        pool[m].some((x) => pattern(x.id) === p),
+      ),
+    ]),
+  ) as Record<Muscle, string[]>;
   return (muscle, sets, main = false) => {
     const key = rowKey(sets, main);
-    let found = known[muscle].get(key);
-    if (!found)
-      known[muscle].set(
-        key,
-        (found = pickExercises(profile, muscle, pool[muscle], sets, main)),
+    const map = known[muscle];
+    let found = map.get(key);
+    if (!found) {
+      found = pickExercises(
+        profile,
+        muscle,
+        pool[muscle],
+        sets,
+        main,
+        wantedByMuscle[muscle],
       );
+      map.set(key, found);
+    }
     return found;
   };
 }
@@ -301,20 +368,43 @@ export function search(
     ORDER.map((m) => [m, pool[m].length ? targetSets(profile, m) : 0]),
   ) as Record<Muscle, number>;
   const active = ORDER.filter((m) => target[m] > 0);
-  const cap = (m: Muscle) =>
-    Math.min(dayCap(profile), MAX_SLOT_SETS * pool[m].length);
   const group = (p: "emphasize" | "grow" | "maintain") =>
     withPriority(profile, p).filter((m) => target[m] > 0);
   const focus = group("emphasize");
   const grow = group("grow");
   const maintain = group("maintain");
   const growing = [...focus, ...grow];
+  const focusSet = new Set(focus);
+  const growSet = new Set(grow);
+  const capByMuscle = Object.fromEntries(
+    ORDER.map((m) => [
+      m,
+      Math.min(dayCap(profile), MAX_SLOT_SETS * pool[m].length),
+    ]),
+  ) as Record<Muscle, number>;
+  const cap = (m: Muscle) => capByMuscle[m];
+  const desiredByMuscle = Object.fromEntries(
+    ORDER.map((m) => [m, desiredDays(profile, target[m], m)]),
+  ) as Record<Muscle, number>;
+  const knownByMuscle = Object.fromEntries(
+    ORDER.map((m) => [m, known.get(m)!]),
+  ) as Record<Muscle, Map<number, Picks>>;
+  const POW = Array.from({ length: size }, (_, d) => DIGIT ** (size - 1 - d));
   /** Above lean, every growing muscle gets its minimum before extra focus sets. */
-  const least = (m: Muscle) =>
-    levelOf(profile) === "lean" || !grow.includes(m)
-      ? 0
-      : Math.min(target[m], floorSets(m, profile.experience));
-  const bound = (m: Muscle) => (lower ? sum(lower.week[m]) : 0);
+  const isLean = levelOf(profile) === "lean";
+  const leastByMuscle = Object.fromEntries(
+    ORDER.map((m) => [
+      m,
+      isLean || !growSet.has(m)
+        ? 0
+        : Math.min(target[m], floorSets(m, profile.experience)),
+    ]),
+  ) as Record<Muscle, number>;
+  const least = (m: Muscle) => leastByMuscle[m];
+  const boundByMuscle = Object.fromEntries(
+    ORDER.map((m) => [m, lower ? sum(lower.week[m]) : 0]),
+  ) as Record<Muscle, number>;
+  const bound = (m: Muscle) => boundByMuscle[m];
   const chosen = (week: Week, m: Muscle) =>
     pick(m, week[m], week.main?.includes(m));
   const placed = (week: Week, m: Muscle) => sum(week[m]);
@@ -324,10 +414,10 @@ export function search(
   function workOf(week: Week): number[] {
     let found = works.get(week);
     if (!found) {
-      found = limits.map(() => 0);
-      for (const m of active) {
-        const { minutes } = chosen(week, m);
-        for (let d = 0; d < size; d++) found[d] += minutes[d];
+      found = new Array(size).fill(0);
+      for (let i = 0; i < active.length; i++) {
+        const { minutes } = chosen(week, active[i]!);
+        for (let d = 0; d < size; d++) found[d]! += minutes[d]!;
       }
       works.set(week, found);
     }
@@ -337,10 +427,18 @@ export function search(
   function workWith(week: Week, m: Muscle, row: number[]): number[] {
     const old = chosen(week, m).minutes;
     const { minutes } = pick(m, row, week.main?.includes(m));
-    return workOf(week).map((n, d) => n + minutes[d] - old[d]);
+    const base = workOf(week);
+    const out: number[] = new Array(size);
+    for (let d = 0; d < size; d++) out[d] = base[d]! + minutes[d]! - old[d]!;
+    return out;
   }
-  const within = (work: number[]) =>
-    work.every((n, d) => !n || n + WARM_UP <= limits[d]);
+  function within(work: number[]): boolean {
+    for (let d = 0; d < size; d++) {
+      const n = work[d]!;
+      if (n && n + WARM_UP > limits[d]!) return false;
+    }
+    return true;
+  }
   /** A week with one new row, whose work is already known. */
   function withRow(week: Week, m: Muscle, row: number[], work: number[]): Week {
     const next = { ...week, [m]: row };
@@ -348,8 +446,12 @@ export function search(
     return next;
   }
   // Same total as dayMinutes, without building the days.
-  const lengths = (week: Week) =>
-    workOf(week).map((x) => (x ? x + WARM_UP : 0));
+  function lengths(week: Week): number[] {
+    const w = workOf(week);
+    const out: number[] = new Array(size);
+    for (let d = 0; d < size; d++) out[d] = w[d]! ? w[d]! + WARM_UP : 0;
+    return out;
+  }
   const fits = (week: Week) => within(workOf(week));
 
   /**
@@ -363,89 +465,142 @@ export function search(
     m: Muscle,
     limit: number,
   ): Week | null {
-    const left = limit - placed(week, m);
+    const mRow = week[m];
+    const left = limit - sum(mRow);
     if (left <= 0) return null;
-    const load = lengths(week);
-    const room = (d: number) => limits[d] - load[d];
-    const at = (d: number, x: Muscle) => week[x][d];
-    const allowed = (x: Muscle) => allowedIn(layout)[x];
-    const moved = (x: Muscle, ...steps: [day: number, delta: number][]) => {
-      const row = [...week[x]];
-      for (const [day, delta] of steps) row[day] += delta;
-      return row;
-    };
-    const distance = (day: number) =>
-      Math.min(
-        7,
-        ...week[m].flatMap((n, other) => {
-          if (!n) return [];
+    const baseWork = workOf(week);
+    const room: number[] = new Array(size);
+    for (let d = 0; d < size; d++)
+      room[d] = limits[d]! - (baseWork[d]! ? baseWork[d]! + WARM_UP : 0);
+    const allowMap = allowedIn(layout);
+    const allowedM = allowMap[m];
+    const mCap = capByMuscle[m];
+    const open: number[] = [];
+    const grown: number[] = [];
+    let cappedCount = 0;
+    for (let i = 0; i < allowedM.length; i++) {
+      const d = allowedM[i]!;
+      const cur = mRow[d]!;
+      if (!cur) open.push(d);
+      else if (cur < mCap) grown.push(d);
+      else cappedCount++;
+    }
+    if (open.length > 1) {
+      const dist: number[] = new Array(size);
+      for (let i = 0; i < open.length; i++) {
+        const day = open[i]!;
+        let minD = 7;
+        for (let other = 0; other < size; other++) {
+          if (!mRow[other]) continue;
+          let g: number;
           if (schedule && !span) {
-            const [a, b] = [schedule[day].weekday, schedule[other].weekday];
-            return [Math.min(daysBetween(a, b), daysBetween(b, a))];
+            const a = schedule[day]!.weekday;
+            const b = schedule[other]!.weekday;
+            const d1 = daysBetween(a, b);
+            const d2 = daysBetween(b, a);
+            g = d1 < d2 ? d1 : d2;
+          } else {
+            const diff = Math.abs(day - other);
+            const wrap = span - diff;
+            g = diff < wrap ? diff : wrap;
           }
-          const gap = Math.abs(day - other);
-          return [Math.min(gap, span - gap)];
-        }),
-      );
-    const open = allowed(m)
-      .filter((d) => !at(d, m))
-      .sort((a, b) => distance(b) - distance(a) || room(b) - room(a));
-    const grown = allowed(m)
-      .filter((d) => at(d, m) && at(d, m) < cap(m))
-      .sort((a, b) => at(a, m) - at(b, m) || room(b) - room(a));
+          if (g < minD) minD = g;
+        }
+        dist[day] = minD;
+      }
+      open.sort((a, b) => dist[b]! - dist[a]! || room[b]! - room[a]!);
+    }
+    if (grown.length > 1) {
+      grown.sort((a, b) => mRow[a]! - mRow[b]! || room[b]! - room[a]!);
+    }
     // A new exposure is worth at least two sets unless only one was asked for.
     const opening = left >= 2 ? 2 : target[m] === 1 ? 1 : 0;
-    const opens = opening ? open.map((d) => [d, opening] as const) : [];
-    const grows = grown.map((d) => [d, 1] as const);
-    const moves =
-      grown.length + allowed(m).filter((d) => at(d, m) >= cap(m)).length <
-      desiredDays(profile, target[m], m)
-        ? [...opens, ...grows]
-        : [...grows, ...opens];
-    const added = moves.map(([day, sets]) => {
-      const row = moved(m, [day, sets]);
-      return { day, row, total: workWith(week, m, row) };
-    });
-    for (const { row, total } of added)
-      if (within(total)) return withRow(week, m, row, total);
+    const moves: [number, number][] = [];
+    const openFirst = grown.length + cappedCount < desiredByMuscle[m];
+    if (openFirst) {
+      if (opening)
+        for (let i = 0; i < open.length; i++) moves.push([open[i]!, opening]);
+      for (let i = 0; i < grown.length; i++) moves.push([grown[i]!, 1]);
+    } else {
+      for (let i = 0; i < grown.length; i++) moves.push([grown[i]!, 1]);
+      if (opening)
+        for (let i = 0; i < open.length; i++) moves.push([open[i]!, opening]);
+    }
+    const oldMMin = chosen(week, m).minutes;
+    const mMain = !!week.main?.includes(m);
+    const added: { day: number; row: number[]; total: number[] }[] = [];
+    for (let i = 0; i < moves.length; i++) {
+      const [day, sets] = moves[i]!;
+      const row = mRow.slice();
+      row[day]! += sets;
+      const nextMin = pick(m, row, mMain).minutes;
+      const total: number[] = new Array(size);
+      let ok = true;
+      for (let d = 0; d < size; d++) {
+        const n = baseWork[d]! + nextMin[d]! - oldMMin[d]!;
+        total[d] = n;
+        if (n && n + WARM_UP > limits[d]!) ok = false;
+      }
+      if (ok) return withRow(week, m, row, total);
+      added.push({ day, row, total });
+    }
     // Nothing fits directly, so see whether moving one other muscle helps.
-    for (const { day, row, total } of added)
-      for (const other of active) {
-        const here = at(day, other);
-        if (other === m || !here) continue;
+    for (let i = 0; i < added.length; i++) {
+      const { day, row, total } = added[i]!;
+      for (let oi = 0; oi < active.length; oi++) {
+        const other = active[oi]!;
+        if (other === m) continue;
+        const otherRow = week[other];
+        const here = otherRow[day]!;
+        if (!here) continue;
         const old = chosen(week, other).minutes;
         // Even without this muscle the day would be too long.
-        if (total[day] - old[day] + WARM_UP > limits[day]) continue;
+        if (total[day]! - old[day]! + WARM_UP > limits[day]!) continue;
         const main = !!week.main?.includes(other);
-        const key = rowKey(week[other], main);
-        const last = limits.length - 1;
-        for (const to of allowed(other)) {
+        const key = rowKey(otherRow, main);
+        const otherCap = capByMuscle[other];
+        const otherMap = knownByMuscle[other];
+        const otherAllowed = allowMap[other];
+        const powDay = POW[day]!;
+        for (let ti = 0; ti < otherAllowed.length; ti++) {
+          const to = otherAllowed[ti]!;
           if (to === day) continue;
-          const there = at(to, other);
+          const there = otherRow[to]!;
           const shift = there ? (here > 2 ? 1 : 0) : here;
-          if (!shift || there + shift > cap(other)) continue;
+          if (!shift || there + shift > otherCap) continue;
           // This runs most often, so look the new row up before building it.
-          const next =
-            known
-              .get(other)!
-              .get(
-                key -
-                  shift * DIGIT ** (last - day) +
-                  shift * DIGIT ** (last - to),
-              ) ?? pick(other, moved(other, [day, -shift], [to, shift]), main);
-          let fine = true;
-          for (let d = 0; fine && d < limits.length; d++) {
-            const n = total[d] + next.minutes[d] - old[d];
-            fine = !n || n + WARM_UP <= limits[d];
+          let next = otherMap.get(key - shift * powDay + shift * POW[to]!);
+          let movedOther: number[] | undefined;
+          if (!next) {
+            movedOther = otherRow.slice();
+            movedOther[day]! -= shift;
+            movedOther[to]! += shift;
+            next = pick(other, movedOther, main);
           }
-          if (fine)
+          const nextMin = next.minutes;
+          let fine = true;
+          for (let d = 0; d < size; d++) {
+            const n = total[d]! + nextMin[d]! - old[d]!;
+            if (n && n + WARM_UP > limits[d]!) {
+              fine = false;
+              break;
+            }
+          }
+          if (fine) {
+            if (!movedOther) {
+              movedOther = otherRow.slice();
+              movedOther[day]! -= shift;
+              movedOther[to]! += shift;
+            }
             return {
               ...week,
               [m]: row,
-              [other]: moved(other, [day, -shift], [to, shift]),
+              [other]: movedOther,
             };
+          }
         }
       }
+    }
     return null;
   }
 
@@ -495,120 +650,220 @@ export function search(
     return found;
   }
 
-  const usedDays = (week: Week) =>
-    limits.flatMap((_, i) => (active.some((m) => week[m][i]) ? [i] : []));
+  function usedDays(week: Week): number[] {
+    const out: number[] = [];
+    for (let i = 0; i < size; i++) {
+      for (let j = 0; j < active.length; j++) {
+        if (week[active[j]!]![i]) {
+          out.push(i);
+          break;
+        }
+      }
+    }
+    return out;
+  }
 
   function rate(week: Week): number[] {
-    const picks = active.map((m) => [m, chosen(week, m)] as const);
+    const numActive = active.length;
+    const picks: Picks[] = new Array(numActive);
+    const placedByIdx: number[] = new Array(numActive);
+    const lifts: Lift[][] = new Array(size);
+    const slots: number[] = new Array(size).fill(0);
+    for (let d = 0; d < size; d++) lifts[d] = [];
+
+    let minPenalty = 0;
+    let absent = 0;
+    let crowding = 0;
+    for (let i = 0; i < numActive; i++) {
+      const m = active[i]!;
+      const row = week[m];
+      const p = chosen(week, m);
+      picks[i] = p;
+      const tot = sum(row);
+      placedByIdx[i] = tot;
+      absent += p.missing;
+      const b = boundByMuscle[m] - tot;
+      if (b > 0) minPenalty += 1000 * b;
+      const l = leastByMuscle[m] - tot;
+      if (l > 0) minPenalty += l;
+      for (let d = 0; d < size; d++) {
+        slots[d]! += p.days[d]!.length;
+        const comps = p.compounds[d]!;
+        if (comps.length) {
+          const ld = lifts[d]!;
+          for (let c = 0; c < comps.length; c++) ld.push(comps[c]!);
+        }
+        if (schedule) {
+          const over = row[d]! - 6;
+          if (over > 0) crowding += over;
+        }
+      }
+    }
+
     const minutes = lengths(week);
     const used = usedDays(week);
-    const short = (muscles: Muscle[]) =>
-      sum(muscles.map((m) => target[m] - placed(week, m)));
-    // Squared shares, so one focus muscle cannot quietly take the whole week.
-    const focusShort = sum(
-      focus.map((m) => {
-        const gap = 1 - placed(week, m) / target[m];
-        return target[m] * gap * gap;
-      }),
-    );
-    const absent = sum(picks.map(([, p]) => p.missing));
-    const untrained = grow.filter((m) => !placed(week, m)).length;
-    const infrequent = sum(
-      growing.map((m) => {
-        const desired = desiredDays(profile, target[m], m);
-        // A real calendar judges the gaps directly, so twice is enough here.
-        const wanted = Math.min(
-          size,
-          schedule ? Math.min(2, desired) : desired,
-        );
-        return Math.max(0, wanted - week[m].filter(Boolean).length);
-      }),
-    );
 
-    const lifts = limits.map((_, i) =>
-      picks.flatMap(([, p]) => p.compounds[i]),
-    );
+    let focusShort = 0;
+    for (let i = 0; i < focus.length; i++) {
+      const m = focus[i]!;
+      const t = target[m];
+      const gap = 1 - sum(week[m]) / t;
+      focusShort += t * gap * gap;
+    }
+
+    let growShort = 0;
+    let untrained = 0;
+    for (let i = 0; i < grow.length; i++) {
+      const m = grow[i]!;
+      const pl = sum(week[m]);
+      growShort += target[m] - pl;
+      if (!pl) untrained++;
+    }
+
+    let maintainShort = 0;
+    for (let i = 0; i < maintain.length; i++) {
+      const m = maintain[i]!;
+      maintainShort += target[m] - sum(week[m]);
+    }
+
+    let infrequent = 0;
+    for (let i = 0; i < growing.length; i++) {
+      const m = growing[i]!;
+      const desired = desiredByMuscle[m];
+      const wanted = Math.min(size, schedule ? Math.min(2, desired) : desired);
+      const row = week[m];
+      let freq = 0;
+      for (let d = 0; d < size; d++) if (row[d]) freq++;
+      if (wanted > freq) infrequent += wanted - freq;
+    }
+
     let recovery = 0;
-    if (schedule)
-      for (const [today, tomorrow] of neighbours(schedule, used))
-        for (const m of active) {
+    if (schedule) {
+      const pairs = neighbours(schedule, used);
+      for (let p = 0; p < pairs.length; p++) {
+        const [today, tomorrow] = pairs[p]!;
+        const tomLifts = lifts[tomorrow]!;
+        for (let i = 0; i < numActive; i++) {
+          const m = active[i]!;
           if (!week[m][today]) continue;
+          const isLarge = LARGE_SET.has(m);
           const weight =
-            focus.includes(m) || LARGE.includes(m)
+            focusSet.has(m) || isLarge
               ? 3
-              : ARMS.includes(m) || DELTS.includes(m)
+              : ARMS_SET.has(m) || DELTS_SET.has(m)
                 ? 2
                 : 1;
           if (week[m][tomorrow]) recovery += weight;
-          if (
-            !LARGE.includes(m) &&
-            lifts[tomorrow].some((x) => x.uses.includes(m))
-          )
-            recovery += 1;
+          if (!isLarge) {
+            for (let c = 0; c < tomLifts.length; c++) {
+              if (tomLifts[c]!.uses.includes(m)) {
+                recovery += 1;
+                break;
+              }
+            }
+          }
         }
-    else if (used.length > 2)
-      recovery = sum(
-        used.map(
-          (day, i) =>
-            LARGE.filter(
-              (m) => week[m][day] && week[m][used[(i + 1) % used.length]],
-            ).length,
-        ),
-      );
+      }
+    } else if (used.length > 2) {
+      const ul = used.length;
+      for (let i = 0; i < ul; i++) {
+        const day = used[i]!;
+        const nextDay = used[(i + 1) % ul]!;
+        for (let k = 0; k < LARGE.length; k++) {
+          const row = week[LARGE[k]!];
+          if (row[day] && row[nextDay]) recovery++;
+        }
+      }
+    }
 
     // How long the first focus lift waits for the main lifts it must follow.
-    const waits = focus.flatMap((m) => {
+    let waitSum = 0;
+    let waitCount = 0;
+    for (let fi = 0; fi < focus.length; fi++) {
+      const m = focus[fi]!;
       const { days, compounds } = chosen(week, m);
-      return days.flatMap((day, i) => {
-        if (!day.length) return [];
-        if (compounds[i].length || !lifts[i].length) return [0];
-        const id = day[0].exercise.id;
-        const before = lifts[i].filter((x) => mustPrecede(x.id, id));
-        return [
-          before.length
-            ? sum(before.map((x) => x.minutes))
-            : Math.min(...lifts[i].map((x) => x.minutes)),
-        ];
-      });
-    });
-    // A recognisable split, or an odd day that mixes halves, is easier to follow.
-    const half = (muscles: Muscle[], i: number, all = false) =>
-      muscles.some((m) => week[m][i] && (all || !focus.includes(m)));
-    const full = used.every(
-      (i) => half(TORSO, i, true) && half(THIGHS, i, true),
-    );
-    const mixed = used.filter((i) => half(TORSO, i) && half(THIGHS, i)).length;
+      for (let i = 0; i < size; i++) {
+        const day = days[i]!;
+        if (!day.length) continue;
+        waitCount++;
+        const ld = lifts[i]!;
+        if (compounds[i]!.length || !ld.length) continue;
+        const id = day[0]!.exercise.id;
+        let beforeSum = 0;
+        let hasBefore = false;
+        let minLift = Infinity;
+        for (let c = 0; c < ld.length; c++) {
+          const x = ld[c]!;
+          if (x.minutes < minLift) minLift = x.minutes;
+          if (mustPrecede(x.id, id)) {
+            beforeSum += x.minutes;
+            hasBefore = true;
+          }
+        }
+        waitSum += hasBefore ? beforeSum : minLift;
+      }
+    }
 
-    const slots = limits.map((_, i) =>
-      sum(picks.map(([, p]) => p.days[i].length)),
-    );
+    // A recognisable split, or an odd day that mixes halves, is easier to follow.
+    let full = true;
+    let mixed = 0;
+    let shortDays = 0;
+    let noOpener = 0;
+    let tightDays = 0;
+    let anyTight = false;
+    for (let u = 0; u < used.length; u++) {
+      const i = used[u]!;
+      const minI = minutes[i]!;
+      const limI = limits[i]!;
+      if (minI < Math.min(15, limI / 2)) shortDays++;
+      if (!lifts[i]!.length) noOpener++;
+      if (schedule) {
+        if (minI + slots[i]! > limI) tightDays++;
+      } else if (limI - minI < 5) {
+        anyTight = true;
+      }
+
+      let torsoAll = false;
+      let torsoNonFocus = false;
+      for (let k = 0; k < TORSO.length; k++) {
+        const m = TORSO[k]!;
+        if (week[m][i]) {
+          torsoAll = true;
+          if (!focusSet.has(m)) torsoNonFocus = true;
+        }
+      }
+      let thighsAll = false;
+      let thighsNonFocus = false;
+      for (let k = 0; k < THIGHS.length; k++) {
+        const m = THIGHS[k]!;
+        if (week[m][i]) {
+          thighsAll = true;
+          if (!focusSet.has(m)) thighsNonFocus = true;
+        }
+      }
+      if (!torsoAll || !thighsAll) full = false;
+      if (torsoNonFocus && thighsNonFocus) mixed++;
+    }
+
+    let totalSlots = 0;
+    if (schedule) for (let d = 0; d < size; d++) totalSlots += slots[d]!;
+
     return [
-      // Sets a lower level already fitted come first, then the minimums.
-      sum(active.map((m) => 1000 * Math.max(0, bound(m) - placed(week, m)))) +
-        sum(grow.map((m) => Math.max(0, least(m) - placed(week, m)))),
+      minPenalty,
       focusShort,
-      // A missing main movement outweighs one more accessory set, but it is
-      // not worth leaving another muscle with nothing.
-      short(grow) + 2 * (absent + untrained),
-      short(maintain),
+      growShort + 2 * (absent + untrained),
+      maintainShort,
       absent,
       infrequent,
-      used.filter((i) => minutes[i] < Math.min(15, limits[i] / 2)).length,
+      shortDays,
       growing.length ? size - used.length : used.length,
       recovery,
-      schedule
-        ? sum(active.flatMap((m) => week[m].map((n) => Math.max(0, n - 6))))
-        : 0,
-      // Full body stays familiar up to three days. A late tie-break, not a rule.
+      crowding,
       full ? Number(used.length > 3) : mixed <= used.length % 2 ? 0 : mixed,
-      used.filter((i) => !lifts[i].length).length,
-      waits.length ? Math.round(sum(waits) / waits.length) : 0,
-      schedule ? sum(slots) : 0,
-      schedule
-        ? used.filter((i) => minutes[i] + slots[i] > limits[i]).length
-        : used.some((i) => limits[i] - minutes[i] < 5)
-          ? 1
-          : 0,
+      noOpener,
+      waitCount ? Math.round(waitSum / waitCount) : 0,
+      totalSlots,
+      schedule ? tightDays : anyTight ? 1 : 0,
     ];
   }
 

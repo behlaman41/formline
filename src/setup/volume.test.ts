@@ -7,6 +7,7 @@ import {
   bestFittingLevel,
   cachedVolumeOptions,
   cautionNotes,
+  cleanedProfile,
   hasActiveRecent,
   minutesRange,
   raiseMinutesLabel,
@@ -146,5 +147,14 @@ describe("setup volume helpers", () => {
     expect(hasActiveRecent(p, { chest: 12 })).toBe(true);
     expect(hasActiveRecent(p, { abs: 8 })).toBe(false);
     expect(hasActiveRecent(p, {})).toBe(false);
+  });
+
+  it("strips explicit keepOtherVolume: false so cleaned profiles match absent", () => {
+    const absent = cleanedProfile(makeProfile());
+    const explicitFalse = cleanedProfile(
+      makeProfile([], { keepOtherVolume: false }),
+    );
+    expect("keepOtherVolume" in explicitFalse).toBe(false);
+    expect(explicitFalse).toEqual(absent);
   });
 });

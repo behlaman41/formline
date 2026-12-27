@@ -42,29 +42,50 @@ function mostlyDone(week: Session[]): boolean {
  */
 export function recentFromHistory(state: State): RecentTraining | null {
   const weeks = new Map<string, Session[]>();
-  for (const session of state.history) {
+  const maxPassByBlock = new Map<string, number>();
+  for (let i = 0; i < state.history.length; i++) {
+    const session = state.history[i]!;
+    const prevMax = maxPassByBlock.get(session.blockId);
+    if (prevMax === undefined || session.pass > prevMax)
+      maxPassByBlock.set(session.blockId, session.pass);
     if (session.finishedAt === null) continue;
     const key = `${session.blockId}:${session.pass}`;
-    weeks.set(key, [...(weeks.get(key) ?? []), session]);
+    let list = weeks.get(key);
+    if (!list) weeks.set(key, (list = []));
+    list.push(session);
   }
   const over = ({ blockId, pass }: Session) =>
     blockId === state.blockId
       ? pass < state.pass || state.blockComplete
-      : state.history.some((s) => s.blockId === blockId && s.pass > pass);
-  const complete = [...weeks.values()]
-    .filter(
-      (week) =>
-        over(week[0]) &&
-        week.every((s) => !s.deload && worked(s)) &&
-        mostlyDone(week),
+      : (maxPassByBlock.get(blockId) ?? 0) > pass;
+  const allWeeks = [...weeks.values()];
+  const complete: Session[][] = [];
+  for (
+    let i = allWeeks.length - 1;
+    i >= 0 && complete.length < RECENT_WEEKS;
+    i--
+  ) {
+    const week = allWeeks[i]!;
+    if (
+      over(week[0]!) &&
+      week.every((s) => !s.deload && worked(s)) &&
+      mostlyDone(week)
     )
-    .slice(-RECENT_WEEKS);
+      complete.push(week);
+  }
   if (complete.length < RECENT_MIN_WEEKS) return null;
 
   const total: Partial<Record<Muscle, number>> = {};
-  for (const entry of complete.flat().flatMap((s) => s.entries)) {
-    const muscle = exercise(entry.slot.exerciseId).muscleGroup;
-    total[muscle] = (total[muscle] ?? 0) + doneSets(entry);
+  for (let i = 0; i < complete.length; i++) {
+    const week = complete[i]!;
+    for (let j = 0; j < week.length; j++) {
+      const entries = week[j]!.entries;
+      for (let k = 0; k < entries.length; k++) {
+        const entry = entries[k]!;
+        const muscle = exercise(entry.slot.exerciseId).muscleGroup;
+        total[muscle] = (total[muscle] ?? 0) + doneSets(entry);
+      }
+    }
   }
   const sets: RecentTraining["sets"] = {};
   for (const m of muscles) {

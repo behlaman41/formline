@@ -13,6 +13,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { loadable } from "../app/loadable";
 import {
   equipment,
   exercises,
@@ -23,7 +24,7 @@ import {
   type Profile,
   type VolumeLevel,
 } from "../model";
-import { eligibleExercises } from "../planner";
+import { eligibleExercises } from "../planning/dose";
 import type { RecentTraining } from "../planning/recent";
 import {
   canAllowCutAdditions,
@@ -43,12 +44,13 @@ import {
   setupSummary,
   type Confirmed,
 } from "./equipment";
-import OtherVolume from "./OtherVolume";
 import { GoalGlyph, Segments, Sheet } from "./parts";
 import { seedSchedule, withoutSchedule } from "./schedule";
-import { applyExtraMinutes } from "./volume";
-import VolumePicker from "./VolumePicker";
+import { applyExtraMinutes } from "./volume-meta";
 import WeekFields from "./WeekFields";
+
+const VolumePicker = loadable(() => import("./VolumePicker"), { inline: true });
+const OtherVolume = loadable(() => import("./OtherVolume"), { inline: true });
 
 const goals: { id: Profile["goal"]; name: string; text: string }[] = [
   {
@@ -591,6 +593,14 @@ export default function Goals({
   useEffect(() => {
     if (first.current !== step) heading.current?.focus();
     first.current = -1;
+    // Warm-preload later setup chunks once past the opening screen so step 3
+    // and Build my plan open with zero wait.
+    if (step >= 1) {
+      void VolumePicker.preload().catch(() => {});
+      void OtherVolume.preload().catch(() => {});
+      void import("./PlanEditor").catch(() => {});
+      void import("../planner").catch(() => {});
+    }
   }, [step]);
   useEffect(() => {
     if (startSection === "volume" && step === 3 && volumeHeading.current) {

@@ -1,8 +1,9 @@
-import { ChevronRight } from "lucide-react";
+import { useMemo } from "react";
 import { exercise } from "../model";
 import type { Session } from "../model";
 import { useApp } from "./context";
 import {
+  allTrends,
   at,
   change,
   comparisonRuns,
@@ -10,10 +11,26 @@ import {
   plural,
   sessionStats,
   setText,
-  trend,
 } from "./data";
 import { go } from "./route";
 import { Page, Section } from "./ui";
+
+/** Same 17px Lucide ChevronRight vector without per-row IconContext overhead. */
+const RowChevron = () => (
+  <svg
+    width="17"
+    height="17"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m9 18 6-6-6-6" />
+  </svg>
+);
 
 export function History({ tab }: { tab: "sessions" | "exercises" }) {
   const { state } = useApp();
@@ -66,32 +83,53 @@ export function History({ tab }: { tab: "sessions" | "exercises" }) {
 
 function Sessions({ history }: { history: Session[] }) {
   const { state } = useApp();
-  const blocks = [...new Set(history.map((s) => s.blockId))].reverse();
-  return blocks.map((blockId) => {
-    const sessions = history.filter((s) => s.blockId === blockId).reverse();
+  const grouped = useMemo(() => {
+    const byBlock = new Map<string, Session[]>();
+    const order: string[] = [];
+    for (let i = 0; i < history.length; i++) {
+      const s = history[i]!;
+      let list = byBlock.get(s.blockId);
+      if (!list) {
+        byBlock.set(s.blockId, (list = []));
+        order.push(s.blockId);
+      }
+      list.push(s);
+    }
+    order.reverse();
+    return order.map((blockId) => {
+      const list = byBlock.get(blockId)!;
+      const sessions = list.slice().reverse();
+      return {
+        blockId,
+        firstStartedAt: sessions.at(-1)!.startedAt,
+        sessions: sessions.map((session) => ({
+          session,
+          date: dateText(at(session)),
+          stats: sessionStats(session),
+        })),
+      };
+    });
+  }, [history]);
+
+  return grouped.map(({ blockId, firstStartedAt, sessions }) => {
     const current = blockId === state.blockId && !state.blockComplete;
     return (
       <Section
         key={blockId}
         title={
-          current
-            ? "This block"
-            : `Block from ${dateText(sessions.at(-1)!.startedAt)}`
+          current ? "This block" : `Block from ${dateText(firstStartedAt)}`
         }
         hint={plural(sessions.length, "workout")}
       >
         <ul className="fl-card fl-list">
-          {sessions.map((session) => {
-            const { logged, planned, minutes } = sessionStats(session);
-            return (
+          {sessions.map(
+            ({ session, date, stats: { logged, planned, minutes } }) => (
               <li key={session.id}>
                 <button
                   className="fl-row"
                   onClick={() => go("session", session.id)}
                 >
-                  <span className="fl-row-date fl-num">
-                    {dateText(at(session))}
-                  </span>
+                  <span className="fl-row-date fl-num">{date}</span>
                   <span className="fl-row-text">
                     <strong>{session.name}</strong>
                     <span>
@@ -100,11 +138,11 @@ function Sessions({ history }: { history: Session[] }) {
                       {minutes && `, ${minutes} min`}
                     </span>
                   </span>
-                  <ChevronRight size={17} aria-hidden />
+                  <RowChevron />
                 </button>
               </li>
-            );
-          })}
+            ),
+          )}
         </ul>
       </Section>
     );
@@ -112,17 +150,20 @@ function Sessions({ history }: { history: Session[] }) {
 }
 
 function Exercises({ history }: { history: Session[] }) {
-  const ids = [
-    ...new Set(
-      [...history]
-        .reverse()
-        .flatMap((s) => s.entries.map((entry) => entry.slot.exerciseId)),
-    ),
-  ];
-  const rows = ids.flatMap((id) => {
-    const points = trend(history, id);
-    return points.length ? [{ id, points }] : [];
-  });
+  const rows = useMemo(() => {
+    return allTrends(history).map(({ id, points }) => {
+      const shown = comparisonRuns(points, id).at(-1) ?? points.slice(-1);
+      return {
+        id,
+        name: exercise(id).name,
+        summary: `${setText(shown.at(-1)!.top, id)}${
+          shown.length > 1
+            ? `, ${change(shown[0]!.top, shown.at(-1)!.top).toLowerCase()} over ${shown.length} workouts`
+            : ""
+        }`,
+      };
+    });
+  }, [history]);
   if (!rows.length)
     return (
       <p className="fl-lead">
@@ -132,24 +173,17 @@ function Exercises({ history }: { history: Session[] }) {
   return (
     <Section title="Most recent first" hint="Top set">
       <ul className="fl-card fl-list">
-        {rows.map(({ id, points }) => {
-          const shown = comparisonRuns(points, id).at(-1) ?? points.slice(-1);
-          return (
-            <li key={id}>
-              <button className="fl-row" onClick={() => go("exercise", id)}>
-                <span className="fl-row-text">
-                  <strong>{exercise(id).name}</strong>
-                  <span className="fl-num">
-                    {setText(shown.at(-1)!.top, id)}
-                    {shown.length > 1 &&
-                      `, ${change(shown[0].top, shown.at(-1)!.top).toLowerCase()} over ${shown.length} workouts`}
-                  </span>
-                </span>
-                <ChevronRight size={17} aria-hidden />
-              </button>
-            </li>
-          );
-        })}
+        {rows.map(({ id, name, summary }) => (
+          <li key={id}>
+            <button className="fl-row" onClick={() => go("exercise", id)}>
+              <span className="fl-row-text">
+                <strong>{name}</strong>
+                <span className="fl-num">{summary}</span>
+              </span>
+              <RowChevron />
+            </button>
+          </li>
+        ))}
       </ul>
     </Section>
   );

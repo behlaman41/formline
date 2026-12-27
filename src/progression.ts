@@ -74,7 +74,10 @@ interface Exposure {
 }
 
 const usable = (x: Exposure) =>
-  ["failure", "collapse", "miss", "ok"].includes(x.kind);
+  x.kind === "failure" ||
+  x.kind === "collapse" ||
+  x.kind === "miss" ||
+  x.kind === "ok";
 const same = (a: number, b: number) => Math.abs(a - b) < 0.001;
 const tidy = (n: number) => Math.round(n * 1000) / 1000;
 const clamp = (n: number, low: number, high: number) =>
@@ -128,7 +131,85 @@ function collapsed(
   });
 }
 
-function classify(session: Session, entry: Entry, past: Exposure[]): Exposure {
+/**
+ * Loads up to this are found by bucket. Far above any real load, and far below
+ * where `kg * 1000` nears 2^53 and whole-number buckets stop being exact.
+ */
+const SAFE_BUCKET_KG = 1_000_000_000;
+/** Loads above this are kept in a plain list; the 1 kg overlap means a lookup near the limit checks both. */
+const LISTED_KG = SAFE_BUCKET_KG - 1;
+
+/** Incremental state for O(K) classification across exposures of one exercise. */
+interface ClassifyState {
+  hasComparable: boolean;
+  lastComparable: Exposure | undefined;
+  lastWithFirst: Exposure | undefined;
+  /** Bucketed by floor(kg * 1000) so `same(a, b)` (|a - b| < 0.001) checks bucket + (-1..1). */
+  byKgBucket: Map<number, { kg: number; maxEff: number }[]>;
+  /** Extreme loads (|kg| > LISTED_KG), compared one by one so `same()` stays exact. */
+  largeKg: { kg: number; maxEff: number }[];
+}
+
+const newClassifyState = (): ClassifyState => ({
+  hasComparable: false,
+  lastComparable: undefined,
+  lastWithFirst: undefined,
+  byKgBucket: new Map(),
+  largeKg: [],
+});
+
+function maxShownAt(cs: ClassifyState, kg: number): number | null {
+  let best = -Infinity;
+  if (Math.abs(kg) <= SAFE_BUCKET_KG) {
+    const bucket = Math.floor(kg * 1000);
+    for (let delta = -1; delta <= 1; delta++) {
+      const list = cs.byKgBucket.get(bucket + delta);
+      if (!list) continue;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i]!;
+        if (same(item.kg, kg) && item.maxEff > best) best = item.maxEff;
+      }
+    }
+  }
+  if (cs.largeKg.length) {
+    for (let i = 0; i < cs.largeKg.length; i++) {
+      const item = cs.largeKg[i]!;
+      if (same(item.kg, kg) && item.maxEff > best) best = item.maxEff;
+    }
+  }
+  return best === -Infinity ? null : best;
+}
+
+function recordExposure(cs: ClassifyState, exp: Exposure): void {
+  if (exp.first) cs.lastWithFirst = exp;
+  if (usable(exp)) {
+    cs.hasComparable = true;
+    cs.lastComparable = exp;
+    const kg = exp.first!.kg;
+    let list: { kg: number; maxEff: number }[];
+    if (Math.abs(kg) <= LISTED_KG) {
+      const bucket = Math.floor(kg * 1000);
+      let existing = cs.byKgBucket.get(bucket);
+      if (!existing) cs.byKgBucket.set(bucket, (existing = []));
+      list = existing;
+    } else {
+      list = cs.largeKg;
+    }
+    for (let i = 0; i < list.length; i++) {
+      if (list[i]!.kg === kg) {
+        if (exp.effective > list[i]!.maxEff) list[i]!.maxEff = exp.effective;
+        return;
+      }
+    }
+    list.push({ kg, maxEff: exp.effective });
+  }
+}
+
+function classifyNext(
+  session: Session,
+  entry: Entry,
+  cs: ClassifyState,
+): Exposure {
   const { target } = entry;
   const item = exercise(entry.slot.exerciseId);
   const opening =
@@ -141,20 +222,17 @@ function classify(session: Session, entry: Entry, past: Exposure[]): Exposure {
   const sets = entry.sets.filter(isLogged);
   // Sets added during the workout are a bonus. Leaving one out costs nothing.
   const planned = entry.sets.slice(0, target.sets).filter(isLogged);
-  const comparable = past.filter(usable);
-  const fresh = !comparable.length;
+  const fresh = !cs.hasComparable;
   const asked =
     first && target.kg !== null && same(first.kg, target.kg)
       ? target.reps
       : Math.min(target.reps, item.repLow);
   // A target carried in from another spot asks for no more than was shown here.
-  const shown = comparable
-    .filter((x) => first && same(x.first!.kg, first.kg))
-    .map((x) => x.effective);
+  const shownMax = first && !fresh ? maxShownAt(cs, first.kg) : null;
   const goal = fresh
     ? Math.min(asked, item.repLow)
-    : shown.length
-      ? Math.min(asked, Math.max(item.repLow, ...shown))
+    : shownMax !== null
+      ? Math.min(asked, Math.max(item.repLow, shownMax))
       : asked;
   const result = (kind: Kind, effective = 0, short = false): Exposure => ({
     session,
@@ -184,7 +262,7 @@ function classify(session: Session, entry: Entry, past: Exposure[]): Exposure {
   if (reserve(first) === null || sets.some((set) => set.stop === "unknown"))
     return result("unknown");
 
-  const previous = past.filter((x) => x.first).at(-1);
+  const previous = cs.lastWithFirst;
   if (
     item.type !== "bodyweight" &&
     target.kg !== null &&
@@ -200,7 +278,7 @@ function classify(session: Session, entry: Entry, past: Exposure[]): Exposure {
     return result("early");
   if (target.rir > 0 && sets.some((set) => reserve(set) === 0))
     return result("failure", effective, short);
-  if (collapsed(planned, item, comparable.at(-1)))
+  if (collapsed(planned, item, cs.lastComparable))
     return result("collapse", effective, short);
   return result(short ? "miss" : "ok", effective, short);
 }
@@ -209,29 +287,46 @@ function classify(session: Session, entry: Entry, past: Exposure[]): Exposure {
  * The latest session that can supply a load. Complete work with unknown effort
  * is a fallback, read as if nothing was left in reserve.
  */
-const latestLoad = (list: Exposure[]): Exposure | undefined =>
-  list.filter(usable).at(-1) ?? list.filter((x) => x.kind === "unknown").at(-1);
+function latestLoad(list: Exposure[]): Exposure | undefined {
+  for (let i = list.length - 1; i >= 0; i--)
+    if (usable(list[i]!)) return list[i];
+  for (let i = list.length - 1; i >= 0; i--)
+    if (list[i]!.kind === "unknown") return list[i];
+  return undefined;
+}
 
 /** Normal completed sessions for this exercise, oldest first. */
 function placesOf(slot: Slot, state: State, anywhere = false): Place[] {
   // Only prescription evidence resets. The discomfort check still reads all history.
-  return state.history
-    .slice(state.loadStart ?? 0)
-    .filter((session) => !session.deload && session.finishedAt !== null)
-    .flatMap((session) =>
-      session.entries.flatMap((entry, index) =>
-        entry.slot.exerciseId === slot.exerciseId &&
-        (anywhere || entry.slot.id === slot.id)
-          ? [{ session, index }]
-          : [],
-      ),
-    );
+  const out: Place[] = [];
+  const history = state.history;
+  const rawStart = state.loadStart ?? 0;
+  const start =
+    rawStart < 0 ? Math.max(history.length + rawStart, 0) : rawStart;
+  const exId = slot.exerciseId;
+  const slotId = slot.id;
+  for (let i = start; i < history.length; i++) {
+    const session = history[i]!;
+    if (session.deload || session.finishedAt === null) continue;
+    const entries = session.entries;
+    for (let j = 0; j < entries.length; j++) {
+      const s = entries[j]!.slot;
+      if (s.exerciseId === exId && (anywhere || s.id === slotId))
+        out.push({ session, index: j });
+    }
+  }
+  return out;
 }
 
 function classifyAll(places: Place[]): Exposure[] {
-  const found: Exposure[] = [];
-  for (const { session, index } of places)
-    found.push(classify(session, session.entries[index]!, found));
+  const found: Exposure[] = new Array(places.length);
+  const cs = newClassifyState();
+  for (let i = 0; i < places.length; i++) {
+    const { session, index } = places[i]!;
+    const exp = classifyNext(session, session.entries[index]!, cs);
+    found[i] = exp;
+    recordExposure(cs, exp);
+  }
   return found;
 }
 
@@ -295,14 +390,39 @@ interface Caution {
  * week. It never expires on its own, but it follows comfortable work upwards.
  */
 function cautionFor(slot: Slot, state: State): Caution | null {
-  let caution: Caution | null = null;
-  const past: Exposure[] = [];
-  state.history.forEach((session, since) => {
-    if (session.finishedAt === null) return;
-    const found = session.entries
-      .filter((e) => e.slot.exerciseId === slot.exerciseId)
-      .map((entry) => classify(session, entry, past));
-    past.push(...found);
+  const history = state.history;
+  const exId = slot.exerciseId;
+  // Fast exit: if discomfort was never reported for this exercise, caution is null.
+  let anyDiscomfort = false;
+  for (let i = 0; i < history.length; i++) {
+    const session = history[i]!;
+    if (session.finishedAt === null) continue;
+    const entries = session.entries;
+    for (let j = 0; j < entries.length; j++) {
+      const entry = entries[j]!;
+      if (entry.slot.exerciseId === exId && hadDiscomfort(session, entry)) {
+        anyDiscomfort = true;
+        break;
+      }
+    }
+    if (anyDiscomfort) break;
+  }
+  if (!anyDiscomfort) return null;
+
+  let caution = null as Caution | null;
+  const cs = newClassifyState();
+  for (let since = 0; since < history.length; since++) {
+    const session = history[since]!;
+    if (session.finishedAt === null) continue;
+    const found: Exposure[] = [];
+    for (let j = 0; j < session.entries.length; j++) {
+      const entry = session.entries[j]!;
+      if (entry.slot.exerciseId !== exId) continue;
+      // Note: within one session, every matching entry classifies against the
+      // prior sessions' state (matching original `session.entries.filter(...).map(...); past.push(...found)`).
+      found.push(classifyNext(session, entry, cs));
+    }
+    for (let j = 0; j < found.length; j++) recordExposure(cs, found[j]!);
 
     const affected = found.filter((x) => x.kind === "discomfort");
     if (affected.length) {
@@ -312,8 +432,8 @@ function cautionFor(slot: Slot, state: State): Caution | null {
           .filter(isLogged)
           .filter((set, i) => i === 0 || set.stop === "discomfort"),
       );
-      const before = caution?.limit ?? null;
-      const kg = logged.length
+      const before: number | null = caution?.limit ?? null;
+      const kg: number | null = logged.length
         ? lowest(before, ...logged.map((set) => set.kg))
         : null;
       caution = {
@@ -323,7 +443,7 @@ function cautionFor(slot: Slot, state: State): Caution | null {
         reps: logged.length ? Math.min(...telling.map((set) => set.reps)) : 1,
         since,
       };
-      return;
+      continue;
     }
 
     for (const { kind, entry } of found) {
@@ -332,10 +452,10 @@ function cautionFor(slot: Slot, state: State): Caution | null {
       // Only a complete, controlled session shows a heavier load is fine.
       const clean = kind === "ok" || kind === "unknown" || kind === "early";
       if (!caution.active && !(clean && set.kg > caution.kg!)) continue;
-      const kg = clean ? set.kg : lowest(set.kg, caution.limit)!;
+      const kg: number = clean ? set.kg : lowest(set.kg, caution.limit)!;
       caution = { ...caution, active: false, kg, limit: kg, reps: set.reps };
     }
-  });
+  }
   return caution;
 }
 
@@ -849,32 +969,64 @@ interface Work {
   entries: Entry[];
 }
 
-function workFor(state: State, muscle: Muscle): Work[] {
-  return state.history
-    .filter(
-      (s) => s.blockId === state.blockId && !s.deload && s.finishedAt !== null,
-    )
-    .map((session) => ({
-      session,
-      entries: session.entries.filter((e) => muscleOf(e.slot) === muscle),
-    }))
-    .filter((x) => x.entries.length > 0);
+interface BlockCache {
+  /** Finished non-deload sessions of `state.blockId`, in history order. */
+  sessions: Session[];
+  /** Non-deload sessions of `state.blockId` (including unfinished) for reservedPlan. */
+  nonDeload: Session[];
+  byPass: Map<number, Session[]>;
+  workByMuscle: Map<Muscle, Work[]>;
+  indexOf: Map<Session, number>;
+}
+
+function buildBlockCache(state: State): BlockCache {
+  const sessions: Session[] = [];
+  const nonDeload: Session[] = [];
+  const byPass = new Map<number, Session[]>();
+  const workByMuscle = new Map<Muscle, Work[]>();
+  const indexOf = new Map<Session, number>();
+  const { history, blockId } = state;
+  for (let i = 0; i < history.length; i++) {
+    const s = history[i]!;
+    indexOf.set(s, i);
+    if (s.blockId !== blockId || s.deload) continue;
+    nonDeload.push(s);
+    if (s.finishedAt === null) continue;
+    sessions.push(s);
+    let passList = byPass.get(s.pass);
+    if (!passList) byPass.set(s.pass, (passList = []));
+    passList.push(s);
+    let grouped: Map<Muscle, Entry[]> | null = null;
+    for (let j = 0; j < s.entries.length; j++) {
+      const e = s.entries[j]!;
+      const m = muscleOf(e.slot);
+      grouped ??= new Map();
+      let list = grouped.get(m);
+      if (!list) grouped.set(m, (list = []));
+      list.push(e);
+    }
+    if (grouped) {
+      for (const [m, entries] of grouped) {
+        let w = workByMuscle.get(m);
+        if (!w) workByMuscle.set(m, (w = []));
+        w.push({ session: s, entries });
+      }
+    }
+  }
+  return { sessions, nonDeload, byPass, workByMuscle, indexOf };
 }
 
 /** The pass must match today's plan, or its recovery describes other work. */
-function matchesPlan(state: State, pass: number, muscle: Muscle, work: Work[]) {
+function matchesPlan(
+  state: State,
+  pass: number,
+  muscle: Muscle,
+  work: Work[],
+  cache: BlockCache,
+) {
   const days = new Set(state.plan.days.map((d) => d.id));
-  const trained = new Set(
-    state.history
-      .filter(
-        (s) =>
-          s.blockId === state.blockId &&
-          s.pass === pass &&
-          !s.deload &&
-          s.finishedAt !== null,
-      )
-      .map((s) => s.dayId),
-  );
+  const passSessions = cache.byPass.get(pass) ?? [];
+  const trained = new Set(passSessions.map((s) => s.dayId));
   if (days.size !== trained.size || [...days].some((id) => !trained.has(id)))
     return false;
   const key = (dayId: string, s: Slot) =>
@@ -902,16 +1054,19 @@ function assess(
   state: State,
   muscle: Muscle,
   pass: number,
+  cache: BlockCache,
   assumed?: Recovery,
 ): Verdict {
   const declined = new Set<string>();
   const hold: Verdict = { delta: 0, pending: false, declined };
-  const all = workFor(state, muscle);
+  const all = cache.workByMuscle.get(muscle) ?? [];
   const work = all.filter((x) => x.session.pass === pass);
-  if (!work.length || !matchesPlan(state, pass, muscle, work)) return hold;
+  if (!work.length || !matchesPlan(state, pass, muscle, work, cache))
+    return hold;
 
   const final = work.at(-1)!;
-  const later = all[all.indexOf(final) + 1];
+  const finalPos = all.indexOf(final);
+  const later = all[finalPos + 1];
   const missing = final.session.feedback[muscle]?.recovery === undefined;
   if (missing && assumed === undefined) return { ...hold, pending: !later };
   const recoveryOf = (x: Work) =>
@@ -926,20 +1081,48 @@ function assess(
   )
     return hold;
 
+  const next = finalPos + 1;
+  const wantsGrow =
+    work.every(
+      (x) =>
+        recoveryOf(x) === "early" &&
+        x.session.feedback[muscle]!.workload === "easy",
+    ) &&
+    !all.slice(next).some(({ session }) => {
+      const feedback = session.feedback[muscle];
+      return feedback?.workload === "hard" || feedback?.recovery === "sore";
+    });
+  const lastTwo = all.slice(0, next).slice(-2);
+  let wantsShrink = false;
+  if (lastTwo.length === 2 && lastTwo.every((x) => recoveryOf(x) === "sore")) {
+    const sets = new Map(
+      state.plan.days.flatMap((d) => d.slots.map((s) => [s.id, s.sets])),
+    );
+    wantsShrink = lastTwo.every((x) =>
+      x.entries.every((e) => e.slot.sets <= (sets.get(e.slot.id) ?? 0)),
+    );
+  }
+  // If neither growth nor reduction signals are present, the verdict is always hold.
+  if (!wantsGrow && !wantsShrink) return hold;
+
   // Discomfort vetoes growth until later work has set a new baseline.
-  const reported = state.history.findLastIndex(
-    (s) =>
+  let reported = -1;
+  for (let i = state.history.length - 1; i >= 0; i--) {
+    const s = state.history[i]!;
+    if (
       s.finishedAt !== null &&
-      s.entries.some((e) => muscleOf(e.slot) === muscle && hadDiscomfort(s, e)),
-  );
+      s.entries.some((e) => muscleOf(e.slot) === muscle && hadDiscomfort(s, e))
+    ) {
+      reported = i;
+      break;
+    }
+  }
   let steady = true;
-  for (const { session, entries } of work)
+  for (const { session, entries } of work) {
+    const sessionIdx = cache.indexOf.get(session) ?? -1;
     for (const entry of entries) {
       const until = (list: Exposure[]) =>
-        list.filter(
-          (x) =>
-            state.history.indexOf(x.session) <= state.history.indexOf(session),
-        );
+        list.filter((x) => (cache.indexOf.get(x.session) ?? -1) <= sessionIdx);
       const every = until(exposures(entry.slot, state));
       const latest = every.at(-1);
       if (!latest || latest.session !== session || !usable(latest)) return hold;
@@ -956,7 +1139,7 @@ function assess(
       }
       if (
         now.kind !== "ok" ||
-        state.history.indexOf(before.session) <= reported
+        (cache.indexOf.get(before.session) ?? -1) <= reported
       )
         steady = false;
       if (
@@ -966,8 +1149,8 @@ function assess(
       )
         declined.add(entry.slot.id);
     }
+  }
 
-  const next = all.indexOf(final) + 1;
   // Recovery may be answered after skipped sessions, so measure rest from
   // training to training.
   const trained = (x: Work) => x.entries.some((e) => e.sets.some(isLogged));
@@ -980,34 +1163,13 @@ function assess(
       if (trained(x)) rested = x.session.startedAt;
       return close;
     });
-  if (
-    steady &&
-    spaced &&
-    // A pending addition may outlive its evidence as the next pass begins.
-    !all.slice(next).some(({ session }) => {
-      const feedback = session.feedback[muscle];
-      return feedback?.workload === "hard" || feedback?.recovery === "sore";
-    }) &&
-    work.every(
-      (x) =>
-        recoveryOf(x) === "early" &&
-        x.session.feedback[muscle]!.workload === "easy",
-    )
-  )
+  if (wantsGrow && steady && spaced)
     return { delta: 1, pending: false, declined };
 
   // Two sore exposures in a row, which may span passes, plus a second signal.
   // Soreness from before a set was removed says nothing about what is left.
-  const lastTwo = all.slice(0, next).slice(-2);
-  const sets = new Map(
-    state.plan.days.flatMap((d) => d.slots.map((s) => [s.id, s.sets])),
-  );
   if (
-    lastTwo.length === 2 &&
-    lastTwo.every((x) =>
-      x.entries.every((e) => e.slot.sets <= (sets.get(e.slot.id) ?? 0)),
-    ) &&
-    lastTwo.every((x) => recoveryOf(x) === "sore") &&
+    wantsShrink &&
     (declined.size > 0 ||
       work.some((x) => x.session.feedback[muscle]!.workload === "hard"))
   )
@@ -1035,7 +1197,7 @@ function allows(state: State, muscle: Muscle, delta: 1 | -1): boolean {
  * keeps its place until that slot is trained again, so accepting one offer
  * cannot move another that is still on screen.
  */
-function reservedPlan(state: State): Plan {
+function reservedPlan(state: State, cache: BlockCache): Plan {
   const decided = new Set(
     muscles.filter((m) =>
       [1, 2].some((ago) =>
@@ -1044,9 +1206,8 @@ function reservedPlan(state: State): Plan {
     ),
   );
   const trained = new Map<string, number>();
-  for (const { blockId, deload, entries } of state.history)
-    if (blockId === state.blockId && !deload)
-      for (const { slot } of entries) trained.set(slot.id, slot.sets);
+  for (const { entries } of cache.nonDeload)
+    for (const { slot } of entries) trained.set(slot.id, slot.sets);
   return {
     ...state.plan,
     days: state.plan.days.map((day) => ({
@@ -1087,14 +1248,8 @@ const listed = (names: string[]) =>
 const contributes = (slot: Slot, muscle: Muscle) =>
   overlaps(slot.exerciseId).includes(muscle);
 
-const inPass = (state: State, pass: number): Session[] =>
-  state.history.filter(
-    (s) =>
-      s.blockId === state.blockId &&
-      s.pass === pass &&
-      !s.deload &&
-      s.finishedAt !== null,
-  );
+const inPass = (cache: BlockCache, pass: number): Session[] =>
+  cache.byPass.get(pass) ?? [];
 
 /**
  * Why other lifts that work this muscle make its easy recovery hard to read, or
@@ -1105,10 +1260,11 @@ function contributorHold(
   state: State,
   muscle: Muscle,
   pass: number,
+  cache: BlockCache,
 ): string | null {
   const key = (dayId: string, s: Slot) =>
     JSON.stringify([dayId, pattern(s.exerciseId), s.sets]);
-  const done = inPass(state, pass).flatMap((session) =>
+  const done = inPass(cache, pass).flatMap((session) =>
     session.entries
       .filter((e) => contributes(e.slot, muscle))
       .map((entry) => ({ session, entry })),
@@ -1134,29 +1290,32 @@ function contributorHold(
 
   // Discomfort still counts when it is reported after the evidence was in.
   const from = Math.min(
-    ...done.map((x) => state.history.indexOf(x.session)),
+    ...done.map((x) => cache.indexOf.get(x.session) ?? state.history.length),
     state.history.length,
   );
-  const hurt = state.history
-    .slice(from)
-    .flatMap((session) =>
-      session.finishedAt === null
-        ? []
-        : session.entries.filter(
-            (e) => contributes(e.slot, muscle) && hadDiscomfort(session, e),
-          ),
-    )[0];
-  return hurt
-    ? `You reported discomfort around ${exercise(hurt.slot.exerciseId).name}, which also works your ${nameOf(muscle)}.`
-    : null;
+  for (let i = from; i < state.history.length; i++) {
+    const session = state.history[i]!;
+    if (session.finishedAt === null) continue;
+    for (let j = 0; j < session.entries.length; j++) {
+      const e = session.entries[j]!;
+      if (contributes(e.slot, muscle) && hadDiscomfort(session, e))
+        return `You reported discomfort around ${exercise(e.slot.exerciseId).name}, which also works your ${nameOf(muscle)}.`;
+    }
+  }
+  return null;
 }
 
 /** Whether another set here would load a muscle that is not ready for more. */
-function burdens(state: State, slot: Slot, pass: number): boolean {
+function burdens(
+  state: State,
+  slot: Slot,
+  pass: number,
+  cache: BlockCache,
+): boolean {
   return overlaps(slot.exerciseId).some((muscle) => {
     const total = (slots: Slot[]) =>
       slots.reduce((n, s) => n + (muscleOf(s) === muscle ? s.sets : 0), 0);
-    const evidence = inPass(state, pass);
+    const evidence = inPass(cache, pass);
     // Its own direct work already grew on the same evidence.
     if (
       total(state.plan.days.flatMap((d) => d.slots)) >
@@ -1176,7 +1335,7 @@ function burdens(state: State, slot: Slot, pass: number): boolean {
       entries.some((e) => hadDiscomfort(session, e)),
     );
     if (reported) {
-      const start = evidence[0] ? state.history.indexOf(evidence[0]) : 0;
+      const start = evidence[0] ? (cache.indexOf.get(evidence[0]) ?? 0) : 0;
       const settled = direct.some(
         (x) =>
           x.index > reported.index &&
@@ -1227,6 +1386,7 @@ export const volumeHolds = (state: State): Hold[] => reviewVolume(state).holds;
 export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
   if (state.blockComplete || state.pass > state.buildingPasses)
     return { offers: [], holds: [] };
+  const cache = buildBlockCache(state);
   const { priorities } = state.plan.profile;
   const ranked = [...muscles].sort(
     (a, b) =>
@@ -1234,7 +1394,7 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
       Number(priorities[a] === "emphasize"),
   );
   // Additions reserve room in priority order, so all of them can be accepted.
-  let reserved = reservedPlan(state);
+  let reserved = reservedPlan(state, cache);
   const offers: Offer[] = [];
   const holds: Hold[] = [];
 
@@ -1242,13 +1402,13 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
     let pass = state.pass - 1;
     // Every pass the verdict relies on.
     const used = [pass];
-    let verdict = assess(state, muscle, pass);
+    let verdict = assess(state, muscle, pass, cache);
     if (verdict.pending) {
       // A muscle trained late in the pass reports recovery one pass later.
-      const earlier = assess(state, muscle, pass - 1);
+      const earlier = assess(state, muscle, pass - 1, cache);
       if (!earlier.delta) continue;
       const assumed = earlier.delta === 1 ? "early" : "sore";
-      if (assess(state, muscle, pass, assumed).delta !== earlier.delta)
+      if (assess(state, muscle, pass, cache, assumed).delta !== earlier.delta)
         continue;
       pass -= 1;
       used.push(pass);
@@ -1270,7 +1430,7 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
     };
     if (delta === 1) {
       const reason = used
-        .map((p) => contributorHold(state, muscle, p))
+        .map((p) => contributorHold(state, muscle, p, cache))
         .find((x) => x !== null);
       if (reason) {
         explain(`No extra ${label} set for now. ${reason}`);
@@ -1303,7 +1463,7 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
           muscleOf(slot) === muscle && fits(state, day, slot, delta),
       );
     const [choice] = room
-      .filter(({ slot }) => delta === -1 || !burdens(state, slot, pass))
+      .filter(({ slot }) => delta === -1 || !burdens(state, slot, pass, cache))
       .sort((a, b) =>
         delta === 1
           ? a.slot.sets - b.slot.sets

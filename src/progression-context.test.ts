@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { LoggedSet, Muscle, Plan, Session, State } from "./model";
+import {
+  muscles,
+  type LoggedSet,
+  type Muscle,
+  type Plan,
+  type Session,
+  type State,
+} from "./model";
 import { dayMinutes } from "./planner";
 import { canApply, prescribe, volumeHolds, volumeOffers } from "./progression";
 import { decide, revise } from "./session";
@@ -505,5 +512,9 @@ describe("additions and overlapping work", () => {
     const once = target(state, TWO_DAY_BENCH);
     expect(target(state, TWO_DAY_BENCH)).toEqual(once);
     expect(state).toEqual(saved);
+  });
+
+  it("fits every muscle into the 31-bit overlap mask", () => {
+    expect(muscles.length).toBeLessThanOrEqual(31);
   });
 });

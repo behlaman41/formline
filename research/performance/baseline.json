@@ -1,0 +1,767 @@
+{
+  "timestamp": "2026-12-27T17:53:50.267Z",
+  "config": {
+    "runs": 5,
+    "cpuThrottle": 4,
+    "network": "Slow 4G (1.6Mbps/750Kbps/150ms)"
+  },
+  "build": {
+    "totalFiles": 20,
+    "files": [
+      {
+        "path": "assets/index-B14DmEkp.js",
+        "type": "js",
+        "raw": 604511,
+        "gzip": 191795,
+        "br": 176543
+      },
+      {
+        "path": "assets/index-CMzAdPQ2.css",
+        "type": "css",
+        "raw": 113454,
+        "gzip": 22481,
+        "br": 20310
+      },
+      {
+        "path": "assets/manrope-latin-wght-normal-B6Sd7_ZV.woff2",
+        "type": "font",
+        "raw": 24532,
+        "gzip": 24532,
+        "br": 24532
+      },
+      {
+        "path": "third-party-notices.txt",
+        "type": "other",
+        "raw": 22763,
+        "gzip": 3528,
+        "br": 3157
+      },
+      {
+        "path": "assets/barlow-condensed-latin-600-normal-DepVgxBB.woff2",
+        "type": "font",
+        "raw": 22308,
+        "gzip": 22308,
+        "br": 22308
+      },
+      {
+        "path": "assets/barlow-condensed-latin-500-normal-BgYH2mbd.woff2",
+        "type": "font",
+        "raw": 21424,
+        "gzip": 21424,
+        "br": 21424
+      },
+      {
+        "path": "assets/barlow-condensed-latin-600-normal-BFJEwTuo.woff",
+        "type": "font",
+        "raw": 18892,
+        "gzip": 18892,
+        "br": 18892
+      },
+      {
+        "path": "assets/barlow-condensed-latin-500-normal-HIEiP5Ov.woff",
+        "type": "font",
+        "raw": 18600,
+        "gzip": 18600,
+        "br": 18600
+      },
+      {
+        "path": "assets/manrope-latin-ext-wght-normal-C-cYlMBm.woff2",
+        "type": "font",
+        "raw": 15160,
+        "gzip": 15160,
+        "br": 15160
+      },
+      {
+        "path": "icons/icon-512.png",
+        "type": "icon",
+        "raw": 14845,
+        "gzip": 14845,
+        "br": 14845
+      },
+      {
+        "path": "assets/manrope-cyrillic-wght-normal-DfGDO6bq.woff2",
+        "type": "font",
+        "raw": 14352,
+        "gzip": 14352,
+        "br": 14352
+      },
+      {
+        "path": "assets/manrope-greek-wght-normal-DYTlBpHj.woff2",
+        "type": "font",
+        "raw": 9268,
+        "gzip": 9268,
+        "br": 9268
+      },
+      {
+        "path": "icons/icon-maskable-512.png",
+        "type": "icon",
+        "raw": 9175,
+        "gzip": 9175,
+        "br": 9175
+      },
+      {
+        "path": "assets/manrope-vietnamese-wght-normal-CYN2vEce.woff2",
+        "type": "font",
+        "raw": 8388,
+        "gzip": 8388,
+        "br": 8388
+      },
+      {
+        "path": "sw.js",
+        "type": "js",
+        "raw": 7973,
+        "gzip": 3419,
+        "br": 3219
+      },
+      {
+        "path": "icons/icon-192.png",
+        "type": "icon",
+        "raw": 4954,
+        "gzip": 4954,
+        "br": 4954
+      },
+      {
+        "path": "icons/apple-touch-icon.png",
+        "type": "icon",
+        "raw": 3030,
+        "gzip": 3030,
+        "br": 3030
+      },
+      {
+        "path": "index.html",
+        "type": "html",
+        "raw": 1146,
+        "gzip": 519,
+        "br": 431
+      },
+      {
+        "path": "manifest.webmanifest",
+        "type": "other",
+        "raw": 708,
+        "gzip": 307,
+        "br": 265
+      },
+      {
+        "path": "icons/icon.svg",
+        "type": "icon",
+        "raw": 521,
+        "gzip": 320,
+        "br": 288
+      }
+    ],
+    "byType": {
+      "js": {
+        "count": 2,
+        "raw": 612484,
+        "gzip": 195214,
+        "br": 179762
+      },
+      "css": {
+        "count": 1,
+        "raw": 113454,
+        "gzip": 22481,
+        "br": 20310
+      },
+      "font": {
+        "count": 9,
+        "raw": 152924,
+        "gzip": 152924,
+        "br": 152924
+      },
+      "other": {
+        "count": 2,
+        "raw": 23471,
+        "gzip": 3835,
+        "br": 3422
+      },
+      "icon": {
+        "count": 5,
+        "raw": 32525,
+        "gzip": 32324,
+        "br": 32292
+      },
+      "html": {
+        "count": 1,
+        "raw": 1146,
+        "gzip": 519,
+        "br": 431
+      }
+    },
+    "precache": {
+      "count": 19,
+      "raw": 928031,
+      "gzip": 403878,
+      "br": 385922,
+      "byType": {
+        "font": {
+          "count": 9,
+          "raw": 152924,
+          "gzip": 152924,
+          "br": 152924
+        },
+        "js": {
+          "count": 1,
+          "raw": 604511,
+          "gzip": 191795,
+          "br": 176543
+        },
+        "css": {
+          "count": 1,
+          "raw": 113454,
+          "gzip": 22481,
+          "br": 20310
+        },
+        "icon": {
+          "count": 5,
+          "raw": 32525,
+          "gzip": 32324,
+          "br": 32292
+        },
+        "html": {
+          "count": 1,
+          "raw": 1146,
+          "gzip": 519,
+          "br": 431
+        },
+        "other": {
+          "count": 2,
+          "raw": 23471,
+          "gzip": 3835,
+          "br": 3422
+        }
+      },
+      "files": [
+        {
+          "path": "assets/barlow-condensed-latin-500-normal-BgYH2mbd.woff2",
+          "type": "font",
+          "raw": 21424,
+          "br": 21424
+        },
+        {
+          "path": "assets/barlow-condensed-latin-500-normal-HIEiP5Ov.woff",
+          "type": "font",
+          "raw": 18600,
+          "br": 18600
+        },
+        {
+          "path": "assets/barlow-condensed-latin-600-normal-BFJEwTuo.woff",
+          "type": "font",
+          "raw": 18892,
+          "br": 18892
+        },
+        {
+          "path": "assets/barlow-condensed-latin-600-normal-DepVgxBB.woff2",
+          "type": "font",
+          "raw": 22308,
+          "br": 22308
+        },
+        {
+          "path": "assets/index-B14DmEkp.js",
+          "type": "js",
+          "raw": 604511,
+          "br": 176543
+        },
+        {
+          "path": "assets/index-CMzAdPQ2.css",
+          "type": "css",
+          "raw": 113454,
+          "br": 20310
+        },
+        {
+          "path": "assets/manrope-cyrillic-wght-normal-DfGDO6bq.woff2",
+          "type": "font",
+          "raw": 14352,
+          "br": 14352
+        },
+        {
+          "path": "assets/manrope-greek-wght-normal-DYTlBpHj.woff2",
+          "type": "font",
+          "raw": 9268,
+          "br": 9268
+        },
+        {
+          "path": "assets/manrope-latin-ext-wght-normal-C-cYlMBm.woff2",
+          "type": "font",
+          "raw": 15160,
+          "br": 15160
+        },
+        {
+          "path": "assets/manrope-latin-wght-normal-B6Sd7_ZV.woff2",
+          "type": "font",
+          "raw": 24532,
+          "br": 24532
+        },
+        {
+          "path": "assets/manrope-vietnamese-wght-normal-CYN2vEce.woff2",
+          "type": "font",
+          "raw": 8388,
+          "br": 8388
+        },
+        {
+          "path": "icons/apple-touch-icon.png",
+          "type": "icon",
+          "raw": 3030,
+          "br": 3030
+        },
+        {
+          "path": "icons/icon-192.png",
+          "type": "icon",
+          "raw": 4954,
+          "br": 4954
+        },
+        {
+          "path": "icons/icon-512.png",
+          "type": "icon",
+          "raw": 14845,
+          "br": 14845
+        },
+        {
+          "path": "icons/icon-maskable-512.png",
+          "type": "icon",
+          "raw": 9175,
+          "br": 9175
+        },
+        {
+          "path": "icons/icon.svg",
+          "type": "icon",
+          "raw": 521,
+          "br": 288
+        },
+        {
+          "path": "index.html",
+          "type": "html",
+          "raw": 1146,
+          "br": 431
+        },
+        {
+          "path": "manifest.webmanifest",
+          "type": "other",
+          "raw": 708,
+          "br": 265
+        },
+        {
+          "path": "third-party-notices.txt",
+          "type": "other",
+          "raw": 22763,
+          "br": 3157
+        }
+      ]
+    }
+  },
+  "firstVisit": {
+    "runs": 5,
+    "fcpMs": 1632,
+    "usableMs": 1672.5,
+    "swReadyMs": 1674.9,
+    "longTaskCount": 1,
+    "maxLongTaskMs": 50,
+    "tbtMs": 0,
+    "pageRequests": 7,
+    "pageCompressedBytes": 201288,
+    "pageRawBytes": 744685,
+    "pageByType": {
+      "html": {
+        "count": 1,
+        "compressed": 1178,
+        "raw": 1146
+      },
+      "js": {
+        "count": 1,
+        "compressed": 177326,
+        "raw": 604511
+      },
+      "css": {
+        "count": 1,
+        "compressed": 21085,
+        "raw": 113454
+      },
+      "icon": {
+        "count": 2,
+        "compressed": 1036,
+        "raw": 1042
+      },
+      "other": {
+        "count": 1,
+        "compressed": 663,
+        "raw": 0
+      },
+      "font": {
+        "count": 1,
+        "compressed": 0,
+        "raw": 24532
+      }
+    },
+    "totalServerRequests": 25,
+    "totalServerBytes": 586723,
+    "allRuns": [
+      {
+        "fcpMs": 1628,
+        "usableMs": 1675.4,
+        "tbtMs": 0
+      },
+      {
+        "fcpMs": 1640,
+        "usableMs": 1672.5,
+        "tbtMs": 0
+      },
+      {
+        "fcpMs": 1632,
+        "usableMs": 1667.7,
+        "tbtMs": 1
+      },
+      {
+        "fcpMs": 1632,
+        "usableMs": 1668.3,
+        "tbtMs": 0
+      },
+      {
+        "fcpMs": 1636,
+        "usableMs": 1684.5,
+        "tbtMs": 0
+      }
+    ]
+  },
+  "repeatLaunch": {
+    "1m": {
+      "label": "1m",
+      "workouts": 14,
+      "stateJsonBytes": 49439,
+      "usableMs": 145.5,
+      "fcpMs": 124,
+      "idbReadMs": 1.5,
+      "longTaskCount": 0,
+      "maxLongTaskMs": 0,
+      "tbtMs": 0,
+      "serverHits": 0,
+      "allRuns": [
+        {
+          "usableMs": 162.6,
+          "idbReadMs": 1.7,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 143.5,
+          "idbReadMs": 1,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 145.5,
+          "idbReadMs": 1.1,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 143,
+          "idbReadMs": 1.5,
+          "tbtMs": 0
+        },
+        {
+          "usableMs": 151.5,
+          "idbReadMs": 1.5,
+          "tbtMs": 0
+        }
+      ]
+    },
+    "1y": {
+      "label": "1y",
+      "workouts": 206,
+      "stateJsonBytes": 678796,
+      "usableMs": 228.6,
+      "fcpMs": 192,
+      "idbReadMs": 8.2,
+      "longTaskCount": 1,
+      "maxLongTaskMs": 71,
+      "tbtMs": 21,
+      "serverHits": 0,
+      "allRuns": [
+        {
+          "usableMs": 274.2,
+          "idbReadMs": 7.7,
+          "tbtMs": 37
+        },
+        {
+          "usableMs": 243,
+          "idbReadMs": 7.3,
+          "tbtMs": 34
+        },
+        {
+          "usableMs": 214.1,
+          "idbReadMs": 8.4,
+          "tbtMs": 20
+        },
+        {
+          "usableMs": 228.6,
+          "idbReadMs": 8.2,
+          "tbtMs": 21
+        },
+        {
+          "usableMs": 219.4,
+          "idbReadMs": 8.7,
+          "tbtMs": 19
+        }
+      ]
+    },
+    "5y": {
+      "label": "5y",
+      "workouts": 1006,
+      "stateJsonBytes": 3310721,
+      "usableMs": 711.6,
+      "fcpMs": 652,
+      "idbReadMs": 35.5,
+      "longTaskCount": 2,
+      "maxLongTaskMs": 502,
+      "tbtMs": 452,
+      "serverHits": 0,
+      "allRuns": [
+        {
+          "usableMs": 755.2,
+          "idbReadMs": 34.5,
+          "tbtMs": 470
+        },
+        {
+          "usableMs": 695.1,
+          "idbReadMs": 35.6,
+          "tbtMs": 449
+        },
+        {
+          "usableMs": 729.8,
+          "idbReadMs": 35.5,
+          "tbtMs": 471
+        },
+        {
+          "usableMs": 709.2,
+          "idbReadMs": 35.5,
+          "tbtMs": 452
+        },
+        {
+          "usableMs": 711.6,
+          "idbReadMs": 36.2,
+          "tbtMs": 447
+        }
+      ]
+    }
+  },
+  "interactions": {
+    "1y": {
+      "label": "1y",
+      "workouts": 206,
+      "metrics": {
+        "tabTodayToHistory": {
+          "ms": 184.2,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 64,
+          "tbtMs": 14
+        },
+        "historyToExercises": {
+          "ms": 149.2,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 70,
+          "tbtMs": 20
+        },
+        "exercisesToTrend": {
+          "ms": 115.3,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToPlan": {
+          "ms": 214.5,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 121,
+          "tbtMs": 71
+        },
+        "openPlanEditor": {
+          "ms": 98.9,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToSettings": {
+          "ms": 105.4,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToToday": {
+          "ms": 149.9,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 71,
+          "tbtMs": 21
+        },
+        "openSwapSheet": {
+          "ms": 330.4,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "startWorkout": {
+          "ms": 160.6,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 70,
+          "tbtMs": 20
+        },
+        "logSetPaint": {
+          "ms": 115.7,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "logSetSaved": {
+          "ms": 119,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        }
+      }
+    },
+    "5y": {
+      "label": "5y",
+      "workouts": 1006,
+      "metrics": {
+        "tabTodayToHistory": {
+          "ms": 389.6,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 253,
+          "tbtMs": 203
+        },
+        "historyToExercises": {
+          "ms": 398,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 299,
+          "tbtMs": 249
+        },
+        "exercisesToTrend": {
+          "ms": 198.4,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 97,
+          "tbtMs": 47
+        },
+        "tabToPlan": {
+          "ms": 282.1,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 124,
+          "tbtMs": 74
+        },
+        "openPlanEditor": {
+          "ms": 115.5,
+          "longTaskCount": 0,
+          "maxLongTaskMs": 0,
+          "tbtMs": 0
+        },
+        "tabToSettings": {
+          "ms": 169.2,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 79,
+          "tbtMs": 29
+        },
+        "tabToToday": {
+          "ms": 548,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 459,
+          "tbtMs": 409
+        },
+        "openSwapSheet": {
+          "ms": 443.9,
+          "longTaskCount": 1,
+          "maxLongTaskMs": 154,
+          "tbtMs": 104
+        },
+        "startWorkout": {
+          "ms": 386.6,
+          "longTaskCount": 2,
+          "maxLongTaskMs": 220,
+          "tbtMs": 214
+        },
+        "logSetPaint": {
+          "ms": 263.4,
+          "longTaskCount": 2,
+          "maxLongTaskMs": 117,
+          "tbtMs": 116
+        },
+        "logSetSaved": {
+          "ms": 266.7,
+          "longTaskCount": 2,
+          "maxLongTaskMs": 117,
+          "tbtMs": 116
+        }
+      }
+    }
+  },
+  "setupUI": {
+    "openFinalStep": {
+      "ms": 252.1,
+      "maxLongTaskMs": 175,
+      "tbtMs": 125
+    },
+    "buildPlan": {
+      "ms": 130.8,
+      "maxLongTaskMs": 63,
+      "tbtMs": 13
+    }
+  },
+  "micro": {
+    "planner": {
+      "generatePlan_balanced4_cold": 29.32,
+      "generatePlan_spec6SchedFlex_cold": 72.22,
+      "volumeOptions_balanced4_cold": 49.47,
+      "volumeOptions_balanced4Sched_cold": 101.63,
+      "volumeOptions_spec6SchedFocused_cold": 225.64,
+      "volumeOptions_spec6SchedFlex_cold": 515.07
+    },
+    "derived": {
+      "1m": {
+        "workouts": 14,
+        "jsonBytes": 49439,
+        "loadStateMs": 0.74,
+        "saveStateMs": 1.52,
+        "structuredCloneMs": 0.31,
+        "exportDataMs": 0.44,
+        "importDataMs": 0.73,
+        "syncDocumentOfMs": 0.52,
+        "syncSameJsonMs": 0.2,
+        "syncUploadBytesMs": 0.15,
+        "prescribeDayMs": 0.25,
+        "reviewVolumeMs": 1.2,
+        "allExercisesTrendMs": 0.96,
+        "singleTrendMs": 0,
+        "singleComparisonRunsMs": 0.01,
+        "usualMinutesAllDaysMs": 0.03
+      },
+      "1y": {
+        "workouts": 206,
+        "jsonBytes": 678796,
+        "loadStateMs": 6.67,
+        "saveStateMs": 15.9,
+        "structuredCloneMs": 3.81,
+        "exportDataMs": 4.34,
+        "importDataMs": 7.45,
+        "syncDocumentOfMs": 5.56,
+        "syncSameJsonMs": 1.69,
+        "syncUploadBytesMs": 2.09,
+        "prescribeDayMs": 2,
+        "reviewVolumeMs": 9.22,
+        "allExercisesTrendMs": 14.2,
+        "singleTrendMs": 0.04,
+        "singleComparisonRunsMs": 0.06,
+        "usualMinutesAllDaysMs": 0.02
+      },
+      "5y": {
+        "workouts": 1006,
+        "jsonBytes": 3310721,
+        "loadStateMs": 30.99,
+        "saveStateMs": 79.14,
+        "structuredCloneMs": 19.09,
+        "exportDataMs": 16.44,
+        "importDataMs": 35.08,
+        "syncDocumentOfMs": 26.23,
+        "syncSameJsonMs": 8.53,
+        "syncUploadBytesMs": 9.88,
+        "prescribeDayMs": 12.14,
+        "reviewVolumeMs": 52.21,
+        "allExercisesTrendMs": 65.46,
+        "singleTrendMs": 0.1,
+        "singleComparisonRunsMs": 0.27,
+        "usualMinutesAllDaysMs": 0.02
+      }
+    }
+  }
+}

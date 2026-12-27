@@ -1,6 +1,7 @@
 import {
   change,
   comparisonRuns,
+  dateText,
   daysBetween,
   previousPoint,
   setText,
@@ -281,4 +282,27 @@ it("starts new comparisons for reordered curls and pulls but keeps bench history
       id === "barbell-bench-press" ? [4] : [1, 2, 1],
     );
   }
+});
+
+it("follows live timezone changes in dateText", () => {
+  const prevTz = process.env.TZ;
+  const moment = Date.UTC(2026, 5, 15, 20);
+  try {
+    process.env.TZ = "Europe/London";
+    const london = dateText(moment, true);
+    expect(london).toContain("Monday 15 June");
+
+    process.env.TZ = "Asia/Kolkata";
+    const kolkata = dateText(moment, true);
+    expect(kolkata).toContain("Tuesday 16 June");
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+  }
+});
+
+it("returns empty or undefined for unknown exercise ids with no matching sets", () => {
+  const row = session("s1", [set(60, 8)]);
+  expect(trend([row], "not-in-library")).toEqual([]);
+  expect(previousPoint([row], row, "not-in-library")).toBeUndefined();
 });

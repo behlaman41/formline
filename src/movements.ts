@@ -222,11 +222,16 @@ const MOVEMENTS: Record<string, Movement> = {
 };
 
 const byId = new Map(exercises.map((x) => [x.id as string, x]));
+const movementById = new Map<string, Movement>(
+  exercises
+    .filter((x) => Object.hasOwn(MOVEMENTS, x.id))
+    .map((x) => [x.id, MOVEMENTS[x.id]!]),
+);
 
 export function movement(id: string): Movement {
-  if (!byId.has(id) || !Object.hasOwn(MOVEMENTS, id))
-    throw new Error("Unknown exercise");
-  return MOVEMENTS[id];
+  const m = movementById.get(id);
+  if (!m) throw new Error("Unknown exercise");
+  return m;
 }
 const muscleOf = (id: string): Muscle => byId.get(id)!.muscleGroup;
 
@@ -238,6 +243,9 @@ export const isCompound = (id: string): boolean =>
   movement(id).role !== "accessory";
 export const isMain = (id: string): boolean => movement(id).role === "main";
 export const pattern = (id: string): string => movement(id).pattern;
+/** Read-only overlaps for hot internal callers (never mutate the returned array). */
+export const overlapsReadonly = (id: string): readonly Muscle[] =>
+  movement(id).overlaps;
 /** Muscles that also work. Planned sets never count towards them. */
 export const overlaps = (id: string): Muscle[] => [...movement(id).overlaps];
 /** What to ask for beyond the equipment type. Every item is required. */

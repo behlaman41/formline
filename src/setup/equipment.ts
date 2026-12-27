@@ -12,7 +12,7 @@ import {
   type Profile,
 } from "../model";
 import { available, missing, movement, needs, pattern } from "../movements";
-import { eligibleExercises } from "../planner";
+import { eligibleExercises } from "../planning/dose";
 
 export const equipmentNames: Record<Equipment, string> = {
   barbell: "Barbell",

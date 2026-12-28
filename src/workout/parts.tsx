@@ -53,7 +53,7 @@ export function Stepper({
   onStep: (delta: number) => void;
 }) {
   const id = useId();
-  const by = `${delta} ${unit}`;
+  const by = unit === "reps" ? delta : `${delta} ${unit}`;
   return (
     <div className="wk-stepper" data-invalid={invalid || undefined}>
       <span

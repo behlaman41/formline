@@ -42,7 +42,7 @@
   transition: opacity var(--t-press-out) var(--e-out);
 }
 
-/* 57% of the press tint is the 4% ink hover. Never on a touch screen. */
+/* Well below a press, so the two are never confused. Never on a touch screen. */
 @media (hover: hover) and (pointer: fine) {
   :is(
       button,
@@ -51,7 +51,7 @@
       [data-press],
       label:has(> input:is([type="radio"], [type="checkbox"]))
     ):hover::after {
-    opacity: 0.57;
+    opacity: 0.35;
   }
 }
 

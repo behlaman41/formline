@@ -67,7 +67,7 @@ test("real weekdays carry their own limits into the editor and survive a reload"
   ]);
   await expect(rows.nth(1)).toContainText("of 35 min");
   let day = await editor.openDay(names[1]);
-  await expect(day.dialog.getByRole("status")).toContainText("35 min limit");
+  await expect(day.dialog.locator(".fs-time")).toContainText("35 min limit");
 
   // A free weekday moves the workout with its limit.
   await day.dialog.getByRole("radio", { name: "Sunday", exact: true }).check();

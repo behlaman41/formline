@@ -21,10 +21,22 @@ const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
 const KINDS = {
-  /** For the phone that the workout is on. */
-  rest: { max: 1, ahead: HOUR, lasts: MINUTE },
-  /** For every device of the account that wants them. */
-  reminder: { max: 10, ahead: 60 * DAY, lasts: HOUR },
+  /**
+   * For the phone that the workout is on, on the second. The machine stays up
+   * for it, so `ahead` also limits what one can cost.
+   */
+  rest: { max: 1, ahead: 15 * MINUTE, early: 0, lasts: MINUTE },
+  /**
+   * For every device of the account that wants them. Only a tick sends these,
+   * and nothing stays up for them.
+   */
+  reminder: {
+    max: 10,
+    ahead: 60 * DAY,
+    early: 10 * MINUTE,
+    // Two ticks fall into this wherever clocks are, so one can be left out.
+    lasts: 90 * MINUTE,
+  },
 } as const satisfies Record<
   string,
   {
@@ -32,6 +44,8 @@ const KINDS = {
     max: number;
     /** How far ahead they may be. */
     ahead: number;
+    /** How long before its time one may be sent. */
+    early: number;
     /** Any later than this they are dropped, here and by the push service. */
     lasts: number;
   }
@@ -45,14 +59,11 @@ const MAX_BODY = 160;
 /** Clocks that differ by less are taken to agree. */
 const MAX_SKEW = 30 * SECOND;
 
-/**
- * The machine stays up for what is due this soon. It has to be longer than the
- * hour between two ticks, plus one that GitHub drops, plus some delay.
- */
-export const LOOK_AHEAD = 150 * MINUTE;
 /** Another process can change the database, as a restore does. */
 const LOOK_AGAIN = 5 * MINUTE;
-/** Push requests under way at once. */
+/** How old the sign of life of a device can be. See `touch`. */
+const TOUCH = HOUR;
+/** Push requests under way at once, for everyone together. */
 const MAX_SENDING = 8;
 const RETRY = [5 * SECOND, 15 * SECOND, MINUTE, 5 * MINUTE, 15 * MINUTE];
 
@@ -99,8 +110,20 @@ export class Push {
   /** Items being sent, or waiting for another try. */
   #tried = new Map<
     string,
-    { tries: number; at: number; done: Set<string>; busy: boolean }
+    {
+      tries: number;
+      /** When it is tried again. Infinity once there is nothing left to do. */
+      at: number;
+      done: Set<string>;
+      busy: boolean;
+      /** The phone that a rest is for. */
+      session: string | null;
+    }
   >();
+  /** Requests under way, and with those that wait for room. */
+  #running = 0;
+  #claimed = 0;
+  #waitingForRoom: (() => void)[] = [];
 
   /** Throws if the key is no key. */
   constructor(
@@ -127,74 +150,146 @@ export class Push {
     return this.#stopping.signal.aborted;
   }
 
-  /** What still has someone to go to, soonest first. */
-  #waiting(): { id: string; due_at: number }[] {
+  /** What still has someone to go to. Rests first: they are over in a minute. */
+  #waiting(): Pick<Item, "id" | "kind" | "due_at" | "session_id">[] {
     return this.#db
       .prepare(
-        `SELECT i.id, i.due_at FROM push_items i
+        `SELECT i.id, i.kind, i.due_at, i.session_id FROM push_items i
          WHERE EXISTS (SELECT 1 FROM push_devices d WHERE ${TARGETS})
-         ORDER BY i.due_at`,
+         ORDER BY i.kind <> 'rest', i.due_at`,
       )
-      .all() as unknown as { id: string; due_at: number }[];
+      .all() as unknown as Pick<
+      Item,
+      "id" | "kind" | "due_at" | "session_id"
+    >[];
   }
 
   /**
-   * Sets the timer for whatever is next. Call it at the start and after every
-   * change. Returns how many items the machine now stays up for.
+   * What can be sent, and from when. Not what is under way, or a rest for a
+   * phone that is still being sent the one before: someone who keeps replacing
+   * a rest would otherwise start any number at once.
    */
-  arm(): number {
-    clearTimeout(this.#timer);
-    if (this.#stopped) return 0;
-    const now = this.#now();
-    const waiting = this.#waiting();
-    const soon = waiting.filter(({ due_at }) => due_at <= now + LOOK_AHEAD);
-    if (!this.#timers) return soon.length;
-    this.#stayAwake(soon.length > 0);
-    const next = Math.min(
-      now + LOOK_AGAIN,
-      ...waiting
-        .filter(({ id }) => !this.#tried.get(id)?.busy)
-        .map(({ id, due_at }) => this.#tried.get(id)?.at ?? due_at),
-    );
-    this.#timer = setTimeout(
-      () => void this.deliver(),
-      Math.max(0, next - now),
-    );
-    return soon.length;
+  #sendable(now: number, tick: boolean): { id: string; at: number }[] {
+    const sending = new Set<string | null>();
+    for (const { busy, session } of this.#tried.values())
+      if (busy && session) sending.add(session);
+    return this.#waiting().flatMap(({ id, kind, due_at, session_id }) => {
+      const tried = this.#tried.get(id);
+      if (tried?.busy || sending.has(session_id)) return [];
+      // Also when the database would not let it be deleted.
+      if (due_at < now - KINDS[kind].lasts) return [];
+      if (tried) return [{ id, at: tried.at }];
+      if (kind !== "rest" && !tick) return [];
+      return [{ id, at: due_at - KINDS[kind].early }];
+    });
   }
 
-  /** Sends everything that is due, and sets the timer for the rest. */
-  async deliver(): Promise<void> {
-    if (this.#stopped) return;
+  get #full() {
+    return this.#claimed >= MAX_SENDING;
+  }
+
+  /** Until a request is over. */
+  #room(): Promise<void> {
+    return new Promise((resolve) => this.#waitingForRoom.push(resolve));
+  }
+
+  /** Whether the machine has to stay for a rest, or for something being sent. */
+  get busy(): boolean {
+    const now = this.#now();
+    return (
+      this.#claimed > 0 ||
+      [...this.#tried.values()].some(({ at }) => at !== Infinity) ||
+      this.#resting(now)
+    );
+  }
+
+  #resting(now: number): boolean {
+    return this.#waiting().some(
+      ({ id, kind, due_at }) =>
+        kind === "rest" &&
+        due_at >= now - KINDS.rest.lasts &&
+        this.#tried.get(id)?.at !== Infinity,
+    );
+  }
+
+  /**
+   * Sets the timer for the next rest, or the next attempt at anything. Call it
+   * at the start and after every change.
+   */
+  arm(): void {
+    clearTimeout(this.#timer);
+    if (this.#stopped || !this.#timers) return;
+    const now = this.#now();
+    this.#stayAwake(this.#resting(now));
+    // When there is no room, the end of a request calls this again.
+    const times = this.#full
+      ? []
+      : this.#sendable(now, false).map(({ at }) => at);
+    this.#timer = setTimeout(
+      () => void this.deliver(),
+      Math.max(0, Math.min(now + LOOK_AGAIN, ...times) - now),
+    );
+  }
+
+  /** Sends every reminder whose time has come. Returns how many there were. */
+  async tick(): Promise<number> {
+    let all = 0;
+    while (!this.#stopped) {
+      const some = await this.deliver(true);
+      all += some;
+      if (some) continue;
+      if (!this.#full) break;
+      await this.#room();
+    }
+    return all;
+  }
+
+  /**
+   * Sends what is due, some at a time, and sets the timer for the rest.
+   * Reminders only start with a tick. Returns how many it dealt with.
+   */
+  async deliver(tick = false): Promise<number> {
+    if (this.#stopped) return 0;
     try {
       const now = this.#now();
       this.#forget(now);
-      const due = this.#waiting()
-        .filter(({ id, due_at }) => {
-          const tried = this.#tried.get(id);
-          return !tried?.busy && (tried?.at ?? due_at) <= now;
-        })
-        .slice(0, MAX_SENDING);
-      const all = due.map(({ id }) => this.#deliverOne(id));
+      const all: Promise<void>[] = [];
+      for (const { id, at } of this.#sendable(now, tick)) {
+        if (this.#full) break;
+        if (at <= now) all.push(this.#deliverOne(id).then(() => this.arm()));
+      }
       this.arm();
       await Promise.all(all);
-      this.arm();
+      return all.length;
     } catch (error) {
       // A lock or a full disk. The timer comes back to it.
       this.#log(`Notifications failed: ${(error as Error).message}`);
       if (this.#timers && !this.#stopped) {
+        try {
+          // Lets go of the machine if the rest it stayed for is over.
+          this.arm();
+        } catch {
+          this.#stayAwake(false);
+        }
         clearTimeout(this.#timer);
         this.#timer = setTimeout(() => void this.deliver(), 10 * SECOND);
       }
+      return 0;
     }
   }
 
   /** A notification about something that is over helps nobody. */
   #forget(now: number): void {
+    for (const [id, { at }] of this.#tried)
+      // It was sent, but the database would not let go of it.
+      if (at === Infinity && this.#delete("push_items WHERE id = ?", id))
+        this.#tried.delete(id);
     for (const [kind, { lasts }] of Object.entries(KINDS))
-      this.#db
-        .prepare("DELETE FROM push_items WHERE kind = ? AND due_at < ?")
-        .run(kind, now - lasts);
+      this.#delete(
+        "push_items WHERE kind = ? AND due_at < ?",
+        kind,
+        now - lasts,
+      );
     const left = new Set(this.#waiting().map(({ id }) => id));
     for (const [id, { busy }] of this.#tried)
       if (!busy && !left.has(id)) this.#tried.delete(id);
@@ -219,41 +314,43 @@ export class Push {
     const tried = this.#tried.get(id) ?? {
       tries: 0,
       at: 0,
-      done: new Set(),
+      done: new Set<string>(),
       busy: true,
+      session: item.session_id,
     };
     tried.busy = true;
     this.#tried.set(id, tried);
     const { kind, title, body, open } = item;
     const late = this.#now() - item.due_at;
+    const when = `${Math.round(Math.abs(late) / 100) / 10}s ${late < 0 ? "before" : "after"} its time`;
     let again = false;
     try {
       await Promise.all(
         devices
           .filter(({ session_id }) => !tried.done.has(session_id))
           .map(async (device) => {
-            const { outcome, detail } = await this.#send(
-              device,
-              {
-                topic: kind,
-                text: JSON.stringify({ kind, title, body, open }),
-                ttlSeconds: (KINDS[kind].lasts - late) / SECOND,
-              },
-              this.#stopping.signal,
+            const { outcome, detail } = await this.#inTurn(() =>
+              this.#send(
+                device,
+                {
+                  topic: kind,
+                  text: JSON.stringify({ kind, title, body, open }),
+                  ttlSeconds: (KINDS[kind].lasts - late) / SECOND,
+                },
+                this.#stopping.signal,
+              ),
             );
             // Then the database may be closed. The next start sends it again,
             // and the same tag puts it in the place of the first.
             if (this.#stopped) return;
             const { hostname } = new URL(device.endpoint);
             this.#log(
-              `Notification (${kind}) to ${hostname}: ${outcome} ${detail}, ${Math.round(late / 100) / 10}s after it was due`,
+              `Notification (${kind}) to ${hostname}: ${outcome} ${detail}, ${when}`,
             );
             if (outcome === "later") again = true;
             else tried.done.add(device.session_id);
             if (outcome === "gone")
-              this.#db
-                .prepare("DELETE FROM push_devices WHERE endpoint = ?")
-                .run(device.endpoint);
+              this.#delete("push_devices WHERE endpoint = ?", device.endpoint);
           }),
       );
     } finally {
@@ -261,10 +358,43 @@ export class Push {
     }
     if (this.#stopped) return;
     const wait = RETRY[tried.tries++];
-    if (again && wait) tried.at = this.#now() + wait;
+    const next = this.#now() + (wait ?? Infinity);
+    if (again && next <= item.due_at + KINDS[kind].lasts) tried.at = next;
     else {
-      this.#db.prepare("DELETE FROM push_items WHERE id = ?").run(id);
-      this.#tried.delete(id);
+      // First, or it would be sent again and again if it cannot be deleted.
+      tried.at = Infinity;
+      if (this.#delete("push_items WHERE id = ?", id)) this.#tried.delete(id);
+    }
+  }
+
+  /**
+   * Whether it worked. It must not throw: what could not be deleted would hold
+   * up everything else, or make another device get the same thing twice.
+   */
+  #delete(what: string, ...values: (string | number)[]): boolean {
+    try {
+      this.#db.prepare(`DELETE FROM ${what}`).run(...values);
+      return true;
+    } catch (error) {
+      this.#log(`Notifications failed: ${(error as Error).message}`);
+      return false;
+    }
+  }
+
+  /** Counts as claimed at once, and starts when there is room. */
+  async #inTurn<T>(work: () => Promise<T>): Promise<T> {
+    this.#claimed++;
+    try {
+      while (this.#running >= MAX_SENDING) await this.#room();
+      this.#running++;
+      try {
+        return await work();
+      } finally {
+        this.#running--;
+      }
+    } finally {
+      this.#claimed--;
+      for (const go of this.#waitingForRoom.splice(0)) go();
     }
   }
 
@@ -275,9 +405,10 @@ export class Push {
   /*
    * Fly's proxy stops the machine when it sees no traffic, and a timer in here
    * is none. An app cannot tell it "I am busy". A request under way does count,
-   * so while something is due soon there always is one: from here, out to the
+   * so while a rest is running there always is one: from here, out to the
    * site's own address and back in through the proxy. docs/NOTIFICATIONS.md
-   * says what this relies on.
+   * says what this relies on. That ends a minute after the rest at the latest,
+   * and a rest is 15 minutes at most.
    */
   #holdToken = randomToken(32);
   #holding: NodeJS.Timeout | undefined;
@@ -290,10 +421,15 @@ export class Push {
     if (!wanted) {
       clearInterval(this.#holding);
       this.#holding = undefined;
+      this.#letGo();
     } else if (!this.#holding) {
       this.#knock();
       this.#holding = setInterval(() => this.#knock(), HOLD_EVERY);
     }
+  }
+
+  #letGo(): void {
+    for (const leave of [...this.#held]) leave();
   }
 
   #knock(): void {
@@ -351,7 +487,17 @@ export class Push {
     this.#stopping.abort();
     clearTimeout(this.#timer);
     clearInterval(this.#holding);
-    for (const leave of this.#held) leave();
+    this.#letGo();
+    // Where only some of the devices got one, the next start would send it to
+    // all of them again.
+    try {
+      for (const [id, { done }] of this.#tried)
+        if (done.size)
+          this.#db.prepare("DELETE FROM push_items WHERE id = ?").run(id);
+    } catch (error) {
+      // Open requests still have to be finished.
+      this.#log(`Notifications failed: ${(error as Error).message}`);
+    }
   }
 }
 
@@ -364,13 +510,16 @@ function pushOf({ push }: Context): Push {
   return push;
 }
 
-const isMinute = (value: unknown): value is number =>
-  Number.isInteger(value) && (value as number) >= 0 && (value as number) < 1440;
+/** A whole hour, in minutes after midnight. Ticks are no finer than that. */
+const isHour = (value: unknown): value is number =>
+  typeof value === "number" && value >= 0 && value < 1440 && value % 60 === 0;
 
 /** What this device and account have on. `key` is null if the site has none. */
-export function getPush({ db, push, session }: SignedInContext): Reply {
+export function getPush(context: SignedInContext): Reply {
+  const { db, push, session } = context;
   if (!push) return { status: 200, body: { key: null } };
   const { accountId } = session;
+  touch(context);
   const device = db
     .prepare("SELECT rest, reminder FROM push_devices WHERE session_id = ?")
     .get(session.id);
@@ -393,6 +542,20 @@ export function getPush({ db, push, session }: SignedInContext): Reply {
   };
 }
 
+/**
+ * The app asks each time it is opened. The device that was opened longest ago
+ * makes room when there are too many, and that must not be the daily one.
+ */
+function touch({ db, now, session }: SignedInContext): void {
+  try {
+    db.prepare(
+      "UPDATE push_devices SET updated_at = ? WHERE session_id = ? AND updated_at < ?",
+    ).run(now(), session.id, now() - TOUCH);
+  } catch {
+    // A full disk. The answer matters more.
+  }
+}
+
 const wantsReminders = (db: Db, accountId: string) =>
   !!db
     .prepare("SELECT 1 FROM push_devices WHERE account_id = ? AND reminder = 1")
@@ -404,9 +567,13 @@ export function putDevice(context: SignedInContext): Reply {
   const { db, limits, now, session } = context;
   const { accountId } = session;
   limits.use("push", accountId);
-  const { endpoint, p256dh, auth, rest, reminder, reminderAt } = context.json();
-  if (!allowedEndpoint(endpoint))
+  const { p256dh, auth, rest, reminder, reminderAt, ...body } = context.json();
+  if (!allowedEndpoint(body.endpoint))
     throw new ApiError(400, "push_service_unknown");
+  // One spelling for each address, or one browser could be several devices.
+  const url = new URL(body.endpoint);
+  url.hash = "";
+  const endpoint = url.href;
   if (
     typeof p256dh !== "string" ||
     typeof auth !== "string" ||
@@ -414,7 +581,7 @@ export function putDevice(context: SignedInContext): Reply {
     typeof rest !== "boolean" ||
     typeof reminder !== "boolean" ||
     (!rest && !reminder) ||
-    (reminderAt !== undefined && !isMinute(reminderAt))
+    (reminderAt !== undefined && !isHour(reminderAt))
   )
     throw new ApiError(400, "invalid_subscription");
   transaction(db, () => {
@@ -492,7 +659,7 @@ export function putItems(context: SignedInContext): Reply {
   limits.use("push", accountId);
   if (!Object.hasOwn(KINDS, params.kind)) throw new ApiError(404, "not_found");
   const kind = params.kind as Kind;
-  const { max, ahead, lasts } = KINDS[kind];
+  const { max, ahead, early, lasts } = KINDS[kind];
   const { now: theirs, items } = context.json();
   const clock = typeof theirs === "string" ? Date.parse(theirs) : NaN;
   if (Number.isNaN(clock) || !Array.isArray(items) || items.length > max)
@@ -517,6 +684,9 @@ export function putItems(context: SignedInContext): Reply {
     return { due: Math.round(due), title, body, open };
   });
   const own = kind === "rest" ? session.id : null;
+  // A reminder this close may have been sent already, and whoever has the app
+  // open needs none.
+  const from = own ? at - lasts : at + early;
   transaction(db, () => {
     if (own) {
       if (
@@ -542,7 +712,7 @@ export function putItems(context: SignedInContext): Reply {
          body, open) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const { due, title, body, open } of read)
-      if (due >= at - lasts)
+      if (due > from)
         add.run(randomUUID(), accountId, own, kind, due, title, body, open);
   });
   push.arm();
@@ -550,10 +720,10 @@ export function putItems(context: SignedInContext): Reply {
 }
 
 /**
- * Called by the hourly workflow, from outside. That it arrives is what matters:
- * it starts the machine, which then stays up for what is due.
+ * Called by the hourly workflow, from outside. It starts the machine and sends
+ * the reminders for this hour before it answers.
  */
-export function tick(context: Context): Reply {
+export async function tick(context: Context): Promise<Reply> {
   const push = pushOf(context);
   const { config, request } = context;
   const [, token] =
@@ -564,7 +734,7 @@ export function tick(context: Context): Reply {
     !sameSecret(token, config.pushTickToken)
   )
     throw new ApiError(401, "invalid_token");
-  return { status: 200, body: { waiting: push.arm() } };
+  return { status: 200, body: { due: await push.tick() } };
 }
 
 export function stayAwake(context: Context): Promise<Reply> {

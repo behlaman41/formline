@@ -30,6 +30,8 @@ export class Harness {
   push: Push | null = null;
   /** Stands in for the push services. Set it before `start`. */
   send: PushOptions["send"];
+  /** Whether it sends what is due by itself. */
+  timers = false;
   db!: Db;
   server!: Server;
   url = "";
@@ -58,7 +60,7 @@ export class Harness {
         this.config,
         this.db,
         (line) => this.lines.push(line),
-        { now: () => this.time, send: this.send, timers: false },
+        { now: () => this.time, send: this.send, timers: this.timers },
       );
     this.server = createApp(
       this.config,

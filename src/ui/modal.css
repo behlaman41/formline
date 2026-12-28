@@ -109,7 +109,7 @@
 }
 
 .ui-panel-body {
-  flex: 0 1 auto;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -149,10 +149,27 @@
   outline-offset: 2px;
 }
 
-/* Leaving. What it covers is live again, but not for the tap that closed it. */
+/* Leaving. What is behind it is live again at once, except where the paper
+   still is. Modal.tsx stops a second tap that was meant for the sheet. */
 .ui-modal.is-leaving {
   z-index: 100;
-  touch-action: none;
+  pointer-events: none;
+}
+
+.is-leaving > .ui-panel {
+  pointer-events: auto;
+}
+
+.ui-tapped {
+  position: fixed;
+  z-index: 101;
+  inset: auto;
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 @media (min-width: 360px) {

@@ -15,16 +15,20 @@
 .fs-meta {
   min-height: 44px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 0 8px;
   font: var(--type-support);
   color: var(--ink-secondary);
+}
+.fs-meta > p {
+  flex: 1 1 9rem;
 }
 .fs :is(.fs-meta, .fs-schedule-head) > .fs-text-btn {
   flex: none;
   min-width: 44px;
-  margin-right: -8px;
+  margin-inline: -8px;
   padding: 0 8px;
   font: var(--type-segment);
   --press-inset: 0;
@@ -68,9 +72,10 @@
 .fs-schedule-head {
   min-height: 44px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 12px;
 }
 .fs-schedule-head > h2 {
   font: var(--type-section);
@@ -86,14 +91,14 @@
   min-height: 60px;
   padding: 8px 0;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto 18px;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto 18px;
   align-items: center;
   gap: 8px;
   border-bottom: 1px solid var(--hairline);
 }
 .fs .fs-session.is-reordering {
   padding: 0;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
 }
 .fs-session > svg {
   color: var(--ink-rest);
@@ -166,53 +171,20 @@
   margin-top: 10px;
 }
 
-/* One step back. It lies over the end of the content, so nothing moves. */
-
-.fs-foot > .fs-column,
-.ui-panel-foot:has(> .fs-undo-place) {
-  position: relative;
+.fs-day-parts {
+  display: contents;
 }
-.fs-undo-place {
-  position: absolute;
-  z-index: 3;
-  right: 0;
-  bottom: calc(100% + 20px);
-  left: 0;
+/* What changed, at its row. Rows below pass over it as it makes room. */
+.fs-session-row {
+  container-type: inline-size;
+  background: var(--pearl);
 }
-.ui-panel-foot > .fs-undo-place {
-  right: var(--gutter);
-  bottom: calc(100% + 4px);
-  left: var(--gutter);
+.fs-status > .ui-status {
+  margin: 0 0 8px;
 }
-.fs-undo {
-  min-height: 48px;
-  padding: 2px 6px 2px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-radius: var(--radius-control);
-  background: var(--ink);
-  box-shadow: var(--shadow-toast);
-  font: var(--type-support);
-  color: #fff;
-}
-.fs-undo > span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.fs .fs-undo > button {
-  min-width: 60px;
-  min-height: 44px;
-  flex: none;
-  border-radius: var(--radius-inner);
-  font-weight: 700;
-  text-align: center;
-  color: #cfe3d8;
-}
-/* Room to scroll the last control out from under it. */
-.fs-undo-room {
-  height: 60px;
+.fs-session-row > .fs-status > .ui-status,
+.is-gone > .fs-status > .ui-status {
+  margin-block: 6px;
 }
 
 /* One workout */
@@ -270,7 +242,7 @@
   padding: 8px 4px 8px 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 .fs-lift-name > span {
   flex: 1;
@@ -290,14 +262,23 @@
   font: var(--type-support);
   color: var(--ink-muted);
 }
-/* Room for "10 sets" while they can change, so the line never wraps anew and
-   moves the stepper under it. */
-.is-open .fs-lift-sets {
-  min-width: 3.4em;
-  display: inline-block;
+/* It leads the name it opens. The pair that moves the lift is at the other end
+   and quieter, so a row asks for one thing first. */
+.fs-lift-name > .fs-turn {
+  flex: none;
+  margin-left: -4px;
+}
+.fs-lift-main > .fs-icon-btn > svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.6;
+  color: var(--ink-muted);
+}
+.fs-lift-main > .fs-icon-btn:disabled > svg {
+  opacity: 0.45;
 }
 .fs-turn {
-  color: var(--ink-rest);
+  color: var(--moss);
   transition: transform var(--t-select) var(--e-out);
 }
 [aria-expanded="true"] > .fs-turn {
@@ -337,6 +318,17 @@
   background: var(--paper);
   font: var(--type-segment);
 }
+/* Seven days of 44px each, also on a phone 320px wide. */
+.fs-week-rail {
+  margin-inline: min(0px, (100% - 308px) / 2);
+}
+.fs-week-rail > .ui-rail {
+  --pad: 0px;
+  --plate-inset: 3px;
+}
+.fs .fs-quiet.is-danger {
+  color: var(--danger);
+}
 .fs-order-note {
   margin-top: 12px;
 }
@@ -357,11 +349,21 @@
   color: var(--moss);
 }
 
+/* Large text: the name gets a line of its own under the day and its time. */
+@container (max-width: 13rem) {
+  .fs .fs-session:not(.is-reordering) {
+    grid-template-columns: minmax(0, 1fr) auto 18px;
+  }
+  .fs-session:not(.is-reordering) > .fs-session-info {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}
+
 @media (max-width: 340px) {
   .fs .fs-session {
-    grid-template-columns: 38px minmax(0, 1fr) auto 18px;
+    grid-template-columns: 2.375rem minmax(0, 1fr) auto 18px;
   }
   .fs .fs-session.is-reordering {
-    grid-template-columns: 38px minmax(0, 1fr) auto;
+    grid-template-columns: 2.375rem minmax(0, 1fr) auto;
   }
 }

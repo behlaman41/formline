@@ -46,6 +46,53 @@ test("a press tints at once and moving away cancels it", async ({ app }) => {
   await expect(goal).toBeChecked();
 });
 
+test("a key that is held down presses once", async ({ app }) => {
+  const { page } = app;
+  await app.open();
+  await page.evaluate(() => {
+    const button = document.createElement("button");
+    button.textContent = "Count";
+    button.onclick = () =>
+      (button.dataset.count = `${+(button.dataset.count ?? 0) + 1}`);
+    document.body.append(button);
+    button.focus();
+  });
+  const button = page.getByRole("button", { name: "Count" });
+  for (const key of ["Enter", "Space"]) {
+    await button.evaluate((node) => delete node.dataset.count);
+    for (let i = 0; i < 4; i++) await page.keyboard.down(key);
+    await expect.poll(() => tint(button)).toBe(1);
+    await page.keyboard.up(key);
+    await expect(button).toHaveAttribute("data-count", "1");
+    await expect.poll(() => tint(button)).toBe(0);
+  }
+});
+
+test("a finger that pans away presses nothing", async ({
+  app,
+  browserName,
+}) => {
+  test.skip(browserName !== "chromium", "Only Chrome can move a finger");
+  const { page } = app;
+  await app.open();
+  const goal = page.getByRole("radio", { name: /^Specialize/ });
+  const row = label(goal);
+  const { x, y } = await centre(row);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: string, dy?: number) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type: type as "touchStart",
+      touchPoints: dy === undefined ? [] : [{ x, y: y + dy }],
+    });
+  await touch("touchStart", 0);
+  await expect.poll(() => tint(row)).toBe(1);
+  await touch("touchMove", 12);
+  await touch("touchMove", 40);
+  await expect.poll(() => tint(row)).toBe(0);
+  await touch("touchEnd");
+  await expect(goal).not.toBeChecked();
+});
+
 test("a touch shows no focus ring and a keyboard shows one", async ({
   app,
 }) => {

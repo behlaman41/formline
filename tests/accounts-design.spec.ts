@@ -316,17 +316,17 @@ withAccounts(
       .click();
     await expect(signOutAll).toBeFocused();
 
-    const goBack = ann
+    const restore = ann
       .region("Earlier copies")
-      .getByRole("button", { name: /^Go back to/ });
-    await goBack.click();
-    await expect(ann.sheet("Go back to this copy?")).toBeVisible();
-    await checkGeometry(ann.page, "sheet-go-back");
+      .getByRole("button", { name: /^Restore this copy/ });
+    await restore.click();
+    await expect(ann.sheet("Restore this copy?")).toBeVisible();
+    await checkGeometry(ann.page, "sheet-restore-copy");
     await ann
-      .sheet("Go back to this copy?")
+      .sheet("Restore this copy?")
       .getByRole("button", { name: "Cancel" })
       .click();
-    await expect(goBack).toBeFocused();
+    await expect(restore).toBeFocused();
 
     const signOut = ann
       .region("Sign out")

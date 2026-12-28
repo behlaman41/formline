@@ -100,7 +100,7 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
 
   // Two matching sessions earn a try at one more rep, never a forced one.
   await expect(app.button(/^Week 3 of 5/)).toBeVisible();
-  await expect(target(app, lift.name)).toContainText(/Set 1 · \d+ optional/);
+  await expect(target(app, lift.name)).toContainText(/or \d+ on set 1/);
   await train(app, one, easy);
 
   // Easy work and early recovery earn an offer. The plan waits for an answer.
@@ -109,7 +109,8 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
     .getByRole("group", { name: muscle, exact: true });
   await expect(offer).toContainText(`${lift.sets} to ${lift.sets + 1} sets`);
   await offer.getByRole("button", { name: "Add one set" }).click();
-  await expect(offer).toBeHidden();
+  await expect(offer).toContainText(`Now ${lift.sets + 1} sets`);
+  await expect(offer.getByRole("button", { name: "Add one set" })).toBeHidden();
   await app.button("Done").click();
   await app.reload();
   const more = { ...one, lifts: [{ ...lift, sets: lift.sets + 1 }] };
@@ -131,7 +132,7 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
   await expect(app.region("Your call")).toHaveCount(0);
   const light = Math.ceil((lift.sets + 1) / 2);
   await expect(target(app, lift.name)).toContainText(
-    new RegExp(`${light} × \\d+, 60 kg`),
+    new RegExp(`60 kg ${light} × \\d+`),
   );
   await expect(
     page
@@ -154,7 +155,7 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
   await expect(app.button(/^Week 1 of 5/)).toBeVisible();
   // Accepted sets were for that block. Weights come from normal work. AC-012.
   await expect(target(app, lift.name)).toContainText(
-    new RegExp(`${lift.sets} × \\d+, 60 kg`),
+    new RegExp(`60 kg ${lift.sets} × \\d+`),
   );
   await app.reload();
   await app.tab("History");

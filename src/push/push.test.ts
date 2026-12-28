@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../pwa/sw.js?raw";
 import type { Entry, Session, State } from "../model";
+import { PushClient } from "./client";
 import { Outbox, RestWatch, WATCHING } from "./outbox";
 import { type Item, nextSet, reminders, restItem } from "./words";
 
@@ -242,6 +243,16 @@ describe("what the server is told", () => {
     expect(phone.sent).toEqual([120, 90]);
   });
 
+  it("is that there is none, after a reload in the middle of one", async () => {
+    const { phone, rest } = watch();
+    rest.update(null);
+    await pass(0);
+    expect(phone.sent).toEqual([null]);
+    rest.look();
+    await pass(300);
+    expect(phone.sent).toEqual([null]);
+  });
+
   it("is that it is over when the next set is logged early or the rest is skipped", async () => {
     const { phone, rest } = watch();
     rest.update(resting(120));
@@ -264,6 +275,185 @@ describe("what the server is told", () => {
   });
 });
 
+describe("this browser", () => {
+  const KEY = "BAAA";
+  const CHOSEN = { rest: true, reminder: true };
+  let calls: string[];
+  let works: boolean;
+  let subscribed: boolean;
+  let answers: boolean;
+  /** What the server was told last. */
+  let told: Record<string, unknown>;
+
+  beforeEach(() => {
+    calls = [];
+    works = true;
+    subscribed = false;
+    answers = true;
+    const subscription = {
+      endpoint: "https://fcm.googleapis.com/x",
+      options: { applicationServerKey: Uint8Array.from([4, 0, 0]).buffer },
+      getKey: () => new ArrayBuffer(4),
+    };
+    const store = new Map([
+      [
+        "formline-push",
+        JSON.stringify({
+          account: "a",
+          key: KEY,
+          ...CHOSEN,
+          reminderAt: 1020,
+          endpoint: "https://fcm.googleapis.com/x",
+        }),
+      ],
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: (name: string) => store.get(name) ?? null,
+      setItem: (name: string, value: string) => store.set(name, value),
+    });
+    vi.stubGlobal("window", { PushManager: 1, Notification: 1 });
+    vi.stubGlobal("Notification", { permission: "granted" });
+    vi.stubGlobal("navigator", {
+      onLine: true,
+      userAgent: "",
+      serviceWorker: {
+        getRegistration: async () => ({
+          active: {
+            postMessage: (question: string, [port]: MessagePort[]) => {
+              if (answers && question === "shows-notifications")
+                port.postMessage("yes");
+            },
+          },
+          pushManager: {
+            getSubscription: async () => (subscribed ? subscription : null),
+            subscribe: async () => {
+              calls.push("subscribe");
+              if (!works) throw new Error("Push service unreachable");
+              subscribed = true;
+              return subscription;
+            },
+          },
+        }),
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      async (path: string, { method, body }: RequestInit) => {
+        calls.push(`${method} ${path}`);
+        if (body) told = JSON.parse(String(body));
+        return new Response(
+          JSON.stringify({
+            key: KEY,
+            device: CHOSEN,
+            reminders: true,
+            reminderAt: 1020,
+          }),
+          { headers: { "Content-Type": "application/json" } },
+        );
+      },
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const launch = async () => {
+    const client = new PushClient();
+    client.use("a");
+    await client.refresh();
+    return client;
+  };
+
+  it("keeps what was chosen when it cannot subscribe for once", async () => {
+    works = false;
+    const failed = await launch();
+    // Nothing would arrive.
+    expect(failed.view).toMatchObject({ rest: false, reminder: false });
+    works = true;
+    expect((await launch()).view).toMatchObject(CHOSEN);
+    // Coming back to the app is enough, too.
+    await failed.refresh();
+    expect(failed.view).toMatchObject(CHOSEN);
+  });
+
+  it("shows what is on when the worker is slow, and can turn it off", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    subscribed = true;
+    answers = false;
+    const launching = launch();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const client = await launching;
+    // The server sends to this address, and that arrives.
+    expect(client.view).toMatchObject(CHOSEN);
+    const turningOff = client.change({ rest: false });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await turningOff;
+    expect(told).toMatchObject({ rest: false, reminder: true });
+  });
+
+  it("does not forget one choice when the other is turned on again", async () => {
+    works = false;
+    const client = await launch();
+    expect(client.view).toMatchObject({ rest: false, reminder: false });
+    works = true;
+    await client.change({ rest: true });
+    expect(told).toMatchObject(CHOSEN);
+  });
+
+  it("asks for whoever is signed in now, also in the middle of asking", async () => {
+    const client = new PushClient();
+    client.use("a");
+    client.use("b");
+    await client.refresh();
+    expect(client.view.offered).toBe(true);
+    expect(calls.filter((call) => call === "GET /api/push")).toHaveLength(2);
+  });
+
+  it("still has to ask after a late answer for someone else", async () => {
+    const answer = fetch;
+    let late = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn(answer)
+        .mockImplementationOnce(async (...request) => {
+          await new Promise<void>((resolve) => (late = resolve));
+          return answer(...request);
+        })
+        .mockRejectedValueOnce(new TypeError("offline")),
+    );
+    const client = new PushClient();
+    client.use("a");
+    const first = client.refresh();
+    client.use("b");
+    await client.refresh();
+    late();
+    await first;
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(client.view.offered).not.toBe(true);
+    await client.refresh();
+    expect(client.view.offered).toBe(true);
+  });
+
+  it("does not subscribe while an old worker is in charge", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    answers = false;
+    const launching = launch();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const client = await launching;
+    expect(client.view).toMatchObject({ rest: false, reminder: false });
+    const turningOn = client.change({ rest: true }).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await turningOn).message).toMatch(/^Close Formline completely/);
+    expect(calls).toEqual(["GET /api/push"]);
+    vi.useRealTimers();
+    // Closed and opened again.
+    answers = true;
+    expect((await launch()).view).toMatchObject(CHOSEN);
+  });
+});
+
 describe("the worker", () => {
   const SCOPE = "https://example.test/app/";
   type Win = {
@@ -276,7 +466,7 @@ describe("the worker", () => {
     windows = [] as Win[],
     endpoint = "https://fcm.googleapis.com/x",
   } = {}) {
-    const listeners: Record<string, (event: unknown) => void> = {};
+    const listeners: Record<string, ((event: unknown) => void)[]> = {};
     const close = vi.fn();
     const self = {
       registration: {
@@ -286,7 +476,7 @@ describe("the worker", () => {
         getNotifications: vi.fn(async () => [{ close }]),
       },
       addEventListener: (type: string, listener: (event: unknown) => void) =>
-        (listeners[type] = listener),
+        void (listeners[type] ??= []).push(listener),
       clients: {
         matchAll: async () => windows,
         openWindow: vi.fn(async () => {}),
@@ -300,7 +490,7 @@ describe("the worker", () => {
     )(self, {}, () => {});
     const send = async (type: string, event: object) => {
       let work: unknown;
-      listeners[type]({
+      listeners[type][0]({
         ...event,
         waitUntil: (value: unknown) => (work = value),
       });
@@ -308,6 +498,7 @@ describe("the worker", () => {
     };
     return {
       self,
+      listeners,
       close,
       show: self.registration.showNotification,
       push: (data: unknown) =>
@@ -332,6 +523,18 @@ describe("the worker", () => {
     body: "Bench · 60 kg × 8",
     open: "#/workout",
   };
+
+  it("says that it shows notifications, and answers nothing else", () => {
+    const { listeners } = start();
+    const ask = (data: string) => {
+      const port = { postMessage: vi.fn() };
+      for (const listener of listeners.message)
+        listener({ data, ports: [port], waitUntil: () => {} });
+      return port.postMessage;
+    };
+    expect(ask("shows-notifications")).toHaveBeenCalledExactlyOnceWith("yes");
+    expect(ask("anything")).not.toHaveBeenCalled();
+  });
 
   it("shows what was sent, with the app closed, hidden or on another page", async () => {
     for (const windows of [

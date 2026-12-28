@@ -11,19 +11,20 @@ ol.wk-log-list {
   gap: 4px;
 }
 
-/* Under the text and over the rows' own ground. */
-.wk-log-plate {
+/* In the gutter beside the rows, level with the middle of the current one. */
+.wk-log-now {
   position: absolute;
-  z-index: 1;
-  inset: 0 0 auto;
-  border-radius: var(--radius-inner);
-  background: var(--moss-wash);
-  box-shadow: inset 0 0 0 2px var(--moss);
+  top: -10px;
+  left: -9px;
+  width: 4px;
+  height: 20px;
+  border-radius: 2px;
+  background: var(--moss);
   pointer-events: none;
   transition: transform var(--t-select) var(--e-out);
 }
 
-.wk-log-plate[hidden] {
+.wk-log-now[hidden] {
   display: none;
 }
 
@@ -45,11 +46,12 @@ ol.wk-log-list {
 }
 
 .wk-log-list > li:has(> [aria-current]) {
-  border-color: transparent;
+  border: 1px solid var(--moss);
+  background: var(--moss-wash);
+  box-shadow: inset 0 0 0 1px var(--moss);
 }
 
 .workout .wk-log-row {
-  z-index: 2;
   width: calc(100% + 2px);
   min-height: 44px;
   margin: -1px;

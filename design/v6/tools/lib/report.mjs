@@ -15,8 +15,8 @@ export const METHODOLOGY_NOTES = [
   "Chrome motion frames: CDP `Page.startScreencast` (JPEG quality 82, viewport resolution, `everyNthFrame: 1`) paired simultaneously with CDP `Tracing.start` (`devtools.timeline`, `disabled-by-default-devtools.timeline.frame`, `blink.user_timing`).",
   "Chrome frame timings: anchored to the browser's `Date.now()/1000` right at raw CDP `Input.dispatchTouchEvent` (no Playwright actionability delay). First changed frame and settled frame are found by pixel-diffing every captured frame against the pre-input frame and previous frame.",
   "Chrome CPU throttling: `Emulation.setCPUThrottlingRate` at the configured rate (default 4x) plus an unthrottled 1x reference pass. Service workers are blocked during capture so background precache does not compete with interaction measurements.",
-  "Compositor vs forced layout/paint: counted from Trace `Layout` and `Paint` events strictly inside `[look-input, settled + 40ms]`. `compositorOnly` is true for animated scenes with <= 1 Layout and <= 2 Paints; `forcedLayoutPerFrame` is true when Layout fires on >= 50% of painted frames (min 3).",
-  "Drag lag: during multi-step CDP touch drags on sliders/charts, measures the pixel distance between the dispatched finger X coordinate and the DOM/SVG thumb position immediately after each move step.",
+  "Compositor vs frequent-layout flag: counted from Trace `Layout` and `Paint` events strictly inside `[look-input, settled + 40ms]`. `compositorOnly` is true for animated scenes with <= 1 Layout and <= 2 Paints; `forcedLayoutPerFrame` is a heuristic flag (Layout >= 3 and >= 50% of painted frames) — it is a warning sign, NOT proof of synchronous forced reflow on every frame.",
+  "Drag lag: during multi-step CDP touch drags on sliders/charts, measures the pixel distance between the dispatched finger X coordinate and the rendered `.fl-slider-thumb` center (or native range thumb on older builds without a custom thumb) on the next rAF. For one-frame-adjusted gate verification, use `gates.mjs`.",
   "WebKit limits: WebKit has no CDP (`Page.startScreencast`, `Tracing`, or CPU throttling). WebKit runs at 1x CPU and captures stills identically plus motion frame sequences via rapid Playwright `page.screenshot()` loops (~10-25 fps) paired with in-page `requestAnimationFrame` cadence.",
   "Headless limits (cannot be measured here): real phone touch digitizer latency, 120 Hz ProMotion displays, iOS Safari standalone-mode rubber-banding/safe-area/keyboard chrome physics, thermal throttling, and real mobile GPU tile upload costs.",
 ];
@@ -132,7 +132,7 @@ export function writeReports(outDir, data) {
     parts.push(`TBT ${fmtNum(p.tbtMs, "ms")}`);
     if (p.trace) {
       const mode = p.trace.forcedLayoutPerFrame
-        ? "FORCED-LAYOUT"
+        ? "FREQUENT-LAYOUT"
         : p.trace.compositorOnly === true
           ? "compositor"
           : p.trace.compositorOnly === false
@@ -307,7 +307,7 @@ export function writeReports(outDir, data) {
   section(`First Response > ${THRESHOLDS.firstResponseMs} ms`, slowFirst);
   section(`Frame Gaps > ${THRESHOLDS.gapMs} ms During Motion`, jankyGaps);
   section(`Layout Shift > ${THRESHOLDS.cls}`, layoutShifts);
-  section("Forced Layout Every Frame", forcedLayout);
+  section("Frequent Layout During Motion (Heuristic Flag)", forcedLayout);
   section("Horizontal Overflow", hOverflows);
   section("Scroll Without Overflow", phantomScrolls);
   section(`Touch Targets < ${THRESHOLDS.minTouchTargetPx} px`, smallTargetStills);

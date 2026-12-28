@@ -134,8 +134,24 @@ export default function Slider({
   const committedRef = useRef(value);
   committedRef.current = value;
 
-  const propsRef = useRef({ min, max, step, disabled, onChange, onPreview });
-  propsRef.current = { min, max, step, disabled, onChange, onPreview };
+  const propsRef = useRef({
+    min,
+    max,
+    step,
+    disabled,
+    valueText,
+    onChange,
+    onPreview,
+  });
+  propsRef.current = {
+    min,
+    max,
+    step,
+    disabled,
+    valueText,
+    onChange,
+    onPreview,
+  };
 
   const clearSettleTimer = useCallback(() => {
     if (settleTimerRef.current !== null) {
@@ -233,8 +249,20 @@ export default function Slider({
     [applyTransform, clearSettleTimer],
   );
 
-  const updateShown = useCallback((next: number) => {
+  /** Updates discrete value on the DOM without re-rendering React during drag. */
+  const previewValue = useCallback((next: number) => {
     if (lastShownRef.current === next) return;
+    lastShownRef.current = next;
+    const input = inputRef.current;
+    if (input) {
+      input.value = String(next);
+      const { valueText: fmt } = propsRef.current;
+      if (fmt) input.setAttribute("aria-valuetext", fmt(next));
+    }
+    propsRef.current.onPreview?.(next);
+  }, []);
+
+  const updateShown = useCallback((next: number) => {
     lastShownRef.current = next;
     setShown(next);
     propsRef.current.onPreview?.(next);
@@ -372,8 +400,8 @@ export default function Slider({
     );
     applyTransform(f, "none", g.laneWidth);
     const snapped = fractionToSnapped(f, lo, hi, st);
-    updateShown(snapped);
-  }, [applyTransform, updateShown]);
+    previewValue(snapped);
+  }, [applyTransform, previewValue]);
 
   const scheduleDragFrame = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -506,7 +534,6 @@ export default function Slider({
       const finalF = clampFraction(
         (e.clientX - grabOffset - laneLeft) / laneWidth,
       );
-      applyTransform(finalF, "none", laneWidth);
       const snapped = fractionToSnapped(finalF, lo, hi, st);
       const snappedF = valueToFraction(snapped, lo, hi);
       updateShown(snapped);

@@ -1,4 +1,5 @@
-import { AlertTriangle, ChevronRight, TrendingUp } from "lucide-react";
+import { AlertTriangle, TrendingUp } from "lucide-react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { exercise } from "../model";
 import type {
   Day,
@@ -36,7 +37,6 @@ import {
 } from "./data";
 import { Offers } from "./Offers";
 import { go, leave } from "./route";
-import { unfold } from "./unfold";
 import {
   Fact,
   scheduledDay,
@@ -46,6 +46,7 @@ import {
   TargetFigures,
 } from "./Screen";
 import { Page, Section } from "./ui";
+import { unfold } from "./unfold";
 
 const stops: Record<NonNullable<LoggedSet["stop"]>, string> = {
   effort: "Reached target effort",
@@ -66,7 +67,36 @@ const recovery = {
 };
 const pump = { low: "Low pump", good: "Good pump", high: "Big pump" };
 
-function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
+/** Lightweight chevron SVG without per-row Lucide context overhead. */
+const DisclosureChevron = ({ className }: { className?: string }) => (
+  <svg
+    className={className}
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="m9 18 6-6-6-6" />
+  </svg>
+);
+
+/** Keep compound names such as "Lower + arms" together instead of dangling "+". */
+export function summaryTitle(name: string): string {
+  return `${name.replace(/ ([+&/]) /g, "\u00A0$1\u00A0")} finished`;
+}
+
+const EntryLog = memo(function EntryLog({
+  entry,
+  session,
+}: {
+  entry: Entry;
+  session: Session;
+}) {
   const { state } = useApp();
   const id = entry.slot.exerciseId;
   const name = exercise(id).name;
@@ -113,6 +143,7 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
         </p>
       </div>
       <table className="fl-num">
+        <caption className="fl-sr">{name} sets</caption>
         <thead>
           <tr>
             <th scope="col">Set</th>
@@ -128,9 +159,15 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
                 <th scope="row">{i + 1}</th>
                 <td>{loadText(set.kg, id)}</td>
                 <td>
-                  {set.sides
-                    ? `${set.sides.left} L / ${set.sides.right} R`
-                    : set.reps}
+                  {set.sides ? (
+                    <span
+                      aria-label={`${set.sides.left} left, ${set.sides.right} right`}
+                    >
+                      {set.sides.left} L / {set.sides.right} R
+                    </span>
+                  ) : (
+                    set.reps
+                  )}
                   {set.partial && (
                     <small className="fl-partial"> partial</small>
                   )}
@@ -142,7 +179,15 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
                     </small>
                   )}
                 </td>
-                <td>{set.rir ?? (i === 0 ? "Not sure" : "–")}</td>
+                <td>
+                  {set.rir !== null ? (
+                    set.rir
+                  ) : i === 0 ? (
+                    "Not sure"
+                  ) : (
+                    <span aria-label="Not recorded">–</span>
+                  )}
+                </td>
               </tr>
             ) : (
               <tr key={i} className="is-skipped">
@@ -160,7 +205,7 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
       )}
     </section>
   );
-}
+});
 
 function sessionMeta(session: Session) {
   const { logged, planned, minutes } = sessionStats(session);
@@ -176,23 +221,27 @@ function sessionMeta(session: Session) {
 }
 
 export function SessionLog({ session }: { session: Session }) {
-  const notes = Object.entries(session.feedback).flatMap(([muscle, value]) => {
-    const said = [
-      value.workload && workload[value.workload],
-      value.pump && pump[value.pump],
-      value.discomfort && "Discomfort reported",
-      value.recovery && recovery[value.recovery],
-    ].filter(Boolean);
-    return said.length
-      ? [
-          {
-            muscle: muscle as Muscle,
-            said: said.join(", "),
-            discomfort: !!value.discomfort,
-          },
-        ]
-      : [];
-  });
+  const notes = useMemo(
+    () =>
+      Object.entries(session.feedback).flatMap(([muscle, value]) => {
+        const said = [
+          value.workload && workload[value.workload],
+          value.pump && pump[value.pump],
+          value.discomfort && "Discomfort reported",
+          value.recovery && recovery[value.recovery],
+        ].filter(Boolean);
+        return said.length
+          ? [
+              {
+                muscle: muscle as Muscle,
+                said: said.join(", "),
+                discomfort: !!value.discomfort,
+              },
+            ]
+          : [];
+      }),
+    [session.feedback],
+  );
   return (
     <Page
       title={session.name}
@@ -308,53 +357,158 @@ function discomfortFlags(
   return flagged;
 }
 
-/** Straight after a workout: what happened, what is next, then best sets and next targets. */
-export function Summary({ session }: { session: Session }) {
-  const { state } = useApp();
-  const day = state.plan.days.find((d) => d.id === session.dayId);
-  const later = day && whenNext(state, day);
-  const next = state.plan.days.find((d) => d.id === state.nextDayId);
-  const stats = sessionStats(session);
-  const ids = [
-    ...new Set(session.entries.map((entry) => entry.slot.exerciseId)),
-  ];
-  const weekday =
-    next && state.plan.profile.schedule?.[state.plan.days.indexOf(next)];
-  const week = session.deload
-    ? "Deload"
-    : `Week ${session.pass}${session.blockId === state.blockId ? ` of ${totalPasses(state)}` : ""}`;
-  const fullFinish = stats.logged >= stats.planned && stats.planned > 0;
-  const cautions = discomfortFlags(session, day, later);
-  const nextIsDeload = !!(later && isDeload(later) && !session.deload);
+/** Below-the-fold next occurrence targets, deferred past first paint on large workouts. */
+const NextTargets = memo(function NextTargets({
+  session,
+  day,
+  later,
+}: {
+  session: Session;
+  day: Day;
+  later: State;
+}) {
+  const nextIsDeload = isDeload(later) && !session.deload;
+  const rows = useMemo(
+    () =>
+      day.slots.map((slot) => {
+        const target = prescribe(slot, later);
+        const isHurt = hurt(session, slot);
+        const delta = targetDeltaLabel(
+          session,
+          slot,
+          target,
+          nextIsDeload,
+          isHurt,
+        );
+        return { slot, target, isHurt, delta };
+      }),
+    [day.slots, later, session, nextIsDeload],
+  );
 
-  const nextTargets =
-    day && later
-      ? day.slots.map((slot) => {
-          const target = prescribe(slot, later);
-          const isHurt = hurt(session, slot);
-          const delta = targetDeltaLabel(
-            session,
-            slot,
-            target,
-            nextIsDeload,
-            isHurt,
-          );
-          return { slot, target, isHurt, delta };
-        })
-      : [];
-
-  const upCount = nextTargets.filter((t) => t.delta?.tone === "up").length;
+  const upCount = rows.filter((t) => t.delta?.tone === "up").length;
   const nextHint = nextIsDeload
-    ? `Next ${day!.name} is lighter`
+    ? `Next ${day.name} is lighter`
     : upCount > 0
       ? `${plural(upCount, "target")} up`
       : undefined;
 
   return (
+    <Section title={`Next ${day.name}`} hint={nextHint}>
+      <div className="fl-card fl-changes">
+        {rows.map(({ slot, target, isHurt, delta }) => (
+          <details className="fl-target fl-change" key={slot.id} open={isHurt}>
+            <summary onClick={unfold}>
+              <span className="fl-change-name">
+                <strong>{exercise(slot.exerciseId).name}</strong>
+                <span className="fl-change-sub">
+                  {delta && (
+                    <>
+                      <span className={`fl-change-tag is-${delta.tone}`}>
+                        {delta.text}
+                      </span>
+                      <span aria-hidden> · </span>
+                    </>
+                  )}
+                  <span className="fl-why-label">Why</span>
+                </span>
+              </span>
+              <TargetFigures target={target} id={slot.exerciseId} always />
+              <DisclosureChevron className="fl-disclosure-chevron" />
+            </summary>
+            <div className="nt-body">
+              <p className="nt-lead">{effortText(target)}</p>
+              <Reason text={target.reason} />
+            </div>
+          </details>
+        ))}
+      </div>
+    </Section>
+  );
+});
+
+/** Straight after a workout: what happened, what is next, then best sets and next targets. */
+export function Summary({ session }: { session: Session }) {
+  const { state } = useApp();
+  const day = useMemo(
+    () => state.plan.days.find((d) => d.id === session.dayId),
+    [state.plan.days, session.dayId],
+  );
+  const later = useMemo(
+    () => (day ? whenNext(state, day) : null),
+    [state, day],
+  );
+  const next = useMemo(
+    () => state.plan.days.find((d) => d.id === state.nextDayId),
+    [state.plan.days, state.nextDayId],
+  );
+  const stats = useMemo(() => sessionStats(session), [session]);
+  const cautions = useMemo(
+    () => discomfortFlags(session, day, later),
+    [session, day, later],
+  );
+  const bestRows = useMemo(() => {
+    const ids = [
+      ...new Set(session.entries.map((entry) => entry.slot.exerciseId)),
+    ];
+    return ids.map((id) => {
+      const now = trend([session], id).at(0);
+      const partialOnly =
+        !now &&
+        session.entries.some(
+          (e) =>
+            e.slot.exerciseId === id &&
+            e.sets.some((s) => isLogged(s) && s.partial),
+        );
+      const before = previousPoint(state.history, session, id);
+      const sameCtx =
+        now && before ? sameWorkContext(before.session, session, id) : false;
+      const rawDelta =
+        now && before && sameCtx ? change(before.top, now.top) : null;
+      return {
+        id,
+        name: exercise(id).name,
+        now,
+        partialOnly,
+        hasComparison: !!(now && before && !session.deload),
+        sameCtx,
+        rawDelta,
+      };
+    });
+  }, [state.history, session]);
+
+  // Keep the first paint after confirming Finish featherweight: defer the
+  // below-the-fold Next <day> prescriptions and closed disclosure trees by one
+  // animation frame so the accepted finished state paints immediately.
+  const deferBelowFold = !!(day && later && day.slots.length > 2);
+  const [showNext, setShowNext] = useState(!deferBelowFold);
+  useEffect(() => {
+    if (!deferBelowFold) {
+      setShowNext(true);
+      return;
+    }
+    const id = window.requestAnimationFrame(() => setShowNext(true));
+    return () => window.cancelAnimationFrame(id);
+  }, [deferBelowFold, session.id]);
+
+  const weekday =
+    next && state.plan.profile.schedule?.[state.plan.days.indexOf(next)];
+  const nextMinutes = useMemo(
+    () =>
+      next && !state.blockComplete
+        ? Math.round(dayMinutes(scheduledDay(state, next)))
+        : null,
+    [next, state],
+  );
+  const week = session.deload
+    ? "Deload"
+    : `Week ${session.pass}${session.blockId === state.blockId ? ` of ${totalPasses(state)}` : ""}`;
+  const fullFinish = stats.logged >= stats.planned && stats.planned > 0;
+
+  return (
     <Screen
       className="fl-summary"
       eyebrow={`${dateText(at(session), true)} · ${week}`}
-      title={`${session.name} finished`}
+      title={summaryTitle(session.name)}
       footer={
         <button className="fl-primary" onClick={() => leave("today")}>
           Done
@@ -425,8 +579,7 @@ export function Summary({ session }: { session: Session }) {
               </span>
             </div>
             <span className="fl-figure">
-              {Math.round(dayMinutes(scheduledDay(state, next)))}{" "}
-              <span className="fl-unit">min</span>
+              {nextMinutes} <span className="fl-unit">min</span>
             </span>
           </section>
         )
@@ -436,25 +589,18 @@ export function Summary({ session }: { session: Session }) {
 
       <Section title="Best sets">
         <ul className="fl-card fl-best">
-          {ids.map((id) => {
-            const now = trend([session], id).at(0);
-            const partialOnly =
-              !now &&
-              session.entries.some(
-                (e) =>
-                  e.slot.exerciseId === id &&
-                  e.sets.some((s) => isLogged(s) && s.partial),
-              );
-            const before = previousPoint(state.history, session, id);
-            const sameCtx =
-              now && before
-                ? sameWorkContext(before.session, session, id)
-                : false;
-            const rawDelta =
-              now && before && sameCtx ? change(before.top, now.top) : null;
-            return (
+          {bestRows.map(
+            ({
+              id,
+              name,
+              now,
+              partialOnly,
+              hasComparison,
+              sameCtx,
+              rawDelta,
+            }) => (
               <li key={id}>
-                <span className="fl-best-name">{exercise(id).name}</span>
+                <span className="fl-best-name">{name}</span>
                 <span className="fl-figures">
                   {now ? (
                     <SetFigures set={now.top} id={id} />
@@ -465,7 +611,7 @@ export function Summary({ session }: { session: Session }) {
                       {partialOnly ? "Partial" : "Skipped"}
                     </span>
                   )}
-                  {now && before && !session.deload && (
+                  {hasComparison && (
                     <small
                       className={
                         !sameCtx
@@ -484,8 +630,8 @@ export function Summary({ session }: { session: Session }) {
                   )}
                 </span>
               </li>
-            );
-          })}
+            ),
+          )}
         </ul>
       </Section>
 
@@ -494,49 +640,11 @@ export function Summary({ session }: { session: Session }) {
         onClick={() => go("session", session.id)}
       >
         <span>See every set</span>
-        <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+        <DisclosureChevron />
       </button>
 
-      {day && later && (
-        <Section title={`Next ${day.name}`} hint={nextHint}>
-          <div className="fl-card fl-changes">
-            {nextTargets.map(({ slot, target, isHurt, delta }) => (
-              <details
-                className="fl-target fl-change"
-                key={slot.id}
-                open={isHurt}
-              >
-                <summary onClick={unfold}>
-                  <span className="fl-change-name">
-                    <strong>{exercise(slot.exerciseId).name}</strong>
-                    <span className="fl-change-sub">
-                      {delta && (
-                        <>
-                          <span className={`fl-change-tag is-${delta.tone}`}>
-                            {delta.text}
-                          </span>
-                          <span aria-hidden> · </span>
-                        </>
-                      )}
-                      <span className="fl-why-label">Why</span>
-                    </span>
-                  </span>
-                  <TargetFigures target={target} id={slot.exerciseId} always />
-                  <ChevronRight
-                    className="fl-disclosure-chevron"
-                    size={18}
-                    strokeWidth={1.8}
-                    aria-hidden
-                  />
-                </summary>
-                <div className="nt-body">
-                  <p className="nt-lead">{effortText(target)}</p>
-                  <Reason text={target.reason} />
-                </div>
-              </details>
-            ))}
-          </div>
-        </Section>
+      {day && later && showNext && (
+        <NextTargets session={session} day={day} later={later} />
       )}
     </Screen>
   );

@@ -1,14 +1,15 @@
 name: Reminders
 
-# Fly stops the machine when nobody uses the site, and nothing inside a stopped
-# machine can start it. This visit does. The server then stays up by itself for
-# whatever is due in the next two and a half hours, so it does no harm that
-# GitHub starts these late, or now and then not at all. See
-# docs/NOTIFICATIONS.md.
+# Workout reminders. Fly stops the machine when nobody uses the site, and nothing
+# inside a stopped machine can start it. This visit does, and the server then
+# sends every reminder that is due in the next ten minutes or was due in the
+# last hour and a half. Then it stops by itself. See docs/NOTIFICATIONS.md.
 on:
   schedule:
-    # Away from the full hour, when GitHub is busiest.
-    - cron: "17 * * * *"
+    # In UTC. Eight minutes before the hour where clocks are half an hour off
+    # from it, as in India. Elsewhere minute 52 is eight minutes before the hour.
+    # Both keep clear of the full hour, when GitHub is busiest and latest.
+    - cron: "22 * * * *"
   workflow_dispatch:
 
 permissions:

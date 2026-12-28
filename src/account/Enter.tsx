@@ -2,16 +2,9 @@ import { useEffect, useState } from "react";
 import { go } from "../app/route";
 import "./account.css";
 import { useAccounts, useOnline, useTask } from "./context";
-import { Alone, Opening, Problem, TaskButton } from "./parts";
-import { NO_SCREEN_LOCK } from "./passkeys";
-import {
-  CreateForm,
-  DeviceLogs,
-  NotNow,
-  SignIn,
-  useNoScreenLock,
-  Welcome,
-} from "./Welcome";
+import { Alone, Opening, TaskButton } from "./parts";
+import { AccountError } from "./errors";
+import { CreateForm, DeviceLogs, NotNow, SignIn, Welcome } from "./Welcome";
 
 /** The routes that `Enter` shows, whether or not there is a log. */
 export const ENTER_PAGES = ["create", "signin", "join", "recover"] as const;
@@ -117,26 +110,44 @@ function NoAnswer({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-function Join({
-  code,
-  onDone,
-  onSkip,
-}: {
+interface Link {
   code: string;
   onDone: () => Promise<void>;
   onSkip?: () => void;
-}) {
-  const { accounts } = useAccounts();
+}
+
+/** Notices when the server says that a link is no good, for good. */
+function useLink() {
+  const [dead, setDead] = useState(false);
+  const use = async (work: Promise<void>) => {
+    try {
+      await work;
+    } catch (error) {
+      if (error instanceof AccountError && error.code === "code_invalid")
+        setDead(true);
+      throw error;
+    }
+  };
+  return { dead, use };
+}
+
+function Join({ code, onDone, onSkip }: Link) {
+  const { accounts, view } = useAccounts();
+  const { dead, use } = useLink();
+  if (dead)
+    return (
+      <DeadLink
+        title="This invite doesn’t work"
+        canCreate={view.signUp === "open"}
+        onSkip={onSkip}
+      />
+    );
   return (
-    <Alone
-      title="Join Formline"
-      text="Use this invite to create your account."
-      glimpse
-    >
+    <Alone title="Join Formline" text="Use this invite to create your account.">
       <CreateForm
         action="Create passkey and join"
         doing="Joining…"
-        create={(name) => accounts.join(code, name)}
+        create={(name) => use(accounts.join(code, name))}
         onDone={onDone}
         onSkip={onSkip}
       />
@@ -144,62 +155,85 @@ function Join({
   );
 }
 
-function Recover({
-  code,
-  onDone,
+function Recover({ code, onDone, onSkip }: Link) {
+  const { accounts } = useAccounts();
+  const { dead, use } = useLink();
+  if (dead)
+    return <DeadLink title="This recovery link doesn’t work" onSkip={onSkip} />;
+  return (
+    <Alone
+      title="Recover account"
+      text="Create a new passkey on this device."
+      detail="Existing passkeys and devices still work. Review them after recovery."
+    >
+      <CreateForm
+        action="Create new passkey"
+        doing="Creating passkey…"
+        opening="Opening your account…"
+        signInText="Sign in instead"
+        named={false}
+        hold={false}
+        create={() => use(accounts.recover(code))}
+        onDone={onDone}
+        onSkip={onSkip}
+      />
+    </Alone>
+  );
+}
+
+/** Nothing can be made with it, so what helps instead comes first. */
+function DeadLink({
+  title,
+  canCreate = false,
   onSkip,
 }: {
-  code: string;
-  onDone: () => Promise<void>;
+  title: string;
+  /** Anyone can make an account here, also without an invite. */
+  canCreate?: boolean;
   onSkip?: () => void;
 }) {
-  const { accounts } = useAccounts();
-  const { busy, error, run } = useTask();
-  const [opening, setOpening] = useState(false);
-  const noScreenLock = useNoScreenLock();
+  const { signedIn } = useAccounts().view.sync.link;
+  const inside = !!signedIn && !!onSkip;
+  // These replace the address, so Back does not lead to a used-up code.
   return (
-    <Alone title="Recover account" text="Create a new passkey on this device.">
-      <div className="ac-form">
-        <p className="ac-note" data-tone={noScreenLock ? "warning" : undefined}>
-          {noScreenLock
-            ? NO_SCREEN_LOCK
-            : "Existing passkeys and devices still work. Review them after recovery."}
-        </p>
-        <div className="ac-actions">
-          <TaskButton
-            className="ui-primary"
-            busy={busy}
-            doing={opening ? "Opening your account…" : "Creating passkey…"}
-            onClick={() =>
-              void run(async () => {
-                try {
-                  await accounts.recover(code);
-                  setOpening(true);
-                  await onDone();
-                } finally {
-                  setOpening(false);
-                }
-              })
-            }
-          >
-            Create new passkey
-          </TaskButton>
-          {onSkip ? (
-            <NotNow onSkip={onSkip} disabled={busy} />
-          ) : (
+    <Alone
+      key="dead"
+      announce
+      title={title}
+      text="It may have expired, been used or been replaced. Ask for a new one."
+    >
+      <div className="ac-actions">
+        {inside ? (
+          <button className="ui-primary" onClick={onSkip}>
+            Open Formline
+          </button>
+        ) : (
+          <>
             <button
-              className="ui-secondary"
-              disabled={busy}
-              onClick={() => go("signin")}
+              className="ui-primary"
+              onClick={() => go("signin", undefined, true)}
             >
-              Sign in instead
+              Sign in
             </button>
-          )}
+            {canCreate && (
+              <button
+                className="ui-secondary"
+                onClick={() => go("create", undefined, true)}
+              >
+                Create account
+              </button>
+            )}
+            <NotNow onSkip={onSkip} />
+          </>
+        )}
+      </div>
+      {!inside && (
+        <div className="ac-messages">
+          <p className="ac-hint">
+            If you used it before, sign in with the passkey you made.
+          </p>
         </div>
-      </div>
-      <div className="ac-messages">
-        <Problem text={error} />
-      </div>
+      )}
     </Alone>
   );
 }

@@ -4,9 +4,9 @@ import { exercise } from "../model";
 import type { Day, Entry, State } from "../model";
 import { Notes, Prose, Reason } from "../notes";
 import { prescribe } from "../progression";
-import { at, dateText, isLogged, lastTrendPoint } from "./data";
+import { StatusAt } from "../ui/InlineStatus";
+import { at, dateText, isLogged, lastTrendPoint, loadText } from "./data";
 import { guide, setsText } from "./lineup";
-import { TargetFigures } from "./Screen";
 import { unfold } from "./unfold";
 import "./today.css";
 
@@ -51,83 +51,120 @@ export function Targets({
   const lastOfDay = state.history.findLast(
     (s) => s.blockId === state.blockId && s.dayId === day.id,
   );
+  /** Only for a first set that is still to come. */
+  const mayAdd = ({ target, logged, done }: (typeof items)[number]) =>
+    !!target.tryExtra && !logged && !done;
   return (
-    <ol className={`td-lineup ${items.length > 5 ? "" : "is-short"}`}>
-      {items.map(({ slot, entry, id, target, last, done, logged }, index) => {
-        const { name } = exercise(id);
-        const { lead, why } = guide(target);
-        const now = !!entry && index === current;
-        const note =
-          entry && logged > 0
-            ? `${logged} of ${entry.sets.length} logged`
-            : entry && done
-              ? "Skipped"
-              : target.tryExtra && `Set 1 · ${target.reps + 1} optional`;
-        return (
-          <li key={slot.id} data-item={slot.id}>
-            <details
-              ref={(node) => {
-                if (node && opened?.has(slot.id)) node.open = true;
-              }}
-            >
-              <summary
-                onClick={(event) => {
-                  if (unfold(event)) opened?.add(slot.id);
-                  else opened?.delete(slot.id);
+    <>
+      {items.some(mayAdd) && (
+        <p className="td-once">Set 1 · one more rep is optional</p>
+      )}
+      <ol className={`td-lineup ${items.length > 5 ? "" : "is-short"}`}>
+        {items.map((item, index) => {
+          const { slot, entry, id, target, last, done, logged } = item;
+          const { name, isUnilateral } = exercise(id);
+          const { lead, why } = guide(target);
+          const now = !!entry && index === current;
+          const note =
+            entry && logged > 0
+              ? `${logged} of ${entry.sets.length} logged`
+              : entry && done
+                ? "Skipped"
+                : null;
+          const load = target.kg !== null && loadText(target.kg, id);
+          return (
+            <li key={slot.id} data-item={slot.id}>
+              <details
+                ref={(node) => {
+                  if (node && opened?.has(slot.id)) node.open = true;
                 }}
               >
-                <span
-                  className={`td-node ${done && logged ? "is-done" : now ? "is-now" : ""}`}
-                  aria-hidden
+                <summary
+                  onClick={(event) => {
+                    if (unfold(event)) opened?.add(slot.id);
+                    else opened?.delete(slot.id);
+                  }}
                 >
-                  {done && logged ? (
-                    <Check size={14} strokeWidth={2.75} />
-                  ) : (
-                    index + 1
+                  <span
+                    className={`td-node ${done && logged ? "is-done" : now ? "is-now" : ""}`}
+                    aria-hidden
+                  >
+                    {done && logged ? (
+                      <Check size={14} strokeWidth={2.75} />
+                    ) : (
+                      index + 1
+                    )}
+                  </span>
+                  <span className="td-lift">
+                    <strong>{name}</strong>{" "}
+                    {(load || note) && (
+                      <small>
+                        {load}
+                        {load && note && " · "}
+                        {note && <b>{note}</b>}
+                      </small>
+                    )}
+                  </span>{" "}
+                  <span className="fl-figures">
+                    <span className="fl-figure">
+                      {target.sets} <span className="fl-times">×</span>{" "}
+                      {target.reps}
+                    </span>{" "}
+                    {(isUnilateral || mayAdd(item)) && (
+                      <small>
+                        {mayAdd(item) && (
+                          <b>
+                            or {target.reps + 1}
+                            <span className="fl-sr"> on set 1</span>
+                          </b>
+                        )}
+                        {isUnilateral && " each side"}
+                      </small>
+                    )}
+                  </span>
+                  <Turn />
+                </summary>
+                <div className="nt-body">
+                  <p className="nt-lead">
+                    <Prose text={lead} />
+                  </p>
+                  <Reason text={why} />
+                  {last && (
+                    <Notes
+                      items={[
+                        [
+                          "Last time",
+                          setsText(last, id),
+                          last.session.id !== lastOfDay?.id &&
+                            dateText(at(last.session)),
+                          last.session.deload && "Deload",
+                        ]
+                          .filter(Boolean)
+                          .join(" · "),
+                      ]}
+                    />
                   )}
-                </span>
-                <span className="td-lift">
-                  <strong>{name}</strong>
-                  {note && <small>{note}</small>}
-                </span>
-                <TargetFigures target={target} id={id} />
-                <Turn />
-              </summary>
-              <div className="nt-body">
-                <p className="nt-lead">
-                  <Prose text={lead} />
-                </p>
-                <Reason text={why} />
-                {last && (
-                  <Notes
-                    items={[
-                      [
-                        "Last time",
-                        setsText(last, id),
-                        last.session.id !== lastOfDay?.id &&
-                          dateText(at(last.session)),
-                        last.session.deload && "Deload",
-                      ]
-                        .filter(Boolean)
-                        .join(" · "),
-                    ]}
-                  />
-                )}
-                <button
-                  type="button"
-                  className="ui-quiet td-swap"
-                  aria-haspopup="dialog"
-                  aria-label={`Swap ${name}`}
-                  onClick={() => onSwap(slot.id)}
-                >
-                  <Repeat2 size={18} strokeWidth={1.8} aria-hidden />
-                  Swap
-                </button>
-              </div>
-            </details>
-          </li>
-        );
-      })}
-    </ol>
+                  <button
+                    type="button"
+                    className="ui-quiet td-swap"
+                    aria-haspopup="dialog"
+                    aria-label={`Swap ${name}`}
+                    onClick={() => onSwap(slot.id)}
+                  >
+                    <Repeat2 size={18} strokeWidth={1.8} aria-hidden />
+                    Swap
+                  </button>
+                </div>
+              </details>
+              <StatusAt
+                at={`slot:${slot.id}`}
+                className="td-said"
+                returnTo={`[data-item="${slot.id}"] summary`}
+              />
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }

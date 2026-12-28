@@ -262,6 +262,10 @@ async function main() {
                   accountMode: scene.accountMode ?? "off",
                   route: scene.route ?? "#/today",
                   restRemainingMs: scene.restRemainingMs ?? null,
+                  insets: scene.insets ?? null,
+                  reducedMotion: scene.reducedMotion ?? null,
+                  textScale: scene.textScale ?? null,
+                  dirtySync: scene.dirtySync ?? false,
                 });
                 await runSetupSteps(page, scene.setup);
                 const audit = await captureStill(page, imgPath);

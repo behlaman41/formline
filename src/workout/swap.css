@@ -14,13 +14,14 @@
   flex: 1 1 auto;
 }
 
-/* Which change this is, and what it touches, stay in view over the list. */
+/* Which change this is, what it touches and what it leaves out, right above the
+   list and in view while the list scrolls. */
 .swap-scope {
   position: sticky;
   z-index: 2;
   top: -4px;
   margin: -4px calc(-1 * var(--gutter)) 0;
-  padding: 4px var(--gutter) 8px;
+  padding: 4px var(--gutter) 0;
   border-bottom: 1px solid var(--hairline-soft);
   background: var(--paper);
 }
@@ -29,13 +30,14 @@
 }
 .swap-scope > p {
   margin: 0;
+  padding-bottom: 8px;
   font: var(--type-support);
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
 /* Two lines for either scope, so choosing one never moves the list. */
 .swap-scope > [role="radiogroup"] + p {
-  min-height: 38px;
+  min-height: 46px;
   margin-top: 8px;
 }
 
@@ -56,9 +58,9 @@
   min-height: 60px;
   padding: 9px 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) 18px;
   align-content: center;
-  align-items: baseline;
+  align-items: center;
   gap: 1px 12px;
   border: 0;
   border-radius: 0;
@@ -74,18 +76,25 @@
   border-radius: var(--radius-inner);
 }
 .swap-choice-name {
-  grid-column: 1 / -1;
   font: var(--type-row);
   overflow-wrap: anywhere;
 }
 .swap-choices small {
+  grid-column: 1;
   font: var(--type-support);
   color: var(--ink-muted);
 }
-.swap-choice-action {
-  font: var(--type-segment);
-  font-weight: 700;
+.swap-choice-verb {
   color: var(--moss);
+}
+/* Its room is there from the start, so the answer to a tap moves nothing. */
+.swap-choices svg {
+  grid-area: 1 / 2 / span 2;
+  color: var(--moss);
+  visibility: hidden;
+}
+.swap-choices > [data-picked] > svg {
+  visibility: visible;
 }
 
 .swap-meta {
@@ -129,15 +138,13 @@
   margin: 0 0 4px;
 }
 
-/* The exclusion, on unless someone turns it off, always in sight. */
+/* The exclusion, on unless someone turns it off. */
 .swap-exclude {
-  margin: -8px calc(-1 * var(--gutter)) 0;
-  padding: 0 calc(var(--gutter) - 12px);
-  border-top: 1px solid var(--hairline);
+  border-top: 1px solid var(--hairline-soft);
 }
 .swap-exclude .ui-switch-row {
-  min-height: 64px;
-  padding-block: 10px 2px;
+  min-height: 56px;
+  padding: 7px 0;
 }
 .swap-exclude .ui-row-text > b {
   font: var(--type-segment);
@@ -146,4 +153,43 @@
   margin-top: 1px;
   font: var(--type-unit);
   font-weight: 500;
+}
+
+/* A short screen, or large text: only the choice of how long stays in view, so
+   the list keeps the room. */
+.ui-panel:has(.swap-root) {
+  container: swap / inline-size;
+}
+@media (max-height: 640px) {
+  .swap-scope {
+    display: contents;
+  }
+  .swap-scope > [role="radiogroup"] {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    margin-bottom: 8px;
+    background: var(--paper);
+  }
+  .swap-exclude {
+    border-bottom: 1px solid var(--hairline-soft);
+  }
+}
+@container swap (max-width: 19.5rem) {
+  .swap-scope {
+    display: contents;
+  }
+  .swap-scope > [role="radiogroup"] {
+    position: sticky;
+    z-index: 2;
+    top: 0;
+    margin-bottom: 8px;
+    background: var(--paper);
+  }
+  .swap-exclude {
+    border-bottom: 1px solid var(--hairline-soft);
+  }
+  .swap-exclude .ui-row-text > small {
+    display: none;
+  }
 }

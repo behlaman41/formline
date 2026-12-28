@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LoggedSet, Session, Target } from "../model";
-import { guide, setsText } from "./lineup";
+import { guide, offerParts, setsText } from "./lineup";
 
 const target = (more: Partial<Target>): Target => ({
   kg: 60,
@@ -53,21 +53,46 @@ describe("guide", () => {
         }),
       ),
     ).toEqual({
-      lead: "Stop with 2 in reserve. Try 7 if you’ll have 2 reps left.",
+      lead: "Stop with 2 in reserve, even if you try 7 on set 1.",
       why: evidence,
     });
     expect(
       guide(target({ tryExtra: true, rir: 1, reason: evidence })).lead,
-    ).toMatch(/have 1 rep left\.$/);
+    ).toMatch(/^Stop with 1 in reserve, even if you try 7/);
     expect(
       guide(target({ tryExtra: true, rir: 0, reason: evidence })).lead,
-    ).toMatch(/Try 7 if you can\.$/);
+    ).toMatch(/On set\s1, try 7 if you can\.$/);
   });
 
   it("leaves every other reason as the engine wrote it", () => {
     const reason =
       "You reported discomfort last time. Treat 60 kg and the rep count as limits, not goals.";
     expect(guide(target({ reason })).why).toBe(reason);
+  });
+});
+
+describe("offerParts", () => {
+  it("leads with the change and keeps the evidence and its cost", () => {
+    expect(
+      offerParts(
+        "Chest stayed sore twice in a row and the workload felt hard. Barbell Bench Press on Upper could go from 4 to 3 sets. It also takes some work off your triceps and front delts.",
+      ),
+    ).toEqual({
+      change: "Barbell Bench Press on Upper: 4 to 3 sets",
+      from: 4,
+      why: "Chest stayed sore twice in a row and the workload felt hard. It also eases your triceps and front delts.",
+    });
+    const more = offerParts(
+      "You finished all planned chest work, found it easy and recovered early. Cable Fly on Push could go from 3 to 4 sets, about 52 minutes of your 60 for the day. It also adds work for your front delts. This overlaps with the triceps offer, so accepting one changes or withdraws the other until you train the new plan.",
+    )!;
+    expect(more.change).toBe("Cable Fly on Push: 3 to 4 sets");
+    expect(more.why).toContain("The day becomes about 52 minutes of your 60.");
+    expect(more.why).toContain("It also adds work for your front delts.");
+    expect(more.why).toContain("This overlaps with the triceps offer");
+  });
+
+  it("shows wording it does not know in full", () => {
+    expect(offerParts("Something new.")).toBeNull();
   });
 });
 

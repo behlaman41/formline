@@ -564,9 +564,9 @@ function TimeSessionField({
   minutes: number;
   onChange: (minutes: number) => void;
 }) {
-  const [preview, setPreview] = useState(minutes);
+  const readoutRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    setPreview(minutes);
+    if (readoutRef.current) readoutRef.current.textContent = String(minutes);
   }, [minutes]);
   return (
     <Field
@@ -574,7 +574,7 @@ function TimeSessionField({
       note="Includes warm-up and rest."
       aside={
         <span className="fs-time-readout" aria-hidden="true">
-          <b>{preview}</b>
+          <b ref={readoutRef}>{minutes}</b>
           <span>min</span>
         </span>
       }
@@ -587,7 +587,9 @@ function TimeSessionField({
         label="Time per session"
         valueText={(v) => `${v} minutes`}
         ends={["20", "120"]}
-        onPreview={setPreview}
+        onPreview={(v) => {
+          if (readoutRef.current) readoutRef.current.textContent = String(v);
+        }}
         onChange={onChange}
       />
     </Field>
@@ -649,6 +651,7 @@ export default function Goals({
   const [checking, setChecking] = useState(false);
   const [cleared, setCleared] = useState(false);
   const [shortfall, setShortfall] = useState<string | null>(null);
+  const [volBusy, setVolBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const volumeHeading = useRef<HTMLHeadingElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -816,6 +819,7 @@ export default function Goals({
   useEffect(() => {
     if (step !== 3 || problem || profile.goal === "maintain") {
       setShortfall(null);
+      setVolBusy(false);
     }
   }, [step, problem, profile.goal]);
 
@@ -1119,7 +1123,21 @@ export default function Goals({
                     {null}
                   </Field>
                 ) : (
-                  <Field title="Training volume" headingRef={volumeHeading}>
+                  <Field
+                    title="Training volume"
+                    headingRef={volumeHeading}
+                    aside={
+                      volBusy ? (
+                        <span
+                          className="fs-vol-status"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          Calculating sets…
+                        </span>
+                      ) : undefined
+                    }
+                  >
                     <VolumePicker
                       profile={profile}
                       manualRecent={manualRecent}
@@ -1127,6 +1145,7 @@ export default function Goals({
                       usingLogged={usingLogged}
                       scrollContainer={scrollRef}
                       onShortfallChange={setShortfall}
+                      onCalculatingChange={setVolBusy}
                       onSelectLevel={onPickVolume}
                       onSelectLogged={onPickLogged}
                       onApplyMinutes={(extra) =>

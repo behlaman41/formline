@@ -19,8 +19,36 @@ export const REPO_ROOT = resolve(
   fileURLToPath(new URL("../../../..", import.meta.url)),
 );
 
-export const DEFAULT_LOOK_ROOT =
-  "/private/tmp/claude-502/-Users-AB--t3-scratch-2026-12-24-what-is-a-software-factory-2e8f905a/a4efd89d-436f-45bb-bbf0-f1a0ff56e945/scratchpad/ui-review/look";
+export const DEFAULT_UI_REVIEW_ROOT =
+  "/Users/AB/.t3/scratch/2026-12-24-what-is-a-software-factory-2e8f905a/formline-work/ui-review";
+
+export const DEFAULT_LOOK_ROOT = join(DEFAULT_UI_REVIEW_ROOT, "look");
+export const DEFAULT_GATES_ROOT = join(DEFAULT_UI_REVIEW_ROOT, "gates");
+
+/** Read-only git build identifier for the target app folder. */
+export function getBuildInfo(appDir) {
+  const absApp = resolve(appDir);
+  let gitSha = "unknown";
+  let gitDirty = null;
+  try {
+    gitSha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: absApp,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    const porcelain = execFileSync("git", ["status", "--porcelain"], {
+      cwd: absApp,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    gitDirty = porcelain.length > 0;
+  } catch {
+    // Frozen copy without .git directory: derive identifier from folder name if possible
+    const m = absApp.match(/app-([0-9a-f]{7,})$/i);
+    if (m) gitSha = m[1];
+  }
+  return { appDir: absApp, gitSha, gitDirty };
+}
 
 /** Resolve a package from the app folder first, falling back to the repo root. */
 export async function importFromApp(appDir, specifier) {
@@ -128,6 +156,8 @@ export async function loadAppModules(appDir) {
         export * from "./src/storage";
         export * from "./src/app/data";
         export { applySetup } from "./src/setup/equipment";
+        export { swapFromNowOn } from "./src/plan-swap";
+        export * as syncDocument from "./src/sync/document";
       `,
       resolveDir: absApp,
       loader: "ts",

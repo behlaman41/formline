@@ -68,7 +68,7 @@ test("time, days and equipment choices are respected", async ({ app }) => {
 
   for (const name of await editor.dayNames()) {
     const day = await editor.openDay(name);
-    const [minutes] = (await day.dialog.getByRole("status").innerText()).match(
+    const [minutes] = (await day.dialog.locator(".fs-time").innerText()).match(
       /^\d+/,
     )!;
     expect(Number(minutes), `${name} length`).toBeLessThanOrEqual(45);

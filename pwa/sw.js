@@ -159,6 +159,10 @@ self.addEventListener("activate", (event) => event.waitUntil(activate()));
 
 // Also arrives while this worker waits. Pages cope with no answer.
 self.addEventListener("message", (event) => {
+  // Asked before a page signs up for them. A worker from before there were any
+  // gives no answer, and would let every message pass without showing it.
+  if (event.data === "shows-notifications")
+    return event.ports[0].postMessage("yes");
   if (event.data !== "open-newest") return;
   event.waitUntil(
     openNewest(event.source).then((answer) =>

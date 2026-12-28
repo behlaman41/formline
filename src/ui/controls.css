@@ -238,11 +238,12 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   grid-column: 2;
   justify-self: end;
 }
-/* A second line under some names. Equal space above keeps every name level. */
+/* A real second line under non-default muscles, with equal clearance above so
+   toggling Off <-> Focus never moves the muscle name vertically or horizontally. */
 .ui-chips.has-notes .ui-chip {
-  min-height: 56px;
-  padding-block: 0;
-  grid-template-rows: 1fr auto 1fr;
+  min-height: 62px;
+  padding: 5px 5px 5px 8px;
+  grid-template-rows: minmax(18px, 1fr) auto minmax(18px, 1fr);
 }
 .ui-chips.has-notes .ui-chip > * {
   grid-row: 2;
@@ -250,14 +251,16 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
 .ui-chips.has-notes .ui-chip > small {
   grid-area: 3 / 1;
   align-self: start;
+  margin-top: 2px;
   font: var(--type-unit);
-  font-weight: 500;
+  line-height: 1.23;
+  font-weight: 600;
   color: var(--ink-secondary);
 }
+/* Selectable "Off" stays a solid, full-ink control rather than reading disabled. */
 .ui-chip.is-off {
-  border-style: dashed;
-  background: none;
-  color: var(--ink-secondary);
+  background: var(--stone-soft);
+  color: var(--ink);
 }
 .ui-chip:is([aria-pressed="true"], :has(> input:checked)) {
   border: 1px solid var(--moss);
@@ -340,16 +343,19 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   outline-offset: 1px;
 }
 @media (max-width: 359px) {
-  .ui-days-row {
+  .ui-days {
     margin-inline: -8px;
+  }
+  .ui-days-row {
+    margin-inline: 0;
   }
   .ui-day {
     --press-inset: 0 2px;
     padding-inline: 2px;
   }
 }
-/* Safe areas, split view, or enlarged text can leave less than seven targets need. */
-@container (max-width: 18.1875rem) {
+/* Safe areas, split view, or enlarged text can leave less than seven 44px targets need (308px). */
+@container (max-width: 19.1875rem) {
   .ui-days-row {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     row-gap: 4px;
@@ -625,8 +631,7 @@ html[data-input="keys"] .ui-option:has(> input:focus) {
   --press-radius: var(--radius-inner);
 }
 /* On ink, black would not show. */
-.fl-toast,
-.fs-undo {
+.fl-toast {
   --press-tint: var(--press-on-ink);
 }
 

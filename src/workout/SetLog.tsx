@@ -26,6 +26,8 @@ export interface SetLogProps {
   draftAt: (i: number) => Draft;
   select: (i: number) => void;
   rowRef: Ref<HTMLButtonElement>;
+  /** Reps that are welcome on the first set, while it is still to come. */
+  extra: number | null;
 }
 
 function LoadReps({
@@ -65,18 +67,19 @@ export default function SetLog({
   draftAt,
   select,
   rowRef,
+  extra,
 }: SetLogProps) {
   const bodyweight = isBodyweight(entry);
   const list = useRef<HTMLOListElement>(null);
-  const plate = useRef<HTMLElement>(null);
+  const mark = useRef<HTMLElement>(null);
 
-  // One marker travels between the rows. Only its transform is animated.
+  // The current row says so at once. Only a bar beside the rows travels, where
+  // it crosses nothing that is being read.
   useLayoutEffect(() => {
     const place = () => {
       const row = list.current?.children[selected] as HTMLElement | undefined;
-      if (!row || !plate.current) return;
-      plate.current.style.height = `${row.offsetHeight}px`;
-      plate.current.style.transform = `translateY(${row.offsetTop}px)`;
+      if (!row || !mark.current) return;
+      mark.current.style.transform = `translateY(${row.offsetTop + row.offsetHeight / 2}px)`;
     };
     place();
     // Larger text can wrap a row.
@@ -87,7 +90,7 @@ export default function SetLog({
 
   return (
     <div className="wk-log">
-      <i ref={plate} className="wk-log-plate" hidden={selected < 0} />
+      <i ref={mark} className="wk-log-now" hidden={selected < 0} />
       <ol
         ref={list}
         className="wk-log-list"
@@ -124,6 +127,7 @@ export default function SetLog({
             .join(", ");
 
           const rir = logged ? set.rir : draft?.rir;
+          const bonus = i === 0 && draft && rir === undefined ? extra : null;
           const text = !value
             ? "Skipped"
             : bare
@@ -151,7 +155,7 @@ export default function SetLog({
                 className="wk-log-row"
                 data-state={logged ? "logged" : (set ?? "open")}
                 aria-current={active || undefined}
-                aria-label={`Set ${i + 1}, ${status}. ${text}${typeof rir === "number" ? `, ${formatRir(rir)} in reserve` : ""}${detail ? `, ${detail}` : ""}. Last time ${last}`}
+                aria-label={`Set ${i + 1}, ${status}. ${text}${typeof rir === "number" ? `, ${formatRir(rir)} in reserve` : ""}${detail ? `, ${detail}` : ""}${bonus ? `, ${bonus} reps optional` : ""}. Last time ${last}`}
                 onClick={() => !active && select(i)}
               >
                 <span className="wk-log-idx" aria-hidden>
@@ -168,6 +172,7 @@ export default function SetLog({
                 {typeof rir === "number" && (
                   <span className="wk-log-rir">{formatRir(rir)} RIR</span>
                 )}
+                {bonus && <span className="wk-log-rir">{bonus} optional</span>}
                 {/* Always there, so a check never moves the row. */}
                 <span className="wk-log-mark" aria-hidden>
                   {skipped ? (

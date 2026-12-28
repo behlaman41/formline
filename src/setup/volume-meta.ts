@@ -5,6 +5,7 @@ import {
   type Profile,
   type VolumeLevel,
 } from "../model";
+import { priorityOf, shortfall } from "../planning/dose";
 import { clearOtherVolume } from "./edit";
 
 const MAX_MINUTES = 120;
@@ -76,4 +77,33 @@ export function volumeSummary(plan: Plan): string | null {
   if (fromRecent > 0)
     return `${volumeNames[volume]} + recent volume · ${setsText}`;
   return `${volumeNames[volume]} · ${setsText}`;
+}
+
+export interface PlanShortfall {
+  planned: number;
+  requested: number;
+  short: { muscle: Muscle; planned: number; target: number; focus: boolean }[];
+}
+
+/**
+ * Unresolved shortfall between a plan's actual direct sets and its profile's
+ * requested starting sets. Returns null when every eligible muscle meets its
+ * target, for maintenance plans, or for legacy plans without a volume level.
+ */
+export function planShortfall(plan: Plan): PlanShortfall | null {
+  const { profile } = plan;
+  if (!profile.volume || profile.goal === "maintain") return null;
+  const raw = shortfall(profile, plan.days);
+  if (!raw.length) return null;
+  const short = raw
+    .map((item) => ({
+      ...item,
+      focus: priorityOf(profile, item.muscle) === "emphasize",
+    }))
+    .sort((a, b) => Number(b.focus) - Number(a.focus));
+  const planned = weeklySets(plan);
+  const requested =
+    planned +
+    short.reduce((sum, item) => sum + (item.target - item.planned), 0);
+  return { planned, requested, short };
 }

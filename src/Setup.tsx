@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
@@ -19,7 +20,12 @@ import {
 import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
 import { withoutSchedule } from "./setup/schedule";
-import { cleanedProfile, hasActiveRecent } from "./setup/volume-meta";
+import {
+  cleanedProfile,
+  hasActiveRecent,
+  planShortfall,
+  type PlanShortfall,
+} from "./setup/volume-meta";
 import {
   requestGeneratePlan,
   requestKeepWorkouts,
@@ -34,6 +40,12 @@ const named = (list: Muscle[]) => {
   return names.length < 2
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+};
+
+const shortfallDetail = (gap: PlanShortfall) => {
+  const [first, ...rest] = gap.short;
+  const label = `${first.focus ? "Focus · " : ""}${muscleNames[first.muscle]}\u00A0${first.planned}\u00A0of\u00A0${first.target}`;
+  return rest.length ? `${label} + ${rest.length} more` : label;
 };
 
 export default function Setup({
@@ -262,6 +274,11 @@ export default function Setup({
     setProfile({ ...profile, recent: { ...logged.sets } });
   };
 
+  const reviewShortfall = useMemo(
+    () => (plan ? planShortfall(plan) : null),
+    [plan],
+  );
+
   return (
     <main className="fs">
       {editing && plan ? (
@@ -269,6 +286,30 @@ export default function Setup({
           plan={plan}
           dirty={unsaved}
           saveLabel={initial ? "Save changes" : "Accept plan"}
+          footerNotice={
+            reviewShortfall ? (
+              <div className="fs-review-gap" role="status">
+                <TriangleAlert size={15} strokeWidth={2.2} aria-hidden="true" />
+                <span>
+                  <b>
+                    {reviewShortfall.planned} of {reviewShortfall.requested}{" "}
+                    sets fit
+                  </b>{" "}
+                  · {shortfallDetail(reviewShortfall)}
+                </span>
+                <button
+                  type="button"
+                  className="fs-review-gap-fix"
+                  onClick={() => {
+                    setEntry({ step: 3, section: "volume" });
+                    setEditing(false);
+                  }}
+                >
+                  Adjust
+                </button>
+              </div>
+            ) : undefined
+          }
           onChange={change}
           onSave={save}
           onGoals={(step = 0, section) => {

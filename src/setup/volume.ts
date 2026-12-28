@@ -11,9 +11,11 @@ export {
   applyExtraMinutes,
   cleanedProfile,
   hasActiveRecent,
+  planShortfall,
   volumeNames,
   volumeSummary,
   weeklySets,
+  type PlanShortfall,
 } from "./volume-meta";
 
 const MAX_MINUTES = 120;
@@ -217,22 +219,45 @@ export function bestFittingLevel(
   return null;
 }
 
-/** Plain-language caution bullets for the shared Notes layout. */
-export function cautionNotes(option: VolumeOption, label: string): string[] {
-  const shortList = option.short
-    .map(
-      (s) =>
-        `${muscleNames[s.muscle]} ·\u00A0${s.planned}\u00A0of\u00A0${s.target}\u00A0sets`,
-    )
-    .join(", ");
+/** Shortfall entries ordered with focus ("emphasize") muscles first. */
+export function orderedShort(
+  option: VolumeOption,
+  profile: Profile,
+): { muscle: Muscle; planned: number; target: number; focus: boolean }[] {
+  return option.short
+    .map((s) => ({
+      muscle: s.muscle,
+      planned: s.planned,
+      target: s.target,
+      focus: profile.priorities[s.muscle] === "emphasize",
+    }))
+    .sort((a, b) => Number(b.focus) - Number(a.focus));
+}
+
+/** Plain-language caution bullets for non-time constraints or priority impact. */
+export function cautionNotes(
+  option: VolumeOption,
+  label: string,
+  profile?: Profile,
+): string[] {
+  const list = profile
+    ? orderedShort(option, profile)
+    : option.short.map((s) => ({ ...s, focus: false }));
+  const focusShort = list.filter((s) => s.focus);
+  const notes: string[] = [];
   if (option.extraMinutes === null) {
-    const head = `More training days are needed. Even 120-minute workouts fit ${option.planned} of ${option.sets} sets for ${label.toLowerCase()}.`;
-    return shortList ? [head, `Short: ${shortList}.`] : [head];
+    notes.push(
+      `More training days are needed. Even 120-minute workouts can’t fit all ${option.sets} sets for ${label.toLowerCase()}.`,
+    );
   }
-  if (option.short.length) {
-    return [
-      `${option.planned} of ${option.sets} sets fit right now. Short: ${shortList}.`,
-    ];
+  if (focusShort.length) {
+    const names = focusShort
+      .map(
+        (s) =>
+          `${muscleNames[s.muscle]} ·\u00A0${s.planned}\u00A0of\u00A0${s.target}\u00A0sets`,
+      )
+      .join(", ");
+    notes.push(`Focus affected: ${names}.`);
   }
-  return [`${option.planned} of ${option.sets} sets fit right now.`];
+  return notes;
 }

@@ -21,6 +21,7 @@ import {
   hasActiveRecent,
   loggedAriaLabel,
   minutesRange,
+  orderedShort,
   peekVolumeOption,
   peekVolumeOptions,
   raiseMinutesLabel,
@@ -30,25 +31,34 @@ import {
 } from "./volume";
 import { requestVolumeOption, requestVolumeOptions } from "./worker-client";
 
-function shortSummary(option: VolumeOption): string {
-  if (option.short.length === 1) {
-    const [s] = option.short;
-    return `${muscleNames[s.muscle]} · ${s.planned} of ${s.target} sets`;
+function shortSummary(option: VolumeOption, profile: Profile): string {
+  const list = orderedShort(option, profile);
+  if (list.length === 1) {
+    const [s] = list;
+    return `${s.focus ? "Focus · " : ""}${muscleNames[s.muscle]} · ${s.planned} of ${s.target} sets`;
   }
-  if (option.short.length === 2) {
-    const [a, b] = option.short;
-    return `${muscleNames[a.muscle]} ${a.planned}/${a.target}, ${muscleNames[b.muscle]} ${b.planned}/${b.target}`;
+  if (list.length === 2) {
+    const [a, b] = list;
+    const prefix = a.focus ? "Focus · " : "";
+    return `${prefix}${muscleNames[a.muscle]} ${a.planned}/${a.target}, ${muscleNames[b.muscle]} ${b.planned}/${b.target}`;
   }
-  if (option.short.length > 2) {
-    const [a] = option.short;
-    return `${muscleNames[a.muscle]} · ${a.planned} of ${a.target} and ${option.short.length - 1} more`;
+  if (list.length > 2) {
+    const [a] = list;
+    const prefix = a.focus ? "Focus · " : "";
+    return `${prefix}${muscleNames[a.muscle]} · ${a.planned} of ${a.target} and ${list.length - 1} more`;
   }
   return option.extraMinutes !== null
     ? `Add ${option.extraMinutes} min per workout`
     : "Needs more training days";
 }
 
-function OptionMetrics({ option }: { option: VolumeOption | null }) {
+function OptionMetrics({
+  option,
+  profile,
+}: {
+  option: VolumeOption | null;
+  profile: Profile;
+}) {
   if (!option) {
     return (
       <span className="fs-vol-metrics is-pending" aria-hidden="true">
@@ -74,7 +84,7 @@ function OptionMetrics({ option }: { option: VolumeOption | null }) {
       {!option.fits && (
         <span className="fs-vol-short" aria-hidden="true">
           <TriangleAlert size={14} strokeWidth={2.2} />
-          <span>{shortSummary(option)}</span>
+          <span>{shortSummary(option, profile)}</span>
         </span>
       )}
     </>
@@ -100,6 +110,7 @@ export default function VolumePicker({
   usingLogged,
   scrollContainer,
   onShortfallChange,
+  onCalculatingChange,
   onSelectLevel,
   onSelectLogged,
   onApplyMinutes,
@@ -111,6 +122,7 @@ export default function VolumePicker({
   usingLogged: boolean;
   scrollContainer?: RefObject<HTMLDivElement | null>;
   onShortfallChange?: (summary: string | null) => void;
+  onCalculatingChange?: (busy: boolean) => void;
   onSelectLevel: (level: VolumeLevel) => void;
   onSelectLogged: () => void;
   onApplyMinutes: (extraMinutes: number) => void;
@@ -248,6 +260,11 @@ export default function VolumePicker({
 
   const calculating = (!options && !optionsFailed) || loggedPending;
 
+  useEffect(() => {
+    onCalculatingChange?.(calculating);
+    return () => onCalculatingChange?.(false);
+  }, [calculating, onCalculatingChange]);
+
   const selectedOption =
     usingLogged && loggedOption
       ? loggedOption
@@ -263,14 +280,24 @@ export default function VolumePicker({
       ? "Your logged training"
       : `${volumeMeta[activeLevel].name} volume`;
 
+  const selectedShort = useMemo(
+    () =>
+      selectedOption && !selectedOption.fits
+        ? orderedShort(selectedOption, profile)
+        : [],
+    [selectedOption, profile],
+  );
+
   const shortfallSummary = useMemo(() => {
     if (!selectedOption || selectedOption.fits) return null;
-    if (selectedOption.short.length === 1) {
-      const [s] = selectedOption.short;
-      return `${selectedName} · ${selectedOption.planned} of ${selectedOption.sets} sets fit · ${muscleNames[s.muscle]} ${s.planned}/${s.target}`;
+    const first = selectedShort[0];
+    if (first && (selectedShort.length === 1 || first.focus)) {
+      const more =
+        selectedShort.length > 1 ? ` + ${selectedShort.length - 1} more` : "";
+      return `${selectedName} · ${selectedOption.planned} of ${selectedOption.sets} sets fit · ${muscleNames[first.muscle]} ${first.planned}/${first.target}${more}`;
     }
     return `${selectedName} · ${selectedOption.planned} of ${selectedOption.sets} sets fit`;
-  }, [selectedOption, selectedName]);
+  }, [selectedOption, selectedName, selectedShort]);
 
   // Report compact shortfall for the footer only while the source card and
   // caution panel are scrolled offscreen. Never auto-scroll on selection.
@@ -327,6 +354,10 @@ export default function VolumePicker({
     !!bestFit &&
     !!selectedOption &&
     (usingLogged || bestFit.level !== selectedOption.level);
+  const notes =
+    selectedOption && !selectedOption.fits
+      ? cautionNotes(selectedOption, selectedLabel, profile)
+      : [];
 
   const focusCheckedRadio = () => {
     requestAnimationFrame(() => {
@@ -338,11 +369,6 @@ export default function VolumePicker({
 
   return (
     <div className="fs-volume" aria-busy={calculating || undefined}>
-      {calculating && (
-        <p className="fs-vol-status" role="status" aria-live="polite">
-          Calculating sets…
-        </p>
-      )}
       <div
         ref={groupRef}
         className="fs-surface fs-volume-list"
@@ -394,7 +420,7 @@ export default function VolumePicker({
                   </span>
                   <Mark shape="circle" />
                 </span>
-                <OptionMetrics option={option} />
+                <OptionMetrics option={option} profile={profile} />
               </span>
             </label>
           );
@@ -430,7 +456,7 @@ export default function VolumePicker({
                 </span>
                 <Mark shape="circle" />
               </span>
-              <OptionMetrics option={loggedOption} />
+              <OptionMetrics option={loggedOption} profile={profile} />
             </span>
           </label>
         )}
@@ -443,7 +469,7 @@ export default function VolumePicker({
           role="region"
           aria-label="Volume time warning"
         >
-          <Notes caution items={cautionNotes(selectedOption, selectedLabel)} />
+          {notes.length > 0 && <Notes caution items={notes} />}
           <div className="fs-vol-fixes">
             {selectedOption.extraMinutes !== null && (
               <button
@@ -460,6 +486,12 @@ export default function VolumePicker({
                 <span>
                   {raiseMinutesLabel(profile, selectedOption.extraMinutes)}
                 </span>
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            )}
+            {selectedOption.extraMinutes === null && (
+              <button type="button" className="fs-vol-fix" onClick={onEditTime}>
+                <span>Change days and time</span>
                 <ChevronRight size={18} aria-hidden="true" />
               </button>
             )}
@@ -481,13 +513,28 @@ export default function VolumePicker({
                 <ChevronRight size={18} aria-hidden="true" />
               </button>
             )}
-            {selectedOption.extraMinutes === null && (
-              <button type="button" className="fs-vol-fix" onClick={onEditTime}>
-                <span>Change days and time</span>
-                <ChevronRight size={18} aria-hidden="true" />
-              </button>
-            )}
           </div>
+          {selectedShort.length > 2 && (
+            <details className="fs-vol-detail">
+              <summary>
+                <span>See all {selectedShort.length} short muscles</span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </summary>
+              <ul className="fs-vol-short-list">
+                {selectedShort.map((s) => (
+                  <li key={s.muscle}>
+                    <span>
+                      {muscleNames[s.muscle]}
+                      {s.focus && <em> · Focus</em>}
+                    </span>
+                    <b>
+                      {s.planned} of {s.target} sets
+                    </b>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </div>
       )}
 

@@ -130,9 +130,52 @@ export function buildStillScenes(meta) {
       setup: [{ waitVisible: { role: "button", name: /^Start / } }],
     },
     {
+      id: "still-today-insets",
+      title: "Today: Mid-block with 47/34 safe-area insets",
+      fixture: "month",
+      route: "#/today",
+      insets: { top: 47, bottom: 34 },
+      setup: [{ waitVisible: { role: "button", name: /^Start / } }],
+    },
+    {
+      id: "still-today-active",
+      title: "Today: Active workout in progress",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        {
+          tap: [
+            { role: "button", name: /Today/i },
+            { role: "link", name: /Today/i },
+          ],
+          afterMs: 260,
+        },
+        {
+          waitVisible: [
+            { role: "button", name: /^Resume/i },
+            { role: "button", name: /Continue workout/i },
+          ],
+        },
+      ],
+    },
+    {
       id: "still-today-deload",
       title: "Today: Deload week",
       fixture: "deload",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "button", name: /^Start / } }],
+    },
+    {
+      id: "still-today-complete",
+      title: "Today: Block complete",
+      fixture: "complete",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "button", name: /Start next block/i } }],
+    },
+    {
+      id: "still-today-return-gap",
+      title: "Today: Return after 14-day gap",
+      fixture: "returnGap",
       route: "#/today",
       setup: [{ waitVisible: { role: "button", name: /^Start / } }],
     },
@@ -143,21 +186,111 @@ export function buildStillScenes(meta) {
       route: "#/today",
       setup: [
         { waitVisible: { role: "button", name: /^Start / } },
-        { scrollTo: { role: "heading", name: /Your call/i } },
+        {
+          scrollTo: [
+            { role: "button", name: /Add one set|Remove one set/i },
+            { role: "heading", name: /Your call/i },
+          ],
+        },
+      ],
+    },
+    {
+      id: "still-today-preview",
+      title: "Today: Day 2 preview sheet",
+      fixture: "month",
+      route: "#/today",
+      setup: [
+        { waitVisible: { role: "button", name: /^Start / } },
+        {
+          tap: [
+            { role: "button", name: /Day 2|Lower/i },
+            { role: "button", name: /Workouts/i },
+          ],
+          afterMs: 260,
+        },
+        { waitVisible: DIALOG },
+      ],
+    },
+
+    // --- Extra Setup states ---
+    {
+      id: "still-setup-priorities-selected",
+      title: "Setup: Priorities with muscles selected",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        {
+          tap: {
+            role: "button",
+            name: /^Chest/i,
+            within: { role: "group", name: "Priority muscles" },
+          },
+          afterMs: 140,
+        },
+        {
+          tap: {
+            role: "button",
+            name: /^Rear delts/i,
+            within: { role: "group", name: "Priority muscles" },
+          },
+          afterMs: 140,
+        },
+      ],
+    },
+    {
+      id: "still-setup-time-weekdays",
+      title: "Setup: Time with weekdays chosen",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        {
+          tap: { role: "switch", name: /Choose weekdays|Specific days/i },
+          afterMs: 220,
+        },
+      ],
+    },
+    {
+      id: "still-setup-volume-high",
+      title: "Setup: High volume shortfall & remedies",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { scrollTo: { role: "radiogroup", name: "Training volume" } },
+        {
+          tap: {
+            role: "radio",
+            name: /^High/i,
+            within: { role: "radiogroup", name: "Training volume" },
+          },
+          afterMs: 320,
+        },
       ],
     },
 
     // --- Workout ---
     {
+      id: "still-workout-fresh",
+      title: "Workout: Set 1 fresh (0 logged)",
+      fixture: "workoutFresh",
+      route: "#/workout",
+      setup: [{ waitVisible: { role: "button", name: /^Log set 1/ } }],
+    },
+    {
       id: "still-workout-logging",
-      title: "Workout: Logging a set",
+      title: "Workout: Set 2 logging (1 of 4 logged)",
       fixture: "workoutLogging",
       route: "#/workout",
-      setup: [{ waitVisible: { role: "button", name: /^Log set / } }],
+      setup: [{ waitVisible: { role: "button", name: /^Log set 2/ } }],
     },
     {
       id: "still-workout-resting",
-      title: "Workout: Rest timer active",
+      title: "Workout: Rest timer active (Set 2 of 4)",
       fixture: "workoutResting",
       restRemainingMs: 85_000,
       route: "#/workout",
@@ -165,8 +298,31 @@ export function buildStillScenes(meta) {
     },
     {
       id: "still-workout-last-set",
-      title: "Workout: Last set of exercise",
+      title: "Workout: Final set (Set 4 of 4)",
       fixture: "workoutLastSet",
+      route: "#/workout",
+      setup: [{ waitVisible: { role: "button", name: /^Log set 4/ } }],
+    },
+    {
+      id: "still-workout-unequal",
+      title: "Workout: Unequal unilateral sides",
+      fixture: "workoutUnequal",
+      route: "#/workout",
+      setup: [
+        { waitVisible: { role: "button", name: /^Log set / } },
+        {
+          tap: [
+            { role: "button", name: "Unequal" },
+            { role: "radio", name: "Unequal" },
+          ],
+          afterMs: 180,
+        },
+      ],
+    },
+    {
+      id: "still-workout-discomfort",
+      title: "Workout: Discomfort caution on lift",
+      fixture: "workoutDiscomfort",
       route: "#/workout",
       setup: [{ waitVisible: { role: "button", name: /^Log set / } }],
     },
@@ -200,13 +356,34 @@ export function buildStillScenes(meta) {
     },
     {
       id: "still-summary",
-      title: "Workout summary",
+      title: "Workout summary (full)",
       fixture: "month",
       route: `#/summary/${meta.latestSessionId}`,
       setup: [{ waitVisible: { role: "heading", level: 1 } }],
     },
+    {
+      id: "still-summary-partial",
+      title: "Workout summary (partial finish)",
+      fixture: "summaryPartial",
+      route: `#/summary/${meta.partialSessionId}`,
+      setup: [{ waitVisible: { role: "heading", level: 1 } }],
+    },
+    {
+      id: "still-summary-discomfort",
+      title: "Workout summary (with discomfort)",
+      fixture: "summaryDiscomfort",
+      route: `#/summary/${meta.discomfortSessionId}`,
+      setup: [{ waitVisible: { role: "heading", level: 1 } }],
+    },
 
     // --- History ---
+    {
+      id: "still-history-empty",
+      title: "History: Empty state",
+      fixture: "fresh",
+      route: "#/history",
+      setup: [{ waitVisible: { role: "heading", name: "History" } }],
+    },
     {
       id: "still-history-workouts",
       title: "History: Workouts (1 month)",
@@ -237,10 +414,26 @@ export function buildStillScenes(meta) {
     },
     {
       id: "still-history-trend",
-      title: "History: Exercise trend",
+      title: "History: Exercise trend (Weight)",
       fixture: "month",
       route: trendRoute,
       setup: [{ waitVisible: { role: "slider" } }],
+    },
+    {
+      id: "still-history-trend-work",
+      title: "History: Exercise trend (Total work)",
+      fixture: "month",
+      route: trendRoute,
+      setup: [
+        { waitVisible: { role: "slider" } },
+        {
+          tap: [
+            { role: "radio", name: /Total work/i },
+            { role: "button", name: /Total work/i },
+          ],
+          afterMs: 180,
+        },
+      ],
     },
 
     // --- Plan ---
@@ -249,7 +442,21 @@ export function buildStillScenes(meta) {
       title: "Plan tab",
       fixture: "month",
       route: "#/plan",
-      setup: [{ waitVisible: { role: "button", name: "Edit plan and goals" } }],
+      setup: [
+        {
+          waitVisible: [
+            { role: "button", name: "Edit plan and goals" },
+            { role: "button", name: "Edit plan" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "still-plan-active-lock",
+      title: "Plan tab (locked while workout active)",
+      fixture: "workoutLogging",
+      route: "#/plan",
+      setup: [{ waitVisible: { role: "heading", level: 1 } }],
     },
 
     // --- Swap sheet (from Today, Plan, mid-workout) ---
@@ -286,7 +493,15 @@ export function buildStillScenes(meta) {
       ],
     },
 
-    // --- Settings signed in ---
+    // --- Settings ---
+    {
+      id: "still-settings-local",
+      title: "Settings (local only)",
+      fixture: "month",
+      accountMode: "off",
+      route: "#/settings",
+      setup: [{ waitVisible: { role: "button", name: /Export backup/i } }],
+    },
     {
       id: "still-settings-signed-in",
       title: "Settings (signed in)",
@@ -294,6 +509,18 @@ export function buildStillScenes(meta) {
       accountMode: "signed-in",
       route: "#/settings",
       setup: [{ waitVisible: { role: "button", name: "Manage account" } }],
+    },
+    {
+      id: "still-account-sync-conflict",
+      title: "Account: Sync conflict (Choose what to keep)",
+      fixture: "month",
+      accountMode: "conflict",
+      dirtySync: true,
+      route: "#/today",
+      setup: [
+        { waitMs: 500 },
+        { waitVisible: { role: "heading", name: /Choose what to keep/i } },
+      ],
     },
 
     // --- Account screens ---
@@ -382,6 +609,40 @@ export function buildStillScenes(meta) {
         { waitVisible: { role: "heading", name: /Invites and people/i } },
         { waitVisible: { text: /Maya Lin/i } },
       ],
+    },
+    // ==================== 13. ADDITIONAL ROUND-2 MOTIONS ====================
+    {
+      id: "motion-swap-apply-plan",
+      title: "Swap: Apply replacement on Plan",
+      fixture: "month",
+      route: "#/plan",
+      setup: [
+        { tap: { role: "button", name: /^Swap / }, afterMs: 300 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /\bUse\b|^Update /i, within: DIALOG },
+        ],
+      },
+      settleWaitMs: 480,
+    },
+    {
+      id: "motion-plan-reorder",
+      title: "Plan editor: Reorder workout day",
+      fixture: "month",
+      route: "#/edit",
+      setup: [
+        { waitVisible: { role: "button", name: "Save changes" } },
+        { tap: { role: "button", name: "Reorder" }, afterMs: 160 },
+        { waitVisible: { role: "button", name: /Move .* later/i } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /Move .* later/i },
+      },
+      settleWaitMs: 420,
     },
   ];
 }
@@ -1554,6 +1815,40 @@ export function buildMotionScenes(meta) {
         target: { role: "searchbox", name: "Search exercises", within: DIALOG },
       },
       settleWaitMs: 340,
+    },
+    // ==================== 13. ADDITIONAL ROUND-2 MOTIONS ====================
+    {
+      id: "motion-swap-apply-plan",
+      title: "Swap: Apply replacement on Plan",
+      fixture: "month",
+      route: "#/plan",
+      setup: [
+        { tap: { role: "button", name: /^Swap / }, afterMs: 300 },
+        { waitVisible: DIALOG },
+      ],
+      action: {
+        kind: "tap",
+        target: [
+          { role: "button", name: /\bUse\b|^Update /i, within: DIALOG },
+        ],
+      },
+      settleWaitMs: 480,
+    },
+    {
+      id: "motion-plan-reorder",
+      title: "Plan editor: Reorder workout day",
+      fixture: "month",
+      route: "#/edit",
+      setup: [
+        { waitVisible: { role: "button", name: "Save changes" } },
+        { tap: { role: "button", name: "Reorder" }, afterMs: 160 },
+        { waitVisible: { role: "button", name: /Move .* later/i } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: /Move .* later/i },
+      },
+      settleWaitMs: 420,
     },
   ];
 }

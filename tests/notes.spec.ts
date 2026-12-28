@@ -20,9 +20,6 @@ const spills = (page: Page) =>
       })
       .map((node) => node.textContent),
   );
-const background = (node: Locator) =>
-  node.evaluate((el) => getComputedStyle(el).backgroundColor);
-
 for (const [width, height] of [
   [320, 568],
   [390, 844],
@@ -61,7 +58,11 @@ for (const [width, height] of [
           .getByRole("listitem")
           .filter({ hasText: /^Calves sets by day/ }),
       ).toHaveText(/^Calves sets by day: [^.]+\.$/);
-      expect(await background(cautions)).not.toBe(await background(reasons));
+      // Two lists under names of their own. Neither is an alarm.
+      await expect(sheet.getByRole("heading", { level: 3 })).toHaveText([
+        "Worth checking",
+        "How it was built",
+      ]);
       expect(await spills(page)).toEqual([]);
       await sheet.getByRole("button", { name: "Done" }).click();
       await expect(opener).toBeFocused();
@@ -129,7 +130,7 @@ for (const [width, height] of [
       expect(await spills(page)).toEqual([]);
 
       await app.start("Pull");
-      const details = app.button(/^Target .+ Show details$/);
+      const details = app.button(/^Limit .+ Show details$/);
       await details.click();
       const sheet = app.sheet("Target details");
       await expect(

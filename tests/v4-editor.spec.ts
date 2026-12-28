@@ -25,7 +25,7 @@ for (const viewport of [
       await expect(live).toHaveText("102.5kg×9");
       await app.button(/^Increase weight by/).click();
       await expect(live).toHaveText(/^10[3-9](\.\d+)?kg×9$/);
-      await app.button("Decrease reps by 1 reps").click();
+      await app.button("Decrease reps by 1").click();
       await expect(live).toHaveText(/×8$/);
       await workout.fill({ kg: "102.5", rir: "4+" });
       await expect(live).toHaveText("102.5kg×84+ RIR");

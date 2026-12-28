@@ -110,6 +110,10 @@ test("existing data is replaced only after confirmation", async ({ app }) => {
   await expect(question).toContainText(/Current log.*2 workouts, latest/s);
   await expect(question).toContainText(/Backup file.*1 workout, latest/s);
   await question.getByRole("button", { name: "Cancel" }).click();
+  // The sheet takes its step out of the browser's history first.
+  await expect
+    .poll(() => app.page.evaluate(() => history.state?.formline?.layer))
+    .toBe(0);
   await app.reload();
   expect((await app.exportBackup()).data).toEqual(current.data);
 

@@ -22,6 +22,16 @@ swap_size_mb = 256
   # Each can store up to 12 MB, so 50 take 600 MB of the 1 GB volume. Keep that
   # in mind before raising it.
   MAX_ACCOUNTS = "50"
+  # After the hourly visit for reminders the server ends by itself if nobody
+  # else is there, which saves minutes of machine time each. "0" leaves the
+  # machine to the proxy instead. See docs/DEPLOY.md, "Notifications".
+  SLEEP_AFTER_TICK = "1"
+
+# A crash is restarted. A server that ends without an error stays stopped until
+# the next request, which SLEEP_AFTER_TICK relies on. This is Fly's default,
+# written down because "always" would restart it again and again.
+[[restart]]
+  policy = "on-failure"
 
 # Accounts and synced data. Create the volume before the first deploy that has
 # this section: see docs/DEPLOY.md.

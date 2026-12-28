@@ -1,4 +1,4 @@
-import { Download, Info, TriangleAlert } from "lucide-react";
+import { AlertCircle, Download, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { downloadJson } from "../app/Backup";
 import { go } from "../app/route";
@@ -8,7 +8,7 @@ import "./account.css";
 import { CreateInstead, useSignIn } from "./AccountSection";
 import type { SignUps } from "./api";
 import { useAccounts, useFetched, useTask } from "./context";
-import { Alone, Problem, TaskButton } from "./parts";
+import { Alone, TaskButton } from "./parts";
 import { hasScreenLock, NO_SCREEN_LOCK } from "./passkeys";
 import { moment } from "./words";
 
@@ -39,7 +39,6 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
     <Alone
       title="Plan and log your workouts"
       text="An account backs up your log across devices."
-      glimpse={!onBackup}
     >
       {isShut(signUp) ? (
         <div className="ac-actions">
@@ -82,44 +81,78 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
 
 export function SignIn({ onDone, onSkip, onBackup }: Screen) {
   const { entering, signUp } = useAccounts().view;
-  const signIn = useSignIn(onDone);
+  const signIn = useSignIn(async () => {
+    await onDone();
+    typed = "";
+  });
   const shut = isShut(signUp);
   return (
     <Alone title="Sign in" text="Bring your training to this device.">
-      <div className="ac-actions">
-        <TaskButton
-          className="ui-primary"
-          busy={signIn.busy}
-          doing={signIn.doing}
-          onClick={signIn.start}
-        >
-          Sign in with a passkey
-        </TaskButton>
-        {!onSkip && !shut && (
-          <button
-            className="ui-secondary"
-            disabled={entering}
-            onClick={() => go("create")}
+      <div className="ac-form">
+        <Note error={signIn.error}>{HOW}</Note>
+        <div className="ac-actions">
+          <TaskButton
+            className="ui-primary"
+            busy={signIn.busy}
+            doing={signIn.doing}
+            onClick={signIn.start}
           >
-            Create account
-          </button>
-        )}
-        <NotNow onSkip={onSkip} disabled={entering} />
+            {signIn.error ? "Try again" : "Sign in with a passkey"}
+          </TaskButton>
+          {!onSkip && !shut && (
+            <button
+              className="ui-secondary"
+              disabled={entering}
+              onClick={() => go("create")}
+            >
+              Create account
+            </button>
+          )}
+          <NotNow onSkip={onSkip} disabled={entering} />
+        </div>
       </div>
-      <div className="ac-messages">
-        <Problem text={signIn.error} />
-        {signIn.noPasskey &&
-          (shut ? (
+      {signIn.noPasskey && (
+        <div className="ac-messages">
+          {shut ? (
             <p className="ac-hint">
               No passkey for Formline on this device? Ask the admin for an
               invite link.
             </p>
           ) : (
             <CreateInstead link={!!onSkip} />
-          ))}
-      </div>
+          )}
+        </div>
+      )}
       {!onSkip && <DeviceLogs onBackup={onBackup} />}
     </Alone>
+  );
+}
+
+const HOW = "Use your face, fingerprint or screen lock to sign in.";
+
+/** The place right above the actions for help, a warning or what went wrong. */
+function Note({
+  id,
+  error,
+  warning,
+  children,
+}: {
+  id?: string;
+  error?: string;
+  warning?: string;
+  children: string;
+}) {
+  const tone = error ? "error" : warning ? "warning" : undefined;
+  return (
+    <p
+      className="ac-note"
+      id={id}
+      data-tone={tone}
+      role={error ? "alert" : undefined}
+    >
+      {tone && <AlertCircle size={16} strokeWidth={1.8} aria-hidden />}
+      <span>{error || warning || children}</span>
+    </p>
   );
 }
 
@@ -136,91 +169,134 @@ export const NotNow = ({
     </button>
   ) : null;
 
+/**
+ * What someone typed as their name, until it is used. Going to another entry
+ * screen and back keeps it. It is never stored.
+ */
+let typed = "";
+
 /** What this device itself refused, or the server before it made anything. */
 const NOTHING_MADE = [
   "cancelled",
   "unsupported",
   "failed",
   "sign_up_limit",
+  "sign_up_closed",
+  "sign_up_full",
+  "no_admin_yet",
   "invalid_name",
+  "challenge_expired",
+  "code_invalid",
 ];
+/** Trying the same again does not help today. */
+const FINAL = ["sign_up_limit", "no_admin_yet"];
+/** Short enough that the buttons stay where they are. */
+const LIMIT =
+  "Too many new accounts today. Try tomorrow, or ask for an invite.";
 
-/** A name, and a passkey for it. Used with and without an invite. */
+/**
+ * A new passkey, with a name for a new account. Whatever goes wrong is said
+ * right above the actions, and the first action is the one that helps.
+ */
 export function CreateForm({
   action,
   doing,
+  opening: openingText = "Opening your log…",
+  signInText = "Sign in",
+  named = true,
+  hold = true,
   create,
   onDone,
   onSkip,
 }: {
   action: string;
   doing: string;
+  opening?: string;
+  signInText?: string;
+  /** Off for an account that has a name. */
+  named?: boolean;
+  /** Keeps this screen until the log has arrived. */
+  hold?: boolean;
   create: (name: string) => Promise<void>;
   onDone: () => Promise<void>;
   onSkip?: () => void;
 }) {
   const { accounts, view } = useAccounts();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(typed);
   const [missing, setMissing] = useState(false);
   const [opening, setOpening] = useState(false);
+  /** Whose answer counts: they can be tried in turn. */
+  const [last, setLast] = useState<"create" | "signin">("create");
   const field = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const noteId = useId();
   const noScreenLock = useNoScreenLock();
   const { busy, error, code, run } = useTask();
-  const signIn = useSignIn(onDone);
+  const done = async () => {
+    await onDone();
+    typed = "";
+  };
+  const signIn = useSignIn(done);
   const { signedIn } = view.sync.link;
 
-  const badName = missing
-    ? "Enter your name first."
-    : code === "invalid_name"
-      ? error
-      : "";
+  const failed =
+    last !== "create" ? signIn.error : code === "sign_up_limit" ? LIMIT : error;
+  const badName = missing || (last === "create" && code === "invalid_name");
   // The answer may have been lost after the account was made.
-  const unsure = !!error && !NOTHING_MADE.includes(code);
+  const unsure =
+    !!error &&
+    !NOTHING_MADE.includes(code) &&
+    !(last === "signin" && signIn.noPasskey);
+  const signInFirst =
+    !signIn.busy && !busy && (unsure || FINAL.includes(code)) && !missing;
 
+  const startSignIn = () => {
+    setLast("signin");
+    signIn.start();
+  };
   const submit = () => {
     if (busy || signIn.busy) return;
-    if (!name.trim()) {
+    if (named && !name.trim()) {
       setMissing(true);
       field.current!.focus();
       return;
     }
     // Puts the keyboard away before the device asks for the passkey.
     focusQuietly(form.current!.querySelector("button")!);
-    void run(() =>
-      accounts.hold(async () => {
-        try {
-          await create(name.trim());
-          setOpening(true);
-          await onDone();
-        } finally {
-          setOpening(false);
-        }
-      }),
-    );
+    setLast("create");
+    const work = async () => {
+      try {
+        await create(name.trim());
+        setOpening(true);
+        await done();
+      } finally {
+        setOpening(false);
+      }
+    };
+    void run(() => (hold ? accounts.hold(work) : work()));
   };
 
+  const createLabel = failed && !badName ? "Try again" : action;
   return (
-    <>
-      <form
-        className="ac-form"
-        ref={form}
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        {signedIn && !busy && !signIn.busy && (
-          <p className="ac-warning">
-            <TriangleAlert size={16} strokeWidth={1.8} aria-hidden />
-            <span>
-              You’re already signed in as {signedIn.displayName}. This makes a
-              separate account.
-            </span>
-          </p>
-        )}
+    <form
+      className="ac-form"
+      ref={form}
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      {named && signedIn && !busy && !signIn.busy && (
+        <p className="ac-warning">
+          <TriangleAlert size={16} strokeWidth={1.8} aria-hidden />
+          <span>
+            You’re already signed in as {signedIn.displayName}. This makes a
+            separate account.
+          </span>
+        </p>
+      )}
+      {named && (
         <label className="ac-field">
           Your name
           <input
@@ -231,68 +307,78 @@ export function CreateForm({
             enterKeyHint="go"
             required
             readOnly={busy}
-            aria-invalid={!!badName || undefined}
+            aria-invalid={badName || undefined}
             aria-describedby={noteId}
             onChange={(event) => {
-              setName(event.target.value);
+              typed = event.target.value;
+              setName(typed);
               setMissing(false);
             }}
           />
         </label>
-        <p
-          className="ac-note"
-          id={noteId}
-          data-tone={badName ? "error" : noScreenLock ? "warning" : undefined}
-          role={badName ? "alert" : undefined}
-        >
-          {badName ||
-            (noScreenLock
-              ? NO_SCREEN_LOCK
-              : "Use your face, fingerprint or screen lock to sign in.")}
-        </p>
-        <div className="ac-actions">
-          <TaskButton
-            submit
-            className="ui-primary"
-            busy={busy}
-            doing={opening ? "Opening your log…" : doing}
-            disabled={signIn.busy}
-          >
-            {action}
-          </TaskButton>
-          {unsure ? (
+      )}
+      <Note
+        id={noteId}
+        error={
+          missing
+            ? "Enter your name first."
+            : unsure && !signIn.busy
+              ? "The server didn’t answer. If a passkey was saved, try signing in first."
+              : failed
+        }
+        warning={noScreenLock ? NO_SCREEN_LOCK : ""}
+      >
+        {HOW}
+      </Note>
+      <div className="ac-actions">
+        {signInFirst ? (
+          <>
+            {/* Not a submit button: Enter in the name still means the form. */}
             <TaskButton
-              className="ui-secondary"
-              busy={signIn.busy}
-              doing={signIn.doing}
-              onClick={signIn.start}
+              key="first"
+              className="ui-primary"
+              busy={false}
+              doing=""
+              onClick={startSignIn}
             >
               Sign in with a passkey
             </TaskButton>
-          ) : (
-            !onSkip && (
+            <button key="second" className="ui-secondary">
+              {unsure ? "Try again" : action}
+            </button>
+          </>
+        ) : (
+          <>
+            <TaskButton
+              key="first"
+              submit={!signIn.busy}
+              // Nothing it can do before there is a screen lock.
+              className={
+                noScreenLock && !busy && !signIn.busy
+                  ? "ui-secondary"
+                  : "ui-primary"
+              }
+              busy={busy || signIn.busy}
+              doing={signIn.busy ? signIn.doing : opening ? openingText : doing}
+            >
+              {createLabel}
+            </TaskButton>
+            {!onSkip && (
               <button
+                key="second"
                 type="button"
                 className="ui-secondary"
-                disabled={busy}
+                disabled={busy || signIn.busy}
                 onClick={() => go("signin")}
               >
-                Sign in
+                {signInText}
               </button>
-            )
-          )}
-          <NotNow onSkip={onSkip} disabled={busy || signIn.busy} />
-        </div>
-      </form>
-      <div className="ac-messages">
-        <Problem text={signIn.error || (badName ? "" : error)} />
-        {unsure && !signIn.busy && (
-          <p className="ac-hint">
-            If your device already saved a passkey, try signing in first.
-          </p>
+            )}
+          </>
         )}
+        <NotNow onSkip={onSkip} disabled={busy || signIn.busy} />
       </div>
-    </>
+    </form>
   );
 }
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { LoggedSet, Session } from "../model";
 import { comparisonRuns, trend } from "./data";
 import { summarizeSets, trendLead } from "./ExerciseTrend";
-import { sessionRowDetail } from "./History";
+import { exerciseComparison, sessionRowDetail } from "./History";
+import { summaryTitle } from "./SessionLog";
 
 const set = (
   kg: number,
@@ -62,6 +63,55 @@ describe("sessionRowDetail", () => {
       finishedAt: Date.UTC(2026, 11, 7, 10, 0),
     });
     expect(sessionRowDetail(overnight)).toBe("Week 3 · 1 set");
+  });
+});
+
+describe("exerciseComparison", () => {
+  it("includes comparison window basis for unchanged, progressed, and same-day runs", () => {
+    const a = makeSession("a", [set(60, 6)], {
+      startedAt: Date.UTC(2026, 11, 6, 10, 0),
+      finishedAt: Date.UTC(2026, 11, 6, 11, 0),
+    });
+    const b = makeSession("b", [set(60, 6)], {
+      startedAt: Date.UTC(2026, 11, 13, 10, 0),
+      finishedAt: Date.UTC(2026, 11, 13, 11, 0),
+    });
+    const c = makeSession("c", [set(62.5, 6)], {
+      startedAt: Date.UTC(2026, 11, 20, 10, 0),
+      finishedAt: Date.UTC(2026, 11, 20, 11, 0),
+    });
+    const sameDay = makeSession("d", [set(60, 6)], {
+      startedAt: Date.UTC(2026, 11, 6, 14, 0),
+      finishedAt: Date.UTC(2026, 11, 6, 15, 0),
+    });
+
+    expect(exerciseComparison(trend([a], "barbell-bench-press"))).toBeNull();
+    expect(exerciseComparison(trend([a, b], "barbell-bench-press"))).toEqual({
+      text: "Unchanged since 6 Dec",
+      up: false,
+    });
+    expect(exerciseComparison(trend([a, b, c], "barbell-bench-press"))).toEqual(
+      {
+        text: "+2.5 kg since 6 Dec",
+        up: true,
+      },
+    );
+    expect(
+      exerciseComparison(trend([a, sameDay], "barbell-bench-press")),
+    ).toEqual({
+      text: "Unchanged over 2 workouts",
+      up: false,
+    });
+  });
+});
+
+describe("summaryTitle", () => {
+  it("binds compound separators with non-breaking spaces so '+' never dangles", () => {
+    expect(summaryTitle("Lower + arms")).toBe(
+      "Lower\u00A0+\u00A0arms finished",
+    );
+    expect(summaryTitle("Push / pull")).toBe("Push\u00A0/\u00A0pull finished");
+    expect(summaryTitle("Upper")).toBe("Upper finished");
   });
 });
 

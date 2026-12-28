@@ -106,7 +106,12 @@ export class App {
 
   async reload() {
     await this.saved();
-    await this.page.reload();
+    // A sheet that has just closed is still stepping back in the history, and
+    // Chrome drops a reload that meets it. The page never left, so ask again.
+    await this.page.reload().catch((error: Error) => {
+      if (!error.message.includes("ERR_ABORTED")) throw error;
+      return this.page.reload();
+    });
   }
 
   /** Waits for the first visit's download to finish and take over. */
@@ -340,8 +345,9 @@ class DaySheet {
       .getByRole("button", { name: / sets? · / })
       .allInnerTexts();
     return rows.map((text) => {
-      const [name, detail] = text.split(/\s*\n\s*/);
-      const parts = detail.split(" · ");
+      // The sets of an open lift are only spoken, so they are a line apart.
+      const [name, ...detail] = text.split(/\s*\n\s*/);
+      const parts = detail.join(" ").split(" · ");
       return { name, sets: parseInt(parts[0]), muscle: parts.at(-1)! };
     });
   }

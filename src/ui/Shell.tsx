@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { followLink, useRoute } from "../app/route";
 import type { Move } from "../app/route";
 import { dropGhost } from "./Modal";
@@ -13,11 +13,14 @@ const SCROLLERS = ".fl-scroll, .fs-scroll, .wk-top";
 export function Shell({
   notices,
   screen,
+  held,
   children,
 }: {
   notices: ReactNode;
   /** What kind of screen it is, for changes that the address does not show. */
   screen: string;
+  /** The address has changed, but the screen before it is still showing. */
+  held: boolean;
   children: ReactNode;
 }) {
   const { move, turn, page } = useRoute();
@@ -27,6 +30,7 @@ export function Shell({
 
   // Screens have restored their place by now: their effects ran before this.
   useLayoutEffect(() => {
+    if (held) return;
     const was = shown.current;
     if (was.turn === turn && was.screen === screen) return;
     shown.current = { turn, screen };
@@ -38,7 +42,15 @@ export function Shell({
       was.screen === screen ? move : move === "none" ? "return" : move,
       page,
     );
-  }, [turn, screen, move, page]);
+  }, [held, turn, screen, move, page]);
+
+  // Not when a screen first shows a figure, which would lay it all out again.
+  useEffect(() => {
+    for (const weight of [500, 600])
+      void document.fonts
+        ?.load(`${weight} 1rem "Barlow Condensed"`, "0")
+        .catch(() => {});
+  }, []);
 
   // What someone reads stays where it is when a notice above it comes or goes.
   useLayoutEffect(() => {

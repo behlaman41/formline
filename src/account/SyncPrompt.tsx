@@ -1,4 +1,4 @@
-import { ChevronRight, TriangleAlert } from "lucide-react";
+import { ArrowRight, ChevronRight, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { downloadJson } from "../app/Backup";
 import { at, dateText, plural } from "../app/data";
@@ -133,6 +133,60 @@ const AccountSide = ({
   />
 );
 
+/** "14 workouts, latest 26 Dec. Changed 28 Dec, 13:48." */
+function inside(log: State | null, ...facts: string[]): string {
+  const last = log?.history.at(-1);
+  const amount = last
+    ? `${plural(log!.history.length, "workout")}, latest ${dateText(at(last))}`
+    : "No workouts yet";
+  return [amount, ...(log?.active ? ["One in progress"] : []), ...facts]
+    .map((fact) => `${fact}.`)
+    .join(" ");
+}
+const onDevice = ({ state, savedAt }: Shown) =>
+  inside(state, ...(savedAt ? [`Changed ${whole(savedAt)}`] : []));
+
+/** An answer: which log goes where, what is in it, and what that replaces. */
+function Direction({
+  from,
+  to,
+  title,
+  log,
+  disabled,
+  onClick,
+  children,
+}: {
+  from: string;
+  to: string;
+  title: string;
+  log: string;
+  disabled: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  const id = useId();
+  return (
+    <button
+      className="ac-choice is-direction"
+      disabled={disabled}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-text`}
+      onClick={onClick}
+    >
+      <b id={`${id}-title`}>{title}</b>
+      <span id={`${id}-text`}>
+        <span className="ac-route">
+          {from}
+          <ArrowRight size={14} strokeWidth={2} role="img" aria-label="to" />
+          {to}
+        </span>
+        <span className="ac-log">{log}</span>
+        <small>{children}</small>
+      </span>
+    </button>
+  );
+}
+
 /** An answer, with everything it does under it. */
 function Choice({
   title,
@@ -186,7 +240,7 @@ const REASONS = {
   both: "This device and another were both used before they could sync.",
   first: "This device has a training log, and so does your account.",
   restored:
-    "Your account was restored from an older copy and may miss recent workouts.",
+    "Your account was restored from an older copy. Recent workouts may be missing.",
   unknown:
     "This device hasn’t backed up for a long time, and your account has changed since.",
 };
@@ -223,26 +277,30 @@ function WhichLog({
       <div className="ac-prompt-body">
         <p className="ui-panel-text">
           {REASONS[reason]}
-          {newerHere && " The log on this device looks newer."}
+          {newerHere && " This device’s log looks newer."}
         </p>
-        <div className="ac-compare">
-          {shown ? <DeviceSide shown={shown} /> : <div className="ac-side" />}
-          <AccountSide remote={remote} />
-        </div>
         <div className="ac-choices">
-          <Choice
+          <Direction
+            from="This device"
+            to="Your account"
             title="Keep this device’s log"
+            log={shown ? onDevice(shown) : ""}
             disabled={busy || !shown}
             onClick={() =>
               settle(() => accounts.engine.keepDevice(remote, shown!))
             }
           >
-            Replaces your account’s log, on your other devices too. That log
-            stays under Earlier copies for 30 days, and in Settings on this
-            device.
-          </Choice>
-          <Choice
+            Replaces your account’s log, on other devices too. That log stays in
+            Earlier copies for 30 days, and in Settings here.
+          </Direction>
+          <Direction
+            from="Your account"
+            to="This device"
             title="Use the account’s log"
+            log={inside(
+              readDocument(remote.data),
+              `Backed up ${whole(Date.parse(remote.updatedAt))} from ${remote.deviceLabel}`,
+            )}
             disabled={busy || !shown || training}
             onClick={() =>
               settle(() => {
@@ -254,7 +312,7 @@ function WhichLog({
             {training
               ? FINISH
               : `Replaces the log on this device. ${SAVED_FIRST}`}
-          </Choice>
+          </Direction>
         </div>
         <Problem text={error} />
       </div>
@@ -355,7 +413,7 @@ function WhoseLog({
           {name} signed in, but the training log on this device belongs to
           another account. Nothing is backed up until you choose.
         </p>
-        {shown && <DeviceSide shown={shown} />}
+        {shown && <p className="ac-holding">{onDevice(shown)}</p>}
         <div className="ac-choices">
           <Choice
             title={`Keep it and back it up to ${name}’s account`}
@@ -436,7 +494,7 @@ function Unclaimed({
             : `The ${count ? "workout" : "plan"} on this device will be backed up to your account, ${account.displayName}.`}{" "}
           Nothing is backed up until you choose.
         </p>
-        {shown && <DeviceSide shown={shown} />}
+        {shown && <p className="ac-holding">{onDevice(shown)}</p>}
         <div className="ac-choices">
           <Choice
             title="Yes, back it up"

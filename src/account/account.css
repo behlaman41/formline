@@ -125,6 +125,12 @@
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
+.ac-enter-detail {
+  margin: var(--space-8) 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
 .ac-form {
   margin-top: var(--space-24);
 }
@@ -141,19 +147,18 @@
 .ac-note {
   min-height: 38px;
   margin: var(--space-8) 0 0;
+  display: flex;
+  gap: var(--space-8);
   font: var(--type-support);
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
-/* Recover has no field, so its note belongs to the line above. */
-.ac-form:has(> .ac-note:first-child) {
-  margin-top: var(--space-8);
+.ac-note > svg {
+  flex: none;
+  margin-top: 1.5px;
 }
 .ac-form > .ac-note:first-child {
   margin-top: 0;
-}
-.ac-form > .ac-note:first-child + .ac-actions {
-  margin-top: var(--space-24);
 }
 .ac-note[data-tone="warning"] {
   color: var(--warning);
@@ -220,69 +225,6 @@
   padding-inline: 0;
 }
 .ac-device-logs .ac-row > svg {
-  color: var(--moss);
-}
-
-/* A look inside. It gives way first, and never makes the screen scroll. */
-.ui-stage > .fl-alone > .ac-glimpse {
-  flex: 1 1 0;
-  min-height: 0;
-  margin-bottom: calc(-1 * max(var(--space-24), env(safe-area-inset-bottom)));
-  container-type: size;
-  overflow: hidden;
-}
-.ac-glimpse-card {
-  display: none;
-}
-@container (min-height: 200px) {
-  .ac-glimpse-card {
-    height: 100%;
-    max-height: 232px;
-    margin-top: max(var(--space-32), calc(100cqh - 232px));
-    padding: var(--space-16);
-    display: block;
-    border: 1px solid var(--hairline);
-    border-bottom: 0;
-    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
-    background: var(--paper);
-  }
-}
-.ac-glimpse-card > p {
-  margin: 0 0 var(--space-8);
-  font: var(--type-section);
-  letter-spacing: var(--track-section);
-}
-.ac-glimpse-card ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ac-glimpse-card li {
-  height: 52px;
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  border-top: 1px solid var(--hairline-soft);
-  font: var(--type-support);
-  color: var(--ink-secondary);
-}
-.ac-glimpse-card i {
-  width: 20px;
-  font: var(--type-segment);
-  color: var(--ink-muted);
-}
-.ac-glimpse-card span {
-  flex: 1;
-}
-.ac-glimpse-card b {
-  font: var(--type-target);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-.ac-glimpse-card s {
-  text-decoration: none;
-}
-.ac-glimpse-card svg {
   color: var(--moss);
 }
 
@@ -435,11 +377,13 @@
   min-height: 60px;
   padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-8);
+  gap: 0 var(--space-8);
 }
+/* With large text, the action goes below instead of squeezing the words. */
 .ac-item-text {
-  flex: 1;
+  flex: 1 1 6.5rem;
   min-width: 0;
 }
 .ac-item p {
@@ -460,10 +404,15 @@
 }
 .ac-item > .ui-quiet,
 .ac-item-actions > .ui-quiet {
+  max-width: calc(100% + var(--space-8));
   flex: none;
   font: var(--type-support);
   font-weight: 700;
   white-space: nowrap;
+}
+/* Its words line up with the others when it goes below them. */
+.ac-item > .ui-quiet {
+  margin-left: calc(-1 * var(--space-8));
 }
 .ac-item.is-tall {
   padding-block: var(--space-12) var(--space-4);
@@ -526,7 +475,8 @@
 }
 .ac-fact {
   display: flex;
-  gap: var(--space-8);
+  flex-wrap: wrap;
+  gap: 0 var(--space-8);
   font: var(--type-support);
   color: var(--ink-secondary);
 }
@@ -543,7 +493,7 @@
   color: var(--warning);
 }
 .ac-fact > span {
-  flex: 1;
+  flex: 1 1 6.5rem;
   min-width: 0;
   text-wrap: pretty;
 }
@@ -681,6 +631,57 @@
 }
 .ac-choice small {
   color: var(--ink-secondary);
+}
+/* Two of these, the reason and the way out fit 320 × 568 without scrolling. */
+.ac-choice.is-direction {
+  padding: var(--space-8) var(--space-12);
+  display: block;
+}
+.is-direction > b {
+  display: block;
+  font: var(--type-row);
+}
+.is-direction > span > span {
+  display: block;
+  font: var(--type-unit);
+}
+.is-direction .ac-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  color: var(--moss-ink);
+}
+.is-direction .ac-log {
+  color: var(--ink);
+}
+.is-direction small {
+  display: block;
+  font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+/* Both choices still fit on the smallest phone, so taller ones get more air. */
+@media (min-height: 700px) {
+  .ac-choice.is-direction {
+    padding-block: var(--space-12);
+  }
+  .is-direction .ac-log,
+  .is-direction small {
+    margin-top: var(--space-4);
+    font: var(--type-support);
+  }
+}
+.ac-holding {
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-inner);
+  background: var(--stone);
+  font: var(--type-support);
+}
+/* The sheet asks what the notice behind it says. It keeps its room. */
+:root:has(dialog[open] .ac-prompt-body) .ac-notice.is-attention {
+  visibility: hidden;
 }
 .ac-choice:disabled {
   border-color: transparent;

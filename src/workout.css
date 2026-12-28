@@ -290,11 +290,30 @@
 
 .workout .wk-caution {
   margin: 2px 0 8px;
-  padding: 10px 12px;
+  /* The button's own height is the space below its words. */
+  padding: 10px 12px 0;
   border-radius: var(--radius-inner);
   background: var(--warning-wash);
+  display: grid;
   font: var(--type-support);
   color: var(--ink);
+}
+
+.wk-caution > p:last-child {
+  padding-bottom: 10px;
+}
+
+/* The way out is beside the reason to take it. */
+.workout .wk-caution button {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  min-height: 44px;
+  justify-self: start;
+  font: var(--type-segment);
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentcolor 45%, transparent);
+  text-underline-offset: 4px;
 }
 
 /* An optional question in one row. It opens in place, above the sets. */
@@ -1021,11 +1040,6 @@
     gap: 6px;
   }
 
-  /* One line, so a second set fits. It is still spoken. */
-  .wk-target-word {
-    display: none;
-  }
-
   .wk-echo .wk-figure {
     font-size: 22px;
   }
@@ -1068,10 +1082,31 @@
     margin-top: 0;
   }
 
-  /* Edge to edge, so all of a comfort limit is there without scrolling. */
+  /* The limit, the reason for it and the set it is for show together, without
+     scrolling. The limit is on the line above, so it is not said twice. */
+  .wk-target:has(~ .wk-caution) {
+    position: relative;
+    z-index: 1;
+    margin-bottom: -12px;
+  }
+
   .workout .wk-caution {
-    margin: 0 calc(6px - var(--wk-pad)) 6px;
-    padding: 6px 8px;
+    margin: 0 calc(6px - var(--wk-pad)) 4px;
+    padding: 0 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 14px;
+  }
+
+  /* Large text puts the button below again. */
+  .workout .wk-caution > p {
+    flex: 1 1 11rem;
+    padding-block: 5px;
+  }
+
+  .wk-caution-stay {
+    display: none;
   }
 
   .wk-editor {

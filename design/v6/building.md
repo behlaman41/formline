@@ -12,21 +12,69 @@ Shared pieces live in `src/ui/`. Use them; do not make a second version of anyth
 - **A scroller of your own:** `ref={fit}`, or `useFit(ref)` if it already has a ref, so it scrolls only when its content is taller than it. Put `data-item={id}` on list rows so Back can find the row it left.
 - **Choices to remember across visits** (open sections, a selected metric): `useKept("name", initial)` instead of `useState`.
 - **Moving:** `go(page, id)`, `goBack(parent)`, and `leave(page)` to exit a full-screen task. Plain `#/…` links work. Read the route with `useRoute()` or `here()`, never `location.hash`.
-- **Sheet:** `<Sheet title onClose onBack? view? footer?>`. Render it to open, stop rendering it to close. For a child view inside the same sheet, change `view` and pass `onBack`.
-- **Dialog:** `<Dialog title body actions onClose>`. Dismissing always means cancel.
-- **Toast:** through the app context, as before. If every part of a screen is a control, add an empty `<div data-toast-slot />` where a message may sit.
+- **Sheet:** `<Sheet title onClose onBack? view? footer?>`. Render it to open, stop rendering it to close. It slides in from the bottom edge and out again, opaque all the way, and turns around where it is when it is opened again. Never fade a sheet or animate its panel yourself.
+- **Views in one sheet:** change `view` and pass `onBack`, or replace the sheet with another one in the same commit. Each `view` (the title, if you give none) must have its own name: that is how the sheet knows Back from forward. A view that follows one at least half the screen tall gets the same height, so the top edge, Back and Close stay put, and longer content scrolls. A shorter one grows and shrinks back. Scroll positions come back by themselves; open folds are yours to keep.
+- **Dialog:** `<Dialog title body actions onClose>`. Dismissing always means cancel, and focus starts on the heading. If the action destroys or replaces something, its button is `.ui-danger` (`danger: true` with `ask`), never the green primary.
+- **A second tap** in the spot where a sheet was just closed is caught for 250 ms. A tap anywhere else counts at once.
+- **A message about a change:** in its place, see [Inline status](#inline-status).
+
+### Inline status
+
+What changed, with **Undo** beside it, in the row that changed or the place it left. It is part of the page, so it covers nothing and scrolls with its row. From `src/ui/InlineStatus.tsx`.
+
+**A change made with `act`** (saved in the log). Name the place in `act`, and put a `StatusAt` of the same name on the screen, rendered all the time. It shows nothing until its message comes.
+
+```tsx
+act("Added one chest set", change, undefined, "offer:chest");
+// where it happened
+<StatusAt at="offer:chest" />;
+```
+
+Names: `slot:<slotId>`, `offer:<muscle>`, `day:<dayId>`, `avoid:<exerciseId>`, or a plain word such as `deload`. The third argument is the undo that also works during a workout, as before.
+
+- **No place on screen:** the old floating message says it, so an Undo is never lost. Treat that as a missing place, not as a choice.
+- **The row itself goes away** (an answered offer): put the `StatusAt` in something that stays, or keep one line for it. `useStatusPlace()` returns the name of the message being shown, so a section can stay for as long as it is needed: `const said = useStatusPlace()` at the top of the component, then `if (!offers.length && !said?.startsWith("offer:")) return null`.
+- **Swaps** already name their place: `slot:<slotId>`. In a workout, where the lift on screen changes and the Undo must stay reachable, one place can follow the message: ``<StatusAt at={said?.startsWith("slot:") ? said : `slot:${slot.id}`} />``.
+- **In a sheet that stays open or comes back**, a place inside the sheet wins over one behind it.
+
+**A change the screen keeps to itself** (the unsaved plan in the editor). Keep the message in state, not in an object made on every render, and render the component all the time.
+
+```tsx
+const [said, setSaid] = useState<Message | null>(null); // { text, undo }
+<InlineStatus
+  message={said}
+  onDone={() => setSaid(null)}
+  vacated
+  returnTo={`[data-item="${id}"] button`}
+/>;
+```
+
+| Prop        | For                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| `vacated`   | It stands where a removed row stood. It then does not make room for itself: your own reorder motion moves the rows. |
+| `returnTo`  | A selector that gets focus after Undo when the control that led here is gone, such as the restored row.             |
+| `className` | Margins. The line is at least 48 px high, on the wash green, with Undo at its right edge.                           |
+
+It does this by itself: fades in once, makes room by moving only what is below it, waits 10 seconds (6 without Undo) and longer while touched, focused by keyboard or hidden, and closes up without moving anything while a finger is down. An Undo that can no longer work goes away. After Undo, focus returns to the control that led there. If the row that had focus is gone, focus goes to Undo.
+
+- Rows below it pass over it for a moment, so on a card they need the card's background, as with `unfold`.
+- Put it directly **below** the row or in the place the row left. Never between a control and the thumb that just used it, and never in a footer.
+- One place per change. Write what changed, not "Done": "Lat Pulldown removed".
+- It leaves with its screen. If someone comes back in time, it is still there. It never follows them to another screen.
+
+**The floating message** remains for what has no row: "Backup restored", "Plan saved" after leaving the editor, an error that names no control. Use it without `at`. Do not use it for anything with an Undo.
 
 ### Controls
 
 - One of a few saved values: `Segments`. An answer that can be cleared: `Choice`. Navigation between peers: `SegmentLinks`. On or off: `SwitchRow` (pass `busy` while a request is pending). All in `src/ui/Segmented.tsx` and `src/ui/marks.tsx`.
 - Any number of choices: `.ui-chips` and `.ui-chip` with a `Mark`. Radio rows: `.ui-option`. Checkbox rows: `.ui-check-row`.
 - Buttons: `.ui-primary`, `.ui-secondary`, `.ui-danger`, `.ui-quiet`, `.ui-icon`. Fields: `.ui-input`. Slider: `src/ui/Slider.tsx`.
-- **Press feedback is automatic** on buttons, links, summaries and labels that directly contain a radio or checkbox. Put `data-press` on anything else that is tappable; tune with `--press-tint`, `--press-inset`, `--press-radius`. Never add your own `:active` style or tap highlight.
+- **Press feedback is automatic** on buttons, links, summaries and labels that directly contain a radio or checkbox. Put `data-press` on anything else that is tappable; tune with `--press-tint`, `--press-inset`, `--press-radius`. Never add your own `:active` style or tap highlight. Holding Enter presses once.
 - `src/ui/press.css` and `src/ui/controls.css` load after the older screen styles, so an override needs one more class.
 
 ### Tokens
 
-In `:root` of `src/base.css`: colours, `--edge`, `--warning`, `--danger`, `--radius-*`, `--shadow-*`, `--gutter`, type roles (`font: var(--type-…)`), spacing, and motion (`--t-press-in`, `--t-press-out`, `--t-mark`, `--t-select`, `--t-move`, `--t-enter`, `--t-exit`, `--t-peer`, `--t-snap`, `--e-out`, `--e-move`, `--e-enter`, `--e-exit`). Use these names. Do not hard-code a duration, curve, radius or colour that has a token.
+In `:root` of `src/base.css`: colours, `--edge`, `--warning`, `--danger`, `--radius-*`, `--shadow-*`, `--gutter`, type roles (`font: var(--type-…)`), spacing, and motion (`--t-press-in`, `--t-press-out`, `--t-mark`, `--t-select`, `--t-move`, `--t-enter`, `--t-exit`, `--t-sheet-in`, `--t-sheet-out`, `--t-peer`, `--t-snap`, `--e-out`, `--e-move`, `--e-enter`, `--e-exit`, `--e-sheet-out`). Use these names. Do not hard-code a duration, curve, radius or colour that has a token.
 
 ## Rules that hold everywhere
 

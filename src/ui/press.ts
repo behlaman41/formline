@@ -6,7 +6,7 @@
 const TAPPABLE =
   'button, summary, a[href], [data-press], label:has(> input:is([type="radio"], [type="checkbox"]))';
 /** A finger that travels further than this is scrolling, not pressing. */
-const PAN = 8;
+const PAN = 10;
 
 const isOff = (el: Element) =>
   el.matches(
@@ -16,6 +16,8 @@ const isOff = (el: Element) =>
 export function watchPress() {
   let held: Element | null = null;
   let painted = true;
+  /** Let go of because the finger moved, although it may still be a tap. */
+  let drifted: Element | null = null;
   let start = { x: 0, y: 0, mouse: false, box: new DOMRect() };
 
   const press = (el: Element) => {
@@ -43,6 +45,7 @@ export function watchPress() {
       if (!event.isPrimary) return release();
       document.documentElement.dataset.input = "pointer";
       release();
+      drifted = null;
       const el =
         event.target instanceof Element ? event.target.closest(TAPPABLE) : null;
       if (event.button !== 0 || !el || isOff(el)) return;
@@ -64,15 +67,56 @@ export function watchPress() {
       const { box } = start;
       const away =
         x < box.left || x > box.right || y < box.top || y > box.bottom;
-      if (away || (!start.mouse && Math.hypot(x - start.x, y - start.y) > PAN))
+      if (
+        away ||
+        (!start.mouse && Math.hypot(x - start.x, y - start.y) > PAN)
+      ) {
+        drifted = away ? null : held;
         release();
+      }
     },
     passive,
   );
-  for (const type of ["pointerup", "pointercancel"] as const)
-    addEventListener(type, release, passive);
+  addEventListener("pointerup", release, passive);
+  addEventListener(
+    "pointercancel",
+    () => {
+      drifted = null;
+      release();
+    },
+    passive,
+  );
   addEventListener("blur", release);
   document.addEventListener("visibilitychange", release);
+
+  // Browsers let a finger drift a little further before they give up on a tap.
+  // Whatever still counts is shown, so nothing ever happens without a tint.
+  addEventListener(
+    "click",
+    ({ target, detail }) => {
+      if (!detail || !drifted || !(target instanceof Element)) return;
+      const el = target.closest(TAPPABLE);
+      if (el !== drifted || isOff(el)) return;
+      press(el);
+      release();
+    },
+    passive,
+  );
+  // A key that is held down would press a button again and again.
+  addEventListener(
+    "keydown",
+    (event) => {
+      const { target } = event;
+      if (
+        event.repeat &&
+        event.key === "Enter" &&
+        target instanceof Element &&
+        target.matches("button, summary, a[href]")
+      )
+        event.preventDefault();
+    },
+    true,
+  );
 
   addEventListener(
     "keydown",

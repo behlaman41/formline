@@ -83,10 +83,10 @@ function People() {
                 title="Anyone can create an account"
                 note={`${count} of ${maxAccounts} ${maxAccounts === 1 ? "account" : "accounts"}. ${
                   !enabled
-                    ? "Only invites work."
+                    ? "Invite only."
                     : count >= maxAccounts
-                      ? "It’s full, so only invites work."
-                      : "Invites always work."
+                      ? "Full, so invite only."
+                      : "No invite needed."
                 }`}
                 checked={enabled}
                 busy={switching.busy}
@@ -122,6 +122,10 @@ function People() {
             >
               Create invite
             </TaskButton>
+            <p className="ac-hint">
+              Each link works once, until its date or until you withdraw it.
+              That goes for a full or closed Formline too.
+            </p>
           </div>
           <Problem text={inviting.error || withdrawing.error} />
           <Loaded from={invites} show={shown > 1}>
@@ -232,7 +236,7 @@ const SwitchToCome = () => (
       <b>Anyone can create an account</b>
       <small>
         <span className="ui-switch-note" aria-hidden>
-          10 of 50 accounts. Invites always work.
+          10 of 50 accounts. No invite needed.
         </span>
         <span className="ui-switch-busy ac-late" role="status">
           Loading…
@@ -250,6 +254,7 @@ function LinkSheet({
   onClose,
 }: Shared & { onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const text = useRef<HTMLParagraphElement>(null);
   const { error, run } = useTask();
   const canShare = "share" in navigator;
   return (
@@ -259,7 +264,7 @@ function LinkSheet({
         won’t see it again.
       </p>
       <div className="ac-link-stack">
-        <p className="ac-link" data-testid="secret-link">
+        <p className="ac-link" ref={text} data-testid="secret-link">
           {link}
         </p>
         {canShare && (
@@ -288,8 +293,10 @@ function LinkSheet({
               try {
                 await navigator.clipboard.writeText(link);
               } catch {
+                // Ready for the system's own Copy.
+                getSelection()?.selectAllChildren(text.current!);
                 throw new Error(
-                  "Copying didn’t work. Select the link and copy it.",
+                  "Copying didn’t work. The link is selected, so copy it from there.",
                 );
               }
               setCopied(true);

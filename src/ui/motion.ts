@@ -5,8 +5,21 @@
  * Nothing in the app may wait for these. `then` only tidies up, and runs on
  * finish, on cancel, when the app is hidden and when motion is turned off.
  */
-type Curve = "--e-out" | "--e-move" | "--e-enter" | "--e-exit" | "linear";
-export type Time = "--t-enter" | "--t-exit" | "--t-peer" | "--t-move" | number;
+type Curve =
+  | "--e-out"
+  | "--e-move"
+  | "--e-enter"
+  | "--e-exit"
+  | "--e-sheet-out"
+  | "linear";
+export type Time =
+  | "--t-enter"
+  | "--t-exit"
+  | "--t-sheet-in"
+  | "--t-sheet-out"
+  | "--t-peer"
+  | "--t-move"
+  | number;
 
 const quiet =
   typeof matchMedia === "function"

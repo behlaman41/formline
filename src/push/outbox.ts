@@ -57,8 +57,8 @@ export class Outbox {
 
 /** On screen this close to the end, they see it end. */
 export const WATCHING = 8_000;
-/** Nobody rests this long. The timer was left running. */
-const TOO_LONG = 30 * 60_000;
+/** Nobody rests this long. The server takes 15 minutes, by its own clock. */
+const TOO_LONG = 14 * 60_000;
 
 /**
  * Has the server end the rest while the app cannot. A phone that locks stops
@@ -72,7 +72,8 @@ export class RestWatch {
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(send: SendItems, visible: () => boolean) {
-    this.#outbox = new Outbox(send, []);
+    // Not known: the page may have been loaded again while a rest was running.
+    this.#outbox = new Outbox(send, null);
     this.#visible = visible;
   }
 

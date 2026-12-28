@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import { useAccounts, useTask } from "../account/context";
 import { Problem } from "../account/parts";
 import { useApp } from "../app/context";
@@ -90,11 +91,11 @@ function Switches() {
         onChange={change("reminder")}
       />
       {reminder && (
-        <Time
+        <Hour
           value={reminderAt}
           onChange={(minute) => {
             setChanging(null);
-            return run(() => push.change({ reminderAt: minute }));
+            void run(() => push.change({ reminderAt: minute }));
           }}
         />
       )}
@@ -103,54 +104,34 @@ function Switches() {
   );
 }
 
-/** iPhones report every turn of the wheel. Only where it stops is saved. */
-const SETTLED = 700;
+/** As the person's own clock says it, such as "18:00" or "6:00 PM". */
+const clock = (hour: number) =>
+  new Date(2027, 0, 1, hour).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 
-const clock = (minute: number) =>
-  [Math.floor(minute / 60), minute % 60]
-    .map((part) => String(part).padStart(2, "0"))
-    .join(":");
-
-function Time({
+/** The server sends them once an hour, so no finer time would be true. */
+const Hour = ({
   value,
   onChange,
 }: {
   value: number;
-  onChange: (minute: number) => Promise<void>;
-}) {
-  const [typed, setTyped] = useState<string | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  /** What is typed and not sent yet. Leaving the screen sends it at once. */
-  const pending = useRef<(() => void) | null>(null);
-  useEffect(() => () => pending.current?.(), []);
-
-  const change = (text: string) => {
-    setTyped(text);
-    clearTimeout(timer.current);
-    pending.current = null;
-    const [hours, minutes] = text.split(":").map(Number);
-    const minute = hours * 60 + minutes;
-    // Half typed, or cleared.
-    if (!/^\d\d:\d\d/.test(text) || minute === value) return;
-    pending.current = () => {
-      pending.current = null;
-      clearTimeout(timer.current);
-      // If it was not saved, the field goes back to what is.
-      void onChange(minute).finally(() => setTyped(null));
-    };
-    timer.current = setTimeout(() => pending.current?.(), SETTLED);
-  };
-  return (
-    <label className="pu-time">
-      <span>Time</span>
-      <input
-        className="ui-input"
-        type="time"
-        required
-        value={typed ?? clock(value)}
-        onChange={(event) => change(event.target.value)}
-        onBlur={() => (pending.current ? pending.current() : setTyped(null))}
-      />
-    </label>
-  );
-}
+  onChange: (minute: number) => void;
+}) => (
+  <label className="pu-hour" data-press>
+    <span>Around</span>
+    <select
+      className="ui-input"
+      value={value / 60}
+      onChange={(event) => onChange(Number(event.target.value) * 60)}
+    >
+      {Array.from({ length: 24 }, (_, hour) => (
+        <option key={hour} value={hour}>
+          {clock(hour)}
+        </option>
+      ))}
+    </select>
+    <ChevronDown size={16} aria-hidden="true" />
+  </label>
+);

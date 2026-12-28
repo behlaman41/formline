@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -32,7 +33,11 @@ export function useAccounts(): AccountContext & { view: AccountsView } {
 export function useTask() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState({ error: "", code: "" });
+  const running = useRef(false);
   const run = useCallback(async (work: () => Promise<unknown>) => {
+    // Two taps can arrive before a screen shows that it is busy.
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setFailure({ error: "", code: "" });
     try {
@@ -43,6 +48,7 @@ export function useTask() {
         code: cause instanceof AccountError ? cause.code : "",
       });
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }, []);

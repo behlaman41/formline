@@ -9,7 +9,7 @@ import {
   Repeat2,
   Trash2,
 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   dayLimit,
   exercise,
@@ -35,6 +35,7 @@ import {
 } from "./equipment";
 import { numbers, SearchBox } from "./Goals";
 import { orderNote, resetOrder, suggestedOrder } from "./order";
+import { InlineStatus, type Message } from "../ui/InlineStatus";
 import { Segments } from "../ui/Segmented";
 import { Sheet, Stepper } from "./parts";
 import {
@@ -266,10 +267,38 @@ function Picker({
   );
 }
 
+/** A change with a way back. */
+interface Done {
+  text: string;
+  /** The row or control it was made at. */
+  at: string;
+  /** The workout it is in, when that is a sheet of its own. */
+  day?: string;
+  /** For a row that is gone: where it was. */
+  index?: number;
+}
+type Said = Done & Message;
+interface Gone {
+  id: string;
+  index: number;
+  /** The workout it was in. Without one it was a workout itself. */
+  day?: string;
+}
+
+/** The rows, and the id of one that was just removed in its old place. */
+function withGone<T extends { id: string }>(
+  rows: T[],
+  gone: Gone | null,
+): (T | string)[] {
+  if (!gone || rows.some(({ id }) => id === gone.id)) return rows;
+  return [...rows.slice(0, gone.index), gone.id, ...rows.slice(gone.index)];
+}
+
 export default function PlanEditor({
   plan,
   dirty,
   saveLabel,
+  footerNotice,
   onChange,
   onSave,
   onGoals,
@@ -278,6 +307,8 @@ export default function PlanEditor({
   plan: Plan;
   dirty: boolean;
   saveLabel: string;
+  /** Optional unresolved-shortfall notice carried from Setup above Accept. */
+  footerNotice?: ReactNode;
   /** exact restores an earlier plan as it was, without marking a new edit. */
   onChange: (plan: Plan, exact?: boolean) => void;
   onSave: () => void;
@@ -292,13 +323,14 @@ export default function PlanEditor({
   const [moved, setMoved] = useState("");
   /** Several can be open, so opening one never moves the row that was tapped. */
   const [openSlots, setOpenSlots] = useState<ReadonlySet<string>>(new Set());
-  /** Room for the undo, kept while the sheet is open so nothing moves back. */
-  const [roomy, setRoomy] = useState(false);
-  const [undo, setUndo] = useState<{ plan: Plan; text: string } | null>(null);
+  /** The last change with a way back, and where it was made. */
+  const [said, setSaid] = useState<Said | null>(null);
+  /** What was removed keeps its place, for the message that it is gone. */
+  const [gone, setGone] = useState<Gone | null>(null);
   const [message, setMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const { list: lifts, mark: markLifts } = useReorder<HTMLDivElement>();
-  const { list: sessions, mark: markDays } = useReorder<HTMLDivElement>();
+  const { list: sessions, mark: markDays } = useReorder<HTMLElement>();
 
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
@@ -306,6 +338,20 @@ export default function PlanEditor({
     if (!view && document.activeElement === document.body)
       heading.current?.focus({ preventScroll: true });
   }, [view]);
+
+  // A way back that is out of sight is none. Only ever moves the screen when
+  // the line is not all there, once the screen it is on has come back.
+  useEffect(() => {
+    if (!said?.undo) return;
+    const timer = setTimeout(
+      () =>
+        [...document.querySelectorAll(".fs-status > .ui-status:not([inert])")]
+          .findLast((line) => !line.closest("[popover]"))
+          ?.scrollIntoView({ block: "nearest" }),
+      60,
+    );
+    return () => clearTimeout(timer);
+  }, [said]);
 
   // The first change needs a look at the whole week, so that is done before it.
   const opened = useRef(plan);
@@ -328,10 +374,24 @@ export default function PlanEditor({
   const notes = usePlanWarnings(plan);
   const ownEdits = plan.reasons.includes(edit.EDITED_REASON);
 
-  const change = (next: Plan, undoText?: string) => {
+  const change = (next: Plan, done?: Done) => {
     setMessage("");
-    setUndo(undoText ? { plan, text: undoText } : null);
-    if (undoText) setRoomy(true);
+    if (done) {
+      setSaid({
+        ...done,
+        undo: () => {
+          markLifts();
+          markDays();
+          onChange(plan, true);
+          setSaid(null);
+        },
+      });
+      const { at: id, day, index } = done;
+      setGone(index === undefined ? null : { id, day, index });
+    }
+    // Its undo goes with the next change. The line itself stays a little, so
+    // a second tap on a stepper below it finds the stepper where it was.
+    else setSaid((was) => was && { ...was, undo: undefined });
     onChange(refresh(plan, next), true);
   };
   const stopReordering = () => {
@@ -377,9 +437,11 @@ export default function PlanEditor({
     setMoved("");
     setMoving(movingDay ? null : d.id);
   };
-  const shiftSlot = (d: Day, i: number, by: number) => {
-    markLifts(() => focusMover(lifts.current?.children[i + by], by));
-    change(edit.moveSlot(plan, d.id, d.slots[i].id, by));
+  const shiftSlot = (d: Day, { id }: Slot, by: number) => {
+    markLifts(() =>
+      focusMover(lifts.current?.querySelector(`[data-item="${id}"]`), by),
+    );
+    change(edit.moveSlot(plan, d.id, id, by));
   };
   const toggleSlot = (id: string) => {
     const next = new Set(openSlots);
@@ -387,35 +449,44 @@ export default function PlanEditor({
     setOpenSlots(next);
   };
 
-  // Floats over the end of what is above it, so it never moves a control.
-  const undoBar = (
-    <div className="fs-undo-place" aria-live="polite">
-      {undo && (
-        <div className="fs-undo">
-          <span>{undo.text}</span>
-          <button
-            type="button"
-            onClick={() => {
-              onChange(undo.plan, true);
-              setUndo(null);
-            }}
-          >
-            Undo
-          </button>
-        </div>
-      )}
-    </div>
+  /** Says what changed right where it changed, with the way back beside it. */
+  const statusAt = (at: string, returnTo?: string, day?: string) => (
+    <InlineStatus
+      key="status"
+      // Back on the plan, a change inside a workout is told at that workout.
+      message={
+        said && (said.at === at || (day && day === said.day && !inDay))
+          ? said
+          : null
+      }
+      onDone={() => setSaid(null)}
+      vacated={gone?.id === at}
+      returnTo={returnTo}
+      className="fs-status"
+    />
   );
   const doneButton = (
     <button type="button" className="fs-primary" onClick={closeSheet}>
       Done
     </button>
   );
-  const undoRoom = roomy && <div className="fs-undo-room" />;
+  /** Where a row was. Its key stays, so what is said there is said once. */
+  const vacancy = (id: string, className: string) => (
+    <div className={`${className} is-gone`} key={id}>
+      {statusAt(
+        id,
+        `[data-item="${id}"]:is(button), [data-item="${id}"] button`,
+      )}
+    </div>
+  );
+  const lineup = day
+    ? withGone(day.slots, gone?.day === day.id ? gone : null)
+    : [];
   const better = day && suggestedOrder(day, plan.profile);
   // Only for an order someone changed. The suggested order can also put a
   // lift before one it tires, on purpose.
   const tiring = day && better && orderNote(day);
+  const inDay = view?.kind === "day" || view?.kind === "pick";
   const movingDay = plan.days.find((d) => d.id === moving);
   const volumeLine = volumeSummary(plan);
 
@@ -505,7 +576,11 @@ export default function PlanEditor({
             </span>
           </button>
 
-          <section className="fs-schedule" aria-labelledby="workouts">
+          <section
+            className="fs-schedule"
+            aria-labelledby="workouts"
+            ref={sessions}
+          >
             <div className="fs-schedule-head">
               <h2 id="workouts">Workouts</h2>
               <span aria-live="polite">{movingDay && "Tap its new place"}</span>
@@ -524,8 +599,10 @@ export default function PlanEditor({
             <p className="fs-sr" role="status">
               {moved}
             </p>
-            <div className="fs-days" ref={sessions}>
-              {plan.days.map((d, i) => {
+            <div className="fs-days">
+              {withGone(plan.days, gone?.day ? null : gone).map((d) => {
+                if (typeof d === "string") return vacancy(d, "fs-session-row");
+                const i = plan.days.indexOf(d);
                 const info = (
                   <span className="fs-session-info">
                     <b>{d.name}</b>
@@ -545,22 +622,28 @@ export default function PlanEditor({
                 );
                 if (!reordering)
                   return (
-                    <button
-                      type="button"
-                      className="fs-session"
+                    <div
+                      className="fs-session-row"
                       key={d.id}
-                      data-item={d.id}
-                      onClick={() => openDay(d.id)}
+                      data-moves={d.id}
                     >
-                      {place}
-                      {info}
-                      {d.slots.length > 0 && <DayTime plan={plan} day={d} />}
-                      <ChevronRight
-                        size={18}
-                        strokeWidth={1.8}
-                        aria-hidden="true"
-                      />
-                    </button>
+                      <button
+                        type="button"
+                        className="fs-session"
+                        data-item={d.id}
+                        onClick={() => openDay(d.id)}
+                      >
+                        {place}
+                        {info}
+                        {d.slots.length > 0 && <DayTime plan={plan} day={d} />}
+                        <ChevronRight
+                          size={18}
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
+                      </button>
+                      {statusAt(d.id, `[data-item="${d.id}"]`, d.id)}
+                    </div>
                   );
                 const spot = placeOf(plan, i, true);
                 return (
@@ -621,7 +704,12 @@ export default function PlanEditor({
                 </p>
               ) : (
                 plan.days.length < edit.MAX_DAYS && (
-                  <button type="button" className="fs-add" onClick={addDay}>
+                  <button
+                    type="button"
+                    className="fs-add"
+                    data-moves="add"
+                    onClick={addDay}
+                  >
                     <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
                     Add day
                   </button>
@@ -631,6 +719,7 @@ export default function PlanEditor({
                 <button
                   type="button"
                   className="fs-notes"
+                  data-moves="notes"
                   aria-label="Plan notes"
                   aria-describedby={notes.length ? "plan-notes" : undefined}
                   onClick={(event) => {
@@ -653,7 +742,7 @@ export default function PlanEditor({
                 </button>
               )}
             </div>
-            <p className="fs-note">
+            <p className="fs-note" data-moves="hint">
               {real
                 ? "Miss a day? Your next workout waits."
                 : "Train on any days, in this order."}
@@ -662,12 +751,13 @@ export default function PlanEditor({
               <button
                 type="button"
                 className="fs-text-btn"
+                data-moves="weekdays"
                 onClick={() => {
                   stopReordering();
                   if (real)
                     change(
                       { ...plan, profile: withoutSchedule(plan.profile) },
-                      "Weekdays removed",
+                      { text: "Weekdays removed", at: "weekdays" },
                     );
                   else change(startSchedule(plan));
                 }}
@@ -675,14 +765,14 @@ export default function PlanEditor({
                 {real ? "Remove weekdays" : "Choose weekdays"}
               </button>
             )}
+            {statusAt("weekdays")}
           </section>
-          {undo && undoRoom}
         </div>
       </div>
 
       <footer className="fs-foot">
         <div className="fs-column">
-          {(!view || view.kind === "discard") && undoBar}
+          {footerNotice}
           <button type="button" className="fs-primary" onClick={save}>
             {saveLabel}
           </button>
@@ -705,14 +795,7 @@ export default function PlanEditor({
               ? () => setView({ kind: "day", dayId: day.id })
               : undefined
           }
-          footer={
-            view.kind === "day" ? (
-              <>
-                {undoBar}
-                {doneButton}
-              </>
-            ) : undefined
-          }
+          footer={view.kind === "day" ? <>{doneButton}</> : undefined}
         >
           {view.kind === "pick" ? (
             <Picker
@@ -726,10 +809,11 @@ export default function PlanEditor({
               onPick={(id) => {
                 const old = day.slots.find((s) => s.id === view.slotId);
                 if (old)
-                  change(
-                    edit.swapSlot(plan, day.id, old.id, id),
-                    `${exercise(id).name} replaces ${exercise(old.exerciseId).name}`,
-                  );
+                  change(edit.swapSlot(plan, day.id, old.id, id), {
+                    text: `Replaced ${exercise(old.exerciseId).name}`,
+                    at: old.id,
+                    day: day.id,
+                  });
                 else change(edit.addSlot(plan, day.id, id));
                 setView({ kind: "day", dayId: day.id });
               }}
@@ -757,257 +841,281 @@ export default function PlanEditor({
                   </span>
                 </p>
               )}
-              {day.slots.length > 0 && (
-                <div className="fs-surface fs-lifts" ref={lifts}>
-                  {day.slots.map((s, i) => {
-                    const x = exercise(s.exerciseId);
-                    const open = openSlots.has(s.id);
-                    return (
-                      <div
-                        className={`fs-lift ${open ? "is-open" : ""}`}
-                        key={s.id}
-                        data-item={s.id}
-                        data-moves={s.id}
-                      >
-                        <div className="fs-lift-main">
-                          <button
-                            type="button"
-                            className="fs-lift-name"
-                            aria-expanded={open}
-                            onClick={() => toggleSlot(s.id)}
-                          >
-                            <span>
-                              <b>{x.name}</b>
-                              <small>
-                                <span className="fs-lift-sets">
-                                  {plural(s.sets, "set")}
-                                </span>{" "}
-                                · {x.repLow}–{x.repHigh} reps
-                                {x.isUnilateral ? " a side" : ""} ·{" "}
-                                <span>{edit.muscleNames[x.muscleGroup]}</span>
-                              </small>
-                            </span>
-                            <ChevronRight
-                              className="fs-turn"
-                              size={18}
-                              strokeWidth={1.8}
-                              aria-hidden="true"
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            className="fs-icon-btn"
-                            data-by="-1"
-                            disabled={i === 0}
-                            aria-label={`Move ${x.name} up`}
-                            onClick={() => shiftSlot(day, i, -1)}
-                          >
-                            <ArrowUp
-                              size={18}
-                              strokeWidth={1.8}
-                              aria-hidden="true"
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            className="fs-icon-btn"
-                            data-by="1"
-                            disabled={i === day.slots.length - 1}
-                            aria-label={`Move ${x.name} down`}
-                            onClick={() => shiftSlot(day, i, 1)}
-                          >
-                            <ArrowDown
-                              size={18}
-                              strokeWidth={1.8}
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </div>
-                        {open && (
-                          <div
-                            className="fs-tune"
-                            role="group"
-                            aria-label={x.name}
-                          >
-                            <div className="fs-tune-row">
-                              <span>Sets</span>
-                              <Stepper
-                                label="Sets"
-                                value={s.sets}
-                                min={1}
-                                max={edit.MAX_SETS}
-                                onChange={(sets) =>
-                                  change(
-                                    edit.patchSlot(plan, day.id, s.id, {
-                                      sets,
-                                    }),
-                                  )
-                                }
+              {/* What is below the lifts travels with them. */}
+              <div className="fs-day-parts" ref={lifts}>
+                {lineup.length > 0 && (
+                  <div className="fs-surface fs-lifts">
+                    {lineup.map((s, i) => {
+                      if (typeof s === "string") return vacancy(s, "fs-lift");
+                      const x = exercise(s.exerciseId);
+                      const open = openSlots.has(s.id);
+                      return (
+                        <div
+                          className={`fs-lift ${open ? "is-open" : ""}`}
+                          key={s.id}
+                          data-item={s.id}
+                          data-moves={s.id}
+                        >
+                          <div className="fs-lift-main">
+                            <button
+                              type="button"
+                              className="fs-lift-name"
+                              aria-expanded={open}
+                              onClick={() => toggleSlot(s.id)}
+                            >
+                              <ChevronRight
+                                className="fs-turn"
+                                size={18}
+                                strokeWidth={2.2}
+                                aria-hidden="true"
                               />
-                            </div>
-                            <StepInput
-                              key={s.exerciseId}
-                              slot={s}
-                              onCommit={(increment) => {
-                                if (increment !== s.increment)
-                                  change(
-                                    edit.patchSlot(plan, day.id, s.id, {
-                                      increment,
-                                    }),
-                                  );
-                              }}
-                            />
-                            <div className="fs-tune-actions">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setView({
-                                    kind: "pick",
-                                    dayId: day.id,
-                                    slotId: s.id,
-                                  })
-                                }
-                              >
-                                <Repeat2 size={17} aria-hidden="true" />
-                                Swap
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  toggleSlot(s.id);
-                                  change(
-                                    edit.removeSlot(plan, day.id, s.id),
-                                    `${x.name} removed`,
-                                  );
-                                }}
-                              >
-                                <Trash2 size={16} aria-hidden="true" />
-                                Remove
-                              </button>
-                            </div>
+                              <span>
+                                <b>{x.name}</b>
+                                <small>
+                                  {/* Open, the stepper below shows it. */}
+                                  <span className={open ? "fs-sr" : undefined}>
+                                    {plural(s.sets, "set")} ·{" "}
+                                  </span>
+                                  {x.repLow}–{x.repHigh} reps
+                                  {x.isUnilateral ? " a side" : ""} ·{" "}
+                                  <span>{edit.muscleNames[x.muscleGroup]}</span>
+                                </small>
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className="fs-icon-btn"
+                              data-by="-1"
+                              disabled={s === day.slots[0]}
+                              aria-label={`Move ${x.name} up`}
+                              onClick={() => shiftSlot(day, s, -1)}
+                            >
+                              <ArrowUp
+                                size={18}
+                                strokeWidth={1.8}
+                                aria-hidden="true"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              className="fs-icon-btn"
+                              data-by="1"
+                              disabled={s === day.slots.at(-1)}
+                              aria-label={`Move ${x.name} down`}
+                              onClick={() => shiftSlot(day, s, 1)}
+                            >
+                              <ArrowDown
+                                size={18}
+                                strokeWidth={1.8}
+                                aria-hidden="true"
+                              />
+                            </button>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              {tiring && <p className="fs-note fs-order-note">{tiring}</p>}
-              {better && (
-                <div className="fs-order">
-                  <span>
-                    Your order stays until you change it. The suggested order
-                    starts with {exercise(better.slots[0].exerciseId).name}.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      change(
-                        resetOrder(plan, day.id),
-                        `${day.name} uses the suggested order`,
-                      )
-                    }
-                  >
-                    Use suggested order
-                  </button>
-                </div>
-              )}
-              {!day.slots.length && !message && (
-                <p className="fs-note">Pick the first exercise for this day.</p>
-              )}
-              <button
-                type="button"
-                className="fs-secondary"
-                onClick={() => {
-                  setMessage("");
-                  setView({ kind: "pick", dayId: day.id });
-                }}
-              >
-                <Plus size={18} aria-hidden="true" />
-                Add exercise
-              </button>
-              <div className="fs-day-settings">
-                <NameInput
-                  key={day.id}
-                  label="Day name"
-                  value={day.name}
-                  onCommit={(name) =>
-                    change(edit.renameDay(plan, day.id, name))
-                  }
-                />
-                {plan.days.length > 1 && (
-                  <>
-                    {real ? (
-                      <>
-                        <div className="fs-position">
-                          <span>Weekday</span>
-                          <Segments
-                            label="Weekday"
-                            value={weekOf(plan)[plan.days.indexOf(day)]}
-                            options={week.map(([letter, , name], i) => {
-                              const other = plan.days[weekOf(plan).indexOf(i)];
-                              return {
-                                value: i,
-                                label: letter,
-                                long:
-                                  other && other.id !== day.id
-                                    ? `${name}, swap with ${other.name}`
-                                    : name,
-                              };
-                            })}
-                            onChange={(to) =>
-                              change(moveToWeekday(plan, day.id, to))
-                            }
-                          />
+                          {open && (
+                            <div
+                              className="fs-tune"
+                              role="group"
+                              aria-label={x.name}
+                            >
+                              <div className="fs-tune-row">
+                                <span>Sets</span>
+                                <Stepper
+                                  label="Sets"
+                                  value={s.sets}
+                                  min={1}
+                                  max={edit.MAX_SETS}
+                                  onChange={(sets) =>
+                                    change(
+                                      edit.patchSlot(plan, day.id, s.id, {
+                                        sets,
+                                      }),
+                                    )
+                                  }
+                                />
+                              </div>
+                              <StepInput
+                                key={s.exerciseId}
+                                slot={s}
+                                onCommit={(increment) => {
+                                  if (increment !== s.increment)
+                                    change(
+                                      edit.patchSlot(plan, day.id, s.id, {
+                                        increment,
+                                      }),
+                                    );
+                                }}
+                              />
+                              <div className="fs-tune-actions">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setView({
+                                      kind: "pick",
+                                      dayId: day.id,
+                                      slotId: s.id,
+                                    })
+                                  }
+                                >
+                                  <Repeat2 size={17} aria-hidden="true" />
+                                  Swap
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    toggleSlot(s.id);
+                                    markLifts();
+                                    change(
+                                      edit.removeSlot(plan, day.id, s.id),
+                                      {
+                                        text: `${x.name} removed`,
+                                        at: s.id,
+                                        day: day.id,
+                                        index: i,
+                                      },
+                                    );
+                                  }}
+                                >
+                                  <Trash2 size={16} aria-hidden="true" />
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                          {statusAt(
+                            s.id,
+                            `[data-item="${s.id}"] .fs-lift-name`,
+                          )}
                         </div>
-                        <div className="fs-tune-row">
-                          <span>Time limit</span>
-                          <MinutesSelect
-                            label="Time limit"
-                            value={limit}
-                            onChange={(minutes) =>
-                              change(setDayMinutes(plan, day.id, minutes))
-                            }
-                          />
-                        </div>
-                      </>
-                    ) : (
-                      <div className="fs-position">
-                        <span>Place in the plan</span>
-                        <Segments
-                          label="Place in the plan"
-                          value={plan.days.indexOf(day)}
-                          options={plan.days.map((_, i) => ({
-                            value: i,
-                            label: `${i + 1}`,
-                            long: `Day ${i + 1}`,
-                          }))}
-                          onChange={(to) =>
-                            change(edit.moveDay(plan, day.id, to))
-                          }
-                        />
-                      </div>
-                    )}
+                      );
+                    })}
+                  </div>
+                )}
+                {statusAt("order", ".fs-order button")}
+                {tiring && <p className="fs-note fs-order-note">{tiring}</p>}
+                {better && (
+                  <div className="fs-order" data-moves="order">
+                    <span>
+                      Your order stays until you change it. The suggested order
+                      starts with {exercise(better.slots[0].exerciseId).name}.
+                    </span>
                     <button
                       type="button"
-                      className="fs-remove-day"
-                      onClick={() => {
-                        change(
-                          edit.removeDay(plan, day.id),
-                          real && plan.days.length === 2
-                            ? `${day.name} and your weekdays removed`
-                            : `${day.name} removed`,
-                        );
-                        closeSheet();
-                      }}
+                      onClick={() =>
+                        change(resetOrder(plan, day.id), {
+                          text: "Uses the suggested order",
+                          at: "order",
+                          day: day.id,
+                        })
+                      }
                     >
-                      <Trash2 size={16} aria-hidden="true" />
-                      Remove day
+                      Use suggested order
                     </button>
-                  </>
+                  </div>
                 )}
+                {!day.slots.length && !message && (
+                  <p className="fs-note">
+                    Pick the first exercise for this day.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="fs-secondary"
+                  data-moves="add"
+                  onClick={() => {
+                    setMessage("");
+                    setView({ kind: "pick", dayId: day.id });
+                  }}
+                >
+                  <Plus size={18} aria-hidden="true" />
+                  Add exercise
+                </button>
+                <div className="fs-day-settings" data-moves="settings">
+                  <NameInput
+                    key={day.id}
+                    label="Day name"
+                    value={day.name}
+                    onCommit={(name) =>
+                      change(edit.renameDay(plan, day.id, name))
+                    }
+                  />
+                  {plan.days.length > 1 && (
+                    <>
+                      {real ? (
+                        <>
+                          <div className="fs-position">
+                            <span>Weekday</span>
+                            <Segments
+                              className="fs-week-rail"
+                              label="Weekday"
+                              value={weekOf(plan)[plan.days.indexOf(day)]}
+                              options={week.map(([letter, , name], i) => {
+                                const other =
+                                  plan.days[weekOf(plan).indexOf(i)];
+                                return {
+                                  value: i,
+                                  label: letter,
+                                  long:
+                                    other && other.id !== day.id
+                                      ? `${name}, swap with ${other.name}`
+                                      : name,
+                                };
+                              })}
+                              onChange={(to) =>
+                                change(moveToWeekday(plan, day.id, to))
+                              }
+                            />
+                          </div>
+                          <div className="fs-tune-row">
+                            <span>Time limit</span>
+                            <MinutesSelect
+                              label="Time limit"
+                              value={limit}
+                              onChange={(minutes) =>
+                                change(setDayMinutes(plan, day.id, minutes))
+                              }
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <div className="fs-position">
+                          <span>Place in the plan</span>
+                          <Segments
+                            label="Place in the plan"
+                            value={plan.days.indexOf(day)}
+                            options={plan.days.map((_, i) => ({
+                              value: i,
+                              label: `${i + 1}`,
+                              long: `Day ${i + 1}`,
+                            }))}
+                            onChange={(to) =>
+                              change(edit.moveDay(plan, day.id, to))
+                            }
+                          />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        className="fs-remove-day"
+                        onClick={() => {
+                          markDays();
+                          change(edit.removeDay(plan, day.id), {
+                            text:
+                              real && plan.days.length === 2
+                                ? `${day.name} and your weekdays removed`
+                                : `${day.name} removed`,
+                            at: day.id,
+                            index: plan.days.indexOf(day),
+                          });
+                          closeSheet();
+                        }}
+                      >
+                        <Trash2 size={16} aria-hidden="true" />
+                        Remove day
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-              {undoRoom}
             </>
           )}
         </Sheet>
@@ -1069,7 +1177,7 @@ export default function PlanEditor({
           {notes.length > 0 && (
             <>
               <h3 className="fs-label">Worth checking</h3>
-              <Notes items={notes} caution />
+              <Notes items={notes} />
             </>
           )}
           <h3 className="fs-label">
@@ -1104,7 +1212,11 @@ export default function PlanEditor({
               <button type="button" className="fs-primary" onClick={closeSheet}>
                 Keep editing
               </button>
-              <button type="button" className="fs-quiet" onClick={onCancel}>
+              <button
+                type="button"
+                className="fs-quiet is-danger"
+                onClick={onCancel}
+              >
                 Discard changes
               </button>
             </>

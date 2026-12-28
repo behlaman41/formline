@@ -78,6 +78,8 @@ export async function startServer(appDir, outDir) {
 
   let accountMode = "off";
   let signUpsEnabled = true;
+  let remoteSyncData = null;
+  let apiOverrides = new Map(); // pathPrefix -> { delayMs, status, body }
 
   const DEMO_STORE_ID = "store-demo-01";
   const DEMO_ACCOUNT = {
@@ -225,8 +227,16 @@ export async function startServer(appDir, outDir) {
       if (accountMode === "off") {
         return json(res, 404, { error: "not_found" });
       }
+      for (const [prefix, ov] of apiOverrides.entries()) {
+        if (pathname.startsWith(prefix) && (!ov.method || ov.method === req.method)) {
+          if (ov.delayMs) await new Promise((r) => setTimeout(r, ov.delayMs));
+          if (ov.status) {
+            return json(res, ov.status, ov.body ?? { error: "mock_error" });
+          }
+        }
+      }
       if (pathname === "/api/session" && req.method === "GET") {
-        if (accountMode !== "signed-in") {
+        if (accountMode !== "signed-in" && accountMode !== "conflict") {
           return json(res, 401, { error: "signed_out" });
         }
         return json(res, 200, {
@@ -256,11 +266,63 @@ export async function startServer(appDir, outDir) {
         });
       }
 
-      if (accountMode !== "signed-in") {
+      if (
+        (pathname.startsWith("/api/sign-up") ||
+          pathname.startsWith("/api/join") ||
+          pathname.startsWith("/api/recover") ||
+          pathname.startsWith("/api/sign-in")) &&
+        accountMode === "invalid-code"
+      ) {
+        return json(res, 400, { error: "code_invalid" });
+      }
+
+      if (
+        (pathname === "/api/sign-in/start" ||
+          pathname === "/api/sign-up/start" ||
+          pathname === "/api/join/start" ||
+          pathname === "/api/recover/start") &&
+        req.method === "POST"
+      ) {
+        await readBody(req);
+        return json(res, 200, {
+          challengeId: "ch-mock-1",
+          options: {
+            challenge: "bW9jay1jaGFsbGVuZ2U",
+            rp: { name: "Formline", id: "127.0.0.1" },
+            rpId: "127.0.0.1",
+            user: {
+              id: "dXNlci0x",
+              name: "Alex Rivera",
+              displayName: "Alex Rivera",
+            },
+            pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+            timeout: 60000,
+          },
+        });
+      }
+
+      if (accountMode !== "signed-in" && accountMode !== "conflict") {
         return json(res, 401, { error: "signed_out" });
       }
 
       if (pathname === "/api/sync" && req.method === "GET") {
+        if (accountMode === "conflict" && remoteSyncData) {
+          return json(
+            res,
+            200,
+            {
+              accountId: DEMO_ACCOUNT.id,
+              storeId: DEMO_STORE_ID,
+              revision: "rev-remote-conflict",
+              updatedAt: new Date(Date.now() - 60_000).toISOString(),
+              deviceLabel: "MacBook · Chrome",
+              baseStatus: "behind",
+              baseReplaced: false,
+              data: remoteSyncData,
+            },
+            { "Formline-Store": DEMO_STORE_ID },
+          );
+        }
         res.writeHead(304, { "Formline-Store": DEMO_STORE_ID });
         res.end();
         return;
@@ -339,7 +401,17 @@ export async function startServer(appDir, outDir) {
     demoUpdatedAt: DEMO_UPDATED_AT,
     setAccountMode(mode) {
       accountMode = mode;
-      if (mode === "signed-in") signUpsEnabled = true;
+      if (mode === "signed-in" || mode === "conflict") signUpsEnabled = true;
+    },
+    setRemoteSyncData(data) {
+      remoteSyncData = data;
+    },
+    setApiOverride(prefix, override) {
+      if (!override) apiOverrides.delete(prefix);
+      else apiOverrides.set(prefix, override);
+    },
+    clearApiOverrides() {
+      apiOverrides.clear();
     },
     async close() {
       server.closeAllConnections();

@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  Check,
   RefreshCw,
   ShieldAlert,
   TriangleAlert,
@@ -128,54 +127,43 @@ const Brand = () => (
   </p>
 );
 
-/** What the app is for, shown where a tall screen has room to spare. */
-const Glimpse = () => (
-  <div className="ac-glimpse" aria-hidden>
-    <div className="ac-glimpse-card">
-      <p>Bench Press</p>
-      <ol>
-        {[8, 8, 0].map((reps, i) => (
-          <li key={i} className={reps ? "is-done" : undefined}>
-            <i>{i + 1}</i>
-            <span>
-              <b>62.5</b> kg <s>×</s> <b>{reps || 8}</b>
-            </span>
-            {reps > 0 && <Check size={16} strokeWidth={2.5} />}
-          </li>
-        ))}
-      </ol>
-    </div>
-  </div>
-);
-
 /**
  * A screen with nothing else on it, for everything before the app itself.
- * It hangs from the top, so nothing moves when a message comes below.
+ * It hangs from the top, and messages have a place kept for them, so nothing
+ * moves.
  */
 export function Alone({
   title,
   text,
-  glimpse = false,
+  detail,
+  announce = false,
   children,
 }: {
   title: string;
   text?: string;
-  glimpse?: boolean;
+  /** A second thing to know before acting. */
+  detail?: string;
+  /** It took the place of another screen because something went wrong. */
+  announce?: boolean;
   children?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (here().move !== "none") focusQuietly(heading.current!);
-  }, []);
+    if (announce || here().move !== "none") focusQuietly(heading.current!);
+  }, [announce]);
   return (
     <main className="fl-alone ac-enter" ref={fit}>
       <Brand />
       <h1 className="ac-enter-title" ref={heading} tabIndex={-1}>
         {title}
       </h1>
-      {text && <p className="ac-enter-text">{text}</p>}
+      {text && (
+        <p className="ac-enter-text" role={announce ? "alert" : undefined}>
+          {text}
+        </p>
+      )}
+      {detail && <p className="ac-enter-detail">{detail}</p>}
       {children}
-      {glimpse && <Glimpse />}
     </main>
   );
 }

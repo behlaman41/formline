@@ -6,6 +6,7 @@ import {
   randomBytes,
   verify,
 } from "node:crypto";
+import { once } from "node:events";
 import { createServer, request, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,7 +17,7 @@ import {
   type Outcome,
   sender,
 } from "./push-send.ts";
-import { LOOK_AHEAD, MAX_DEVICES } from "./push.ts";
+import { MAX_DEVICES, Push } from "./push.ts";
 import type { Device } from "./testing/device.ts";
 import { DAY, Harness, HOUR, MINUTE } from "./testing/harness.ts";
 
@@ -311,6 +312,8 @@ describe("notifications", () => {
     h.time += ms;
     await h.push!.deliver();
   };
+  const tick = (Authorization = `Bearer ${TICK}`) =>
+    h.device().get("/api/push/tick", { Authorization });
 
   it("are not there without a key", async () => {
     const bare = await new Harness().start();
@@ -347,25 +350,25 @@ describe("notifications", () => {
       reminders: false,
       reminderAt: null,
     });
-    const on = await turnOn(owner, "a", { rest: false, reminderAt: 1050 });
+    const on = await turnOn(owner, "a", { rest: false, reminderAt: 1080 });
     expect(on.body).toMatchObject({
       device: { rest: false, reminder: true },
       reminders: true,
-      reminderAt: 1050,
+      reminderAt: 1080,
     });
     // Renewing it leaves the time as it was.
-    expect((await turnOn(owner, "a")).body.reminderAt).toBe(1050);
+    expect((await turnOn(owner, "a")).body.reminderAt).toBe(1080);
     const second = await h.another(owner);
     expect((await second.get("/api/push")).body).toMatchObject({
       device: null,
       reminders: true,
-      reminderAt: 1050,
+      reminderAt: 1080,
     });
     const gone = await owner.send("DELETE", "/api/push/device");
     expect(gone.body).toMatchObject({
       device: null,
       reminders: false,
-      reminderAt: 1050,
+      reminderAt: 1080,
     });
   });
 
@@ -387,6 +390,7 @@ describe("notifications", () => {
       "invalid_subscription",
     ],
     ["no real time", { reminderAt: 1440 }, "invalid_subscription"],
+    ["no whole hour", { reminderAt: 1050 }, "invalid_subscription"],
   ])("cannot be sent to %s", async (_, change, error) => {
     const answer = await turnOn(owner, "a", change);
     expect([answer.status, answer.body.error]).toEqual([400, error]);
@@ -440,7 +444,8 @@ describe("notifications", () => {
     expect(
       (await put(desk, "reminder", [item(HOUR, "Upper · 59 min")])).status,
     ).toBe(204);
-    await pass(HOUR);
+    h.time += HOUR;
+    await tick();
     expect(sent.map(({ to }) => to).sort()).toEqual(["laptop", "phone"]);
     // The last one that turns them off takes the list along.
     await put(owner, "reminder", [item(HOUR), item(DAY)]);
@@ -456,13 +461,15 @@ describe("notifications", () => {
   it("are dropped when they are too late to help", async () => {
     await turnOn(owner, "phone");
     await put(owner, "rest", [item(MINUTE)]);
-    await put(owner, "reminder", [item(MINUTE, "Upper")]);
-    // The machine was off meanwhile.
-    await pass(MINUTE + 61 * SECOND);
+    await put(owner, "reminder", [item(HOUR, "Upper")]);
+    // The machine was off meanwhile, and GitHub left out a tick.
+    h.time += HOUR + 52 * MINUTE;
+    await tick();
     expect(sent.map(({ data }) => data.title)).toEqual(["Upper"]);
-    expect(sent[0].ttlSeconds).toBe(3600 - 61);
-    await put(owner, "reminder", [item(MINUTE, "Upper")]);
-    await pass(MINUTE + HOUR + 1);
+    expect(sent[0].ttlSeconds).toBe(38 * 60);
+    await put(owner, "reminder", [item(HOUR, "Upper")]);
+    h.time += HOUR + 90 * MINUTE + 1;
+    await tick();
     expect(sent).toHaveLength(1);
     expect(h.count("push_items")).toBe(0);
   });
@@ -480,9 +487,10 @@ describe("notifications", () => {
     const laptop = await h.another(owner);
     await turnOn(owner, "phone");
     await turnOn(laptop, "laptop");
-    await put(owner, "reminder", [item(0, "Upper")]);
+    await put(owner, "reminder", [item(HOUR, "Upper")]);
     outcome = ({ endpoint }) => (endpoint.endsWith("phone") ? "later" : "sent");
-    await pass(0);
+    h.time += HOUR;
+    await tick();
     expect(sent.map(({ to }) => to).sort()).toEqual(["laptop", "phone"]);
     await pass(4 * SECOND);
     expect(sent).toHaveLength(2);
@@ -537,9 +545,10 @@ describe("notifications", () => {
     const friend = await h.friend(owner);
     await turnOn(owner, "mine");
     await turnOn(friend, "theirs");
-    await put(friend, "reminder", [item(0, "Theirs")]);
+    await put(friend, "reminder", [item(HOUR, "Theirs")]);
     await put(owner, "reminder", []);
-    await pass(0);
+    h.time += HOUR;
+    await tick();
     expect(sent.map(({ to }) => to)).toEqual(["theirs"]);
   });
 
@@ -559,9 +568,9 @@ describe("notifications", () => {
     ["more than one rest", "rest", (one: object) => [one, one]],
     ["too many reminders", "reminder", (one: object) => Array(11).fill(one)],
     [
-      "a rest tomorrow",
+      "a rest of more than 15 minutes",
       "rest",
-      (one: object) => [{ ...one, when: "2027-01-11T12:00:00Z" }],
+      (one: object) => [{ ...one, when: iso(15 * MINUTE + 1) }],
     ],
     ["no time", "rest", (one: object) => [{ ...one, when: "soon" }]],
     [
@@ -609,14 +618,24 @@ describe("notifications", () => {
 
   it("wait for a tick, which needs its token", async () => {
     await turnOn(owner, "phone");
-    await put(owner, "reminder", [item(LOOK_AHEAD), item(LOOK_AHEAD + DAY)]);
+    await put(owner, "reminder", [item(HOUR, "Upper"), item(HOUR + DAY)]);
     const outside = h.device();
-    const tick = (Authorization?: string) =>
-      outside.get("/api/push/tick", Authorization ? { Authorization } : {});
-    expect((await tick()).status).toBe(401);
+    expect((await outside.get("/api/push/tick")).status).toBe(401);
     expect((await tick(`Bearer ${TICK}x`)).status).toBe(401);
     expect((await tick(TICK)).status).toBe(401);
-    expect((await tick(`Bearer ${TICK}`)).body).toEqual({ waiting: 1 });
+    h.time += 50 * MINUTE - 1;
+    expect((await tick()).body).toEqual({ due: 0 });
+    // Ten minutes early at the most, and never by itself.
+    await pass(1);
+    expect(sent).toEqual([]);
+    expect((await tick()).body).toEqual({ due: 1 });
+    expect(sent.map(({ data }) => data.title)).toEqual(["Upper"]);
+    // The app is opened right after, and brings the same list again.
+    await put(owner, "reminder", [item(10 * MINUTE), item(10 * MINUTE + DAY)]);
+    expect(h.count("push_items")).toBe(1);
+    h.time += HOUR;
+    expect((await tick()).body).toEqual({ due: 0 });
+    expect(sent).toHaveLength(1);
     expect((await outside.get("/api/push/awake")).status).toBe(404);
     expect(
       (await outside.get("/api/push/awake", { "Formline-Awake": "x" })).status,
@@ -624,5 +643,295 @@ describe("notifications", () => {
     // None of this shows in the log.
     expect(h.lines.join("\n")).not.toContain(TICK);
     expect(h.lines.join("\n")).not.toContain("/fcm/send/");
+  });
+
+  it("are all sent by one tick, however many there are", async () => {
+    const add = h.db.prepare(
+      `INSERT INTO push_items (id, account_id, kind, due_at, title, body, open)
+       SELECT ?, account_id, 'reminder', ?, 'Upper', 'b', '#/today' FROM push_devices`,
+    );
+    await turnOn(owner, "phone");
+    for (let n = 0; n < 20; n++) add.run(`item-${n}`, h.time);
+    outcome = () => (sent.length % 2 ? "later" : "sent");
+    expect((await tick()).body).toEqual({ due: 20 });
+    expect(sent).toHaveLength(20);
+  });
+
+  it("are not sent twice when the server stops between two tries", async () => {
+    const laptop = await h.another(owner);
+    await turnOn(owner, "phone");
+    await turnOn(laptop, "laptop");
+    await put(owner, "reminder", [item(HOUR, "Upper")]);
+    outcome = ({ endpoint }) => (endpoint.endsWith("phone") ? "later" : "sent");
+    h.time += HOUR;
+    await tick();
+    h.push!.stop();
+    expect(h.count("push_items")).toBe(0);
+  });
+
+  /** Push services that answer only when told to. */
+  async function slow() {
+    await h.stop();
+    let open = 0;
+    const state = { peak: 0, total: 0, answers: [] as (() => void)[] };
+    h.timers = true;
+    h.send = async () => {
+      state.total++;
+      state.peak = Math.max(state.peak, ++open);
+      await new Promise<void>((resolve) => state.answers.push(resolve));
+      open--;
+      return { outcome: "sent", detail: "" };
+    };
+    await h.start();
+    owner.url = h.url;
+    return state;
+  }
+  const soon = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("are sent to a phone one at a time, however often a rest is replaced", async () => {
+    const service = await slow();
+    await turnOn(owner, "phone");
+    for (let n = 0; n < 40; n++) await put(owner, "rest", [item(0, `${n}`)]);
+    await expect.poll(() => service.total).toBe(1);
+    await soon();
+    expect(service.total).toBe(1);
+    // The one that is wanted now follows as soon as the first is out.
+    service.answers.shift()!();
+    await expect.poll(() => service.total).toBe(2);
+    service.answers.shift()!();
+    await expect.poll(() => h.count("push_items")).toBe(0);
+    await soon();
+    expect([service.total, service.peak]).toEqual([2, 1]);
+  });
+
+  it("are never more than eight at once, for everyone together", async () => {
+    const service = await slow();
+    const devices = [owner];
+    for (let n = 1; n < MAX_DEVICES; n++) devices.push(await h.another(owner));
+    for (const [n, device] of devices.entries())
+      await turnOn(device, `phone-${n}`);
+    // One reminder for ten devices, and a rest for each of them.
+    await put(owner, "reminder", [item(11 * MINUTE)]);
+    for (const device of devices) await put(device, "rest", [item(MINUTE)]);
+    h.time += MINUTE;
+    const ticked = tick();
+    await expect.poll(() => service.total).toBe(8);
+    void h.push!.deliver();
+    await soon();
+    expect(service.peak).toBe(8);
+    expect(service.total).toBe(8);
+    const answering = setInterval(() => service.answers.shift()?.(), 2);
+    try {
+      expect((await ticked).status).toBe(200);
+      await expect.poll(() => service.total).toBe(20);
+      await expect.poll(() => h.count("push_items")).toBe(0);
+    } finally {
+      clearInterval(answering);
+    }
+    expect(service.peak).toBe(8);
+  });
+
+  it("wait for room when a tick comes at a busy moment", async () => {
+    const service = await slow();
+    for (let n = 0; n < 8; n++) {
+      const device = n ? await h.another(owner) : owner;
+      await turnOn(device, `phone-${n}`, { reminder: n === 0 });
+      await put(device, "rest", [item(MINUTE)]);
+    }
+    await put(owner, "reminder", [item(11 * MINUTE)]);
+    h.time += MINUTE;
+    void h.push!.deliver();
+    await expect.poll(() => service.total).toBe(8);
+    const ticked = tick();
+    await soon();
+    expect(service.total).toBe(8);
+    const answering = setInterval(() => service.answers.shift()?.(), 2);
+    try {
+      expect((await ticked).body).toEqual({ due: 1 });
+    } finally {
+      clearInterval(answering);
+    }
+    expect([service.total, service.peak]).toEqual([9, 8]);
+  });
+
+  it("start with the rests, which are over sooner", async () => {
+    const order: string[] = [];
+    await h.stop();
+    h.send = async (_, { topic }) => {
+      order.push(topic);
+      return { outcome: "sent", detail: "" };
+    };
+    await h.start();
+    owner.url = h.url;
+    await turnOn(owner, "phone");
+    const { account_id } = h.db
+      .prepare("SELECT account_id FROM push_devices")
+      .get()!;
+    const add = h.db.prepare(
+      `INSERT INTO push_items (id, account_id, kind, due_at, title, body, open)
+       VALUES (?, ?, 'reminder', ?, 'Upper', 'b', '#/today')`,
+    );
+    for (let n = 0; n < 20; n++) add.run(`old-${n}`, account_id, h.time);
+    await put(owner, "rest", [item(MINUTE)]);
+    h.time += MINUTE;
+    await tick();
+    expect(order).toHaveLength(21);
+    expect(order[0]).toBe("rest");
+  });
+
+  it("do not go out twice when the database refuses to delete", async () => {
+    const laptop = await h.another(owner);
+    await turnOn(owner, "phone");
+    await turnOn(laptop, "laptop");
+    await put(owner, "reminder", [item(HOUR, "Upper")]);
+    outcome = ({ endpoint }) => (endpoint.endsWith("phone") ? "gone" : "sent");
+    h.time += HOUR;
+    h.db.exec(
+      `CREATE TRIGGER keep_devices BEFORE DELETE ON push_devices
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;
+       CREATE TRIGGER keep_items BEFORE DELETE ON push_items
+         BEGIN SELECT RAISE(ABORT, 'refused'); END;`,
+    );
+    for (let n = 0; n < 3; n++) {
+      await tick();
+      h.time += 10 * SECOND;
+    }
+    expect(sent.map(({ to }) => to).sort()).toEqual(["laptop", "phone"]);
+    // Nor does it hold up anything else.
+    await put(laptop, "rest", [item(MINUTE)]);
+    await pass(MINUTE);
+    expect(sent.splice(2).map(({ to }) => to)).toEqual(["laptop"]);
+    // Once it can, it forgets, and a restart has nothing to send again.
+    h.db.exec("DROP TRIGGER keep_devices; DROP TRIGGER keep_items");
+    await pass(0);
+    expect(h.count("push_items")).toBe(0);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("let go of the machine when the database cannot forget a rest", async () => {
+    await turnOn(owner, "phone");
+    await put(owner, "rest", [item(MINUTE)]);
+    let visits = 0;
+    const site = createServer((_, response) => {
+      visits++;
+      response.writeHead(204).end();
+    }).listen(0, "127.0.0.1");
+    await once(site, "listening");
+    const { port } = site.address() as AddressInfo;
+    const push = new Push(
+      {
+        ...h.config,
+        trustFlyProxy: true,
+        appOrigin: `http://127.0.0.1:${port}`,
+      },
+      h.db,
+      () => {},
+      { now: () => h.time, send: h.send },
+    );
+    h.db.exec("PRAGMA query_only = ON");
+    try {
+      h.time += 2 * MINUTE + 1;
+      expect(push.busy).toBe(false);
+      push.arm();
+      await push.deliver();
+      await soon();
+      expect(visits).toBe(0);
+      expect(sent).toEqual([]);
+    } finally {
+      push.stop();
+      site.close();
+      h.db.exec("PRAGMA query_only = OFF");
+    }
+  });
+
+  it("do not keep the server from stopping when the database fails", async () => {
+    const laptop = await h.another(owner);
+    await turnOn(owner, "phone");
+    await turnOn(laptop, "laptop");
+    await put(owner, "reminder", [item(HOUR, "Upper")]);
+    outcome = ({ endpoint }) => (endpoint.endsWith("phone") ? "later" : "sent");
+    h.time += HOUR;
+    await tick();
+    h.db.exec("PRAGMA query_only = ON");
+    expect(() => h.push!.stop()).not.toThrow();
+    h.db.exec("PRAGMA query_only = OFF");
+    expect(h.lines.join("\n")).toMatch(/Notifications failed: .*readonly/);
+  });
+
+  it("make room by who opened the app last, not by who signed up last", async () => {
+    await turnOn(owner, "daily");
+    for (let n = 1; n < MAX_DEVICES; n++) {
+      h.time += MINUTE;
+      await turnOn(await h.another(owner), `other-${n}`);
+    }
+    h.time += 2 * HOUR;
+    await owner.get("/api/push");
+    await turnOn(await h.another(owner), "new");
+    expect((await owner.get("/api/push")).body.device).not.toBeNull();
+    expect(h.count("push_devices")).toBe(MAX_DEVICES);
+  });
+
+  it("know one browser by one address, however it is spelled", async () => {
+    const { endpoint } = browser("phone").subscription;
+    await turnOn(owner, "phone");
+    for (const spelling of [
+      `${endpoint}#1`,
+      `${endpoint}#`,
+      endpoint.replace("fcm.", "FCM."),
+      endpoint.replace(".com/", ".com:443/"),
+    ]) {
+      const device = await h.another(owner);
+      await turnOn(device, "phone", { endpoint: spelling });
+      expect(h.db.prepare("SELECT endpoint FROM push_devices").all()).toEqual([
+        { endpoint },
+      ]);
+    }
+  });
+
+  it("reach whole-hour time zones on the second of two ticks", async () => {
+    await turnOn(owner, "phone");
+    // Ticks are at minute 22, and the first after 18:00 did not come.
+    await put(owner, "reminder", [item(HOUR, "Upper")]);
+    h.time += HOUR + 82 * MINUTE;
+    expect((await tick()).body).toEqual({ due: 1 });
+  });
+
+  it("only keep the machine up for a rest, and let go when it is over", async () => {
+    await turnOn(owner, "phone");
+    let visits = 0;
+    const site = createServer((_, response) => {
+      visits++;
+      response.writeHead(204).end();
+    }).listen(0, "127.0.0.1");
+    await once(site, "listening");
+    const { port } = site.address() as AddressInfo;
+    const push = new Push(
+      {
+        ...h.config,
+        trustFlyProxy: true,
+        appOrigin: `http://127.0.0.1:${port}`,
+      },
+      h.db,
+      () => {},
+      { now: () => h.time, send: h.send },
+    );
+    try {
+      await put(owner, "reminder", [item(11 * MINUTE)]);
+      push.arm();
+      await soon();
+      expect(visits).toBe(0);
+      await put(owner, "rest", [item(MINUTE)]);
+      push.arm();
+      await expect.poll(() => visits).toBe(1);
+      await put(owner, "rest", []);
+      push.arm();
+      await put(owner, "rest", [item(MINUTE)]);
+      push.arm();
+      // A new hold, so the one before had ended.
+      await expect.poll(() => visits).toBe(2);
+    } finally {
+      push.stop();
+      site.close();
+    }
   });
 });

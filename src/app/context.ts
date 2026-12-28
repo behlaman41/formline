@@ -19,11 +19,14 @@ export interface AppContext {
    * Apply a domain change. The label is announced with an undo, which needs the
    * state to be untouched since. `undo` can take back just this change instead,
    * also during a workout. It returns null when that is no longer possible.
+   * `at` names where it happened. A screen with a `StatusAt` of that name says
+   * it there, with Undo beside it.
    */
   act: (
     done: string,
     change: (state: State) => State,
     undo?: (now: State, before: State, after: State) => State | null,
+    at?: string,
   ) => void;
   ask: (question: Question) => void;
   begin: () => void;

@@ -164,21 +164,21 @@ test("both are off until someone turns them on, and stay as they were left", asy
   await one.tab("Settings");
   await expect(rest(one)).not.toBeChecked();
   await expect(reminder(one)).not.toBeChecked();
-  await expect(section(one).getByLabel("Time", { exact: true })).toHaveCount(0);
+  await expect(section(one).getByLabel("Around")).toHaveCount(0);
 
   await reminder(one).click();
   await expect(reminder(one)).toBeChecked();
   await expect(rest(one)).not.toBeChecked();
-  const time = section(one).getByLabel("Time", { exact: true });
-  await expect(time).toHaveValue("17:00");
-  await time.fill("06:45");
+  const time = section(one).getByLabel("Around");
+  await expect(time).toHaveValue("17");
+  await time.selectOption("6");
   await expect
     .poll(() => {
       const [first] = reminders.at(-1) ?? [];
       const at = first && new Date(first.when);
       return at && [at.getHours(), at.getMinutes()];
     })
-    .toEqual([6, 45]);
+    .toEqual([6, 0]);
   expect(reminders.at(-1)).toHaveLength(3);
   expect(reminders.at(-1)![0].title).toMatch(
     new RegExp(`^${days[0].name} · \\d+ min$`),
@@ -189,7 +189,7 @@ test("both are off until someone turns them on, and stay as they were left", asy
   await one.reload();
   await expect(rest(one)).toBeChecked();
   await expect(reminder(one)).toBeChecked();
-  await expect(time).toHaveValue("06:45");
+  await expect(time).toHaveValue("6");
 
   await rest(one).click();
   await expect(rest(one)).not.toBeChecked();
@@ -343,6 +343,9 @@ test("the worker shows a message while the app is closed", async ({
     });
   const over = { kind: "rest", title: "Rest over", open: "#/workout" };
 
+  // An address of the site that is not the app, which clears away what is shown
+  // when it opens.
+  await page.goto(`${site.url}healthz`);
   // On screen, so they have seen it end. A reminder is still worth showing.
   await deliver({ ...over, body: "Seen" });
   await deliver({ kind: "reminder", title: "Upper · 59 min", body: "Next" });
@@ -353,7 +356,6 @@ test("the worker shows a message while the app is closed", async ({
   await page.goto("about:blank");
   await deliver({ ...over, body: "First" });
   await deliver({ ...over, body: "Second" });
-  // An address of the site that is not the app, to look from.
   await page.goto(`${site.url}healthz`);
   await expect
     .poll(async () => (await shown()).filter(({ tag }) => tag === "rest"))

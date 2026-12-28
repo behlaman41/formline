@@ -96,6 +96,69 @@ export function step(
   return formatNumber(Math.min(max, Math.max(min, (value ?? 0) + delta)));
 }
 
+/** What discomfort leaves room for. */
+export interface Limit {
+  /** Null when no load is on record. */
+  kg: number | null;
+  reps: number;
+  /** The set of this workout that it was reported on, counted from one. */
+  set?: number;
+}
+
+const lowest = (...loads: (number | null)[]): number | null => {
+  const known = loads.filter((kg): kg is number => kg !== null);
+  return known.length ? Math.min(...known) : null;
+};
+
+/**
+ * The one limit that a report of discomfort sets for this exercise, in this
+ * workout or an earlier one. Progression says it in the target's reason. A
+ * report from now counts the way progression will read it next time: the
+ * lightest load, and the reps of the set that hurt.
+ */
+export function limitOf(entry: Entry): Limit | null {
+  const { target, sets } = entry;
+  const reported =
+    /^(?:Lighter week\. )?You reported discomfort(?! with this exercise earlier)|^Lighter week\. .+ without discomfort since your report/.test(
+      target.reason,
+    );
+  // Only without a load to suggest does the reason name another.
+  const above = /Do not go above (?:.*? )?(\d+(?:\.\d+)?) kg\./.exec(
+    target.reason,
+  );
+  const before: Limit | null = reported
+    ? {
+        kg: target.kg ?? (above ? Number(above[1]) : null),
+        reps: target.reps,
+      }
+    : null;
+  const at = sets.findLastIndex(
+    (set) => isLogged(set) && set.stop === "discomfort",
+  );
+  if (at < 0) return before;
+  const logged = sets.filter(isLogged);
+  const telling = logged.filter((set, i) => !i || set.stop === "discomfort");
+  return {
+    kg: lowest(before?.kg ?? null, ...logged.map((set) => set.kg)),
+    reps: Math.min(
+      before?.reps ?? target.reps,
+      ...telling.map((set) => set.reps),
+    ),
+    set: at + 1,
+  };
+}
+
+export const isOver = (limit: Limit, draft: Draft): boolean =>
+  (limit.kg !== null && (parseKg(draft.kg) ?? 0) > limit.kg) ||
+  (draftReps(draft) ?? 0) > limit.reps;
+
+/** The optional rep is for a first set that is still to come, and for nobody
+ * who is in discomfort. */
+export const extraRep = (entry: Entry): number | null =>
+  entry.target.tryExtra && entry.sets[0] === null && !limitOf(entry)
+    ? entry.target.reps + 1
+    : null;
+
 /**
  * A new load stays blank until the user picks one. After that, today's most
  * recent load carries to the next set. RIR is never filled in for the user.
@@ -111,15 +174,19 @@ export function draftFor(entry: Entry, index: number): Draft {
       left: String(set.sides?.left ?? set.reps),
       right: String(set.sides?.right ?? set.reps),
     };
+  const limit = limitOf(entry);
   const carried = entry.sets.slice(0, index).findLast(isLogged)?.kg;
-  const kg = carried ?? entry.target.kg ?? (isBodyweight(entry) ? 0 : null);
+  const start = carried ?? entry.target.kg ?? (isBodyweight(entry) ? 0 : null);
+  // What is offered never goes past what discomfort allows.
+  const kg = start === null ? null : lowest(start, limit?.kg ?? null);
+  const reps = String(Math.min(entry.target.reps, limit?.reps ?? Infinity));
   return {
     kg: kg === null ? "" : formatNumber(kg),
-    reps: String(entry.target.reps),
+    reps,
     rir: undefined,
     side: "both",
-    left: String(entry.target.reps),
-    right: String(entry.target.reps),
+    left: reps,
+    right: reps,
   };
 }
 
@@ -309,6 +376,16 @@ export function formatLoad(entry: Entry, kg: number, unit = true): string {
   if (!isBodyweight(entry)) return load;
   return kg === 0 ? "BW" : `BW+${load}`;
 }
+
+/** "60 kg each × 8". A pair of dumbbells is entered by the weight of one. */
+export const formatGoal = (
+  entry: Entry,
+  kg: number | null,
+  reps: number,
+): string =>
+  kg === null
+    ? `${reps} reps`
+    : `${formatLoad(entry, kg)}${usesPair(exerciseOf(entry)) ? " each" : ""} × ${reps}`;
 
 export const formatSet = (entry: Entry, set: LoggedSet, unit = true): string =>
   `${formatLoad(entry, set.kg, unit)} × ${set.reps}`;

@@ -447,7 +447,7 @@ export async function captureStill(page, outPath) {
   return audit;
 }
 
-/** Compute drag thumb position on screen for <input type="range"> or SVG chart slider. */
+/** Compute drag thumb position on screen for custom Slider, <input type="range">, or SVG chart slider. */
 async function readSliderThumbX(locator, kind) {
   return await locator.evaluate((el, k) => {
     const r = el.getBoundingClientRect();
@@ -461,22 +461,38 @@ async function readSliderThumbX(locator, kind) {
           thumbX: sr.left + x1,
           value: el.getAttribute("aria-valuenow"),
           text: el.getAttribute("aria-valuetext"),
+          source: "svg-crosshair",
         };
       }
-      return { thumbX: null, value: el.getAttribute("aria-valuenow") };
+      return { thumbX: null, value: el.getAttribute("aria-valuenow"), source: "none" };
     }
     const min = parseFloat(el.min || "0");
     const max = parseFloat(el.max || "100");
     const val = parseFloat(el.value || "0");
+    // Prefer the real painted thumb element when present (custom Slider component)
+    const root = el.closest(".fl-slider") || el.parentElement;
+    const visualThumb = root?.querySelector(".fl-slider-thumb");
+    if (visualThumb) {
+      const tr = visualThumb.getBoundingClientRect();
+      if (tr.width > 0) {
+        return {
+          thumbX: tr.left + tr.width / 2,
+          value: val,
+          min,
+          max,
+          source: "visual-thumb-rect",
+        };
+      }
+    }
     const frac = max > min ? (val - min) / (max - min) : 0;
-    // Account for typical 24px thumb inset
-    const inset = 12;
+    const inset = 14;
     const trackW = Math.max(1, r.width - inset * 2);
     return {
       thumbX: r.left + inset + frac * trackW,
       value: val,
       min,
       max,
+      source: "native-range-value",
     };
   }, kind);
 }
@@ -597,11 +613,24 @@ async function dispatchAction(page, cdp, action, browserName) {
           const min = parseFloat(el.min || "0");
           const max = parseFloat(el.max || "100");
           const val = parseFloat(el.value || "0");
+          const root = el.closest(".fl-slider") || el.parentElement;
+          const visualThumb = root?.querySelector(".fl-slider-thumb");
+          if (visualThumb) {
+            const tr = visualThumb.getBoundingClientRect();
+            if (tr.width > 0) {
+              return {
+                thumbX: tr.left + tr.width / 2,
+                value: val,
+                source: "visual-thumb-rect",
+              };
+            }
+          }
           const frac = max > min ? (val - min) / (max - min) : 0;
-          const inset = 12;
+          const inset = 14;
           return {
             thumbX: r.left + inset + frac * Math.max(1, r.width - inset * 2),
             value: val,
+            source: "native-range-value",
           };
         };
         window.__recordDragStep = (step, fingerX) => {

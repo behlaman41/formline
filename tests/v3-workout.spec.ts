@@ -65,9 +65,10 @@ for (const viewport of [
       await workout.fill({ kg: "105" });
       await expect(page.getByText("+2.5 kg", { exact: true })).toBeVisible();
       await details.click();
-      await expect(
-        sheet.getByRole("list", { name: "Last time" }).getByRole("listitem"),
-      ).toHaveCount(lift.sets);
+      // Equal sets are one row.
+      const last = sheet.getByRole("list", { name: "Last time" });
+      await expect(last.getByRole("listitem")).toHaveCount(1);
+      await expect(last).toContainText(`Sets 1–${lift.sets}`);
     });
 
     test("a discomfort limit is never hidden behind a tap", async ({

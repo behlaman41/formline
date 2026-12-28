@@ -149,6 +149,8 @@ test("chosen volume persists across review change, save, reload, backup restore 
   await expect(leanLine).toBeVisible();
   const leanSets = Number((await leanLine.innerText()).match(/(\d+) sets/)![1]);
   expect(leanSets).toBeLessThan(highSets);
+  // Lean fits completely, so no unresolved shortfall banner sits above Accept plan.
+  await expect(page.locator(".fs-review-gap")).toHaveCount(0);
 
   // Accept, verify on Plan tab, reload, and round-trip through backup restore.
   await app.button("Accept plan").click();
@@ -217,13 +219,18 @@ test("does-not-fit warning names shortfalls and each one-tap fix works cleanly",
   await setup.choose("Training volume", "High");
   const warning = page.getByRole("region", { name: "Volume time warning" });
   await expect(warning).toBeVisible();
-  await expect(warning).toContainText(/\d+ of \d+ sets fit right now/);
-  await expect(warning).toContainText(/Short:/);
-  await expect(warning).toContainText(/Chest ·\s*\d+\s+of\s+\d+\s+sets/);
-
-  // One-tap fix 1: switch to the highest level that fits.
+  // Remedy buttons sit before the muscle detail list, without repeating the card's fit count.
   const switchFix = warning.getByRole("button", { name: /^Use Standard/ });
   await expect(switchFix).toBeVisible();
+  const detailToggle = warning.getByText(/^See all \d+ short muscles$/);
+  await expect(detailToggle).toBeVisible();
+  const fixBox = (await switchFix.boundingBox())!;
+  const detailBox = (await detailToggle.boundingBox())!;
+  expect(fixBox.y).toBeLessThan(detailBox.y);
+  await detailToggle.click();
+  await expect(warning).toContainText(/Chest/);
+
+  // One-tap fix 1: switch to the highest level that fits.
   await switchFix.click();
   await expect(volumeRadio(page, "Standard")).toBeChecked();
   await expect(warning).toBeHidden();
@@ -291,6 +298,38 @@ test("does-not-fit warning names shortfalls and each one-tap fix works cleanly",
   ).toHaveCount(0);
   await warning.getByRole("button", { name: "Change days and time" }).click();
   await expect(app.heading("Plan your time")).toBeVisible();
+});
+
+test("unresolved shortfall carries into Review above Accept and Adjust returns to Volume", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await app.open();
+  await setup.next("Set muscle priorities");
+  await setup.next("Plan your time");
+  await setup.next("Equipment and effort");
+  // Default 4x60 Standard is 81 of 82 (Calves 9 of 10).
+  await setup.build();
+  const gap = page.locator(".fs-review-gap");
+  await expect(gap).toBeVisible();
+  await expect(gap).toContainText(/81 of 82 sets fit/);
+  await expect(gap).toContainText(/Calves\s+9\s+of\s+10/);
+  const gapBox = (await gap.boundingBox())!;
+  const acceptBox = (await app.button("Accept plan").boundingBox())!;
+  expect(gapBox.y).toBeLessThan(acceptBox.y);
+
+  // Adjust jumps directly back to Step 4 Training volume.
+  const adjust = gap.getByRole("button", { name: "Adjust" });
+  const adjustBox = (await adjust.boundingBox())!;
+  expect(adjustBox.width).toBeGreaterThanOrEqual(44);
+  expect(adjustBox.height).toBeGreaterThanOrEqual(44);
+  await adjust.click();
+  await expect(
+    page.getByRole("heading", { name: "Training volume", level: 2 }),
+  ).toBeFocused();
+  await setup.choose("Training volume", "Lean");
+  await app.button("Update plan").click();
+  await expect(gap).toHaveCount(0);
 });
 
 test("start from logged training appears only with at least two completed weeks and fills Profile.recent", async ({

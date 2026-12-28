@@ -26,7 +26,7 @@ node design/v6/tools/look.mjs --label custom --out /tmp/my-look
 ```
 
 Default output path:
-`/private/tmp/claude-502/-Users-AB--t3-scratch-2026-12-24-what-is-a-software-factory-2e8f905a/a4efd89d-436f-45bb-bbf0-f1a0ff56e945/scratchpad/ui-review/look/<label>/`
+`/Users/AB/.t3/scratch/2026-12-24-what-is-a-software-factory-2e8f905a/formline-work/ui-review/look/<label>/`
 
 Flags:
 - `--app <folder>` — App folder to build and measure (defaults to repo root).
@@ -49,7 +49,47 @@ node design/v6/tools/compare.mjs /path/to/look/a /path/to/look/b --out /path/to/
 
 Writes `compare.md`, `compare.json`, side-by-side Before / After / Pixel-Diff still sheets (`stills/`), and stacked Before / After filmstrip sheets (`filmstrips/`) with metric deltas and flagged regressions.
 
-## Output Layout
+### 3. Run acceptance gates (`gates.mjs`)
+
+```bash
+# Full sign-off run (20 measured reps + 1 warm-up, 5 cold reloads, Chrome 4x + WebKit, 390 & 320)
+node design/v6/tools/gates.mjs --label round-2
+
+# Resume an interrupted sign-off run using saved per-suite checkpoints
+node design/v6/tools/gates.mjs --label round-2 --resume
+
+# Quick targeted suite during development
+node design/v6/tools/gates.mjs --label dev --only slider,geometry --browser chrome --sizes 390x844 --reps 5 --cold-reps 2
+
+# Prove gates against an older build and compare normalized state export
+node design/v6/tools/gates.mjs --app /path/to/old-build --label old-c7fe9d2
+node design/v6/tools/gates.mjs --label round-2 --reference /path/to/gates/old-c7fe9d2
+```
+
+Default output path:
+`/Users/AB/.t3/scratch/2026-12-24-what-is-a-software-factory-2e8f905a/formline-work/ui-review/gates/<label>/`
+
+Flags:
+- `--app <folder>` — App folder to build and test (defaults to repo root).
+- `--label <name>` — Run label.
+- `--out <dir>` — Override output directory.
+- `--browser chrome|webkit|both` — Engines to run (default `both`).
+- `--sizes 390x844,320x568` — Viewports (default `390x844,320x568`).
+- `--cpu <rate>` — Chrome CPU throttle rate (default `4`).
+- `--reps <n>` — Measured repetitions per high-use interaction after 1 warm-up (default `20`).
+- `--cold-reps <n>` — Fresh reloads for cold open, Setup Step 4 estimates, and cold entry (default `5`).
+- `--only <suites>` — Subset of `response,slider,geometry,access,journey`.
+- `--resume` — Skip completed `<out>/checkpoints/*.json` suites and regenerate `gates.md` / `gates.json`.
+- `--reference <path>` — Compare Step 2 normalized exported training state against a reference run.
+
+Writes:
+- `gates.md` — Scorecard report organized by row (`S01`–`S26`, `I01`–`I25`) with C/D/E pass/fail/not-exercised verdicts, machine load validity, proxy vs presentation labels, and hardware-only items.
+- `gates.json` — Raw structured measurements for every suite and row.
+- `normalized-export.json` — Normalized training state after the Step 2 deterministic journey.
+- `checkpoints/*.json` — Resumable per-suite outputs.
+- `evidence/*.png` — Stills for simulated 47/34 insets, 320×308 keyboard proxy, 200% text at 320, failed save, invalid restore, and sync conflict.
+
+## Output Layout (look.mjs)
 
 Inside `<outDir>/`:
 - `index.md` — Every motion interaction and still **sorted worst first**, with clickable image paths and a one-line summary of numbers at 4x and 1x CPU.

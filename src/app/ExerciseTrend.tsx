@@ -53,22 +53,6 @@ const metrics: Record<
   },
 };
 
-const RowChevron = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="m9 18 6-6-6-6" />
-  </svg>
-);
-
 /**
  * Group identical, equivalent sets as "4 sets of 60 kg × 6".
  * Never merge partial, unequal, stopped, or changed-effort sets.
@@ -167,11 +151,11 @@ const EverySetList = memo(function EverySetList({
   );
   return (
     <Section title="Every set" hint={plural(points.length, "workout")}>
-      <ul className="fl-card fl-list">
+      <ul className="fl-card fl-list fl-history-list">
         {rows.map(({ session, date, summary }) => (
           <li key={session.id} data-item={session.id}>
             <button
-              className="fl-row"
+              className="fl-row fl-history-row"
               onClick={() => go("session", session.id)}
             >
               <span className="fl-row-date fl-num">{date}</span>
@@ -193,7 +177,6 @@ const EverySetList = memo(function EverySetList({
                   {session.deload && " · Deload"}
                 </span>
               </span>
-              <RowChevron />
             </button>
           </li>
         ))}
@@ -357,6 +340,12 @@ function Chart({
     const measure = () => {
       const next = Math.round(node.clientWidth);
       if (next > 0) setWidth((prev) => (prev === next ? prev : next));
+      if (gestureRef.current.pointerId !== null) {
+        const rect =
+          svgRef.current?.getBoundingClientRect() ??
+          node.getBoundingClientRect();
+        gestureRef.current.svgLeft = rect.left;
+      }
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -385,7 +374,7 @@ function Chart({
   const start = at(points[0]!.session);
   const span = at(points.at(-1)!.session) - start || 1;
 
-  // Precompute x coordinates on data/resize so pointer moves do zero math/DOM reads.
+  // Precompute x coordinates on data/resize so pointer moves do zero DOM reads.
   const xs = useMemo(() => {
     const inner = Math.max(1, width - pad.left - pad.right - 8);
     return points.map(
@@ -427,6 +416,11 @@ function Chart({
     const rounded = Math.round(xPos * 10) / 10;
     line.style.transform = `translate3d(${rounded}px, 0, 0)`;
     line.setAttribute("x1", String(rounded));
+  }, []);
+
+  const setEngaged = useCallback((on: boolean) => {
+    selectedDotRef.current?.classList.toggle("is-engaged", on);
+    crossRef.current?.classList.toggle("is-engaged", on);
   }, []);
 
   const syncPointVisuals = useCallback(
@@ -505,10 +499,30 @@ function Chart({
     [nearestIndex, setCrossX, syncPointVisuals],
   );
 
+  const finishGesture = useCallback(
+    (snapToIndex?: number, completedRelease = false) => {
+      gestureRef.current = { ...IDLE_DRAG, completedRelease };
+      dragXRef.current = null;
+      setEngaged(false);
+      const target = snapToIndex ?? pickedRef.current;
+      const coord = xsRef.current[target];
+      if (coord !== undefined) setCrossX(coord);
+      syncPointVisuals(target);
+    },
+    [setCrossX, setEngaged, syncPointVisuals],
+  );
+
   // Sync resting guide line and selected dot whenever picked/width/metric changes outside drag.
   useLayoutEffect(() => {
     if (gestureRef.current.mode === "dragging" && dragXRef.current !== null) {
-      setCrossX(dragXRef.current);
+      const coords = xsRef.current;
+      if (coords.length) {
+        const clamped = Math.min(
+          coords[coords.length - 1]!,
+          Math.max(coords[0]!, dragXRef.current),
+        );
+        setCrossX(clamped);
+      }
     } else if (xs[safePicked] !== undefined) {
       setCrossX(xs[safePicked]!);
     }
@@ -519,25 +533,23 @@ function Chart({
     const dropPointer = (e: globalThis.PointerEvent) => {
       activePointersRef.current.delete(e.pointerId);
     };
+    const onVisibility = () => {
+      if (document.hidden && gestureRef.current.pointerId !== null) {
+        const activeId = gestureRef.current.pointerId;
+        activePointersRef.current.clear();
+        finishGesture(safePicked, true);
+        releaseCaptureSafe(activeId);
+      }
+    };
     window.addEventListener("pointerup", dropPointer, true);
     window.addEventListener("pointercancel", dropPointer, true);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       window.removeEventListener("pointerup", dropPointer, true);
       window.removeEventListener("pointercancel", dropPointer, true);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, []);
-
-  const finishGesture = useCallback(
-    (snapToIndex?: number, completedRelease = false) => {
-      gestureRef.current = { ...IDLE_DRAG, completedRelease };
-      dragXRef.current = null;
-      const target = snapToIndex ?? pickedRef.current;
-      const coord = xsRef.current[target];
-      if (coord !== undefined) setCrossX(coord);
-      syncPointVisuals(target);
-    },
-    [setCrossX, syncPointVisuals],
-  );
+  }, [finishGesture, releaseCaptureSafe, safePicked]);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -547,7 +559,7 @@ function Chart({
     if (activePointersRef.current.size > 1) {
       if (gestureRef.current.pointerId !== null) {
         const activeId = gestureRef.current.pointerId;
-        finishGesture();
+        finishGesture(safePicked, true);
         releaseCaptureSafe(activeId);
       }
       return;
@@ -571,6 +583,8 @@ function Chart({
     } catch {
       // Synthetic pointer events in tests may not support capture.
     }
+    // Immediate local contact acknowledgement without jumping the selected point.
+    setEngaged(true);
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -583,7 +597,7 @@ function Chart({
       if (dy > VERTICAL_LEAD && dy > dx) {
         // Yield vertical drag back to page scrolling.
         const id = g.pointerId;
-        finishGesture(undefined, true);
+        finishGesture(safePicked, true);
         releaseCaptureSafe(id);
         return;
       }
@@ -611,6 +625,16 @@ function Chart({
     if (gestureRef.current.pointerId !== e.pointerId) return;
     finishGesture(safePicked, true);
     releaseCaptureSafe(e.pointerId);
+  };
+
+  const onPointerLeave = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const g = gestureRef.current;
+    if (g.pointerId !== e.pointerId) return;
+    if (boxRef.current?.hasPointerCapture?.(e.pointerId)) return;
+    // Uncaptured synthetic mouse pointer left the plot: settle cleanly.
+    const target = pickedRef.current;
+    finishGesture(target, true);
+    setPicked(target);
   };
 
   const onLostPointerCapture = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -654,6 +678,7 @@ function Chart({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onPointerLeave={onPointerLeave}
         onLostPointerCapture={onLostPointerCapture}
         onKeyDown={(e) => {
           const to = {

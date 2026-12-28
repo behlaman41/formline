@@ -10,6 +10,8 @@ import {
   cleanedProfile,
   hasActiveRecent,
   minutesRange,
+  orderedShort,
+  planShortfall,
   raiseMinutesLabel,
   volumeAriaLabel,
   volumeCacheKey,
@@ -85,15 +87,26 @@ describe("setup volume helpers", () => {
     );
   });
 
-  it("picks the highest fitting level and builds caution notes", () => {
+  it("picks the highest fitting level, puts focus muscles first, and builds non-repetitive caution notes", () => {
     const p = makeProfile(["side_delts", "biceps"], { minutes: 60 });
     const opts = cachedVolumeOptions(p);
     expect(bestFittingLevel(opts)?.level).toBe("standard");
 
     const high = opts.find((o) => o.level === "high")!;
-    const notes = cautionNotes(high, "High volume");
-    expect(notes[0]).toContain(`${high.planned} of ${high.sets} sets fit`);
-    expect(notes[0]).toContain("Short:");
+    const ordered = orderedShort(high, p);
+    expect(ordered.length).toBeGreaterThan(0);
+    // Focus muscles sort ahead of non-focus muscles when short.
+    const focusIdx = ordered.map((s) => s.focus);
+    expect(focusIdx.indexOf(false)).toBeGreaterThanOrEqual(
+      focusIdx.lastIndexOf(true),
+    );
+    const notes = cautionNotes(high, "High volume", p);
+    // When a time fix exists and no focus muscle is short, no duplicate prose repeats the card.
+    if (ordered.some((s) => s.focus)) {
+      expect(notes[0]).toContain("Focus affected:");
+    } else {
+      expect(notes).toEqual([]);
+    }
 
     const twoDays = volumeOption(
       makeProfile(["side_delts", "biceps"], { days: 2, minutes: 45 }),
@@ -103,6 +116,23 @@ describe("setup volume helpers", () => {
     expect(cautionNotes(twoDays, "High volume")[0]).toContain(
       "More training days are needed",
     );
+  });
+
+  it("reports unresolved plan shortfalls for Review and clears when every set fits", () => {
+    const tight = generatePlan(makeProfile([], { minutes: 60 }));
+    const gap = planShortfall(tight);
+    expect(gap).not.toBeNull();
+    expect(gap!.planned).toBeLessThan(gap!.requested);
+
+    const roomy = generatePlan(makeProfile([], { minutes: 90 }));
+    expect(planShortfall(roomy)).toBeNull();
+
+    const legacy = structuredClone(tight);
+    delete legacy.profile.volume;
+    expect(planShortfall(legacy)).toBeNull();
+
+    const maintain = generatePlan(makeProfile([], { goal: "maintain" }));
+    expect(planShortfall(maintain)).toBeNull();
   });
 
   it("formats readable labels and omits volume summary on legacy or maintenance plans", () => {

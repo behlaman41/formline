@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
@@ -45,6 +46,8 @@ describe("config", () => {
       maxAccounts: 50,
       vapidPrivateKey: null,
       pushTickToken: null,
+      pushProblems: [],
+      sleepAfterTick: false,
     });
   });
 
@@ -87,7 +90,33 @@ describe("config", () => {
       maxAccounts: 7,
       vapidPrivateKey: "k".repeat(43),
       pushTickToken: "p".repeat(32),
+      pushProblems: [],
+      sleepAfterTick: false,
     });
+  });
+
+  it("goes on without notifications if their secrets are malformed", () => {
+    const config = readConfig({
+      VAPID_PRIVATE_KEY: "not-a-key",
+      PUSH_TICK_TOKEN: "hunter2",
+    });
+    expect(config).toMatchObject({
+      vapidPrivateKey: null,
+      pushTickToken: null,
+      pushProblems: [/VAPID_PRIVATE_KEY/, /PUSH_TICK_TOKEN/].map((name) =>
+        expect.stringMatching(name),
+      ),
+    });
+    expect(config.pushProblems.join()).not.toMatch(/not-a-key|hunter2/);
+  });
+
+  it("only stops by itself on Fly, and only if it is told to", () => {
+    const fly = { ...live, FLY_APP_NAME: "formline" };
+    const sleeps = (env: NodeJS.ProcessEnv) => readConfig(env).sleepAfterTick;
+    expect(sleeps({ ...fly, SLEEP_AFTER_TICK: "1" })).toBe(true);
+    expect(sleeps({ ...fly, SLEEP_AFTER_TICK: "0" })).toBe(false);
+    expect(sleeps(fly)).toBe(false);
+    expect(sleeps({ ...live, SLEEP_AFTER_TICK: "1" })).toBe(false);
   });
 
   it.each(["http", "-1", "65536", "80.5"])("rejects PORT=%s", (PORT) => {
@@ -164,7 +193,10 @@ describe("process", () => {
 
   async function start(env?: NodeJS.ProcessEnv): Promise<number> {
     run(env);
-    await expect.poll(() => output).toMatch(/listening on .*:\d+\n/);
+    // A second is not always enough on a busy computer.
+    await expect
+      .poll(() => output, { timeout: 10_000 })
+      .toMatch(/listening on .*:\d+\n/);
     return Number(/:(\d+)\n/.exec(output)![1]);
   }
 
@@ -228,6 +260,99 @@ describe("process", () => {
     exited = once(child, "exit");
     child.kill("SIGTERM");
     await exited;
+  }, 15_000);
+
+  it("ends without an error after the hourly visit, and starts again", async () => {
+    const data = join(distDir, "sleep");
+    mkdirSync(data);
+    const token = "p".repeat(40);
+    const env = {
+      NODE_ENV: "production",
+      FLY_APP_NAME: "formline",
+      APP_ORIGIN: "https://formline.test",
+      DATABASE_PATH: join(data, "formline.sqlite"),
+      VAPID_PRIVATE_KEY: randomBytes(32).toString("base64url"),
+      PUSH_TICK_TOKEN: token,
+    };
+    const tick = (port: number) =>
+      fetch(`http://127.0.0.1:${port}/api/push/tick`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    for (let n = 0; n < 2; n++) {
+      const port = await start({ ...env, SLEEP_AFTER_TICK: "1" });
+      const exited = once(child, "exit");
+      expect(await (await tick(port)).json()).toEqual({ due: 0 });
+      // Fly would start it again after any other code.
+      expect(await exited).toEqual([0, null]);
+      expect(output).toContain("Nobody here after the hourly visit");
+      // The database was closed properly.
+      expect(readdirSync(data)).not.toContain("formline.sqlite-wal");
+    }
+    const port = await start({ ...env, SLEEP_AFTER_TICK: "0" });
+    await tick(port);
+    await new Promise((done) => setTimeout(done, 4_000));
+    expect(child.exitCode).toBeNull();
+  }, 30_000);
+
+  it("does not stop itself while the database is being checked", async () => {
+    const data = join(distDir, "checking");
+    mkdirSync(data);
+    const token = "p".repeat(40);
+    // A check that takes 8 seconds, as it might with a large file on a volume.
+    const slowCheck = `
+      import { EventEmitter } from "node:events";
+      import { syncBuiltinESMExports } from "node:module";
+      import threads from "node:worker_threads";
+      threads.Worker = class extends EventEmitter {
+        constructor() {
+          super();
+          console.log("CHECK STARTED");
+          setTimeout(() => {
+            console.log("CHECK DONE");
+            this.emit("message", "ok");
+          }, 8000);
+        }
+        unref() {}
+      };
+      syncBuiltinESMExports();`;
+    const port = await start({
+      NODE_ENV: "production",
+      FLY_APP_NAME: "formline",
+      APP_ORIGIN: "https://formline.test",
+      DATABASE_PATH: join(data, "formline.sqlite"),
+      VAPID_PRIVATE_KEY: randomBytes(32).toString("base64url"),
+      PUSH_TICK_TOKEN: token,
+      SLEEP_AFTER_TICK: "1",
+      NODE_OPTIONS: `--import "data:text/javascript,${encodeURIComponent(slowCheck)}"`,
+    });
+    const exited = once(child, "exit");
+    const tick = () =>
+      fetch(`http://127.0.0.1:${port}/api/push/tick`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    await expect
+      .poll(() => output, { timeout: 15_000 })
+      .toContain("CHECK STARTED");
+    expect((await tick()).status).toBe(200);
+    await expect
+      .poll(() => output, { timeout: 15_000 })
+      .toContain("CHECK DONE");
+    await expect.poll(() => output).toMatch(/Checked the database in \d+\.\ds/);
+    expect(output).not.toContain("Nobody here");
+    // The next visit finds nothing in the way.
+    expect((await tick()).status).toBe(200);
+    expect(await exited).toEqual([0, null]);
+  }, 45_000);
+
+  it("trains on when the secrets for notifications are malformed", async () => {
+    const port = await start({
+      VAPID_PRIVATE_KEY: "nonsense",
+      PUSH_TICK_TOKEN: "short",
+    });
+    expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
+    await expect.poll(() => output).toContain("*** NO NOTIFICATIONS");
+    expect(output).toContain("*** NO WORKOUT REMINDERS");
+    expect(output).not.toMatch(/nonsense|short/);
   }, 15_000);
 
   it("refuses to start in production when the volume is missing", async () => {

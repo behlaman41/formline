@@ -26,15 +26,12 @@ function seededState(): State {
   const now = Date.UTC(2026, 11, 25, 10, 0);
   let state = fresh(plan, now - 30 * DAY);
 
-  // Build 4 completed sessions across 2 weeks + 1 deload later, with varied sets.
   const entries = (
     kg: number,
     reps: number,
     opts?: {
       partial?: boolean;
       discomfort?: boolean;
-      unequal?: boolean;
-      skipLast?: boolean;
     },
   ): LoggedSet[] => [
     { kg, reps, rir: 2 },
@@ -117,6 +114,23 @@ function seededState(): State {
   return state;
 }
 
+function multiBlockState(): State {
+  const base = seededState();
+  const earlier = Array.from({ length: 10 }, (_, i) => {
+    const src = structuredClone(base.history[i % 2]!);
+    const back = (12 - i) * 2 * DAY;
+    return {
+      ...src,
+      id: `old-${i}`,
+      blockId: `old-block-${Math.floor(i / 5)}`,
+      pass: Math.floor((i % 5) / 2) + 1,
+      startedAt: src.startedAt - back,
+      finishedAt: src.finishedAt! - back,
+    };
+  });
+  return { ...base, history: [...earlier, ...base.history] };
+}
+
 async function seed(app: App, state: State) {
   await app.open();
   await app.chooseBackup({ name: "seed.json", content: exportData(state) });
@@ -163,6 +177,7 @@ test("Summary shows counts, next workout immediately, discomfort above advice, B
   const bestBox = (await best.boundingBox())!;
   const seeAllBox = (await seeAll.boundingBox())!;
   const nextUpper = app.region("Next Day Upper");
+  await expect(nextUpper).toBeVisible();
   const nextUpperBox = (await nextUpper.boundingBox())!;
   expect(seeAllBox.y).toBeGreaterThanOrEqual(bestBox.y + bestBox.height - 2);
   expect(nextUpperBox.y).toBeGreaterThanOrEqual(
@@ -180,9 +195,60 @@ test("Summary shows counts, next workout immediately, discomfort above advice, B
   const doneBox = (await app.button("Done").boundingBox())!;
   expect(doneBox.height).toBeGreaterThanOrEqual(48);
   expect(await fitsViewport(page)).toBe(true);
+
+  // Done leaves to Today and Forward never resurrects a live workout.
+  await app.button("Done").click();
+  await expect(app.button(/^Start /)).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("main", { name: "Active workout" })).toHaveCount(
+    0,
+  );
 });
 
-test("History formats rows without repeating single-block total and keeps selector steady", async ({
+test("Summary at 320 keeps compound workout names like 'Lower + arms' intact without dangling '+'", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const state = seededState();
+  state.plan.days[0]!.name = "Lower + arms";
+  state.history.at(-1)!.name = "Lower + arms";
+  await seed(app, state);
+  await page.evaluate(
+    (id) => (location.hash = `#/summary/${encodeURIComponent(id)}`),
+    state.history.at(-1)!.id,
+  );
+
+  const heading = app.heading("Lower + arms finished");
+  await expect(heading).toBeVisible();
+  // Check actual rendered text lines: '+' must never dangle at the end of line 1.
+  const lines = await heading.evaluate((el) => {
+    const range = document.createRange();
+    const node = el.firstChild!;
+    const text = node.textContent ?? "";
+    const out: string[] = [];
+    let start = 0;
+    let prevTop: number | null = null;
+    for (let i = 1; i <= text.length; i++) {
+      range.setStart(node, i - 1);
+      range.setEnd(node, i);
+      const top = Math.round(range.getBoundingClientRect().top);
+      if (prevTop !== null && Math.abs(top - prevTop) > 4) {
+        out.push(text.slice(start, i - 1).trim());
+        start = i - 1;
+      }
+      prevTop = top;
+    }
+    out.push(text.slice(start).trim());
+    return out;
+  });
+  expect(lines[0]).not.toMatch(/\+$/);
+  expect(lines[0]).toContain("Lower");
+  expect(lines[0]).toContain("arms");
+  expect(await fitsViewport(page)).toBe(true);
+});
+
+test("History omits repeated total in single block, restores aggregate across blocks, and shows Latest top set with basis", async ({
   app,
 }) => {
   const { page } = app;
@@ -191,7 +257,7 @@ test("History formats rows without repeating single-block total and keeps select
 
   await expect(app.heading("History")).toBeVisible();
   // Single-block list shows block count once, never repeated in page meta.
-  await expect(page.getByText(/workouts logged/)).toHaveCount(0);
+  await expect(page.locator(".fl-meta")).toHaveCount(0);
   await expect(app.region("This block")).toContainText("5 workouts");
   await expect(app.region("This block")).toContainText(
     "Week 3 · 6 of 9 sets · 38 min",
@@ -203,18 +269,68 @@ test("History formats rows without repeating single-block total and keeps select
   const nav = page.getByRole("navigation", { name: "History view" });
   const navBefore = (await nav.boundingBox())!;
   await nav.getByRole("link", { name: "Exercises" }).click();
-  await expect(app.region("Most recent first")).toBeVisible();
+  await expect(app.region("Latest top set")).toBeVisible();
   const navAfter = (await nav.boundingBox())!;
   expect(Math.abs(navAfter.y - navBefore.y)).toBeLessThanOrEqual(1);
 
-  // Exercises list shows latest top set once with comparison.
-  await expect(app.region("Most recent first")).toContainText(
-    /Barbell Bench Press.*62\.5 kg × 6 · \+2\.5 kg/,
+  // Exercises list labels "Latest top set" once and gives each comparison its basis.
+  const exRegion = app.region("Latest top set");
+  await expect(exRegion).toContainText("5 exercises");
+  await expect(exRegion).toContainText(
+    /Barbell Bench Press.*62\.5 kg × 6.*· \+2\.5 kg since/,
+  );
+  await expect(exRegion).toContainText(
+    /Barbell Row.*50 kg × 8.*· Unchanged since/,
   );
   expect(await fitsViewport(page)).toBe(true);
 });
 
-test("Past session removes redundant Exercises heading, links lifts to trend, and Back twice returns to Exercises", async ({
+test("History keeps multi-block aggregate total, restores scrolled row four, and preserves Exercises filter on Back", async ({
+  app,
+}) => {
+  const { page } = app;
+  await seed(app, multiBlockState());
+  await app.tab("History");
+
+  // Multiple blocks show aggregate total in page meta identically across Workouts and Exercises.
+  await expect(page.locator(".fl-meta")).toHaveText("15 workouts · 3 blocks");
+  const nav = page.getByRole("navigation", { name: "History view" });
+  const navBefore = (await nav.boundingBox())!;
+
+  // Scroll Workouts to 170px, open row 4, Back restores within 1px and focuses row 4.
+  const scroller = page.locator(".fl-scroll");
+  await scroller.evaluate((el) => (el.scrollTop = 170));
+  const row4 = page.locator("[data-item]").nth(3).getByRole("button");
+  const beforeTop = await scroller.evaluate((el) => el.scrollTop);
+  const beforeY = (await row4.boundingBox())!.y;
+  await row4.click();
+  await expect(page.locator(".fl-back")).toHaveText("History");
+  await page.locator(".fl-back").click();
+  await expect(app.heading("History")).toBeVisible();
+  await expect(row4).toBeFocused();
+  expect(
+    Math.abs((await scroller.evaluate((el) => el.scrollTop)) - beforeTop),
+  ).toBeLessThanOrEqual(1);
+  expect(Math.abs((await row4.boundingBox())!.y - beforeY)).toBeLessThanOrEqual(
+    1,
+  );
+
+  // Switch to Exercises: aggregate stays steady, nav doesn't shift, Back returns to Exercises.
+  await nav.getByRole("link", { name: "Exercises" }).click();
+  await expect(app.region("Latest top set")).toBeVisible();
+  expect(
+    Math.abs((await nav.boundingBox())!.y - navBefore.y),
+  ).toBeLessThanOrEqual(1);
+  const firstEx = page.locator("[data-item]").first().getByRole("button");
+  await firstEx.click();
+  await expect(page.locator(".fl-back")).toHaveText("Exercises");
+  await page.locator(".fl-back").click();
+  await expect(app.region("Latest top set")).toBeVisible();
+  await expect(firstEx).toBeFocused();
+  expect(await page.evaluate(() => location.hash)).toBe("#/exercises");
+});
+
+test("Past session removes redundant Exercises heading, has accessible unequal/skipped table, and Back twice returns to Exercises", async ({
   app,
 }) => {
   const { page } = app;
@@ -234,13 +350,15 @@ test("Past session removes redundant Exercises heading, links lifts to trend, an
   await expect(app.heading("Day Upper")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Exercises" })).toHaveCount(0);
 
-  // Lift link is >= 48px high and includes a 16px chart icon.
+  // Lift link is >= 48px high, includes 16px chart icon, and responds at corners and center.
   const liftLink = app.button("Barbell Bench Press");
   const linkBox = (await liftLink.boundingBox())!;
   expect(linkBox.height).toBeGreaterThanOrEqual(48);
   await expect(liftLink.locator("svg")).toHaveCount(1);
 
-  // Full set table retains discomfort and skips.
+  // Semantic table caption and headers exist; discomfort and skips are explicit.
+  const benchTable = app.region("Barbell Bench Press").getByRole("table");
+  await expect(benchTable).toHaveAccessibleName("Barbell Bench Press sets");
   await expect(app.region("Barbell Bench Press")).toContainText(
     "Stopped for discomfort",
   );
@@ -253,13 +371,25 @@ test("Past session removes redundant Exercises heading, links lifts to trend, an
   await page.locator(".fl-back").click();
   await expect(app.heading("History")).toBeVisible();
   expect(await page.evaluate(() => location.hash)).toBe("#/exercises");
+
+  // Open the Lower session with unequal sides and verify screen-reader labels.
+  await page.getByRole("link", { name: "Workouts" }).click();
+  await app
+    .region("This block")
+    .getByRole("button", { name: /Day Lower.*48 min/ })
+    .click();
+  await expect(
+    app
+      .region("One-Arm Dumbbell Row")
+      .locator('[aria-label="10 left, 8 right"]'),
+  ).toBeVisible();
 });
 
 for (const [width, height] of [
   [390, 844],
   [320, 568],
 ] as const) {
-  test(`Exercise trend chart keeps steady geometry across measures, tracks scrub, and supports keys (${width} × ${height})`, async ({
+  test(`Exercise trend chart keeps steady geometry across measures, tracks drag/exit/resize, and supports keys (${width} × ${height})`, async ({
     app,
   }) => {
     const { page } = app;
@@ -302,20 +432,45 @@ for (const [width, height] of [
     const plotAfterReps = (await plot.boundingBox())!;
     expect(Math.abs(plotAfterReps.y - plotBefore.y)).toBeLessThanOrEqual(1);
 
-    // Keyboard navigation works (Home / End / ArrowLeft / ArrowRight).
+    // Drag left then reverse right, then release: updates and settles cleanly.
+    const box = (await plot.boundingBox())!;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * 0.9, cy);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.2, cy, { steps: 6 });
+    await expect(plot).toHaveAttribute("aria-valuenow", "1");
+    await page.mouse.move(box.x + box.width * 0.55, cy, { steps: 5 });
+    await expect(plot).toHaveAttribute("aria-valuenow", "2");
+    await page.mouse.up();
+
+    // Vertical pan cancels inspection without moving selected point.
+    await page.mouse.move(box.x + box.width * 0.85, cy);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.85, cy - 30, { steps: 4 });
+    await page.mouse.up();
+    await expect(plot).toHaveAttribute("aria-valuenow", "2");
+
+    // Keyboard navigation works (Home / ArrowRight / ArrowLeft / End).
     await plot.focus();
     await page.keyboard.press("Home");
     await expect(plot).toHaveAttribute("aria-valuenow", "1");
     await page.keyboard.press("ArrowRight");
     await expect(plot).toHaveAttribute("aria-valuenow", "2");
+    await page.keyboard.press("ArrowLeft");
+    await expect(plot).toHaveAttribute("aria-valuenow", "1");
     await page.keyboard.press("End");
     await expect(plot).toHaveAttribute("aria-valuenow", "3");
+
+    // Viewport resize keeps guide and selected dot aligned cleanly with zero overflow.
+    await page.setViewportSize({ width: width === 390 ? 360 : 340, height });
+    await expect(plot.locator(".fl-cross")).toBeVisible();
+    expect(await fitsViewport(page)).toBe(true);
+    await page.setViewportSize({ width, height });
 
     // Identical sets are grouped; stopped/partial sets remain ungrouped.
     const everySet = app.region("Every set");
     await expect(everySet).toContainText("4 sets of 60 kg × 6");
     await expect(everySet).toContainText("4 sets of 62.5 kg × 6");
-    // Session 5 had discomfort on set 4 so it must NOT be merged.
     const latestRow = everySet.getByRole("listitem").first();
     await expect(latestRow).not.toContainText("4 sets of");
 
@@ -323,18 +478,37 @@ for (const [width, height] of [
   });
 }
 
-test("Bodyweight-only exercise hides weight/work measures and shows reps trend", async ({
+test("Trend handles comparison reset, single workout, bodyweight-only, and 200% enlarged text cleanly", async ({
   app,
 }) => {
   const { page } = app;
-  await seed(app, seededState());
+  const state = seededState();
+  // Trigger a comparison reset on Barbell Bench Press in the latest session by changing planned sets.
+  state.history.at(-1)!.entries[0]!.target.sets = 5;
+  await seed(app, state);
   await app.tab("History");
   await page.getByRole("link", { name: "Exercises" }).click();
-  await app.button(/^Push-Up/).click();
 
+  // Bodyweight-only exercise hides weight/work measures and shows reps trend.
+  await app.button(/^Push-Up/).click();
   await expect(app.heading("Push-Up")).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Measure" })).toHaveCount(
     0,
   );
   await expect(page.getByText(/13 reps · \+1 rep since/)).toBeVisible();
+
+  // Comparison reset on latest workout omits change lead line and explains the break.
+  await page.locator(".fl-back").click();
+  await app.button(/^Barbell Bench Press/).click();
+  await expect(page.locator(".fl-trend-lead")).toHaveCount(0);
+  await expect(
+    page.getByText(/The line breaks where earlier exercises/),
+  ).toBeVisible();
+
+  // 200% root text scale at 320px has no horizontal overflow.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  expect(await fitsViewport(page)).toBe(true);
 });

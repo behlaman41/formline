@@ -11,12 +11,20 @@ import {
 } from "node:worker_threads";
 import { quickCheck, storageProblem } from "./db.ts";
 
+let running = 0;
+/**
+ * Whether a check is under way. Until it is over the process cannot end, while
+ * it would refuse visitors already.
+ */
+export const isChecking = () => running > 0;
+
 /**
  * "ok", or what is wrong with the file. Rejects if the check itself could not
  * run. Does not keep a process alive.
  */
 export function checkFile(path: string): Promise<string> {
-  return new Promise((resolve, reject) => {
+  running++;
+  return new Promise<string>((resolve, reject) => {
     const worker = new Worker(new URL(import.meta.url), {
       workerData: { checkDatabase: path },
       resourceLimits: { maxOldGenerationSizeMb: 32 },
@@ -24,7 +32,8 @@ export function checkFile(path: string): Promise<string> {
     worker.unref();
     worker.once("message", resolve);
     worker.once("error", reject);
-  });
+    worker.once("exit", () => reject(new Error("The check ended early")));
+  }).finally(() => running--);
 }
 
 if (!isMainThread && workerData?.checkDatabase) {

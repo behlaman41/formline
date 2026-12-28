@@ -23,6 +23,10 @@ export function ago(ms: number, now: number): string {
   return `on ${dateText(ms)}`;
 }
 
+/** Breaks after the dot, not before it: "iPhone · / Safari". */
+export const deviceName = (label: string) =>
+  label.replaceAll(" · ", "\u00a0· ");
+
 export const moment = (ms: number) => `${dateText(ms)}, ${clock(ms)}`;
 
 export interface Status {

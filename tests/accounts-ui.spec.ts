@@ -179,8 +179,16 @@ withAccounts("a wrong invite link says what to do", async ({ site, page }) => {
   await page.goto(`${site.url}#/join/this-code-was-never-made-up-by-us`);
   await page.getByRole("textbox", { name: "Your name" }).fill("Eve");
   await app.button("Create passkey and join").click();
+  await expect(app.heading("This invite doesn’t work")).toBeFocused();
   await expect(page.getByRole("alert")).toContainText("Ask for a new one");
-  await expect(app.button("Sign in with a passkey")).toBeVisible();
+  // Trying it again cannot help, so nothing offers that.
+  await expect(page.getByRole("button")).toHaveText(["Sign in"]);
+  await app.button("Sign in").click();
+  await expect(app.heading("Sign in")).toBeVisible();
+  // The code is gone from the address, and Back does not bring it up.
+  expect(page.url()).not.toContain("join");
+  await page.goBack().catch(() => null);
+  expect(page.url()).not.toContain("this-code");
 });
 
 withAccounts(

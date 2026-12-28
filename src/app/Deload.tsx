@@ -12,18 +12,22 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
     when: "next" | "later" | "skip";
     label: string;
     note: string;
+    /** What it says once it is done. */
+    done: string;
   }[] = [];
   if (!under && (state.skipDeload || state.buildingPasses !== state.pass))
     options.push({
       when: "next",
       label: "Go lighter next week",
       note: `Finish week ${state.pass}, then deload.`,
+      done: "Deload moved to next week",
     });
   if (canDelayDeload(state))
     options.push({
       when: "later",
       label: "Build for one more week",
       note: `Deload after week ${state.buildingPasses + 1}.`,
+      done: `Deload moved to after week ${state.buildingPasses + 1}`,
     });
   if (!state.skipDeload)
     options.push({
@@ -32,6 +36,7 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
       note: under
         ? "Leave the rest of this lighter week."
         : `The block ends after week ${state.buildingPasses}.`,
+      done: under ? "Block ended" : "Deload skipped",
     });
 
   const now = state.skipDeload
@@ -49,12 +54,12 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
         </p>
       ) : (
         <div className="fl-card">
-          {options.map(({ when, label, note }) => (
+          {options.map(({ when, label, note, done }) => (
             <button
               key={when}
               className="fl-row"
               onClick={() => {
-                act("Deload timing changed", (s) => scheduleDeload(s, when));
+                act(done, (s) => scheduleDeload(s, when), undefined, "deload");
                 onClose();
               }}
             >

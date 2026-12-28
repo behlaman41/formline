@@ -110,6 +110,10 @@ interface Notice {
   inWorkout?: boolean;
   /** The screen it was about. */
   on?: string;
+  /** Where on that screen. */
+  at?: string;
+  /** Whether its undo would still do something. */
+  valid?: (now: State) => boolean;
 }
 
 /** Where taking the log away would interrupt someone. */
@@ -131,6 +135,10 @@ export default function App() {
   );
   const [startingOver, setStartingOver] = useState(false);
   const route = useRoute();
+  // What follows a workout is drawn between frames, while the workout stays on
+  // screen as it was. Everything is saved before that.
+  const wasWorkout = useDeferredValue(route.page === "workout");
+  const lingering = wasWorkout && ["today", "summary"].includes(route.page);
   const file = useRef<HTMLInputElement>(null);
   /** The newest state, so callbacks never build on an earlier render. */
   const latest = useRef<State | null>(null);
@@ -346,6 +354,18 @@ export default function App() {
     [route.key],
   );
 
+  // An undo goes with its change, not at the moment someone taps it.
+  useEffect(() => {
+    if (!notice?.valid) return;
+    // Not on the way of what was just tapped, such as logging a set.
+    const timer = setTimeout(() => {
+      const { current } = latest;
+      if (!current || !notice.valid!(current))
+        setMessage((now) => (now === notice ? null : now));
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [notice, state]);
+
   // Where a site has accounts, the app is for people who have one. That never
   // comes between someone and a workout, their log while the server is away, or
   // their log when they cannot get an account.
@@ -392,7 +412,7 @@ export default function App() {
   }, []);
 
   const act = useCallback<AppContext["act"]>(
-    (done, change, undo) =>
+    (done, change, undo, at) =>
       attempt(() => {
         const before = latest.current;
         if (!before) return;
@@ -404,7 +424,10 @@ export default function App() {
         commit(after);
         setNotice({
           text: done,
+          at,
           inWorkout: !!undo,
+          valid: (now) =>
+            now === after || (!!undo && undo(now, before, after) !== null),
           undo: () => {
             const now = latest.current;
             const back =
@@ -415,7 +438,7 @@ export default function App() {
                   : null;
             if (back) {
               commit(back);
-              setNotice({ text: "Undone" });
+              setNotice({ text: "Undone", at });
             } else
               setNotice({
                 text: "You’ve made changes since, so this can’t be undone here.",
@@ -561,6 +584,7 @@ export default function App() {
         title: "Update now?",
         body: "What you’ve entered here isn’t saved yet, and updating clears it. You can finish first and update later.",
         action: "Update now",
+        danger: true,
         onConfirm: () => void once(),
       });
     else void once();
@@ -633,6 +657,7 @@ export default function App() {
         <StatusContext.Provider value={status}>
           <Routed
             route={route}
+            held={lingering}
             state={context.state}
             onChange={updateWorkout}
             onFinish={finishWorkout}
@@ -685,12 +710,15 @@ export default function App() {
     status.kind === "failed" ||
     question !== null ||
     (editing && state !== null) ||
+    // The end of a workout is not the time to ask about the account either.
+    route.page === "summary" ||
     !!entering;
 
   return (
     <AccountLayer accounts={accounts} ask={setQuestion} quiet={quiet}>
       <PushKeeper state={state} />
       <Shell
+        held={lingering}
         screen={screen}
         notices={
           <>
@@ -788,6 +816,7 @@ export default function App() {
 
 function Routed({
   route: { page, id, key },
+  held,
   state,
   onChange,
   onFinish,
@@ -795,24 +824,25 @@ function Routed({
   onEdit,
 }: {
   route: Route & { key: string };
+  held: boolean;
   state: State;
   onChange: (session: Session) => void;
   onFinish: (session: Session) => void;
   onNew: (plan: State["plan"], reuseWeights?: boolean) => void;
   onEdit: (plan: State["plan"]) => void;
 }) {
-  // Leaving a workout draws Today between frames instead of holding one up.
-  const drawn = useDeferredValue(page);
-  const leaving = drawn === "workout" && page === "today";
-  if ((page === "workout" || leaving) && state.active)
-    return (
+  const workout = useRef<ReactNode>(null);
+  // The very same element, so nothing in it is drawn again.
+  if (held && workout.current) return workout.current;
+  if (page === "workout" && state.active)
+    return (workout.current = (
       <ActiveWorkout
         state={state}
         onChange={onChange}
         onFinish={onFinish}
         onExit={() => leave("today")}
       />
-    );
+    ));
   if (page === "new" && !state.active)
     return (
       <Setup

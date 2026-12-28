@@ -181,12 +181,14 @@ test("two devices used offline: keeping this device's log", async ({
   await laptop.reload();
   const question = laptop.sheet("Choose what to keep");
   await expect(question).toContainText("both used before they could sync");
-  await expect(
-    question.getByRole("region", { name: "This device" }),
-  ).toContainText("2 workouts");
-  await expect(
-    question.getByRole("region", { name: "Your account" }),
-  ).toContainText("2 workouts");
+  for (const [name, route] of [
+    ["Keep this device’s log", /This device.*Your account.*2 workouts/],
+    ["Use the account’s log", /Your account.*This device.*2 workouts/],
+  ] as const) {
+    const choice = question.getByRole("button", { name });
+    await expect(choice).toBeInViewport({ ratio: 1 });
+    await expect(choice).toContainText(route);
+  }
 
   // Not answering is fine, and nothing is uploaded meanwhile.
   await question.getByRole("button", { name: "Decide later" }).click();
@@ -196,7 +198,7 @@ test("two devices used offline: keeping this device's log", async ({
   await expect(question).toBeVisible();
 
   await question
-    .getByRole("button", { name: "Keep this device’s log" })
+    .getByRole("button", { name: /^Keep this device’s log/ })
     .click();
   await laptop.expectStatus(/^Backed up/);
   const stored = await site.stored(laptop.page);
@@ -291,10 +293,10 @@ test("a restored server never silently replaces newer training", async ({
   await ann.button("Sign in with a passkey").click();
   const question = ann.sheet("Choose what to keep");
   await expect(question).toContainText("restored from an older copy");
-  await expect(question).toContainText("The log on this device looks newer");
+  await expect(question).toContainText("This device’s log looks newer");
   expect(await site.stored(ann.page)).toHaveLength(1);
   await question
-    .getByRole("button", { name: "Keep this device’s log" })
+    .getByRole("button", { name: /^Keep this device’s log/ })
     .click();
   await ann.expectStatus(/^Backed up/);
   expect(await ann.workouts()).toBe(2);
@@ -326,6 +328,7 @@ test("another person on a device with training: always asked", async ({
 
   // Nothing is uploaded, whatever happens before the answer.
   await question.getByRole("button", { name: "Decide later" }).click();
+  await shared.sheetsClosed();
   await shared.reload();
   await expect(question).toBeVisible();
   expect(await site.stored(shared.page)).toEqual([]);
@@ -494,14 +497,14 @@ test("going back to an earlier copy", async ({ site, device }) => {
   await expect(copies.getByRole("listitem").first()).toContainText(
     /Latest, from .+ on \w+/,
   );
-  await copies.getByRole("button", { name: /^Go back to/ }).click();
-  const confirm = ann.sheet("Go back to this copy?");
+  await copies.getByRole("button", { name: /^Restore this copy/ }).click();
+  const confirm = ann.sheet("Restore this copy?");
   await expect(confirm).toContainText("It has 1 workout,");
   const saved = await ann.downloading(() =>
-    confirm.getByRole("button", { name: "Go back to this copy" }).click(),
+    confirm.getByRole("button", { name: "Restore this copy" }).click(),
   );
   expect(saved.data.state.history).toHaveLength(2);
-  await expect(copies.getByRole("status")).toContainText("back to that copy");
+  await expect(copies.getByRole("status")).toContainText("Restored");
   await ann.expectStatus(/^Backed up/);
   expect(await ann.workouts()).toBe(1);
   // It is a new copy, so going back can be undone.
@@ -877,7 +880,8 @@ test("anyone can create an account from the welcome screen", async ({
   });
   await expect(max.button("Sign in with a passkey")).toHaveCount(0);
   await max.passkeys.verified(true);
-  await max.signUp("Max");
+  await max.button("Try again").click();
+  await expect(max.welcome).toBeHidden();
   expect((await site.ops("accounts")).trim().split("\n")).toHaveLength(3);
 });
 
@@ -918,7 +922,7 @@ test("the admin sees how many accounts there are, and closes sign-ups", async ({
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
-  await expect(section).toContainText("Only invites work");
+  await expect(section).toContainText("Invite only");
   expect(await site.ops("sign-ups")).toContain("Sign-ups are off. 1 of 50");
   await ann.page.reload();
   await expect(toggle).not.toBeChecked();
@@ -960,7 +964,7 @@ test("a full site says so, and an invite goes past the cap", async ({
   await expect(eve.page.getByRole("textbox")).toHaveCount(0);
   await ann.button("Invites and people").click();
   await expect(ann.region("New accounts")).toContainText(
-    "1 of 1 account. It’s full",
+    "1 of 1 account. Full, so invite only",
   );
   await ann.button("Create invite").click();
   await eve.join(await ann.page.getByTestId("secret-link").innerText(), "Eve");

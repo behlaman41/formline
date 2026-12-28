@@ -454,6 +454,7 @@
 .fl-summary .fl-title {
   font: var(--type-subject);
   letter-spacing: var(--track-subject);
+  text-wrap: wrap;
 }
 
 .fl-summary .fl-facts-line {
@@ -736,20 +737,50 @@ details[open] > summary > .fl-disclosure-chevron {
   padding-inline: var(--space-20);
 }
 
+.fl-history-list {
+  contain: layout style;
+}
+
+.fl-history-row::before {
+  content: "";
+  order: 99;
+  width: 7px;
+  height: 7px;
+  margin-right: 4px;
+  flex-shrink: 0;
+  border-right: 1.8px solid var(--ink-rest);
+  border-bottom: 1.8px solid var(--ink-rest);
+  transform: rotate(-45deg);
+}
+
 .fl-ex-summary {
-  display: block;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 4px;
+  row-gap: 1px;
+}
+
+.fl-ex-top {
+  color: var(--ink-secondary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.fl-ex-delta {
+  white-space: nowrap;
 }
 
 .fl-trend-lead {
   margin: var(--space-12) 0 0;
-  min-height: 19px;
+  min-height: 1.1875rem;
   font: var(--type-support);
   color: var(--ink-secondary);
 }
 
 @media (max-width: 370px) {
   .fl-trend-lead {
-    min-height: 38px;
+    min-height: 2.375rem;
   }
 }
 
@@ -759,7 +790,7 @@ details[open] > summary > .fl-disclosure-chevron {
 }
 
 .fl-chart {
-  margin: var(--space-16) 0 0;
+  margin: var(--space-12) 0 0;
   padding: var(--space-16);
 }
 
@@ -771,16 +802,17 @@ details[open] > summary > .fl-disclosure-chevron {
 }
 
 .fl-chart-top {
-  height: 32px;
+  min-height: 2rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-8);
+  column-gap: var(--space-8);
+  row-gap: var(--space-2);
 }
 
 .fl-chart-value {
   font: var(--type-timer);
-  line-height: 32px;
   color: var(--ink);
   white-space: nowrap;
 }
@@ -792,9 +824,8 @@ details[open] > summary > .fl-disclosure-chevron {
 }
 
 .fl-chart-date {
-  height: 19px;
+  min-height: 1.1875rem;
   font: var(--type-support);
-  line-height: 19px;
   color: var(--ink-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -802,10 +833,9 @@ details[open] > summary > .fl-disclosure-chevron {
 }
 
 .fl-chart-note {
-  height: 19px;
+  min-height: 1.1875rem;
   font: var(--type-unit);
   font-weight: 500;
-  line-height: 19px;
   color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -881,6 +911,10 @@ details[open] > summary > .fl-disclosure-chevron {
   pointer-events: none;
 }
 
+.fl-cross.is-engaged {
+  background: var(--moss);
+}
+
 .fl-selected-dot {
   position: absolute;
   top: -7px;
@@ -891,6 +925,21 @@ details[open] > summary > .fl-disclosure-chevron {
   border-radius: 50%;
   background: var(--moss);
   pointer-events: none;
+}
+
+.fl-selected-dot::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--moss) 14%, transparent);
+  opacity: 0;
+  transition: opacity var(--t-press-in) linear;
+  pointer-events: none;
+}
+
+.fl-selected-dot.is-engaged::after {
+  opacity: 1;
 }
 
 .fl-selected-dot.is-deload {
@@ -1171,7 +1220,8 @@ details[open] > summary > .fl-disclosure-chevron {
 
 @media (prefers-reduced-motion: reduce) {
   .fl-chevron,
-  .fl-disclosure-chevron {
+  .fl-disclosure-chevron,
+  .fl-selected-dot::after {
     transition: none;
   }
 

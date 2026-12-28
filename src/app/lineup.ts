@@ -12,6 +12,9 @@ const FIRST = "First time here.";
 const FIRST_LOAD = /^Choose a weight you can lift for about \d+ reps? with/;
 const FIRST_BODY = /^Start with bodyweight and stop with about \d+ reps? in/;
 
+/** The effort is in the line above it already. */
+const AGAIN = /Repeat it with \d+ in reserve to/;
+
 /** What to do, and then why. A sentence it does not know is always kept. */
 export function guide(target: Target): { lead: string; why: string } {
   const effort = effortText(target);
@@ -23,15 +26,32 @@ export function guide(target: Target): { lead: string; why: string } {
     };
   if (first === FIRST && FIRST_BODY.test(second ?? ""))
     return { lead: `Start with bodyweight. ${effort}`, why: rest.join(" ") };
-  if (!target.tryExtra) return { lead: effort, why: target.reason };
-  const spare = target.rir
-    ? `if you’ll have ${plural(target.rir, "rep")} left`
-    : "if you can";
+  if (!target.tryExtra)
+    return { lead: effort, why: target.reason.replace(AGAIN, "Repeat it to") };
+  const more = target.reps + 1;
   return {
-    lead: `${effort} Try ${target.reps + 1} ${spare}.`,
+    lead: target.rir
+      ? `${effort.slice(0, -1)}, even if you try ${more} on set\u00a01.`
+      : `${effort} On set\u00a01, try ${more} if you can.`,
     why: sentences(target.reason)
       .filter((text) => !EXTRA.test(text) && !ENOUGH.test(text))
       .join(" "),
+  };
+}
+
+/** An offer in its parts, or null when the engine worded it in a new way. */
+export function offerParts(
+  reason: string,
+): { change: string; from: number; why: string } | null {
+  const found = reason.match(
+    /^(.+?\.) (.+ on .+) could go from (\d+) to (\d+) sets?(?:, about (.+) for the day)?\.(.*)$/,
+  );
+  if (!found) return null;
+  const [, evidence, where, from, to, time, rest] = found;
+  return {
+    change: `${where}: ${from} to ${to} sets`,
+    from: Number(from),
+    why: `${evidence}${time ? ` The day becomes about ${time}.` : ""}${rest.replace("It also takes some work off your", "It also eases your")}`,
   };
 }
 

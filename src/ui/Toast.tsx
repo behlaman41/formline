@@ -1,14 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { lastControl } from "./focus";
+import {
+  holding,
+  publish,
+  useExpiry,
+  usePlaceOf,
+  type Message,
+} from "./InlineStatus";
 import { play } from "./motion";
 
-export interface Message {
-  text: string;
-  undo?: () => void;
-}
-
-const PASSIVE = 6_000;
-const UNDO = 10_000;
 const GAP = 8;
 
 /** The bars at the bottom of a screen. The highest visible one counts. */
@@ -44,25 +44,11 @@ function obstructed(
 
 /**
  * Puts the message right above the bar at the bottom of this screen, or at the
- * top of the screen while it would be in the way there. Where every part of a
- * screen is a control, the screen has a slot for it instead: an empty
- * `[data-toast-slot]`, which opens once and moves nothing after that.
+ * top of the screen while it would be in the way there.
  */
 function place(host: HTMLElement) {
   const box = host.querySelector<HTMLElement>(".fl-toast");
-  const slots = document.querySelectorAll<HTMLElement>("[data-toast-slot]");
-  if (!box) {
-    for (const slot of slots) slot.style.height = "";
-    return;
-  }
-  const slot = [...slots].find(visible);
-  if (slot) {
-    const height = `${box.offsetHeight + GAP}px`;
-    if (slot.style.height !== height) slot.style.height = height;
-    host.style.bottom = "auto";
-    host.style.top = `${slot.getBoundingClientRect().top}px`;
-    return;
-  }
+  if (!box) return;
   const edge = [...document.querySelectorAll(SHELVES)]
     .filter(visible)
     .map((node) => node.getBoundingClientRect())
@@ -92,9 +78,12 @@ function place(host: HTMLElement) {
   host.style.bottom = `${under}px`;
 }
 
-/** The one place for short messages. A new one takes the place of the last. */
+/**
+ * The app's one message at a time. It is said where the change happened when
+ * the screen has a place for that, and floats above the bottom bar otherwise.
+ */
 export function Toast({
-  message,
+  message: current,
   screen,
   held,
   onDone,
@@ -107,9 +96,15 @@ export function Toast({
   onDone: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const spot = usePlaceOf(current?.at);
+  /** Once said in its place it stays there, and never follows to a screen. */
+  const [placed, setPlaced] = useState<Message | null>(null);
+  if (current && spot && placed !== current) setPlaced(current);
+  const message = spot || placed === current ? null : current;
+  useLayoutEffect(() => publish(current), [current]);
+  useExpiry(current, held && !spot?.closest("dialog[open]"), onDone);
   /** Stays for the moment it takes to fade. */
   const [shown, setShown] = useState(message);
-  const [paused, setPaused] = useState(false);
   if (message && message !== shown) setShown(message);
   const going = !message && !!shown;
 
@@ -172,43 +167,13 @@ export function Toast({
     };
   }, [shown, screen, held]);
 
-  useEffect(() => {
-    const look = () => setPaused(document.visibilityState === "hidden");
-    document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
-  }, []);
-
-  const left = useRef(0);
-  useEffect(() => {
-    left.current = message?.undo ? UNDO : PASSIVE;
-    // A button that goes away with its message reports no blur.
-    setPaused(false);
-  }, [message]);
-  const done = useRef(onDone);
-  done.current = onDone;
-  const waiting = paused || held;
-  useEffect(() => {
-    if (!message || waiting) return;
-    const since = Date.now();
-    const timer = setTimeout(() => done.current(), left.current);
-    return () => {
-      clearTimeout(timer);
-      left.current = Math.max(1_000, left.current - (Date.now() - since));
-    };
-  }, [message, waiting]);
-
   return (
     <div
       ref={host}
       className="fl-toasts"
       role="status"
       data-held={held || undefined}
-      onPointerDown={() => setPaused(true)}
-      onPointerUp={() => setPaused(false)}
-      onPointerCancel={() => setPaused(false)}
-      onPointerLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      {...holding}
     >
       {shown && (
         <div className="fl-toast" inert={going}>

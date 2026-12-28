@@ -172,12 +172,14 @@ The end of a rest and workout reminders, both off until someone turns them on. [
 
 3. Push to `main`. If this version is running already, `fly secrets deploy --app formline` is enough.
 
-4. Start the visit by hand once. It should print `{"waiting":0}`. GitHub only runs the schedule from `main`.
+4. Start the visit by hand once. It should print `{"due":0}`, or the number of reminders it sent. GitHub only runs the schedule from `main`.
 
    ```sh
    GH_TOKEN=$(gh auth token --user behlaman41) gh workflow run reminders.yml
    GH_TOKEN=$(gh auth token --user behlaman41) gh run list --workflow reminders.yml --limit 1
    ```
+
+If one of the two is malformed, the log says `*** NO NOTIFICATIONS` or `*** NO WORKOUT REMINDERS`, and everything else works.
 
 ### Check them on the live machine
 
@@ -186,13 +188,34 @@ Tests cannot show that Fly leaves the machine running. Do this once, with `fly l
 1. Turn on **Rest timer** on your phone, log a set, extend the rest to at least 6 minutes with **+15** and lock the phone. Close every other window with the app.
 2. The log should show `GET /api/push/awake 204` about every 20 seconds, then `Notification (rest) to …: sent 201`, and the phone should ring within a few seconds. A machine that stops before that means that Fly does not count these visits.
 3. There should be no line with `*** The machine may stop before a notification is due`. If there is, the machine cannot reach its own public address, and the line says why.
-4. Turn on **Workout reminder** for a time about two hours from now on a day that gets one, and leave the app closed. The machine should keep running until it is sent.
-5. Turn the reminder off again, or make sure that none is due within 150 minutes, and close the app. The machine should stop after a few minutes, as it did before.
+4. Skip the next rest and close the app. There should be no more `/api/push/awake`, and the machine should stop after a few minutes, as it did before.
+5. Turn on **Workout reminder** for the next hour that is at least 30 minutes away, on a day that gets one, and leave the app closed. The machine should stop meanwhile. Around the hour the log should show the start of the machine, `Notification (reminder) to …: sent 201` and `GET /api/push/tick 200`.
+6. **The server should stop by itself.** About 3 seconds after that last line comes `Nobody here after the hourly visit: finishing open requests`, and `fly machine status <machine id> --app formline` lists an exit with `exit_code=0`. Then check that it stays `stopped` for some minutes in `fly machine list --app formline`, and that opening the site starts it.
+7. **Measure what only this machine can show.** In the log of a visit that started the machine:
+   - the time from the start of the machine to `listening on`, and to `GET /api/push/tick 200`;
+   - how long the check of the database takes on the volume. It starts 5 seconds after the server does and logs `Checked the database in …s`. If a visit is answered later than about 2 seconds after the start, the check is under way when the server would stop, so it stays and Fly's proxy stops it minutes later. That is safe but costs more.
+   - what a visitor gets in the moment when the server has ended and the proxy has not noticed. Reload `https://formline.fly.dev/healthz` every second from `Nobody here…` on: `while :; do curl -s -o /dev/null -m 30 -w '%{http_code} %{time_total}\n' https://formline.fly.dev/healthz; sleep 1; done`. One slow answer is the machine starting. A `502` or two is that moment, and the app tries again by itself. Errors for longer than that are the second sign below.
+8. After a few days, compare the times of the runs with the schedule: `gh run list --workflow reminders.yml`. If they are often more than 18 minutes late, move the minute in `reminders.yml` forward.
+
+**If stopping by itself goes wrong,** these are the signs:
+
+| Sign                                                                                      | Meaning                                                                                                  |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Nobody here…`, and `listening on` within seconds, without anyone visiting                | Fly starts it again. Look for `"policy": "always"` in `fly machine status <machine id> --display-config` |
+| `Nobody here…`, and then the site does not answer while `fly machine list` says `stopped` | The proxy does not start it. `fly machine start <machine id> --app formline` brings it back              |
+| An exit code other than 0 after `Nobody here…`                                            | It did not end cleanly, so Fly starts it again                                                           |
+| The workflow fails with a timeout or a `502`                                              | The visit did not get through, or its answer did not get out                                             |
+
+**To turn it off at once,** without a deploy: `gh workflow disable reminders.yml`. Without visits it never stops itself. Then set `SLEEP_AFTER_TICK = "0"` in `fly.toml`, deploy and enable the workflow again. Reminders then work as before, at the higher cost below.
+
+A visit in the seconds when a new release starts could stop the machine while the deploy waits for it. The deploy then fails, and running it again is enough. To be safe, do not deploy at minute 22.
 
 ### What it costs
 
-- **GitHub:** the hourly visit is about 720 runs a month. If each is billed as one minute, that takes 720 of the 2,000 free minutes, which the checks before each deploy share. To halve it, use `17 */2 * * *` in `reminders.yml` and set `LOOK_AHEAD` in `server/push.ts` to 270 minutes. Another way is to leave out the hours of the night, if nobody has a reminder in the early morning.
-- **Fly:** each visit wakes the machine for the few minutes until the proxy stops it, and a reminder can keep it up for as long as two and a half hours. That is two to five hours a day. Fly bills by the second, and lists this machine at $2.19 for a whole month in its cheapest regions, so expect well under a dollar a month, and look at the first invoice. It is not nothing, unless your plan covers small amounts.
+- **GitHub:** 24 visits a day are 720 to 744 runs a month. If each is billed as one minute, that is a bit more than a third of the 2,000 free minutes, which the checks before each deploy share.
+- **Fly, visits:** a start, the answer and 3 seconds of waiting, about 6 to 10 seconds. That is 3 to 4 minutes a day. With `SLEEP_AFTER_TICK = "0"` it is 3 to 7 minutes for each visit, or 1.2 to 2.8 hours a day.
+- **Fly, rests:** the machine stays up through a workout. Four workouts of an hour a week come to about 0.6 hours a day.
+- **Together** about 0.6 to 0.7 hours a day, nearly all of it while someone trains. Fly bills by the second and lists this machine at $2.19 for a whole month in its cheapest regions, which makes about 6 cents a month there. These are estimates until you have timed a visit.
 
 To stop both, disable the workflow with `gh workflow disable reminders.yml`. The end of a rest still works then. To switch notifications off altogether, also run `fly secrets unset --app formline VAPID_PRIVATE_KEY`.
 
@@ -480,6 +503,7 @@ This serves `dist` on port 8080 and keeps a database in `server/.data`. Open it 
 | `MAX_SYNC_BYTES`       | The largest synced document. 6291456 by default. A larger one needs more memory.                    |
 | `VAPID_PRIVATE_KEY`    | Signs [notifications](#notifications). 32 bytes as base64url. Without it there are none.            |
 | `PUSH_TICK_TOKEN`      | 32 to 200 letters, digits, `-` or `_`. Lets the hourly workflow wake the server for reminders.      |
+| `SLEEP_AFTER_TICK`     | `1` ends the server after the hourly visit if nobody is there. Only on Fly, which starts it again.  |
 
 To use it from the Vite development server, proxy `/api` to it and set `APP_ORIGIN=http://localhost:5173`.
 

@@ -40,9 +40,11 @@ body {
   overflow: hidden;
 }
 
-/* Behind the screen, so its text is at full contrast from the first frame. */
+/* Over the whole pane, because some rows have a background of their own and
+   would stand out. So faint that text stays above 4.5:1. Tabs are above it. */
 .ui-wash {
   position: absolute;
+  z-index: 3;
   inset: 0;
   background: var(--moss);
   opacity: 0;
@@ -235,7 +237,7 @@ body {
 .fl-tabs {
   --side: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
   position: relative;
-  z-index: 1;
+  z-index: 4;
   flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -339,6 +341,44 @@ body {
   outline: none !important;
 }
 
+/* What changed, said in its row or in the place that row left. */
+
+.ui-status {
+  min-height: 48px;
+  padding: 2px 4px 2px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-inner);
+  background: var(--moss-wash);
+  color: var(--ink);
+  font: var(--type-support);
+}
+
+.ui-status > svg {
+  flex: none;
+  color: var(--moss);
+}
+
+.ui-status > span {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-status > button {
+  min-width: 60px;
+  min-height: 44px;
+  flex: none;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--moss-ink);
+  font-weight: 700;
+}
+
 /* Messages. Script sets where they sit: right above the bar at the bottom. */
 
 .fl-toasts {
@@ -399,17 +439,6 @@ body {
 .fl-toast button:focus-visible {
   outline: 2px solid #cfe3d8;
   outline-offset: -3px;
-}
-
-[data-toast-slot] {
-  flex: none;
-  height: 0;
-}
-
-@media (min-width: 840px) {
-  [data-toast-slot] {
-    display: none;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

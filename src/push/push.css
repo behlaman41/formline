@@ -8,7 +8,8 @@
   padding: var(--space-16);
 }
 /* Belongs to the switch above it, so there is no line between them. */
-.pu-time {
+.pu-hour {
+  position: relative;
   padding: 0 var(--space-16) var(--space-16);
   display: flex;
   align-items: center;
@@ -17,8 +18,15 @@
   font: var(--type-segment);
   color: var(--ink-secondary);
 }
-.pu-time > .ui-input {
-  width: auto;
+.pu-hour > select.ui-input {
   min-width: 120px;
+  padding-right: 36px;
+  appearance: none;
   font-variant-numeric: tabular-nums;
+}
+.pu-hour > svg {
+  position: absolute;
+  right: calc(var(--space-16) + 11px);
+  color: var(--ink-muted);
+  pointer-events: none;
 }

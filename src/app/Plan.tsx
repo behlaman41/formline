@@ -20,6 +20,7 @@ import {
   usePlanWarnings,
 } from "../setup/plan-facts";
 import { volumeSummary } from "../setup/volume-meta";
+import { StatusAt } from "../ui/InlineStatus";
 import { useKept } from "../ui/pane";
 import { useApp } from "./context";
 import {
@@ -111,31 +112,61 @@ function ContributingWork({ days }: { days: Day[] }) {
 /** Left out by a swap or in the plan's setup. Allowed again from here. */
 function Avoided({ ids }: { ids: string[] }) {
   const { act } = useApp();
-  if (!ids.length) return null;
+  /** Allowed a moment ago. It keeps its place for the way back. */
+  const [gone, setGone] = useState<{ id: string; index: number } | null>(null);
+  const vacant = gone && !ids.includes(gone.id);
+  const rows = vacant
+    ? [...ids.slice(0, gone.index), gone.id, ...ids.slice(gone.index)]
+    : ids;
+
+  if (!rows.length) return null;
   return (
-    <details className="fl-target pl-fold">
+    <details className="fl-target pl-fold pl-avoids">
       <summary>
-        <strong>Exercises you avoid · {ids.length}</strong>
+        <strong>Exercises you avoid · {ids.length || "None"}</strong>
         <Turn />
       </summary>
       <ul className="nt-body fl-list" aria-label="Exercises you avoid">
-        {ids.map((id) => (
-          <li className="fl-avoided" key={id}>
-            <span>{exercise(id).name}</span>
-            <button
-              type="button"
-              className="ui-quiet"
-              aria-label={`Allow ${exercise(id).name} again`}
-              onClick={() =>
-                act(`${exercise(id).name} can be suggested again`, (s) =>
-                  allowAgain(s, id),
-                )
-              }
-            >
-              Allow again
-            </button>
-          </li>
-        ))}
+        {rows.map((id, index) => {
+          const { name } = exercise(id);
+          const here = ids.includes(id);
+          return (
+            <li className={here ? "fl-avoided" : undefined} key={id}>
+              {here && (
+                <div className="pl-avoid">
+                  <span>{name}</span>
+                  <button
+                    type="button"
+                    className="ui-quiet"
+                    aria-label={`Allow ${name} again`}
+                    onClick={() => {
+                      setGone({ id, index });
+                      act(
+                        `${name} can be suggested again`,
+                        (s) => allowAgain(s, id),
+                        undefined,
+                        `avoid:${id}`,
+                      );
+                    }}
+                  >
+                    Allow again
+                  </button>
+                </div>
+              )}
+              <StatusAt
+                key="status"
+                at={`avoid:${id}`}
+                vacated={!here}
+                // Back on the row, or on its list when it stays allowed.
+                returnTo={
+                  here
+                    ? `[aria-label="Allow ${name} again"]`
+                    : ".pl-avoids > summary"
+                }
+              />
+            </li>
+          );
+        })}
       </ul>
     </details>
   );
@@ -186,11 +217,16 @@ function BlockWeeks({ state }: { state: State }) {
             >
               <span className="fl-sr">Week </span>
               {pass}
-              {now && " Now"}
+              {now && <span> Now</span>}
             </li>
           );
         })}
       </ol>
+      <StatusAt
+        at="deload"
+        className="pl-deload"
+        returnTo=".pl-block-head > button"
+      />
       {timing && <DeloadSheet onClose={() => setTiming(false)} />}
     </section>
   );
@@ -219,8 +255,6 @@ export function PlanView() {
   const { plan, baseline, active } = state;
   const warnings = usePlanWarnings(plan);
   const [swapping, setSwapping] = useState<string | null>(null);
-  /** The last change made from here, shown on the rows it changed. */
-  const [swapped, setSwapped] = useState<{ from: string; to: string }>();
   const [expanded, setExpanded] = useKept(
     "days",
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
@@ -327,11 +361,6 @@ export function PlanView() {
                           <span className="fl-num">
                             {plural(slot.sets, "set")}
                           </span>
-                          {swapped?.to === slot.exerciseId && (
-                            <small>
-                              Replaces {exercise(swapped.from).name}
-                            </small>
-                          )}
                           <button
                             type="button"
                             className="fl-icon"
@@ -346,6 +375,10 @@ export function PlanView() {
                           >
                             <Repeat2 size={18} strokeWidth={1.8} aria-hidden />
                           </button>
+                          <StatusAt
+                            at={`slot:${slot.id}`}
+                            className="pl-status"
+                          />
                         </li>
                       );
                     })}
@@ -362,7 +395,6 @@ export function PlanView() {
         <SwapSheet
           slotId={swapping}
           prefer="always"
-          onLasting={(from, to) => setSwapped({ from, to })}
           onClose={() => setSwapping(null)}
         />
       )}
@@ -376,7 +408,7 @@ export function PlanView() {
                 <Turn />
               </summary>
               <div className="nt-body">
-                <Notes items={warnings} caution />
+                <Notes items={warnings} />
               </div>
             </details>
           )}

@@ -9,8 +9,9 @@ import {
   openDatabase,
   storageProblem,
 } from "./db.ts";
-import { checkFile } from "./integrity.ts";
+import { checkFile, isChecking } from "./integrity.ts";
 import { Push } from "./push.ts";
+import { Quiet } from "./quiet.ts";
 
 /** Shorter than kill_timeout in fly.toml, so Fly never has to force it. */
 const SHUTDOWN_MS = 5_000;
@@ -58,6 +59,9 @@ try {
   );
 }
 
+for (const problem of config.pushProblems)
+  console.error(`*** ${problem} See docs/DEPLOY.md. ***`);
+
 let push: Push | null = null;
 if (config.vapidPrivateKey && db)
   try {
@@ -78,6 +82,14 @@ const server = createApp(config, db, console.log, {
   isDamaged: () => damaged,
   push,
 });
+
+if (push && config.sleepAfterTick) {
+  const notifications = push;
+  new Quiet({
+    busy: () => isChecking() || notifications.busy,
+    stop: () => shutdown("Nobody here after the hourly visit"),
+  }).watch(server);
+}
 
 server.listen(config.port, config.host, () => {
   const { port } = server.address() as AddressInfo;
@@ -103,7 +115,10 @@ if (db) {
 
   const check = async () => {
     try {
+      const start = performance.now();
       const result = await checkFile(config.databasePath);
+      const seconds = (performance.now() - start) / 1000;
+      console.log(`Checked the database in ${seconds.toFixed(1)}s`);
       damaged = result !== "ok";
       if (damaged) console.error(`*** THE DATABASE IS DAMAGED: ${result} ***`);
     } catch (error) {

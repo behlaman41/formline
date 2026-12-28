@@ -21,7 +21,11 @@ import {
   useInOrder,
 } from "./parts";
 import { downloadFirst } from "./SyncPrompt";
-import { eventText, logSummary, moment } from "./words";
+import { deviceName, eventText, logSummary, moment } from "./words";
+
+/** In the middle of a sentence. */
+const inText = (log: Parameters<typeof logSummary>[0]) =>
+  logSummary(log).replace(/^[A-Z]/, (first) => first.toLowerCase());
 
 const day = (iso: string) => dateText(Date.parse(iso));
 type Fetch<T> = ReturnType<typeof useFetched<T>>;
@@ -217,7 +221,7 @@ function Devices({
               {devices.map((device) => (
                 <Item
                   key={device.id}
-                  title={device.deviceLabel}
+                  title={deviceName(device.deviceLabel)}
                   detail={
                     device.current
                       ? "This device"
@@ -316,9 +320,9 @@ function Copies({
           "Finish the workout in progress on this device first.",
         );
       setPending({
-        title: "Go back to this copy?",
-        body: `It has ${logSummary(state)}. It replaces the log on this device (${logSummary(shown.state)}) and then the one in your account. We download a backup of this device’s log first.`,
-        action: "Go back to this copy",
+        title: "Restore this copy?",
+        body: `It has ${inText(state)}. It replaces the log on this device (${inText(shown.state)}) and then the one in your account. We download a backup of this device’s log first.`,
+        action: "Restore this copy",
         danger: true,
         onConfirm: () =>
           void task.run(async () => {
@@ -356,18 +360,18 @@ function Copies({
                     <Item
                       key={copy.revision}
                       title={when}
-                      detail={`${copy.current ? "Latest, from" : "From"} ${copy.deviceLabel}`}
+                      detail={`${copy.current ? "Latest, from" : "From"} ${deviceName(copy.deviceLabel)}`}
                     >
                       {!copy.current && (
                         <TaskButton
                           className="ui-quiet"
-                          label={`Go back to ${when}`}
+                          label={`Restore this copy, ${when}`}
                           busy={task.busy && busyWith === copy.revision}
                           doing="Opening…"
                           disabled={task.busy}
                           onClick={(trigger) => choose(copy, trigger)}
                         >
-                          Go back
+                          Restore this copy
                         </TaskButton>
                       )}
                     </Item>
@@ -380,7 +384,7 @@ function Copies({
         {done && (
           <p className="ac-done" role="status">
             <Check size={16} strokeWidth={2.25} aria-hidden />
-            Your log is back to that copy.
+            Restored. This is your log now.
           </p>
         )}
         <Problem text={task.error} />

@@ -1,5 +1,5 @@
-import { Check, ChevronRight } from "lucide-react";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Day, State } from "../model";
 import { dayMinutes } from "../planning/dose";
 import { nextBlock, passProgress } from "../session";
@@ -17,8 +17,10 @@ import {
   whenNext,
   weekdayName,
 } from "./data";
+import { StatusAt } from "../ui/InlineStatus";
+import { still } from "../ui/motion";
 import { loadable } from "./loadable";
-import { Offers } from "./Offers";
+import { OfferList, useReview } from "./Offers";
 import { go } from "./route";
 import { passName, scheduledDay, Screen } from "./Screen";
 import { Targets } from "./Targets";
@@ -52,7 +54,7 @@ const nextDay = (state: State) => {
 type Layer =
   | { kind: "timing" }
   | { kind: "workouts" }
-  | { kind: "preview"; day: Day; listed: boolean; opened: Set<string> }
+  | { kind: "preview"; dayId: string; listed: boolean; opened: Set<string> }
   | { kind: "swap"; slotId: string; from?: Layer };
 
 /** "59 min · 5 exercises · 19 sets" */
@@ -95,7 +97,12 @@ function Timing({ onOpen }: { onOpen: () => void }) {
   const { state } = useApp();
   const deload = isDeload(state);
   return (
-    <button className="td-line" aria-haspopup="dialog" onClick={onOpen}>
+    <button
+      className="td-line"
+      aria-haspopup="dialog"
+      data-deload
+      onClick={onOpen}
+    >
       <span>
         <strong>{deload ? "Deload week" : passName(state)}</strong> ·{" "}
         {deload
@@ -193,13 +200,14 @@ function Week({
         const content = (
           <>
             <span className="td-day">
-              <span aria-hidden>
-                {next ? (state.active ? "Active" : "Next") : label}
-              </span>
+              <span aria-hidden>{label}</span>
               <span className="fl-sr">
                 {weekday === undefined ? label : weekdayName(weekday)},{" "}
               </span>
               {finished && <Check size={16} strokeWidth={2.5} aria-hidden />}
+              {next && (
+                <span className="td-tag">{state.active ? "Now" : "Next"}</span>
+              )}
             </span>
             <span className="td-day-name">{day.name}</span>
           </>
@@ -253,9 +261,7 @@ function WorkoutList({
               <small>{about}</small>
             </span>
             {next && (
-              <span className="td-next">
-                {state.active ? "Active" : "Next"}
-              </span>
+              <span className="td-next">{state.active ? "Now" : "Next"}</span>
             )}
             {finished && (
               <Check
@@ -328,24 +334,29 @@ function Sheets({
   layer: Layer | null;
   show: (layer: Layer | null) => void;
 }) {
+  const { state } = useApp();
   const close = () => show(null);
+  /** The swap that is open has been made. */
+  const swapped = useRef(false);
   switch (layer?.kind) {
     case "timing":
       return <DeloadSheet onClose={close} />;
     case "workouts":
     case "preview": {
       const preview = layer.kind === "preview" ? layer : null;
+      // A swap made from here has changed it.
+      const day = state.plan.days.find(({ id }) => id === preview?.dayId);
       return (
         <Sheet
-          title={preview ? `Preview · ${preview.day.name}` : "Workouts"}
+          title={day ? `Preview · ${day.name}` : "Workouts"}
           onClose={close}
           onBack={
             preview?.listed ? () => show({ kind: "workouts" }) : undefined
           }
         >
-          {preview ? (
+          {preview && day ? (
             <Preview
-              day={preview.day}
+              day={day}
               opened={preview.opened}
               onSwap={(slotId) => show({ kind: "swap", slotId, from: preview })}
             />
@@ -353,7 +364,12 @@ function Sheets({
             <WorkoutList
               onClose={close}
               onPreview={(day) =>
-                show({ kind: "preview", day, listed: true, opened: new Set() })
+                show({
+                  kind: "preview",
+                  dayId: day.id,
+                  listed: true,
+                  opened: new Set(),
+                })
               }
             />
           )}
@@ -365,7 +381,12 @@ function Sheets({
       return (
         <SwapSheet
           slotId={layer.slotId}
-          onClose={close}
+          onLasting={() => (swapped.current = true)}
+          // Made from the preview, the change shows there, in its row.
+          onClose={() => {
+            show((swapped.current && from) || null);
+            swapped.current = false;
+          }}
           onBack={from && (() => show(from))}
         />
       );
@@ -398,6 +419,8 @@ function SaveState() {
 function NextWorkout() {
   const { state, act, ask, begin } = useApp();
   const [layer, show] = useState<Layer | null>(null);
+  const review = useReview();
+  const offers = useRef<HTMLHeadingElement>(null);
   const { active } = state;
   const day = nextDay(state);
   const last = state.history.at(-1);
@@ -416,7 +439,12 @@ function NextWorkout() {
       action: "Discard workout",
       danger: true,
       onConfirm: () =>
-        act("Workout discarded", (s) => ({ ...s, active: null })),
+        act(
+          "Workout discarded",
+          (s) => ({ ...s, active: null }),
+          undefined,
+          "workout",
+        ),
     });
 
   return (
@@ -474,13 +502,45 @@ function NextWorkout() {
           )}
         </>
       )}
+      <StatusAt
+        at="workout"
+        vacated
+        className={active ? "fl-sr" : "td-said"}
+        returnTo=".td-status button"
+      />
+      <StatusAt at="block" className="td-said" />
       <Timing onOpen={() => show({ kind: "timing" })} />
+      <StatusAt at="deload" className="td-said" returnTo="[data-deload]" />
       <Week
         onList={() => show({ kind: "workouts" })}
         onPreview={(day) =>
-          show({ kind: "preview", day, listed: false, opened: new Set() })
+          show({
+            kind: "preview",
+            dayId: day.id,
+            listed: false,
+            opened: new Set(),
+          })
         }
       />
+      {review.offers.length > 0 && (
+        <button
+          className="td-line"
+          onClick={() => {
+            const heading = offers.current!;
+            heading.focus({ preventScroll: true });
+            heading.scrollIntoView({
+              behavior: still() ? "auto" : "smooth",
+              block: "start",
+            });
+          }}
+        >
+          <span>
+            <strong>Your call</strong> ·{" "}
+            {plural(review.offers.length, "set change")}
+          </span>
+          <ChevronDown size={18} strokeWidth={1.8} aria-hidden />
+        </button>
+      )}
       <section className="td-targets" aria-label="Targets">
         <Targets
           day={day}
@@ -491,7 +551,7 @@ function NextWorkout() {
         />
         <LastTime day={day} />
       </section>
-      <Offers />
+      <OfferList review={review} heading={offers} />
       <Sheets layer={layer} show={show} />
     </Screen>
   );
@@ -509,7 +569,12 @@ function BlockComplete() {
         <button
           className="ui-primary"
           onClick={() =>
-            act("New block started", (s) => nextBlock(s, Date.now()))
+            act(
+              "New block started",
+              (s) => nextBlock(s, Date.now()),
+              undefined,
+              "block",
+            )
           }
         >
           Start next block
@@ -530,6 +595,8 @@ function BlockComplete() {
           ]}
         </Facts>
       )}
+      <StatusAt at="deload" className="td-said" />
+      <StatusAt at="block" className="fl-sr" />
       <p className="td-say">
         The next block keeps your days and exercises. Sets return to your
         starting plan. Weights carry on from your normal weeks, not the deload.

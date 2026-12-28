@@ -352,6 +352,13 @@ export class Device extends App {
     await this.button("Manage account").click();
     await expect(this.heading("Account")).toBeVisible();
   }
+  /** A sheet that closes takes its step out of the browser's history. */
+  async sheetsClosed() {
+    await expect(this.page.getByRole("dialog")).toHaveCount(0);
+    await expect
+      .poll(() => this.page.evaluate(() => history.state?.formline?.layer))
+      .toBe(0);
+  }
   /** Presses the button of the confirmation that is open. */
   async confirm(title: string | RegExp, action: string) {
     await this.sheet(title).getByRole("button", { name: action }).click();

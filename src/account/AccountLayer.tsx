@@ -26,7 +26,7 @@ export function AccountLayer({
 }: {
   accounts: Accounts;
   ask: (question: Question) => void;
-  /** Not during a workout, in an editor, or beside a more urgent message. */
+  /** Not during a workout, at its summary, in an editor, or beside a more urgent message. */
   quiet: boolean;
   children: ReactNode;
 }) {

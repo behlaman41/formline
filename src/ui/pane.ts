@@ -133,11 +133,12 @@ export function usePane(
           (el as HTMLDetailsElement).open = fold.open;
       });
       place(node, was);
-      if (was.folds.some(({ open }) => open))
-        for (const animation of node.getAnimations({ subtree: true }))
-          animation.finish();
       stop = reconcile(node, was);
     }
+    // A screen arrives whole. What is open on it does not open again.
+    for (const animation of node.getAnimations({ subtree: true }))
+      if (animation.effect?.getComputedTiming().endTime !== Infinity)
+        animation.finish();
     const caller =
       was?.caller && move !== "peer"
         ? partsOf(node, FOCUSABLE)[was.caller.index]

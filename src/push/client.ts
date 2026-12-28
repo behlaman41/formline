@@ -20,7 +20,7 @@ export interface PushView {
   reminder: boolean;
   /** Whether any device of this account gets reminders. */
   reminders: boolean;
-  /** Minutes after midnight. The same on every device of the account. */
+  /** A whole hour, in minutes after midnight. The same on every device. */
   reminderAt: number;
 }
 
@@ -42,6 +42,8 @@ const DEFAULT_TIME = 17 * 60;
 const ASK_GAP = 15 * 60_000;
 /** A browser’s first answer from its push service can take half a minute. */
 const PATIENCE = 45_000;
+/** For a worker that has to start first, on a slow phone. */
+const WORKER_PATIENCE = 3_000;
 
 function recall(account: string): Saved | null {
   try {
@@ -91,15 +93,45 @@ function ask(manager: PushManager, key: string): Promise<PushSubscription> {
   return answer;
 }
 
-/** This browser's address for messages from the site with this key. */
-async function subscribe(key: string): Promise<PushSubscription> {
+/** The worker in charge is from before there were notifications. */
+class OldWorker extends Error {}
+
+/**
+ * After an update the worker of the version before stays in charge until every
+ * window is closed, also while it already serves the new pages. It would take
+ * messages and show nothing, which can cost the permission on an iPhone.
+ */
+const showsNotifications = (worker: ServiceWorker) =>
+  new Promise<boolean>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const done = (answer: boolean) => {
+      clearTimeout(timer);
+      port1.close();
+      resolve(answer);
+    };
+    const timer = setTimeout(done, WORKER_PATIENCE, false);
+    port1.onmessage = () => done(true);
+    worker.postMessage("shows-notifications", [port2]);
+  });
+
+/**
+ * This browser's address for messages from the site with this key. `known` is
+ * the one that the server has. It was made with a worker that shows them, so
+ * that one is not asked again: it can be slow, and messages arrive either way.
+ */
+async function subscribe(
+  key: string,
+  known: string | null | undefined,
+): Promise<PushSubscription> {
   // `ready` would wait for ever where there is no worker.
   const registration = await navigator.serviceWorker.getRegistration();
   if (!registration?.active) throw new Error("No worker yet");
   const { pushManager } = registration;
   const current = await pushManager.getSubscription();
-  if (current && text(current.options.applicationServerKey) === key)
-    return current;
+  const fits = current && text(current.options.applicationServerKey) === key;
+  if (fits && current.endpoint === known) return current;
+  if (!(await showsNotifications(registration.active))) throw new OldWorker();
+  if (fits) return current;
   // The site got a new key, and nothing sent with it would arrive here.
   await current?.unsubscribe();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -122,6 +154,8 @@ export class PushClient {
     reminderAt: DEFAULT_TIME,
   };
   #saved: Saved | null = null;
+  /** Nothing arrives here for now, whatever was chosen. */
+  #unreachable = false;
   #account: string | null = null;
   #asked = -Infinity;
   #loading: Promise<void> | null = null;
@@ -135,7 +169,7 @@ export class PushClient {
 
   #show(): void {
     const saved = this.#saved;
-    const on = allowed();
+    const on = allowed() && !this.#unreachable;
     const view: PushView = {
       support: look(),
       offered: saved && saved.key !== null,
@@ -165,6 +199,9 @@ export class PushClient {
     if (account === this.#account) return;
     this.#account = account;
     this.#asked = -Infinity;
+    this.#unreachable = false;
+    // What is under way is about someone else.
+    this.#loading = null;
     this.#saved = account === null ? null : recall(account);
     this.#show();
     void this.refresh();
@@ -181,15 +218,19 @@ export class PushClient {
     const recent = Date.now() - this.#asked < ASK_GAP;
     if (!force && recent && before === this.view.support)
       return this.#loading ?? Promise.resolve();
-    this.#loading ??= this.#load(this.#account)
+    if (this.#loading) return this.#loading;
+    const loading = this.#load(this.#account)
       .catch(() => {})
-      .finally(() => (this.#loading = null));
-    return this.#loading;
+      .finally(() => {
+        if (this.#loading === loading) this.#loading = null;
+      });
+    this.#loading = loading;
+    return loading;
   }
 
   async #load(account: string): Promise<void> {
     const { status, body } = await this.#send(account, "GET", "/api/push");
-    if (status !== 200 || !body) return;
+    if (status !== 200 || !body || account !== this.#account) return;
     this.#asked = Date.now();
     const saved = this.#read(account, body, this.#saved?.endpoint ?? null);
     const there = body.device as { rest: boolean; reminder: boolean } | null;
@@ -203,10 +244,16 @@ export class PushClient {
       if (there) await this.#send(account, "DELETE", "/api/push/device");
       return;
     }
-    const subscription = await subscribe(saved.key).catch(() => null);
+    const subscription = await subscribe(saved.key, saved.endpoint).catch(
+      () => null,
+    );
+    if (account !== this.#account) return;
+    // Then the switches must not say that something would arrive. What was
+    // chosen stays, and coming back to the app tries again.
+    this.#unreachable = !subscription;
+    this.#show();
     if (!subscription) {
-      // Nothing would arrive, so the switches must not say otherwise.
-      this.#save({ ...saved, rest: false, reminder: false });
+      this.#asked = -Infinity;
       return;
     }
     if (
@@ -253,6 +300,7 @@ export class PushClient {
         "Formline can’t send notifications to this browser. Try Chrome, Edge, Firefox or Safari.",
       );
     if (answer.status !== 200 || !answer.body) throw errorFrom(answer);
+    this.#unreachable = false;
     this.#save(this.#read(account, answer.body, endpoint));
   }
 
@@ -268,9 +316,15 @@ export class PushClient {
       await Notification.requestPermission();
     this.#show();
     const account = this.#account;
-    const key = this.#saved?.key;
-    if (account === null || !key) return;
-    const { rest, reminder, reminderAt } = { ...this.view, ...change };
+    const saved = this.#saved;
+    if (account === null || !saved?.key) return;
+    // From what was chosen. While nothing arrives, the switches show less.
+    const { rest, reminder, reminderAt } = {
+      rest: saved.rest,
+      reminder: saved.reminder,
+      reminderAt: this.view.reminderAt,
+      ...change,
+    };
     if (!rest && !reminder) {
       const answer = await this.#send(account, "DELETE", "/api/push/device");
       if (answer.status !== 200 || !answer.body) throw errorFrom(answer);
@@ -285,8 +339,13 @@ export class PushClient {
     if (!allowed()) return;
     let subscription: PushSubscription;
     try {
-      subscription = await subscribe(key);
-    } catch {
+      subscription = await subscribe(saved.key, saved.endpoint);
+    } catch (error) {
+      if (error instanceof OldWorker)
+        throw new AccountError(
+          "old_worker",
+          "Close Formline completely, then open it again to turn this on.",
+        );
       throw new AccountError(
         "unsubscribed",
         "Notifications couldn’t be turned on. Check your connection and try again.",

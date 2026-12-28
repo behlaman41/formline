@@ -13,25 +13,9 @@ import {
   sessionStats,
   setText,
 } from "./data";
+import type { Point } from "./data";
 import { go } from "./route";
 import { Page, Section } from "./ui";
-
-/** Same 18px Lucide ChevronRight vector without per-row IconContext overhead. */
-const RowChevron = () => (
-  <svg
-    width="18"
-    height="18"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="m9 18 6-6-6-6" />
-  </svg>
-);
 
 interface BlockGroup {
   blockId: string;
@@ -64,6 +48,26 @@ export function sessionRowDetail(session: Session): string {
   ];
   if (minutes !== null) parts.push(`${minutes} min`);
   return parts.join(" · ");
+}
+
+/** Concise comparison with its basis so "Unchanged" always carries its window. */
+export function exerciseComparison(
+  shown: Point[],
+): { text: string; up: boolean } | null {
+  if (shown.length < 2) return null;
+  const first = shown[0]!;
+  const latest = shown.at(-1)!;
+  const raw = change(first.top, latest.top);
+  const label = raw === "Same top set" ? "Unchanged" : raw;
+  const since = dateText(at(first.session));
+  const basis =
+    since !== dateText(at(latest.session))
+      ? `since ${since}`
+      : `over ${shown.length} workouts`;
+  return {
+    text: `${label} ${basis}`,
+    up: raw.startsWith("+"),
+  };
 }
 
 function getSessionGroups(history: Session[]): BlockGroup[] {
@@ -104,24 +108,30 @@ function getExerciseRows(history: Session[]): ExerciseRow[] {
   const result = allTrends(history).map(({ id, points }) => {
     const shown = comparisonRuns(points, id).at(-1) ?? points.slice(-1);
     const latest = shown.at(-1)!;
-    const raw = shown.length > 1 ? change(shown[0]!.top, latest.top) : null;
-    const delta =
-      raw === null ? null : raw === "Same top set" ? "Unchanged" : raw;
+    const compared = exerciseComparison(shown);
     return {
       id,
       name: exercise(id).name,
       top: setText(latest.top, id),
-      delta,
-      up: raw !== null && raw.startsWith("+"),
+      delta: compared?.text ?? null,
+      up: compared?.up ?? false,
     };
   });
   exerciseCache.set(history, result);
   return result;
 }
 
+function countBlocks(history: Session[]): number {
+  if (!history.length) return 0;
+  const seen = new Set<string>();
+  for (let i = 0; i < history.length; i++) seen.add(history[i]!.blockId);
+  return seen.size;
+}
+
 export function History({ tab }: { tab: "sessions" | "exercises" }) {
   const { state } = useApp();
   const { history } = state;
+  const blockCount = useMemo(() => countBlocks(history), [history]);
 
   // Pre-warm the inactive view cache while idle so tapping Workouts/Exercises
   // does zero data computation on the click frame.
@@ -148,9 +158,17 @@ export function History({ tab }: { tab: "sessions" | "exercises" }) {
     return () => window.clearTimeout(timer);
   }, [history, tab]);
 
+  // Retain the aggregate total only across multiple blocks so single-block logs
+  // never repeat their count, while multi-block logs keep total context.
+  const meta =
+    blockCount > 1
+      ? `${plural(history.length, "workout")} · ${plural(blockCount, "block")}`
+      : undefined;
+
   return (
     <Page
       title="History"
+      meta={meta}
       pinned={
         history.length > 0 && (
           <div className="fl-segment">
@@ -208,11 +226,11 @@ const Sessions = memo(function Sessions({
         }
         hint={plural(sessions.length, "workout")}
       >
-        <ul className="fl-card fl-list">
+        <ul className="fl-card fl-list fl-history-list">
           {sessions.map(({ session, date, detail }) => (
             <li key={session.id} data-item={session.id}>
               <button
-                className="fl-row"
+                className="fl-row fl-history-row"
                 onClick={() => go("session", session.id)}
               >
                 <span className="fl-row-date fl-num">{date}</span>
@@ -220,7 +238,6 @@ const Sessions = memo(function Sessions({
                   <strong>{session.name}</strong>
                   <span className="fl-num">{detail}</span>
                 </span>
-                <RowChevron />
               </button>
             </li>
           ))}
@@ -243,26 +260,28 @@ const Exercises = memo(function Exercises({ history }: { history: Session[] }) {
       </div>
     );
   return (
-    <Section title="Most recent first" hint={plural(rows.length, "exercise")}>
-      <ul className="fl-card fl-list">
+    <Section title="Latest top set" hint={plural(rows.length, "exercise")}>
+      <ul className="fl-card fl-list fl-history-list">
         {rows.map(({ id, name, top, delta, up }) => (
           <li key={id} data-item={id}>
-            <button className="fl-row" onClick={() => go("exercise", id)}>
+            <button
+              className="fl-row fl-history-row"
+              onClick={() => go("exercise", id)}
+            >
               <span className="fl-row-text">
                 <strong>{name}</strong>
                 <span className="fl-num fl-ex-summary">
-                  <span>{top}</span>
+                  <span className="fl-ex-top">{top}</span>
                   {delta && (
-                    <>
-                      <span aria-hidden> · </span>
-                      <span className={up ? "fl-delta-up" : undefined}>
-                        {delta}
+                    <span className={`fl-ex-delta${up ? " fl-delta-up" : ""}`}>
+                      <span className="fl-ex-sep" aria-hidden>
+                        ·{" "}
                       </span>
-                    </>
+                      {delta}
+                    </span>
                   )}
                 </span>
               </span>
-              <RowChevron />
             </button>
           </li>
         ))}

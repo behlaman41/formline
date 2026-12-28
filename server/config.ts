@@ -33,6 +33,10 @@ export interface Config {
   vapidPrivateKey: string | null;
   /** Lets the hourly workflow wake the server for reminders. */
   pushTickToken: string | null;
+  /** What is wrong with these two. Training needs neither, so it goes on. */
+  pushProblems: string[];
+  /** Ends the server after the hourly visit. Only on Fly, which restarts it. */
+  sleepAfterTick: boolean;
 }
 
 function flag(env: NodeJS.ProcessEnv, name: string): boolean {
@@ -93,17 +97,21 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
   if (!Number.isSafeInteger(maxAccounts) || maxAccounts < 1)
     throw new Error("MAX_ACCOUNTS must be a whole number, at least 1.");
 
-  const vapidPrivateKey = env.VAPID_PRIVATE_KEY || null;
-  if (vapidPrivateKey && !/^[\w-]{43}$/.test(vapidPrivateKey))
-    throw new Error(
-      "VAPID_PRIVATE_KEY must be 32 bytes as base64url, which is 43 characters. See docs/DEPLOY.md.",
+  const pushProblems: string[] = [];
+  let vapidPrivateKey = env.VAPID_PRIVATE_KEY || null;
+  if (vapidPrivateKey && !/^[\w-]{43}$/.test(vapidPrivateKey)) {
+    vapidPrivateKey = null;
+    pushProblems.push(
+      "NO NOTIFICATIONS: VAPID_PRIVATE_KEY must be 32 bytes as base64url, which is 43 characters.",
     );
-
-  const pushTickToken = env.PUSH_TICK_TOKEN || null;
-  if (pushTickToken && !/^[\w-]{32,200}$/.test(pushTickToken))
-    throw new Error(
-      "PUSH_TICK_TOKEN must be 32 to 200 letters, digits, hyphens or underscores.",
+  }
+  let pushTickToken = env.PUSH_TICK_TOKEN || null;
+  if (pushTickToken && !/^[\w-]{32,200}$/.test(pushTickToken)) {
+    pushTickToken = null;
+    pushProblems.push(
+      "NO WORKOUT REMINDERS: PUSH_TICK_TOKEN must be 32 to 200 letters, digits, hyphens or underscores.",
     );
+  }
 
   return {
     host: env.HOST || "0.0.0.0",
@@ -124,5 +132,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     maxAccounts,
     vapidPrivateKey,
     pushTickToken,
+    pushProblems,
+    sleepAfterTick: !!env.FLY_APP_NAME && env.SLEEP_AFTER_TICK === "1",
   };
 }

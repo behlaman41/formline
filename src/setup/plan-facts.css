@@ -62,3 +62,7 @@
   font-weight: 700;
   color: var(--moss-press);
 }
+/* On a line of its own, clear of the week beside it in any length of block. */
+.pf-weeks > [aria-current] > span:last-child {
+  display: block;
+}

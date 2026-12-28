@@ -104,8 +104,9 @@
 
 /* In progress */
 
+/* As tall as the line that says it was discarded, which takes its place. */
 .td-status {
-  min-height: 44px;
+  min-height: 52px;
   margin-top: -8px;
   display: flex;
   align-items: center;
@@ -125,6 +126,23 @@
 .td-status .is-failed {
   font-weight: 600;
   color: var(--danger);
+}
+
+/* A change, said where it was made */
+
+.td-said:has(> .ui-status) {
+  padding-bottom: 8px;
+}
+
+/* Over the line through the numbers. */
+.td-lineup .td-said {
+  position: relative;
+}
+
+.td-facts + .td-said:has(> .ui-status),
+.td-status ~ .td-said:has(> .ui-status) {
+  margin-top: -6px;
+  padding-bottom: 2px;
 }
 
 /* The queue */
@@ -168,16 +186,26 @@
 
 .td-day {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   font: 600 1.0625rem/1.1765 var(--font-num);
   color: var(--ink-secondary);
+}
+
+.td-day > svg {
+  align-self: center;
 }
 
 .td-day > svg,
 .td-done {
   flex: none;
   color: var(--moss);
+}
+
+/* The day keeps its number: this only marks whose turn it is. */
+.td-tag {
+  font: var(--type-unit);
+  line-height: 1;
 }
 
 .is-next > .td-day {
@@ -250,10 +278,21 @@
   height: 760px;
 }
 
+/* The preview takes over the height of the list it is opened from. */
+@media (max-height: 680px) {
+  .ui-panel-body:has(.td-days) {
+    height: 760px;
+  }
+}
+
 /* The lineup: one fine line through its numbers. */
 
 .td-targets {
   margin-top: 12px;
+}
+
+.td-week + .td-line {
+  margin-top: 8px;
 }
 
 .td-line + .td-targets {
@@ -365,6 +404,23 @@
 .td-lift > small {
   display: block;
   font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.td-lineup small > b {
+  font-weight: 600;
+  color: var(--moss);
+}
+
+/* Says once what "or 7" under a target means. */
+.td-once {
+  position: relative;
+  z-index: 1;
+  margin: -4px 0 -3px;
+  padding-right: 26px;
+  font: var(--type-unit);
+  text-align: right;
   color: var(--moss);
 }
 
@@ -424,6 +480,7 @@ details[open] > summary > .td-turn {
 .td-offer h3 {
   margin: 0;
   font: var(--type-row);
+  text-wrap: balance;
 }
 
 .td-offer p {
@@ -433,10 +490,37 @@ details[open] > summary > .td-turn {
   text-wrap: pretty;
 }
 
-.td-pair {
+.td-answer {
+  min-height: 48px;
   margin-top: 12px;
+}
+
+.td-answered {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.td-answered > svg {
+  color: var(--moss);
+}
+
+/* Undo appears where an answer was, so a double tap must not reach it. */
+.td-answer .ui-status > button {
+  animation: td-settle 400ms;
+}
+
+@keyframes td-settle {
+  from,
+  99% {
+    pointer-events: none;
+  }
+}
+
+.td-pair {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
   gap: 8px;
 }
 

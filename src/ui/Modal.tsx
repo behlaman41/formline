@@ -24,73 +24,133 @@ export interface ModalProps {
   children: ReactNode;
 }
 
-const DROP = { sheet: 24, dialog: 8 };
-
 /** What a closing sheet leaves to whatever comes next. */
 interface Leaving {
   kind: Kind;
-  title: string;
-  nested: boolean;
+  layers: Layer[];
   opener: HTMLElement | null;
   /** Holds the panel and the scrim for as long as they take to go. */
   shell: HTMLElement | null;
+  height: number;
   y: number;
   shade: number;
 }
 /** Set only within the commit that closes a sheet. */
 let handover: Leaving | null = null;
 /** On its way out. It takes no part in anything any more. */
-let ghost: HTMLElement | null = null;
-/** Where the views behind the one on top were scrolled to. */
-const parents = new Map<string, number>();
+let ghost: { shell: HTMLElement; height: number } | null = null;
+
+/** One view of the stack that is open, the last one on top. */
+interface Layer {
+  view: string;
+  top: number;
+  /** The height it was given, so that it has the same top edge as before. */
+  held: number | null;
+}
+/** Whether a view goes back to one that is open below the last one. */
+function arrive(
+  layers: Layer[],
+  view: string,
+): { back: boolean; layer: Layer } {
+  const at = layers.findIndex((layer) => layer.view === view);
+  const back = at >= 0 && at < layers.length - 1;
+  if (at >= 0) layers.length = at + 1;
+  else layers.push({ view, top: 0, held: null });
+  return { back, layer: layers.at(-1)! };
+}
 
 const partOf = (node: Element, name: string) =>
   node.querySelector<HTMLElement>(`:scope > .ui-${name}`)!;
 
+/** A box in the middle of the screen. Everything else sits on its edge. */
+const floats = (kind: Kind) => innerWidth >= (kind === "dialog" ? 360 : 840);
+/** Entirely below the edge, above a keyboard as well. Needs no layout. */
+const AWAY = "translateY(calc(100% + var(--keyboard, 0px)))";
+/** A box floats this far. */
+const DROP = 8;
+
 export function dropGhost() {
-  ghost?.remove();
+  ghost?.shell.remove();
   ghost = null;
 }
 
+/* The second half of a double tap, meant for what just closed, must not reach
+   what was behind it. A clear spot takes it. Taps elsewhere count at once. */
+const SPOT = 48;
+const DOUBLE = 250;
+let lastTap = { x: 0, y: 0, time: -Infinity };
+if (typeof document !== "undefined")
+  document.addEventListener(
+    "click",
+    ({ clientX: x, clientY: y, detail }) => {
+      // A key or a script cannot tap twice by accident.
+      if (detail) lastTap = { x, y, time: performance.now() };
+    },
+    true,
+  );
+
+function coverTap() {
+  const left = DOUBLE - (performance.now() - lastTap.time);
+  if (left <= 0) return;
+  const spot = document.createElement("div");
+  spot.className = "ui-tapped";
+  spot.setAttribute("aria-hidden", "true");
+  spot.setAttribute("popover", "manual");
+  spot.style.left = `${lastTap.x - SPOT / 2}px`;
+  spot.style.top = `${lastTap.y - SPOT / 2}px`;
+  document.body.append(spot);
+  if (spot.showPopover) spot.showPopover();
+  setTimeout(() => spot.remove(), left);
+}
+
 /** Plays the way out from wherever the sheet was. Nothing waits for it. */
-function depart({ shell, kind, y, shade }: Leaving) {
+function depart({ shell, kind, y, height, shade }: Leaving) {
   if (!shell) return;
   dropGhost();
-  ghost = shell;
+  ghost = { shell, height };
   shell.setAttribute("popover", "manual");
   // The top layer keeps it above a sheet that stays open underneath.
   if (shell.showPopover) shell.showPopover();
-  const drop = DROP[kind];
-  const time = remaining(kind === "sheet" ? "--t-exit" : 120, 1 - y / drop);
+  const panel = partOf(shell, "panel");
   const done = () => {
-    if (ghost === shell) ghost = null;
+    if (ghost?.shell === shell) ghost = null;
     shell.remove();
   };
-  const panel = partOf(shell, "panel");
-  play(
-    panel,
-    [
-      { transform: `translateY(${y}px)` },
-      { transform: `translateY(${drop}px)` },
-    ],
-    time,
-    "--e-exit",
-    { hold: true, then: done },
-  );
-  play(
-    panel,
-    kind === "sheet"
-      ? [{ opacity: 1 }, { opacity: 1, offset: 0.4 }, { opacity: 0 }]
-      : [{ opacity: 1 }, { opacity: 0 }],
-    time,
-    "linear",
-    { hold: true },
-  );
+  let time: number;
+  if (floats(kind)) {
+    time = 130;
+    // Its words go before its paper does, so they never mix with the screen's.
+    for (const part of panel.children)
+      play(part, [{ opacity: 1 }, { opacity: 0 }], 50, "linear", {
+        hold: true,
+      });
+    play(
+      panel,
+      [
+        { transform: `translateY(${y}px)`, opacity: 1 },
+        { opacity: 1, offset: 0.4 },
+        { transform: `translateY(${DROP}px)`, opacity: 0 },
+      ],
+      time,
+      "linear",
+      { hold: true, then: done },
+    );
+  } else {
+    // Opaque all the way down. Only the scrim fades.
+    time = remaining("--t-sheet-out", height ? 1 - y / height : 1);
+    play(
+      panel,
+      [{ transform: `translateY(${y}px)` }, { transform: AWAY }],
+      time,
+      "--e-sheet-out",
+      { hold: true, then: done },
+    );
+  }
   play(
     partOf(shell, "scrim"),
     [{ opacity: shade }, { opacity: 0 }],
-    remaining(140, shade),
-    "--e-out",
+    time,
+    "linear",
     { hold: true },
   );
 }
@@ -128,7 +188,10 @@ export function Modal({
   const overlay = useRef<ReturnType<typeof openOverlay>>(null);
   const latest = useRef({ onClose, onBack, title, view });
   latest.current = { onClose, onBack, title, view };
-  const shown = useRef({ view, nested: !!onBack });
+  const shown = useRef(view);
+  /** The last height that was drawn. Reading it later would cost a layout. */
+  const height = useRef(0);
+  const layers = useRef<Layer[]>([]);
   const pressedOutside = useRef(false);
 
   useLayoutEffect(() => {
@@ -138,9 +201,11 @@ export function Modal({
     const from = handover;
     handover = null;
     const opener = from ? from.opener : lastControl();
+    // Opened again while it was leaving: it turns around where it is.
     const shade = ghost
-      ? Number(getComputedStyle(partOf(ghost, "scrim")).opacity)
+      ? Number(getComputedStyle(partOf(ghost.shell, "scrim")).opacity)
       : 0;
+    const rest = ghost && ghost.height - presentY(partOf(ghost.shell, "panel"));
     dropGhost();
     from?.shell?.remove();
 
@@ -156,17 +221,20 @@ export function Modal({
 
     let entering: Animation | undefined;
     let shading: Animation | undefined;
-    const rise = (y: number, time: number) =>
+    const rise = (from: string, part = 1) =>
       play(
         panel,
-        [{ transform: `translateY(${y}px)` }, { transform: "none" }],
-        time,
+        [{ transform: from }, { transform: "none" }],
+        remaining(floats(kind) ? 160 : "--t-sheet-in", part),
         "--e-enter",
       );
-    if (from) {
+    const same = from?.kind === kind;
+    if (same) layers.current = from.layers;
+    const { back, layer } = arrive(layers.current, latest.current.view);
+    if (same) {
       // One panel with other content: only the content moves.
       if (from.y > 0.5)
-        entering = rise(from.y, remaining("--t-enter", from.y / DROP[kind]));
+        entering = rise(`translateY(${from.y}px)`, from.y / from.height);
       if (from.shade < 1)
         shading = play(
           scrim,
@@ -174,22 +242,27 @@ export function Modal({
           remaining(140, 1 - from.shade),
           "--e-out",
         );
-      const back = from.nested && !onBack;
-      if (back) body.current!.scrollTop = parents.get(title) ?? 0;
+      settle(panel, from.height, layer, back, !entering);
+      body.current!.scrollTop = layer.top;
       slide(body.current!, back);
     } else {
-      parents.clear();
-      entering = rise(
-        DROP[kind],
-        remaining(kind === "sheet" ? "--t-enter" : 160, 1),
-      );
+      if (floats(kind)) entering = rise(`translateY(${DROP}px)`);
+      else if (rest && rest > 0) {
+        const own = panel.offsetHeight;
+        const y = Math.max(0, own - rest);
+        if (y > 0.5) entering = rise(`translateY(${y}px)`, y / own);
+      } else entering = rise(AWAY);
       shading = play(
         scrim,
-        [{ opacity: shade }, { opacity: 1 }],
-        remaining(140, 1 - shade),
+        [{ opacity: from?.shade ?? shade }, { opacity: 1 }],
+        remaining(floats(kind) ? 140 : 200, 1 - (from?.shade ?? shade)),
         "--e-out",
       );
     }
+    const sizes = new ResizeObserver(([{ borderBoxSize }]) => {
+      height.current = borderBoxSize[0].blockSize;
+    });
+    sizes.observe(panel);
 
     const cancel = (event: Event) => {
       event.preventDefault();
@@ -222,13 +295,15 @@ export function Modal({
       node.removeEventListener("close", closed);
       view?.removeEventListener("resize", keyboard);
       view?.removeEventListener("scroll", keyboard);
+      sizes.disconnect();
+      settling++;
       overlay.current?.close();
       const left: Leaving = {
         kind,
-        title: latest.current.title,
-        nested: !!latest.current.onBack,
+        layers: layers.current,
         opener,
         shell: null,
+        height: height.current || panel.offsetHeight,
         y: entering?.playState === "running" ? presentY(panel) : 0,
         shade:
           shading?.playState === "running"
@@ -237,8 +312,8 @@ export function Modal({
       };
       entering?.cancel();
       shading?.cancel();
-      const { scrollTop } = body.current ?? partBody(panel);
-      if (!left.nested) parents.set(left.title, scrollTop);
+      // Known from its scroll events. Asking for it here would cost a layout.
+      const top = layers.current.at(-1)?.top ?? 0;
       if (!still()) {
         // React is done with these nodes and only removes the dialog around
         // them, so the real ones can leave. Copying them would cost a layout
@@ -250,10 +325,11 @@ export function Modal({
           "--keyboard",
           node.style.getPropertyValue("--keyboard"),
         );
-        panel.inert = true;
+        // The paper itself still stops a tap while it is there.
+        for (const part of panel.children) (part as HTMLElement).inert = true;
         shell.append(scrim, panel);
         node.before(shell);
-        partBody(panel).scrollTop = scrollTop;
+        if (top) partBody(panel).scrollTop = top;
         left.shell = shell;
       }
       node.close();
@@ -265,6 +341,7 @@ export function Modal({
         document.documentElement.removeAttribute("data-modal");
         returnFocus(opener);
         if (left.shell?.isConnected) depart(left);
+        coverTap();
       });
     };
     // Mounting is opening. Everything it calls is read from `latest`.
@@ -274,15 +351,14 @@ export function Modal({
   useEffect(() => overlay.current?.setLayers(onBack ? 2 : 1), [onBack]);
 
   useLayoutEffect(() => {
-    const was = shown.current;
-    if (was.view === view) return;
-    const nested = !!onBack;
-    shown.current = { view, nested };
-    const back = was.nested && !nested;
-    body.current!.scrollTop = back ? (parents.get(view) ?? 0) : 0;
+    if (shown.current === view) return;
+    shown.current = view;
+    const { back, layer } = arrive(layers.current, view);
+    settle(partOf(dialog.current!, "panel"), height.current, layer, back, true);
+    body.current!.scrollTop = layer.top;
     heading.current!.focus({ preventScroll: true });
     slide(body.current!, back);
-  }, [view, onBack]);
+  }, [view]);
 
   return (
     <dialog
@@ -334,8 +410,8 @@ export function Modal({
           ref={body}
           onScroll={({ currentTarget }) => {
             // Read as it happens: by the time a view changes it is too late.
-            if (!latest.current.onBack)
-              parents.set(latest.current.view, currentTarget.scrollTop);
+            const top = layers.current.at(-1);
+            if (top?.view === shown.current) top.top = currentTarget.scrollTop;
           }}
         >
           <div ref={fitParent}>{children}</div>
@@ -350,6 +426,60 @@ const partBody = (panel: Element) =>
   panel.querySelector<HTMLElement>(":scope > .ui-panel-body")!;
 const fitParent = (node: HTMLElement | null) =>
   fit(node?.parentElement ?? null);
+
+/** A view this tall, next to the screen, has room for whatever follows it. */
+const ROOMY = 0.5;
+/** Counts, so that a move that was overtaken does not change a height. */
+let settling = 0;
+
+/**
+ * Gives a view of the same stack its height. One that follows a tall view gets
+ * the same, so the top edge, Back and Close stay where they are. Where a view
+ * needs another height, the edge travels there and the footer does not.
+ */
+function settle(
+  panel: HTMLElement,
+  was: number,
+  layer: Layer,
+  back: boolean,
+  moves: boolean,
+) {
+  const mine = ++settling;
+  if (!was || floats("sheet")) return;
+  if (!back && layer.held === null && was >= innerHeight * ROOMY)
+    layer.held = was;
+  panel.style.height = layer.held === null ? "" : `${layer.held}px`;
+  const by = panel.offsetHeight - was;
+  if (!moves || Math.abs(by) < 1) return;
+  const foot = panel.querySelector(":scope > .ui-panel-foot");
+  const travel = (node: Element | null, from: number, to: number) =>
+    play(
+      node,
+      [
+        { transform: `translateY(${from}px)` },
+        { transform: `translateY(${to}px)` },
+      ],
+      "--t-move",
+      "--e-move",
+    );
+  if (by > 0) {
+    travel(panel, by, 0);
+    travel(foot, -by, 0);
+    return;
+  }
+  // As tall as before until it has arrived, so nothing shows below it.
+  const own = panel.style.height;
+  panel.style.height = `${was}px`;
+  const motion = travel(panel, 0, -by);
+  travel(foot, 0, by);
+  const end = () => {
+    if (mine === settling) panel.style.height = own;
+  };
+  if (motion) {
+    motion.addEventListener("finish", end);
+    motion.addEventListener("cancel", end);
+  } else end();
+}
 
 const slide = (node: HTMLElement, back: boolean) =>
   play(

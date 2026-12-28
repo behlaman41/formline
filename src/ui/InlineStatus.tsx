@@ -149,17 +149,10 @@ function reflow(line: HTMLElement, change: () => void) {
   });
 }
 
-/** An Undo below the fold helps nobody. Scrolls only as far as it takes. */
-function reveal(line: HTMLElement) {
-  const pane = line.closest<HTMLElement>(PANE);
-  if (!pane) return;
-  const hidden =
-    line.getBoundingClientRect().bottom +
-    8 -
-    pane.getBoundingClientRect().bottom;
-  if (hidden <= 0) return;
+/** Scrolls at once. What is on the scroller then travels to its new place. */
+function glide(pane: HTMLElement, top: number) {
   const was = pane.scrollTop;
-  pane.scrollTop += hidden;
+  pane.scrollTop = top;
   play(
     pane.firstElementChild,
     [
@@ -169,6 +162,27 @@ function reveal(line: HTMLElement) {
     160,
     "--e-move",
   );
+}
+
+/**
+ * An Undo below the fold helps nobody. Scrolls only as far as it takes, and
+ * returns the way back, for when it is used.
+ */
+function reveal(line: HTMLElement): (() => void) | undefined {
+  const pane = line.closest<HTMLElement>(PANE);
+  if (!pane) return;
+  const hidden =
+    line.getBoundingClientRect().bottom +
+    8 -
+    pane.getBoundingClientRect().bottom;
+  if (hidden <= 0) return;
+  const was = pane.scrollTop;
+  glide(pane, was + hidden);
+  const top = pane.scrollTop;
+  return () => {
+    // Whoever scrolled since then chose this place.
+    if (Math.abs(pane.scrollTop - top) <= 1) glide(pane, was);
+  };
 }
 
 let down = false;
@@ -206,6 +220,8 @@ function Line({
   const box = useRef<HTMLDivElement>(null);
   const caller = useRef<Element | null>(null);
   const undoing = useRef(false);
+  /** Takes back what it scrolled to be seen. */
+  const unscroll = useRef<() => void>(undefined);
   /** Stays for the moment it takes to go. */
   const [shown, setShown] = useState(message);
   if (message && message !== shown) setShown(message);
@@ -217,13 +233,14 @@ function Line({
     if (!there) return;
     const line = root.current!;
     const inside = box.current!;
+    unscroll.current = undefined;
     // Someone came back to it. The screen is as they left it.
     if (host && performance.now() - since > 1_000) return;
     if (!vacated) {
       inside.style.display = "none";
       reflow(line, () => (inside.style.display = ""));
     }
-    reveal(line);
+    unscroll.current = reveal(line);
     // What is below passes over it first.
     play(
       inside,
@@ -236,6 +253,7 @@ function Line({
 
   useLayoutEffect(() => {
     if (!going) return;
+    const undone = undoing.current;
     let current = true;
     let wait: ReturnType<typeof setTimeout> | undefined;
     const collapse = () => {
@@ -243,7 +261,11 @@ function Line({
       // Nothing moves while a finger is on the screen.
       if (down) wait = setTimeout(collapse, 100);
       else {
-        reflow(root.current!, () => (box.current!.style.display = "none"));
+        reflow(root.current!, () => {
+          // Together, so what is below it hardly moves.
+          if (undone) unscroll.current?.();
+          box.current!.style.display = "none";
+        });
         setShown(null);
       }
     };
@@ -260,6 +282,14 @@ function Line({
       motion?.cancel();
     };
   }, [going]);
+
+  // The row that comes back can take its place at once. By then it is there.
+  useLayoutEffect(
+    () => () => {
+      if (undoing.current && unscroll.current) queueMicrotask(unscroll.current);
+    },
+    [],
+  );
 
   // Focus never gets lost: not with the row that went, nor with Undo.
   useLayoutEffect(() => {

@@ -74,8 +74,8 @@ export function dropGhost() {
   ghost = null;
 }
 
-/* The second half of a double tap, meant for what just closed, must not reach
-   what was behind it. A clear spot takes it. Taps elsewhere count at once. */
+/* The second half of a double tap, meant for what was just there, must not reach
+   what took its place. A clear spot takes it. Taps elsewhere count at once. */
 const SPOT = 48;
 const DOUBLE = 250;
 let lastTap = { x: 0, y: 0, time: -Infinity };
@@ -89,7 +89,11 @@ if (typeof document !== "undefined")
     true,
   );
 
-function coverTap() {
+/**
+ * For a tap that leads to another screen or to a question right under the
+ * finger. Call it once that is there. A sheet that closes does so by itself.
+ */
+export function coverTap() {
   const left = DOUBLE - (performance.now() - lastTap.time);
   if (left <= 0) return;
   const spot = document.createElement("div");
@@ -98,7 +102,9 @@ function coverTap() {
   spot.setAttribute("popover", "manual");
   spot.style.left = `${lastTap.x - SPOT / 2}px`;
   spot.style.top = `${lastTap.y - SPOT / 2}px`;
-  document.body.append(spot);
+  // Everything outside an open dialog is inert, and lets a tap through.
+  const dialogs = document.querySelectorAll("dialog[open]");
+  (dialogs[dialogs.length - 1] ?? document.body).append(spot);
   if (spot.showPopover) spot.showPopover();
   setTimeout(() => spot.remove(), left);
 }

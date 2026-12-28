@@ -445,8 +445,11 @@ export default function Builder(props: BuilderProps) {
   /** With large text the bottom covers part of the list until the header has
       left. A row reached with a keyboard must not stay behind it. */
   const uncover = ({ target }: FocusEvent) => {
-    const screen = root.current!;
+    const screen = root.current;
+    // An Undo that is still there takes the focus while the screen comes up,
+    // before there is a screen. The heading has it right after.
     if (
+      !screen ||
       screen.scrollHeight <= screen.clientHeight ||
       !target.matches(":focus-visible")
     )

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { message, totalPasses } from "../app/data";
 import { leave } from "../app/route";
 import type { Plan, State } from "../model";
 import { Dialog } from "../ui/Dialog";
+import { coverTap } from "../ui/Modal";
 import Builder from "./Builder";
 import { finalPlan, saveProblem, settle, type Draft } from "./model";
 import { useOwner, useShelf } from "./owner";
@@ -87,6 +88,11 @@ function Open({
     return () => removeEventListener("beforeunload", warn);
   }, [saved]);
 
+  // Its answers come up right where Save plan was tapped.
+  useLayoutEffect(() => {
+    if (asking) coverTap();
+  }, [asking]);
+
   const update = (next: Draft) => {
     const shelf = shelfOf(owner);
     // A late scroll must not bring back a draft that has become the plan.
@@ -108,6 +114,8 @@ function Open({
       );
       // The newer plan has to be seen before it is replaced.
       if (!done) setAsking(true);
+      // Today came up under the same finger, with the tabs.
+      else coverTap();
     } catch (error) {
       setFailed({ text: message(error), again: () => void activate() });
     } finally {

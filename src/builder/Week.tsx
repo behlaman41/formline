@@ -395,6 +395,12 @@ export default function Week({
     .filter((fact) => fact.alsoSets)
     .sort((a, b) => b.alsoSets - a.alsoSets);
 
+  const focusDay = (dayId: string) => {
+    const row = list.current?.querySelector<HTMLElement>(
+      `[data-item="${dayId}"] button`,
+    );
+    if (row) focusQuietly(row);
+  };
   /** Its Undo puts back this very draft, so the next change ends it. */
   const change = (next: Draft, done?: Omit<Said, "undo">) => {
     if (next === draft || saving) return;
@@ -402,10 +408,15 @@ export default function Week({
       setSaid({
         ...done,
         undo: () => {
-          mark();
+          mark(
+            // The line where a day was goes at once, and the day takes its place.
+            done.index === undefined ? undefined : () => focusDay(done.dayId),
+          );
           setSaid(null);
           setMoving(null);
           update(draft);
+          // The day comes up where Undo was, with Remove at the same edge.
+          coverTap();
         },
       });
       setGone(
@@ -468,12 +479,7 @@ export default function Week({
       setMoved("");
       return setMoving(source ? null : day.id);
     }
-    markFront(source.id, () => {
-      const row = list.current?.querySelector<HTMLElement>(
-        `[data-item="${source.id}"] .bw-pick`,
-      );
-      if (row) focusQuietly(row);
-    });
+    markFront(source.id, () => focusDay(source.id));
     const next = moveDraftDay(draft, source.id, i);
     change(next);
     setMoving(null);
@@ -529,7 +535,6 @@ export default function Week({
       .map((day) => ({ day, slot: undefined }))[0];
 
   const statusAt = (dayId: string) => (
-    // Its key stays while a row goes and comes back, and so does the focus.
     <Fragment key="status">
       <InlineStatus
         message={said?.dayId === dayId ? said : null}
@@ -673,7 +678,9 @@ export default function Week({
               {rows.map((day) => {
                 if (typeof day === "string")
                   return (
-                    <div className="bw-day is-gone" key={day}>
+                    // Another key than the day has, or the day would come back
+                    // with this line still in it and push the others down.
+                    <div className="bw-day is-gone" key={`${day}:gone`}>
                       {statusAt(day)}
                     </div>
                   );

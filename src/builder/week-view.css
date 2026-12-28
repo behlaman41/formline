@@ -287,6 +287,13 @@
 .bw-day + :is(.bw-day, .bw-hint, .bw-add) {
   border-top: 1px solid var(--hairline-soft);
 }
+/* What a day leaves behind once its message is gone. */
+.bw-day.is-gone:not(:has(.ui-status)) {
+  display: none;
+}
+.bw-day.is-gone:first-child:not(:has(.ui-status)) + .bw-day {
+  border-top: 0;
+}
 .bw-said > .ui-status {
   margin: 6px 8px;
 }

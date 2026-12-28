@@ -1,5 +1,6 @@
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import { InlineStatus } from "../ui/InlineStatus";
+import { coverTap } from "../ui/Modal";
 import type { BuilderProps } from "./model";
 import { undoChange, type Change } from "./slot-edits";
 
@@ -35,11 +36,14 @@ export function LiftStatus({
   update,
   at,
   onUndo,
+  onExpire,
   ...line
 }: Pick<BuilderProps, "draft" | "update"> & {
   at?: string;
   /** Right before the draft goes back. */
   onUndo?: () => void;
+  /** Right before its time is up. */
+  onExpire?: () => void;
   vacated?: boolean;
   returnTo?: string;
   className?: string;
@@ -61,12 +65,21 @@ export function LiftStatus({
               onUndo?.();
               tellChange(null);
               if (back) update(back);
+              // A lift comes up where Undo was.
+              coverTap();
             }
           : undefined,
       },
     [mine, possible],
   );
   return (
-    <InlineStatus message={message} onDone={() => tellChange(null)} {...line} />
+    <InlineStatus
+      message={message}
+      onDone={() => {
+        onExpire?.();
+        tellChange(null);
+      }}
+      {...line}
+    />
   );
 }

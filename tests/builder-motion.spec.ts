@@ -459,6 +459,188 @@ for (const viewport of phones)
     });
   });
 
+/** Where each of these is, by the name it shows. */
+const topsNow = (page: Page, rows: string) =>
+  page.evaluate(
+    (rows) =>
+      Object.fromEntries(
+        [...document.querySelectorAll(rows)].map((row) => [
+          row.querySelector("b")?.textContent ?? row.className,
+          row.getBoundingClientRect().top,
+        ]),
+      ),
+    rows,
+  );
+type Tops = Awaited<ReturnType<typeof topsNow>>;
+
+/** Each one goes straight from its first place to its last, and never past. */
+function expectDirect(seen: Tops[]) {
+  const last = seen.at(-1)!;
+  for (const name of Object.keys(last)) {
+    const tops = seen
+      .map((now) => now[name])
+      .filter((top) => top !== undefined);
+    const way = Math.sign(last[name] - tops[0]);
+    tops.forEach((top, i) => {
+      const at = `${name} at step ${i} of ${tops.map(Math.round).join(", ")}`;
+      if (Math.abs(last[name] - tops[0]) <= 1)
+        expect(Math.abs(top - last[name]), at).toBeLessThanOrEqual(1);
+      else if (i)
+        expect((top - tops[i - 1]) * way, at).toBeGreaterThanOrEqual(-1);
+    });
+  }
+}
+const DAYS = ".bw-day[data-item], [data-moves=direct]";
+const LIFTS = ".bd-lifts > [data-item], .bd-edge";
+
+/** Three days with a lift each, in Week, where they can be removed. */
+async function threeDays(builder: BuilderScreen) {
+  await builder.open(3);
+  for (const n of [1, 2, 3]) {
+    await builder.tap(builder.day(n));
+    await builder.pick([UPPER[n - 1]]);
+  }
+  await builder.tap(builder.week);
+  await builder.app.button("Reorder or remove").tap();
+}
+
+/** A sheet has left, and nothing else is on its way either. */
+const atRest = (page: Page) =>
+  page.waitForFunction(
+    () =>
+      !document.querySelector(".is-leaving") &&
+      document
+        .getAnimations()
+        .every(
+          (one) =>
+            one.playState !== "running" ||
+            one.effect?.getComputedTiming().endTime === Infinity,
+        ),
+  );
+
+/** Two touches on Undo, 120 ms apart on the page's own clock. */
+async function doubleUndo(app: App) {
+  const { page } = app;
+  await atRest(page);
+  const box = (await app.button("Undo").boundingBox())!;
+  const at = [box.x + box.width / 2, box.y + box.height / 2] as const;
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await page.touchscreen.tap(...at);
+  await page.clock.runFor(120);
+  await expect(app.button("Undo")).toHaveCount(0);
+  await page.touchscreen.tap(...at);
+  await page.clock.resume();
+  await expect(page.locator(".ui-tapped")).toHaveCount(0);
+}
+
+for (const viewport of phones)
+  test.describe(`what was removed, at ${viewport.width} px`, () => {
+    test.use({ viewport, reducedMotion: "no-preference" });
+
+    test("the Undo of a day moves no other day", async ({ app }) => {
+      const { page } = app;
+      const { motion, builder } = await start(app);
+      await threeDays(builder);
+      for (const n of [1, 2, 3]) {
+        const before = await topsNow(page, DAYS);
+        await motion.hold();
+        await app.button(`Remove Day ${n}`).tap();
+        await motion.play(async () => {});
+        await app.button("Undo").tap();
+        const seen: Tops[] = [];
+        await motion.play(async () => {
+          seen.push(await topsNow(page, DAYS));
+        });
+        await motion.hold(false);
+        expectDirect(seen);
+        expect(seen.at(-1)).toEqual(before);
+        await expect(
+          page
+            .locator(".bw-day[data-item]")
+            .nth(n - 1)
+            .locator(".bw-pick"),
+        ).toBeFocused();
+      }
+    });
+
+    test("the second half of a double tap on Undo changes nothing", async ({
+      app,
+    }) => {
+      const { page } = app;
+      await page.clock.install();
+      const { builder } = await start(app);
+      await threeDays(builder);
+      const days = page.locator(".bw-day[data-item]");
+      const before = await days.allInnerTexts();
+      await app.button("Remove Day 2").tap();
+      await doubleUndo(app);
+      expect(await days.allInnerTexts()).toEqual(before);
+      await expect(page.locator('.bw-pick[aria-pressed="true"]')).toHaveCount(
+        0,
+      );
+
+      await app.button("Done").tap();
+      await days.first().getByRole("button").tap();
+      await builder.tap(builder.toLifts);
+      await builder.pick(UPPER.slice(1, 3));
+      await builder.tap(builder.toDay);
+      const sheet = await builder.edit(UPPER[1]);
+      await sheet.getByRole("button", { name: "Remove" }).tap();
+      await expect(sheet).toBeHidden();
+      await doubleUndo(app);
+      await builder.expectLifts(UPPER.slice(0, 3));
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+
+    test("rows close up once a message has had its time", async ({ app }) => {
+      const { page } = app;
+      await page.clock.install();
+      const { motion, builder } = await start(app);
+      await threeDays(builder);
+      await app.button("Remove Day 1").tap();
+      await page.clock.fastForward(11_000);
+      await expect(app.button("Undo")).toHaveCount(0);
+      // At rest: no gap above, none between, and one line between the two.
+      const lines = () =>
+        page.evaluate(() => {
+          const [a, b] = document.querySelectorAll(".bw-day[data-item]");
+          const card = a.parentElement!;
+          return [
+            a.getBoundingClientRect().top -
+              card.getBoundingClientRect().top -
+              card.clientTop,
+            b.getBoundingClientRect().top - a.getBoundingClientRect().bottom,
+            parseFloat(getComputedStyle(a).borderTopWidth),
+            parseFloat(getComputedStyle(b).borderTopWidth),
+          ];
+        });
+      await expect.poll(lines).toEqual([0, 0, 0, 1]);
+
+      await app.button("Done").tap();
+      await page.locator(".bw-day[data-item] button").first().tap();
+      await builder.tap(builder.toLifts);
+      await builder.pick(LOWER.slice(0, 3));
+      await builder.tap(builder.toDay);
+      const sheet = await builder.edit(LOWER[0]);
+      await sheet.getByRole("button", { name: "Remove" }).tap();
+      await expect(app.button("Undo")).toBeFocused();
+      await atRest(page);
+      await motion.hold();
+      const seen = [await topsNow(page, LIFTS)];
+      await page.clock.fastForward(11_000);
+      await expect(app.button("Undo")).toHaveCount(0);
+      await motion.play(async () => {
+        seen.push(await topsNow(page, LIFTS));
+      });
+      expectDirect(seen);
+      const [was, first] = seen;
+      for (const name of Object.keys(first))
+        expect(Math.abs(first[name] - was[name]), name).toBeLessThanOrEqual(1);
+      expect(seen.at(-1)![LOWER[1]]).toBeLessThan(was[LOWER[1]] - 40);
+      await expect(builder.row(LOWER[1])).toBeFocused();
+    });
+  });
+
 test("with less motion a lift is simply there", async ({ app }) => {
   const { builder } = await start(app);
   expect(
@@ -476,6 +658,23 @@ test("with less motion a lift is simply there", async ({ app }) => {
   await expectFlat(app.page);
   await expect(builder.row(LOWER[1])).toBeFocused();
   await builder.expectLifts(LOWER);
+});
+
+test("with less motion a removed day is simply back", async ({ app }) => {
+  const { page } = app;
+  const { builder } = await start(app);
+  await threeDays(builder);
+  const before = await topsNow(page, DAYS);
+  await app.button("Remove Day 2").tap();
+  await expect(app.button("Undo")).toBeFocused();
+  await app.button("Undo").tap();
+  expect(await topsNow(page, DAYS)).toEqual(before);
+  await expect(page.locator(".bw-pick").nth(1)).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => document.querySelectorAll(".bw-days .ui-status").length,
+    ),
+  ).toBe(0);
 });
 
 /** The longest name there is. */

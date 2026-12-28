@@ -84,6 +84,22 @@ export default function Day(props: BuilderProps) {
     if (row) focusQuietly(row);
     return row;
   };
+  /** The line where a lift was takes no room once its time is up. The lifts
+      below it travel there, and one of them gets the focus Undo had. */
+  const closeUp = () => {
+    const held = list.current
+      ?.querySelector(".bd-gone")
+      ?.contains(document.activeElement);
+    const next = gone && (slots[gone.gone!] ?? slots.at(-1));
+    mark(() => {
+      if (!held) return;
+      if (next) focusRow(next.id);
+      else
+        document
+          .querySelector<HTMLElement>("main h1[tabindex]")
+          ?.focus({ preventScroll: true });
+    });
+  };
   const status = (at: string, vacated = false, returnTo = rowOf(at)) => (
     <LiftStatus
       key="status"
@@ -94,6 +110,7 @@ export default function Day(props: BuilderProps) {
       returnTo={returnTo}
       // The line where a lift was goes at once, and the lift takes its place.
       onUndo={() => markFront(at, vacated ? () => focusRow(at) : undefined)}
+      onExpire={vacated ? closeUp : undefined}
       className="bd-status"
     />
   );

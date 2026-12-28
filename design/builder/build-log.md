@@ -2,7 +2,7 @@
 
 Local only on `feat/split-builder` from `b943ffe`. [Specification and journey](proposal.md). Library ranges, no custom lifts, explicit approval of changes. Keep drafts outside saved plans, account sync and backups.
 
-## Phase 1 · integration in progress
+## Phase 1 · implementation and verification
 
 - Entry and local activation landed in 3404ac9, 886eb1d and 32f4c6e. Picker, Day, editing, settings and Week landed through 66b1d4a and 372b195. The journey, draft and edit specs passed 60 cases across both engines. The 14 journey unit tests compare a whole block with the existing editor.
 - Both sizes measured 36 taps for the four-day example, 22 lift entries, 67 sets, about 207 minutes, no typing or dragging. Scrolling preceded one tap at 390 and six at 320. The shorter example took 15 taps.
@@ -59,6 +59,10 @@ e16e42b keeps the day in front throughout its transform. 344774e draws the short
 
 All 128 scenes played, 376 stills, 116 films, 488/488 checks. Reviewed narrow enlarged text, Week totals and removal Undo. The last row stays whole with 0 px drift in the tracked controls. At 320 with doubled text and the simulated keyboard the list shows only part of one row at once. It scrolls. The Week dot is a suppressed separator. The earlier entry checks confirmed the lower actions are reachable. Day count films still show isolated 44–47 ms gaps in WebKit.
 
-The first complete two-worker run passed 832, skipped 66 and failed two Chrome cases in the older editor. One failure also reproduced on b943ffe. See [validation](validation.md). Investigate repeated Remove taps, run response checks and repeat the full suite before the phase 1 handoff.
+The first complete two-worker run passed 832, skipped 66 and failed two Chrome cases in the older editor. One failure also reproduced on b943ffe. See [validation](validation.md). beab18a settled the editor test helper. The two cases passed 120 repeats in total. The full two-worker rerun passed 834 with 66 skips and no failures. All 66 changed files passed formatting. The app tree stayed at ffa9563.
 
-Phase 2 starts after phase 1 verification. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.
+## Phase 1 handoff
+
+Local verification complete. The [results and commit list](validation.md) cover three visual rounds, response measurements, remaining limits and a provisional 8/10. The [integration notes](integration.md) identify shared changes. WebKit frame pacing and physical device checks remain open for release.
+
+Next is phase 2. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.

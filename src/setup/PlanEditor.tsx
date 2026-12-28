@@ -343,13 +343,19 @@ export default function PlanEditor({
   // the line is not all there, once the screen it is on has come back.
   useEffect(() => {
     if (!said?.undo) return;
-    const timer = setTimeout(
-      () =>
-        [...document.querySelectorAll(".fs-status > .ui-status:not([inert])")]
-          .findLast((line) => !line.closest("[popover]"))
-          ?.scrollIntoView({ block: "nearest" }),
-      60,
-    );
+    const timer = setTimeout(() => {
+      const line = [
+        ...document.querySelectorAll<HTMLElement>(
+          ".fs-status > .ui-status:not([inert])",
+        ),
+      ].findLast((line) => !line.closest("[popover]"));
+      if (!line) return;
+      // The time of a workout stays above its lifts and would cover the line.
+      const time = line.closest(".ui-panel-body")?.querySelector(".fs-time");
+      const covered = Math.ceil(time?.getBoundingClientRect().height ?? 0);
+      line.style.scrollMarginTop = `${covered}px`;
+      line.scrollIntoView({ block: "nearest" });
+    }, 60);
     return () => clearTimeout(timer);
   }, [said]);
 

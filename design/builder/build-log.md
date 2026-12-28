@@ -25,3 +25,11 @@ Commit named templates, copying the current plan, movement descriptions, redunda
 - The Day owner measured 36 taps to Start Upper A, 67 sets and about 207 minutes on Chrome and WebKit at both sizes using a development build. This includes the last extra set. Repeat on the committed production build.
 - 14 editing and compatibility checks passed. Reviewed the change snapshots and per-day Undo guard. Unresolved names can be replaced or removed. Move is available only for known lifts.
 - Added a test assignment for restoring scrolled Day, Week and search results after interruption. Review shared Page use during integration. The current custom headers use shared layout classes and pane hooks.
+
+## Integration snapshot and first picker review
+
+- Week settings and review committed in f9ab866 and 66b1d4a. Picker size and keyboard work landed in e0c5f62 and 372b195. The visual harness starts at 99da692.
+- The verification owner restored the existing locked server dependency from the offline npm cache under ignored node_modules. A frozen e0c5f62 working tree including the in-progress Week, picker and test changes passed types, 2,058 unit tests across 67 files, programming (421 plans, 1,889 workouts), volume (2,016 plans), swaps, production build and 8 PWA checks. The app still has one script bundle, with a chunk size warning. Prettier flagged four previously unformatted planning documents. Recheck the final commit.
+- Picker owner reports 24 draft and journey cases passing across both engines and 18 passing picker unit tests. The four-day case measured 36 taps.
+- Inspected first-round Chrome Lifts stills at 320 and 390. The three picks, 35 minutes, 9 sets and day selection read cleanly. At 320, prescriptions wrap and the keyboard leaves the day selector and totals reachable. The simulated keyboard cannot establish real phone behavior.
+- Returned the reported 56 px jump on an empty-to-filled day change and lost search and Day positions for correction. Review Week persistence separately. Full capture review, a final clean run and phase 2 are pending.

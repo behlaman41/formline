@@ -40,3 +40,7 @@ Commit named templates, copying the current plan, movement descriptions, redunda
 - Round 1 at 372b195 plus local changes covered 128 scenes, 376 stills and 116 films. Its first report passed 424 of 428 assertions. Investigate all four replacement focus reports, which show the heading despite a failed button check. Keep initial focus off the destructive action.
 - Reviewed Week day totals, muscle counts, settings, blocked and red replacement actions, failure states, enlarged text and day-switch film. Filled-to-filled controls stay put. The narrow settings summary wraps a separator awkwardly. A new Week assignment covers shared Page use, wrapping, scroll on resume, draft-specific observation dismissal and proof of both history weight options.
 - Confirm scrollability of partially visible setup actions at 320 and enlarged picker results with the keyboard. Existing Plan swap targets and Today contrast were flagged outside builder screens. Keep these separate from candidate regressions.
+
+## Offline position regressions · before fixes
+
+The 36 cases in 1b63cf8 passed 6 and failed 30 on both engines combined. Day moved 242 px at 390 and 453 px at 320. Week moved 231 and 403 px. Search moved 173 and 380 px. Browse after reloading Search also moved 4 px at 390 when the picked row changed height. Shared these measurements with both screen owners. A separate check covers actual reachability on the Resume screen and initial focus on replacement.

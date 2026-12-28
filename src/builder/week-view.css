@@ -1,0 +1,665 @@
+/* The whole split on one screen (bw), and its training settings (bs). */
+
+.bw-title {
+  margin-top: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bw-title > .fl-title {
+  min-width: 0;
+  margin: 0;
+  padding-top: 6px;
+}
+.bw-title > .ui-icon {
+  margin-right: -12px;
+}
+.bw .fl-meta {
+  margin-top: 2px;
+  font: var(--type-support);
+  font-variant-numeric: tabular-nums;
+}
+.bw .fl-meta > strong {
+  font-weight: 700;
+  color: var(--warning);
+}
+.bw .fl-column {
+  padding-bottom: 12px;
+}
+.bw > .fl-footer > .fl-column {
+  padding-bottom: 0;
+}
+
+.bw-section {
+  margin-top: 16px;
+}
+.bw-head {
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.bw-head > h2 {
+  margin: 0;
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.bw-how {
+  flex: 1;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.bw-head > .ui-quiet {
+  margin-inline: -8px;
+  font: var(--type-segment);
+}
+
+/* A figure with its unit, on one line in any column. */
+.bw-count {
+  flex: none;
+  font: var(--type-support);
+  white-space: nowrap;
+  color: var(--ink-muted);
+}
+.bw-count > b,
+.bw-figures b,
+.bw-total > b {
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+/* Days */
+
+.bw-days {
+  --place: 1.25rem;
+  container-type: inline-size;
+}
+.bw-days.has-dates {
+  --place: 2.25rem;
+}
+.bw-day,
+.bw-hint {
+  margin: 0;
+  background: var(--paper);
+}
+.bw-open,
+.bw-pick {
+  --press-radius: 0;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 12px;
+  display: grid;
+  grid-template-columns: var(--place) minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+:is(.bw-open, .bw-row) > svg {
+  flex: none;
+  color: var(--ink-rest);
+}
+.bw-place {
+  font: 600 1.125rem/1.2222 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--moss);
+}
+.bw-day-text {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.bw-day-text > b {
+  min-width: 0;
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+/* Two columns of figures, so the eye can run down either. */
+.bw-figures {
+  flex: none;
+  display: grid;
+  grid-template-columns: 3.25rem 5rem;
+  gap: 0 4px;
+  align-items: baseline;
+  text-align: right;
+  font: var(--type-support);
+  white-space: nowrap;
+  color: var(--ink-muted);
+}
+.bw-figures strong {
+  display: block;
+  font-weight: 700;
+  color: var(--warning);
+}
+.bw-figures i {
+  display: none;
+}
+.bw-empty {
+  font: var(--type-support);
+  font-style: normal;
+  font-weight: 700;
+  color: var(--warning);
+}
+/* A long week of names, a small phone or large text: figures get a line. */
+@container (max-width: 20.5rem) {
+  .bw-day-text {
+    display: block;
+  }
+  .bw-day-text > b {
+    display: block;
+  }
+  .bw-figures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+    text-align: left;
+  }
+  .bw-figures b {
+    font-size: 1.125rem;
+  }
+  .bw-figures strong,
+  .bw-figures i {
+    display: inline;
+    font-style: normal;
+  }
+}
+
+.bw-edit {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+.bw-pick {
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: var(--place) minmax(0, 1fr);
+  padding-right: 4px;
+}
+.bw-day:has(.bw-pick[aria-pressed="true"]) {
+  background: var(--moss-wash);
+}
+.bw-pick[aria-pressed="true"] {
+  box-shadow: inset 3px 0 0 var(--moss);
+}
+.bw-hint {
+  padding: 12px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.bw-add {
+  --press-radius: 0;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  display: grid;
+  grid-template-columns: var(--place) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: var(--paper);
+  text-align: left;
+  font: var(--type-segment);
+  color: var(--moss);
+}
+/* Last, because each kind of row starts without an edge. */
+.bw-day + :is(.bw-day, .bw-hint, .bw-add) {
+  border-top: 1px solid var(--hairline-soft);
+}
+.bw-said > .ui-status {
+  margin: 0 8px 8px;
+}
+.bw-day.is-gone > /* Last, because each kind of row starts without an edge. */
+.bw-day + :is(.bw-day, .bw-hint, .bw-add) {
+  border-top: 1px solid var(--hairline-soft);
+}
+.bw-said > .ui-status {
+  margin-block: 6px;
+}
+.bw
+  :is(.bw-open, .bw-pick, .bw-add, .bw-row, .bw-muscle, summary):focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius-inner);
+}
+
+/* One thing worth a look */
+
+.bw-look {
+  margin-top: 12px;
+  border-radius: var(--radius-card);
+  background: var(--moss-wash);
+  overflow: hidden;
+}
+.bw-look-body {
+  padding: 12px 12px 0;
+}
+.bw-look h2,
+.bw-list h3 {
+  margin: 0;
+  font: var(--type-unit);
+  color: var(--moss-ink);
+}
+.bw-look-text {
+  margin: 2px 0 0;
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.bw-look-detail {
+  margin: 2px 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.bw-look-actions {
+  margin: 2px -8px 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+}
+:is(.bw-look-actions, .bw-list) .ui-quiet {
+  font: var(--type-segment);
+  text-align: left;
+}
+.bw-look-actions .ui-quiet.is-soft {
+  color: var(--ink-secondary);
+}
+.bw-look > .bw-more {
+  min-height: 44px;
+  padding: 0 12px;
+  border-top: 1px solid rgb(58 84 68 / 0.16);
+  font: var(--type-segment);
+  color: var(--ink-secondary);
+}
+.bw-list > section {
+  padding: 12px 0 4px;
+}
+.bw-list > section:first-child {
+  padding-top: 0;
+}
+.bw-list > section + section {
+  border-top: 1px solid var(--hairline-soft);
+}
+.bw-list .ui-quiet {
+  margin-left: -8px;
+}
+
+/* Direct sets. Two columns, unless a name and its number need the width. */
+
+.bw-muscles {
+  container-type: inline-size;
+}
+.bw-grid {
+  display: grid;
+  gap: 1px;
+  background: var(--hairline-soft);
+}
+@container (min-width: 17.75rem) {
+  .bw-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.bw-muscle {
+  --press-radius: 0;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: left;
+}
+.bw-muscle > span {
+  min-width: 0;
+  font: var(--type-segment);
+}
+.bw-muscle small {
+  display: block;
+  font: var(--type-unit);
+  color: var(--moss);
+}
+.bw-muscle > b {
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+}
+.bw-muscle.is-off :is(b, span) {
+  color: var(--ink-muted);
+}
+.bw-muscle.is-gap > b {
+  color: var(--warning);
+}
+
+/* Rows that lead on */
+
+.bw-row {
+  --press-radius: 0;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.bw-rows > .bw-row {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  padding-inline: 0;
+}
+.bw-rows > .bw-row + .bw-row {
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.bw-also,
+.bw-settings {
+  margin-top: 12px;
+}
+.bw-also summary {
+  min-height: 56px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+.bw-also summary::-webkit-details-marker {
+  display: none;
+}
+.bw-also summary > svg {
+  flex: none;
+  color: var(--ink-rest);
+  transition: transform var(--t-select) var(--e-out);
+}
+.bw-also [open] > summary > svg {
+  transform: rotate(90deg);
+}
+.bw-also ul {
+  margin: 0;
+  padding: 0 12px;
+  list-style: none;
+}
+.bw-also li {
+  min-height: 48px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-top: 1px solid var(--hairline-soft);
+}
+.bw-weights .fl-section {
+  margin-top: 20px;
+}
+.bw-weights h2 {
+  font: var(--type-section);
+}
+/* What travels over something else needs a ground of its own. */
+.bw [data-moves="direct"],
+.bw-weights {
+  background: var(--pearl);
+}
+
+.bw-problem {
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-support);
+  font-weight: 600;
+  color: var(--danger);
+}
+.bw-problem > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bw-problem > .ui-quiet {
+  flex: none;
+  margin-right: -8px;
+  font: var(--type-segment);
+}
+
+/* In sheets */
+
+.bw-field > span {
+  display: block;
+  margin-bottom: 6px;
+  font: var(--type-segment);
+  color: var(--ink-secondary);
+}
+.bw-field > .ui-input {
+  width: 100%;
+}
+.bw-total {
+  margin: 0;
+  font: var(--type-body);
+  color: var(--ink-secondary);
+}
+.bw-total > b {
+  font: var(--type-timer);
+}
+.bw-guide {
+  margin: 4px 0 8px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.bw-sub {
+  margin: 20px 0 0;
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.bw-order {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bw-order > li {
+  min-height: 48px;
+  padding: 8px 0;
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.bw-order > li + li {
+  border-top: 1px solid var(--hairline-soft);
+}
+.bw-order b {
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+.bw-order > li:not(.is-moved) b {
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+.bw-order small {
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+
+/* Training settings */
+
+.bs-note,
+.bs-out {
+  margin: 8px 0 0;
+  font: var(--type-support);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+.bs-note:first-child {
+  margin-top: 0;
+}
+.bs-out:empty {
+  margin: 0;
+}
+.bs-out {
+  font-weight: 600;
+  color: var(--warning);
+}
+.bs-field {
+  margin-top: 20px;
+  container-type: inline-size;
+}
+/* Large text grows until the longest answer fills its cell, never past it. */
+.bs-field .ui-cell {
+  font-size: min(0.875rem, 6.6cqw);
+}
+.bs-field .is-long .ui-cell {
+  font-size: min(0.875rem, 5cqw);
+}
+.bs-muscle .ui-cell {
+  font-size: min(0.875rem, 7cqw);
+}
+.bs-head {
+  margin-bottom: 8px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+:is(.bs-head, .bs-region) > h3 {
+  margin: 0;
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+/* As many as fit their longest word, one below the other in large text. */
+.bs-field > .ui-chips {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.5rem), 1fr));
+}
+.bs-field > .bw-rows {
+  margin-top: 4px;
+}
+.bs-head:has(+ .bw-rows) {
+  margin-bottom: 0;
+}
+.bs-minutes {
+  font: var(--type-unit);
+  color: var(--ink-muted);
+}
+.bs-minutes > b {
+  display: inline-block;
+  min-width: 3ch;
+  text-align: right;
+  font: var(--type-timer);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.bs-surface {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.bs-note + :is(.bs-surface, .bs-search) {
+  margin-top: 12px;
+}
+.bs-day {
+  padding: 8px 8px 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  border-top: 1px solid var(--hairline-soft);
+}
+.bs-day > b {
+  min-width: 0;
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+.bs-day > span {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bs-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-control);
+}
+.bs-select > .ui-input {
+  padding-right: 34px;
+  appearance: none;
+  font-variant-numeric: tabular-nums;
+}
+.bs-select > svg {
+  position: absolute;
+  right: 12px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+.bs-region {
+  margin-top: 20px;
+  container-type: inline-size;
+}
+.bs-region > h3 {
+  margin-bottom: 8px;
+}
+.bs-muscle {
+  min-height: 56px;
+  padding: 4px 0;
+  display: grid;
+  gap: 4px;
+  align-items: center;
+  border-top: 1px solid var(--hairline-soft);
+}
+.bs-muscle > span {
+  font: var(--type-segment);
+}
+.bs-muscle small {
+  display: block;
+  font: var(--type-unit);
+  color: var(--danger);
+}
+@container (min-width: 18rem) {
+  .bs-muscle {
+    grid-template-columns: 5.25rem minmax(0, 1fr);
+  }
+}
+.bs-recent {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
+  gap: 8px 16px;
+}
+.bs-recent > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-segment);
+}
+.bs-recent .ui-input {
+  width: 3.5rem;
+  padding: 0 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.bs-search {
+  width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bw-also summary > svg {
+    transition: none;
+  }
+}

@@ -1,0 +1,1020 @@
+import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  Fragment,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { fitPane, Section } from "../app/ui";
+import { unfold } from "../app/unfold";
+import { exercise, type Day, type Muscle, type Slot } from "../model";
+import { priorityOf } from "../planning/dose";
+import { MAX_DAYS, muscleNames } from "../setup/edit";
+import { useReorder } from "../setup/reorder";
+import { MIN_DAYS, weekdays } from "../setup/schedule";
+import { Dialog } from "../ui/Dialog";
+import { focusQuietly } from "../ui/focus";
+import { InlineStatus, type Message } from "../ui/InlineStatus";
+import { PaneContext, usePane } from "../ui/pane";
+import { Segments } from "../ui/Segmented";
+import { Sheet } from "../ui/Sheet";
+import LiftEditor from "./LiftEditor";
+import {
+  dropOldChange,
+  LiftStatus,
+  tellChange,
+  useLastChange,
+} from "./LiftStatus";
+import {
+  acceptFocus,
+  addDraftDay,
+  counted,
+  currentDay,
+  missingFocus,
+  moveDraftDay,
+  removeDraftDay,
+  renamePlan,
+  saveProblem,
+  type BuilderProps,
+  type Draft,
+} from "./model";
+import { observe, type Fix, type Observation } from "./observations";
+import Settings from "./Settings";
+import { changeOf, nameOf, suggestedSlots, withSlots } from "./slot-edits";
+import {
+  dayFacts,
+  dayFor,
+  guideFor,
+  guideText,
+  isComplete,
+  listed,
+  lower,
+  muscleFacts,
+  plural,
+  rangeText,
+  settingsSummary,
+  type DayFact,
+  type MuscleFact,
+  type Work,
+} from "./week-facts";
+import "./week-view.css";
+
+type View =
+  | { kind: "name" }
+  | { kind: "settings" }
+  | { kind: "all" }
+  | { kind: "gap" }
+  | { kind: "lift"; slotId: string }
+  /** `nested` when it was opened from the list of all observations. */
+  | { kind: "muscle"; muscle: Muscle; nested?: boolean }
+  | { kind: "order"; dayId: string; nested?: boolean };
+
+/** What changed, at the row of a day or in the place it left. */
+interface Said extends Message {
+  dayId: string;
+  /** Where the row was, once it is gone. */
+  index?: number;
+}
+
+/* What someone chose to leave as it is. The facts are part of each id, so a
+   later change is mentioned again. For this visit only. */
+const kept = new Set<string>();
+
+const Chevron = () => (
+  <ChevronRight size={18} strokeWidth={1.8} aria-hidden="true" />
+);
+
+/** Sums up one day in a place that does not move as the numbers change. */
+function DayFigures({ fact }: { fact: DayFact }) {
+  if (!fact.lifts) return <em className="bw-empty">Add lifts</em>;
+  return (
+    <span className={`bw-figures ${fact.over ? "is-over" : ""}`}>
+      <span>
+        <b>{fact.sets}</b> {fact.sets === 1 ? "set" : "sets"}
+      </span>{" "}
+      <span>
+        ~<b>{fact.minutes}</b> min
+        {fact.over > 0 && (
+          <strong>
+            <i> · </i>
+            {fact.over} over
+          </strong>
+        )}
+      </span>
+    </span>
+  );
+}
+
+function ObservationText({ item }: { item: Observation }) {
+  return (
+    <>
+      <p className="bw-look-text">{item.text}</p>
+      {item.detail && <p className="bw-look-detail">{item.detail}</p>}
+    </>
+  );
+}
+
+/** Lifts with their day. Each opens where it can be changed. */
+function WorkRows({
+  work,
+  onOpen,
+}: {
+  work: Work[];
+  onOpen: (work: Work) => void;
+}) {
+  return (
+    <div className="bw-rows">
+      {work.map((x) => (
+        <button
+          type="button"
+          className="bw-row"
+          key={x.slotId}
+          onClick={() => onOpen(x)}
+        >
+          <span className="ui-row-text">
+            <b>{exercise(x.exerciseId).name}</b>
+            <small>{x.day}</small>
+          </span>
+          <span className="bw-count">
+            <b>{x.sets}</b> {x.sets === 1 ? "set" : "sets"}
+          </span>
+          <Chevron />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function NameSheet({
+  name,
+  onSave,
+  onClose,
+}: {
+  name: string;
+  onSave: (name: string) => void;
+  onClose: () => void;
+}) {
+  const [text, setText] = useState(name);
+  const done = () => {
+    if (text.trim()) onSave(text);
+    onClose();
+  };
+  return (
+    <Sheet
+      title="Name your split"
+      view="name"
+      onClose={onClose}
+      footer={
+        <button
+          type="button"
+          className="ui-primary"
+          disabled={!text.trim()}
+          onClick={done}
+        >
+          Done
+        </button>
+      }
+    >
+      <label className="bw-field">
+        <span>Split name</span>
+        <input
+          className="ui-input"
+          value={text}
+          maxLength={40}
+          autoComplete="off"
+          enterKeyHint="done"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => event.key === "Enter" && done()}
+        />
+      </label>
+    </Sheet>
+  );
+}
+
+/** The whole split: its days, what they add up to, and the one Save. */
+export default function Week({
+  onBack,
+  ...builder
+}: BuilderProps & { onBack: () => void }) {
+  const { draft, update, state, onSave, error, retry, saving } = builder;
+  const [view, setView] = useState<View | null>(null);
+  /** Order and removal are a mode, so a tap never both opens and moves. */
+  const [editing, setEditing] = useState(false);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [moved, setMoved] = useState("");
+  const [said, setSaid] = useState<Said | null>(null);
+  const [gone, setGone] = useState<{ id: string; index: number } | null>(null);
+  const [tried, setTried] = useState(false);
+  const [, setKept] = useState(0);
+  const { list, mark } = useReorder<HTMLDivElement>();
+  const last = useLastChange();
+  /** What was said on another screen stays there. */
+  const [earlier] = useState(last);
+  const lift = last === earlier ? null : last;
+  useLayoutEffect(dropOldChange, []);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  const { plan } = draft;
+  const known = useMemo(() => counted(plan), [plan]);
+  const days = useMemo(() => dayFacts(known), [known]);
+  const facts = useMemo(() => muscleFacts(known), [known]);
+  const looks = useMemo(
+    () => observe(plan, draft.unknown),
+    [plan, draft.unknown],
+  );
+  const complete = isComplete(plan);
+  const waiting = looks.filter(({ id, blocks }) => blocks || !kept.has(id));
+  const lead = waiting[0] as Observation | undefined;
+  const problem = saveProblem(draft);
+  if (!problem && tried) setTried(false);
+
+  const uncounted = plan.days.reduce(
+    (n, day, i) => n + day.slots.length - known.days[i].slots.length,
+    0,
+  );
+  const total = days.reduce((sum, day) => sum + day.sets, 0);
+  const minutes = days.reduce((sum, day) => sum + day.minutes, 0);
+  const lifts = days.reduce((sum, day) => sum + day.lifts, 0);
+  const also = facts
+    .filter((fact) => fact.alsoSets)
+    .sort((a, b) => b.alsoSets - a.alsoSets);
+
+  /** Its Undo puts back this very draft, so the next change ends it. */
+  const change = (next: Draft, done?: Omit<Said, "undo">) => {
+    if (next === draft) return;
+    if (done) {
+      setSaid({
+        ...done,
+        undo: () => {
+          mark();
+          setSaid(null);
+          setMoving(null);
+          update(draft);
+        },
+      });
+      setGone(
+        done.index === undefined ? null : { id: done.dayId, index: done.index },
+      );
+    } else setSaid((was) => was && { ...was, undo: undefined });
+    setMoved("");
+    update(next);
+  };
+  /** A sheet changes the same draft, which ends the Undo of a day. */
+  const shared: BuilderProps = { ...builder, update: (next) => change(next) };
+
+  const close = () => setView(null);
+  const openDay = (dayId: string) => update({ ...draft, dayId, view: "day" });
+  const openLift = (dayId: string, slotId: string) => {
+    if (dayId !== draft.dayId) update({ ...draft, dayId });
+    setView({ kind: "lift", slotId });
+  };
+  const follow = (fix: Fix, nested = false) => {
+    switch (fix.kind) {
+      case "lift":
+        return openLift(fix.dayId, fix.slotId);
+      case "day":
+        return openDay(fix.dayId);
+      case "add":
+        return update({
+          ...draft,
+          dayId: fix.dayId,
+          view: "lifts",
+          filter: "muscle",
+          muscle: fix.muscle,
+          query: "",
+        });
+      case "order":
+        return setView({ kind: "order", dayId: fix.dayId, nested });
+      case "muscle":
+        return setView({ kind: "muscle", muscle: fix.muscle, nested });
+      case "settings":
+        return setView({ kind: "settings" });
+    }
+  };
+  const keep = (id: string) => {
+    kept.add(id);
+    setKept((n) => n + 1);
+  };
+
+  const stopEditing = () => {
+    setEditing(false);
+    setMoving(null);
+    setMoved("");
+  };
+  const placeOf = (i: number, long = false) => {
+    const at = plan.profile.schedule?.[i];
+    return at
+      ? weekdays[at.weekday][long ? 2 : 1]
+      : long
+        ? `Day ${i + 1}`
+        : `${i + 1}`;
+  };
+  const source = plan.days.find((day) => day.id === moving);
+  /** Focus stays with the day that moved. */
+  const pickDay = (day: Day, i: number) => {
+    if (!source || source.id === day.id) {
+      setMoved("");
+      return setMoving(source ? null : day.id);
+    }
+    mark(() => {
+      const row = list.current?.querySelector<HTMLElement>(
+        `[data-item="${source.id}"] .bw-pick`,
+      );
+      if (row) focusQuietly(row);
+    });
+    const next = moveDraftDay(draft, source.id, i);
+    change(next);
+    setMoving(null);
+    setMoved(`${next.plan.days[i].name} is now ${placeOf(i, true)}.`);
+  };
+  const removeDay = (day: Day, index: number) => {
+    const next = removeDraftDay(draft, day.id);
+    mark();
+    change(next, {
+      text: `${day.name} removed`,
+      dayId: day.id,
+      index,
+    });
+  };
+  const addDay = () => {
+    const next = addDraftDay(draft);
+    const had = new Set(plan.days.map((day) => day.id));
+    const added = next?.plan.days.find((day) => !had.has(day.id));
+    if (!next || !added) return;
+    mark();
+    change(next, { text: `${added.name} added`, dayId: added.id });
+  };
+
+  const missing = missingFocus(draft);
+  /** The gap is all that is left, so it is a question and not a problem. */
+  const onlyGap =
+    !!problem && missing.length > 0 && !saveProblem(acceptFocus(draft));
+  const accepting = useRef(false);
+  useEffect(() => {
+    // Saves the draft that carries the answer, not the one before it.
+    if (!accepting.current || saveProblem(draft)) return;
+    accepting.current = false;
+    onSave();
+  }, [draft, onSave]);
+  const save = () => {
+    if (saving) return;
+    if (!problem) return onSave();
+    if (onlyGap) return setView({ kind: "gap" });
+    setTried(true);
+  };
+  /** Where the first thing that stops a save can be put right. */
+  const stuck =
+    plan.days
+      .flatMap((day) => day.slots.map((slot) => ({ day, slot })))
+      .find(({ slot }) => draft.unknown[slot.id] !== undefined) ??
+    plan.days
+      .filter((day) => !day.slots.length)
+      .map((day) => ({ day, slot: undefined }))[0];
+
+  const statusAt = (dayId: string) => (
+    // Its key stays while a row goes and comes back, and so does the focus.
+    <Fragment key="status">
+      <InlineStatus
+        message={said?.dayId === dayId ? said : null}
+        onDone={() => setSaid(null)}
+        vacated={gone?.id === dayId}
+        returnTo={`[data-item="${dayId}"] button`}
+        className="bw-said"
+      />
+      {/* A lift that was changed from here is spoken of at its day. */}
+      <LiftStatus
+        draft={draft}
+        update={shared.update}
+        at={lift?.dayId === dayId ? lift.at : ""}
+        returnTo={`[data-item="${dayId}"] button`}
+        className="bw-said"
+      />
+    </Fragment>
+  );
+  const rows: (Day | string)[] = [...plan.days];
+  if (gone && !plan.days.some((day) => day.id === gone.id))
+    rows.splice(gone.index, 0, gone.id);
+
+  // Its place is its own, apart from the other views at the same address.
+  const pane = useContext(PaneContext);
+  const place = useMemo(
+    () => ({ id: pane.id && `${pane.id}#week`, scope: pane.scope }),
+    [pane.id, pane.scope],
+  );
+
+  return (
+    <PaneContext.Provider value={place}>
+      <main className="fl-page bw">
+        <header className="fl-bar">
+          <div className="fl-column">
+            <button type="button" className="fl-back" onClick={onBack}>
+              <ChevronLeft size={22} strokeWidth={1.8} aria-hidden />
+              <span>
+                <span className="fl-sr">Back to </span>
+                Day {plan.days.indexOf(currentDay(draft)) + 1}
+              </span>
+            </button>
+          </div>
+        </header>
+        <div className="fl-scroll" ref={scroller} data-pane>
+          <div className="fl-column" ref={fitPane}>
+            <div className="bw-title">
+              <h1 className="fl-title" ref={heading} tabIndex={-1}>
+                {plan.name}
+              </h1>
+              <button
+                type="button"
+                className="ui-icon"
+                aria-label="Rename split"
+                onClick={() => setView({ kind: "name" })}
+              >
+                <Pencil size={17} strokeWidth={1.8} aria-hidden="true" />
+              </button>
+            </div>
+            <p className="fl-meta">
+              {plural(lifts, "lift")} · ~{minutes} min a week
+              {uncounted > 0 && (
+                <>
+                  {" "}
+                  · <strong>{plural(uncounted, "lift")} uncounted</strong>
+                </>
+              )}
+            </p>
+
+            <div ref={list}>
+              <section className="bw-section" aria-labelledby="bw-days">
+                <div className="bw-head">
+                  <h2 id="bw-days">Days</h2>
+                  {editing && (
+                    <span className="bw-how" aria-live="polite">
+                      {source ? "Tap its new place" : "Tap a day to move it"}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="ui-quiet"
+                    onClick={() => (editing ? stopEditing() : setEditing(true))}
+                  >
+                    {editing ? "Done" : "Reorder or remove"}
+                  </button>
+                </div>
+                <p className="fl-sr" role="status">
+                  {moved}
+                </p>
+                <div
+                  className={`fl-card bw-days ${plan.profile.schedule ? "has-dates" : ""}`}
+                >
+                  {rows.map((day) => {
+                    if (typeof day === "string")
+                      return (
+                        <div className="bw-day is-gone" key={day}>
+                          {statusAt(day)}
+                        </div>
+                      );
+                    const i = plan.days.indexOf(day);
+                    const fact = days[i];
+                    const content = (
+                      <>
+                        <span className="bw-place">{placeOf(i)}</span>{" "}
+                        <span className="bw-day-text">
+                          <b>{day.name}</b> <DayFigures fact={fact} />
+                        </span>
+                      </>
+                    );
+                    return (
+                      <div
+                        className="bw-day"
+                        key={day.id}
+                        data-item={day.id}
+                        data-moves={day.id}
+                      >
+                        {editing ? (
+                          <div className="bw-edit">
+                            <button
+                              type="button"
+                              className="bw-pick"
+                              aria-pressed={moving === day.id}
+                              aria-label={
+                                source && source.id !== day.id
+                                  ? `Move ${source.name} to ${placeOf(i).length > 1 ? placeOf(i, true) : i + 1}, now ${day.name}`
+                                  : `${day.name}, now ${placeOf(i, true)}`
+                              }
+                              onClick={() => pickDay(day, i)}
+                            >
+                              {content}
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-icon"
+                              aria-label={`Remove ${day.name}`}
+                              // Its slot stays, so no row changes width.
+                              style={
+                                source ? { visibility: "hidden" } : undefined
+                              }
+                              disabled={plan.days.length <= MIN_DAYS}
+                              onClick={() => removeDay(day, i)}
+                            >
+                              <Trash2
+                                size={18}
+                                strokeWidth={1.8}
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="bw-open"
+                            onClick={() => openDay(day.id)}
+                          >
+                            {content}
+                            <Chevron />
+                          </button>
+                        )}
+                        {statusAt(day.id)}
+                      </div>
+                    );
+                  })}
+                  {editing && plan.days.length <= MIN_DAYS && (
+                    <p className="bw-hint" data-moves="hint">
+                      Two days is the fewest.
+                    </p>
+                  )}
+                  {!editing && plan.days.length < MAX_DAYS && (
+                    <button
+                      type="button"
+                      className="bw-add"
+                      data-moves="add"
+                      onClick={addDay}
+                    >
+                      <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+                      Add day
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              {lead && !editing && (
+                <section
+                  className="bw-look"
+                  aria-label="Worth a look"
+                  data-moves="look"
+                >
+                  <div className="bw-look-body" key={lead.id}>
+                    <h2>{lead.place}</h2>
+                    <ObservationText item={lead} />
+                    <div className="bw-look-actions">
+                      <button
+                        type="button"
+                        className="ui-quiet"
+                        onClick={() => follow(lead.fix)}
+                      >
+                        {lead.action}
+                      </button>
+                      {!lead.blocks && (
+                        <button
+                          type="button"
+                          className="ui-quiet is-soft"
+                          aria-label={`Keep as is: ${lead.place}`}
+                          onClick={() => keep(lead.id)}
+                        >
+                          Keep as is
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {waiting.length > 1 && (
+                    <button
+                      type="button"
+                      className="bw-row bw-more"
+                      onClick={() => setView({ kind: "all" })}
+                    >
+                      <span>{waiting.length - 1} more to check</span>
+                      <Chevron />
+                    </button>
+                  )}
+                </section>
+              )}
+
+              <section
+                className="bw-section"
+                aria-labelledby="bw-direct"
+                data-moves="direct"
+              >
+                <div className="bw-head">
+                  <h2 id="bw-direct">Direct sets per week</h2>
+                  <span className="bw-count">
+                    <b>{total}</b> total
+                  </span>
+                </div>
+                <div className="fl-card bw-muscles">
+                  <div className="bw-grid">
+                    {facts.map(({ muscle, sets }) => {
+                      const level = priorityOf(plan.profile, muscle);
+                      const off = level === "off";
+                      return (
+                        <button
+                          type="button"
+                          className={`bw-muscle ${off && !sets ? "is-off" : ""} ${complete && !sets && !off ? "is-gap" : ""}`}
+                          key={muscle}
+                          onClick={() => setView({ kind: "muscle", muscle })}
+                        >
+                          <span>
+                            {muscleNames[muscle]}
+                            {level === "emphasize" && <small> Focus</small>}
+                          </span>{" "}
+                          <b>
+                            {sets}
+                            <span className="fl-sr"> direct sets</span>
+                          </b>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              {also.length > 0 && (
+                <div className="fl-card bw-also" data-moves="also">
+                  <details>
+                    <summary onClick={unfold}>
+                      <span className="ui-row-text">
+                        <b>Also trained</b>
+                        <small>Already counted for another muscle</small>
+                      </span>
+                      <Chevron />
+                    </summary>
+                    <ul>
+                      {also.map((fact) => (
+                        <li key={fact.muscle}>
+                          <span className="ui-row-text">
+                            <b>{muscleNames[fact.muscle]}</b>
+                            <small>{alsoNames(fact)}</small>
+                          </span>
+                          <span className="bw-count">
+                            <b>{fact.alsoSets}</b>{" "}
+                            {fact.alsoSets === 1 ? "set" : "sets"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                </div>
+              )}
+
+              <div className="fl-card bw-settings" data-moves="settings">
+                <button
+                  type="button"
+                  className="bw-row"
+                  onClick={() => setView({ kind: "settings" })}
+                >
+                  <span className="ui-row-text">
+                    <b>Training settings</b>
+                    {settingsSummary(plan).map((line) => (
+                      <small key={line}>{line}</small>
+                    ))}
+                  </span>
+                  <Chevron />
+                </button>
+              </div>
+
+              {!!state?.history.length && (
+                <div className="bw-weights" data-moves="weights">
+                  <Section title="Starting weights">
+                    <Segments
+                      label="Starting weights"
+                      value={draft.reuseWeights ? "history" : "manual"}
+                      options={[
+                        { value: "manual", label: "Choose myself" },
+                        { value: "history", label: "Use past lifts" },
+                      ]}
+                      onChange={(value) =>
+                        change({ ...draft, reuseWeights: value === "history" })
+                      }
+                    />
+                  </Section>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+        <div className="fl-footer">
+          <div className="fl-column">
+            {error ? (
+              <div className="bw-problem" role="alert">
+                <span>{error}</span>
+                <button type="button" className="ui-quiet" onClick={retry}>
+                  Try again
+                </button>
+              </div>
+            ) : (
+              tried &&
+              problem && (
+                <div className="bw-problem" role="alert">
+                  <span>{problem}</span>
+                  {stuck && (
+                    <button
+                      type="button"
+                      className="ui-quiet"
+                      onClick={() =>
+                        stuck.slot
+                          ? openLift(stuck.day.id, stuck.slot.id)
+                          : update({
+                              ...draft,
+                              dayId: stuck.day.id,
+                              view: "lifts",
+                            })
+                      }
+                    >
+                      {stuck.slot ? "Choose" : "Add lifts"}
+                    </button>
+                  )}
+                </div>
+              )
+            )}
+            <button
+              type="button"
+              className="ui-primary"
+              // Not disabled, which would lose the focus.
+              aria-disabled={saving || undefined}
+              aria-busy={saving || undefined}
+              onClick={save}
+            >
+              {saving && <i className="ui-spinner" aria-hidden="true" />}
+              {saving ? "Saving…" : "Save plan"}
+            </button>
+          </div>
+        </div>
+        <Restores scroller={scroller} heading={heading} />
+      </main>
+
+      {view?.kind === "name" && (
+        <NameSheet
+          name={plan.name}
+          onSave={(name) => change(renamePlan(draft, name))}
+          onClose={close}
+        />
+      )}
+      {view?.kind === "settings" && <Settings {...shared} onClose={close} />}
+      {view?.kind === "lift" && (
+        <LiftEditor
+          {...shared}
+          slotId={view.slotId}
+          onClose={close}
+          onChanged={() => mark()}
+        />
+      )}
+      {view?.kind === "all" && (
+        <Sheet title="Worth checking" view="all" onClose={close}>
+          <div className="bw-list">
+            {looks.map((item) => (
+              <section key={item.id}>
+                <h3>{item.place}</h3>
+                <ObservationText item={item} />
+                <button
+                  type="button"
+                  className="ui-quiet"
+                  aria-label={`${item.action}: ${item.place}`}
+                  onClick={() => follow(item.fix, true)}
+                >
+                  {item.action}
+                </button>
+              </section>
+            ))}
+          </div>
+        </Sheet>
+      )}
+      {view?.kind === "muscle" && (
+        <MuscleSheet
+          fact={facts.find((fact) => fact.muscle === view.muscle)!}
+          draft={draft}
+          looks={looks}
+          addTo={dayFor(known, view.muscle)}
+          onOpen={(work) => openLift(work.dayId, work.slotId)}
+          onAdd={(dayId) => follow({ kind: "add", dayId, muscle: view.muscle })}
+          onClose={close}
+          onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
+        />
+      )}
+      {view?.kind === "order" && (
+        <OrderSheet
+          draft={draft}
+          day={plan.days.find((day) => day.id === view.dayId)!}
+          onUse={(day, slots) => {
+            const next = { ...draft, plan: withSlots(plan, day.id, slots) };
+            tellChange(
+              changeOf(draft, next, {
+                text: "Uses the suggested order",
+                at: "order",
+                dayId: day.id,
+              }),
+            );
+            change(next);
+            close();
+          }}
+          onKeep={(day) => {
+            const item = looks.find(
+              ({ fix }) => fix.kind === "order" && fix.dayId === day.id,
+            );
+            if (item) keep(item.id);
+            close();
+          }}
+          onClose={close}
+          onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
+        />
+      )}
+      {view?.kind === "gap" && missing.length > 0 && (
+        <Dialog
+          title={`Save without direct ${listed(missing.map(lower))}?`}
+          body={`You set ${missing.length === 1 ? "it" : "them"} to Focus, but no lift in this week trains ${missing.length === 1 ? "it" : "them"} directly.`}
+          onClose={close}
+          actions={
+            <>
+              <button
+                type="button"
+                className="ui-primary"
+                onClick={() => {
+                  const [muscle] = missing;
+                  const { id } = dayFor(known, muscle);
+                  follow({ kind: "add", dayId: id, muscle });
+                }}
+              >
+                Add {lower(missing[0])}
+              </button>
+              <button
+                type="button"
+                className="ui-secondary"
+                onClick={() => {
+                  accepting.current = true;
+                  update(acceptFocus(draft));
+                  close();
+                }}
+              >
+                Save without
+              </button>
+            </>
+          }
+        />
+      )}
+    </PaneContext.Provider>
+  );
+}
+
+/** Below the provider, so the place it restores is the week's own. */
+function Restores({
+  scroller,
+  heading,
+}: {
+  scroller: RefObject<HTMLDivElement | null>;
+  heading: RefObject<HTMLHeadingElement | null>;
+}) {
+  usePane(scroller, heading);
+  return null;
+}
+
+const alsoNames = ({ also }: MuscleFact) => {
+  const names = [...new Set(also.map((x) => exercise(x.exerciseId).name))];
+  return names.length > 3
+    ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`
+    : listed(names);
+};
+
+/** Where a count comes from, and straight to any lift in it. */
+function MuscleSheet({
+  fact,
+  draft,
+  looks,
+  addTo,
+  onOpen,
+  onAdd,
+  onClose,
+  onBack,
+}: {
+  fact: MuscleFact;
+  draft: Draft;
+  looks: Observation[];
+  addTo: Day;
+  onOpen: (work: Work) => void;
+  onAdd: (dayId: string) => void;
+  onClose: () => void;
+  onBack?: () => void;
+}) {
+  const { muscle, sets, work, also, days } = fact;
+  const guide = guideFor(draft.plan.profile, muscle, days);
+  // The count and the guide are above already.
+  const notes = looks.filter(
+    (item) => item.muscle === muscle && item.id.startsWith("day:"),
+  );
+  return (
+    <Sheet
+      title={muscleNames[muscle]}
+      view={`muscle-${muscle}`}
+      onClose={onClose}
+      onBack={onBack}
+      footer={
+        <button
+          type="button"
+          className="ui-secondary"
+          onClick={() => onAdd(addTo.id)}
+        >
+          <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+          Add to {addTo.name}
+        </button>
+      }
+    >
+      <p className="bw-total">
+        <b>{sets}</b> direct {sets === 1 ? "set" : "sets"} a week
+      </p>
+      <p className="bw-guide">
+        {guide
+          ? `${guideText(guide)} ${rangeText(guide)}`
+          : "Set to Off, so no direct work is expected."}
+      </p>
+      {notes.map((item) => (
+        <p className="bw-guide" key={item.id}>
+          <strong>{item.place}:</strong> {item.text} {item.detail}
+        </p>
+      ))}
+      {work.length > 0 && <WorkRows work={work} onOpen={onOpen} />}
+      {also.length > 0 && (
+        <>
+          <h3 className="bw-sub">Also trained by</h3>
+          <p className="bw-guide">
+            These sets already count for another muscle.
+          </p>
+          <WorkRows work={also} onOpen={onOpen} />
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** The whole sequence before anyone agrees to it. */
+function OrderSheet({
+  draft,
+  day,
+  onUse,
+  onKeep,
+  onClose,
+  onBack,
+}: {
+  draft: Draft;
+  day: Day;
+  onUse: (day: Day, slots: Slot[]) => void;
+  onKeep: (day: Day) => void;
+  onClose: () => void;
+  onBack?: () => void;
+}) {
+  // It stays as it was offered while the sheet leaves.
+  const [next] = useState(
+    () => suggestedSlots(draft.plan, day.id) ?? day.slots,
+  );
+  const [was] = useState(() => day.slots.map((slot) => slot.id));
+  return (
+    <Sheet
+      title={`Order for ${day.name}`}
+      view={`order-${day.id}`}
+      onClose={onClose}
+      onBack={onBack}
+      footer={
+        <>
+          <button
+            type="button"
+            className="ui-primary"
+            onClick={() => onUse(day, next)}
+          >
+            Use this order
+          </button>
+          <button
+            type="button"
+            className="ui-secondary"
+            onClick={() => onKeep(day)}
+          >
+            Keep mine
+          </button>
+        </>
+      }
+    >
+      <p className="bw-guide">
+        Lifts that tire a later one go after it. Sets stay the same.
+      </p>
+      <ol className="bw-order">
+        {next.map((slot, i) => {
+          const from = was.indexOf(slot.id);
+          return (
+            <li key={slot.id} className={from === i ? undefined : "is-moved"}>
+              <span className="bw-place">{i + 1}</span>
+              <b>{nameOf(draft, slot)}</b>
+              {from !== i && <small>was {from + 1}</small>}
+            </li>
+          );
+        })}
+      </ol>
+    </Sheet>
+  );
+}

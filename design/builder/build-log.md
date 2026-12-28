@@ -7,7 +7,7 @@ Local only on `feat/split-builder` from `b943ffe`. [Specification and journey](p
 - Entry and local activation landed in 3404ac9, 886eb1d and 32f4c6e. Picker, Day, editing, settings and Week landed through 66b1d4a and 372b195. The journey, draft and edit specs passed 60 cases across both engines. The 14 journey unit tests compare a whole block with the existing editor.
 - Both sizes measured 36 taps for the four-day example, 22 lift entries, 67 sets, about 207 minutes, no typing or dragging. Scrolling preceded one tap at 390 and six at 320. The shorter example took 15 taps.
 - Early working snapshot passed types, 2,058 unit tests, programming (421 plans, 1,889 workouts), volume (2,016 plans), swaps, one app bundle with a size warning and eight PWA checks. An existing server dependency was restored from offline cache under ignored node_modules. Four pre-existing Markdown formatting findings.
-- **Ownership blocker.** dfd1856 exposed anonymous draft transfer on Start fresh. 3254faa now checks stored log ownership and the answer to the claim. No expected failure remains. Profile and draft checks passed 23 Chrome and 12 WebKit with 11 WebKit passkey skips. Confirming a restored backup from someone else could still take a draft that predates a plan. A follow-up requires a link to a locally created first plan.
+- **Ownership blocker.** dfd1856 exposed anonymous draft transfer on Start fresh. 3254faa now checks stored log ownership and the answer to the claim. No expected failure remains. Profile and draft checks passed 23 Chrome and 12 WebKit with 11 WebKit passkey skips. A restored backup could still take a draft that predated a plan. See the follow-up below.
 
 ## Review and corrections
 
@@ -20,8 +20,14 @@ Local only on `feat/split-builder` from `b943ffe`. [Specification and journey](p
 
 9e0785b measures the wrapped shortcut row even when an empty Search hides it. At 200% text, offline reload drift fell from 56 px to 0 px in both engines and sizes. Stability and position passed 66 checks, with another 84 for journey, draft and entry. These were shared-tree runs and the two engine processes used three workers each. At 320 the header itself can return fully shown after up to 24 px of header scroll. Browse keeps its position relative to the pane.
 
+## Ownership and motion follow-up
+
+- df130c5 ties a pre-plan draft to the first locally created plan only after checking the stored block and account. Restoring another backup cannot establish that link. Regression failed on 3254faa, then 38 browser checks passed with 12 WebKit account skips and 145 builder unit tests passed. If the link cannot be established the draft stays on the device. Two anonymous users sharing a device cannot be distinguished.
+- 5dbc554 uses only transform for the move and fades Undo. Reviewed round-1-transform/films/reorder-move.png. The chosen lift crosses in front, then Undo appears. Day, Week and title drift measured 0 px in all four cases. 56a1978 checks the actual motion preference and interrupts after the initial entrance. 54 edit and motion checks, 16 rapid repeats and 20 film checks passed.
+- An adjacent run with two workers per engine passed 93 and failed one WebKit draft storage Retry case. Three retries passed. The single three-worker suite and ten targeted repetitions will check for recurrence.
+
 ## Next
 
-Finish ownership, normal-motion coverage and unfilmed response checks. Repeat captures and the full browser suite in a single three-worker run on committed code. Repeat types, tests, sweeps, build, PWA and formatting. Physical phone testing is unavailable. The Today multiplication sign measured 4.23:1 outside builder screens.
+Review the unfilmed measurements from a440fcd and round 2 captures. Confirm types, tests, sweeps, build, PWA, formatting and full browser results. Physical phone testing is unavailable. The Today multiplication sign measured 4.23:1 outside builder screens.
 
 Phase 2 starts after phase 1 verification. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.

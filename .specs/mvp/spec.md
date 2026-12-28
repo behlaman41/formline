@@ -104,3 +104,7 @@ AC-024 and AC-026 describe the engine. Choosing a level and starting from logged
 | AC-036 | With **My gym doesn’t have…** on, the old exercise stays out of new plans and swap lists. Plan lists it under **Exercises you avoid**, where it can be allowed again. |
 | AC-037 | A lasting swap can be undone from its message, also during a workout, and later by choosing the original in the sheet. |
 | AC-038 | A replacement keeps its place in the workout, unless it would newly break an ordering rule. Then it moves only as far as the rule needs. |
+
+## Build my own split
+
+A lifter who knows their exercises can assemble two to six days offline and start the first day from Today. A draft must survive interruption without changing the current block. Unknown lifts stay uncounted and block activation. Keep library ranges and require consent for every suggested change. See the [full journey](../../design/builder/proposal.md).

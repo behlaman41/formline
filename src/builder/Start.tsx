@@ -1,0 +1,232 @@
+import { useContext, useState } from "react";
+import { Context } from "../app/context";
+import { go, here } from "../app/route";
+import type { State } from "../model";
+import { MAX_DAYS } from "../setup/edit";
+import { MIN_DAYS } from "../setup/schedule";
+import { Dialog } from "../ui/Dialog";
+import { Sheet } from "../ui/Sheet";
+import { createDraft } from "./model";
+import { progress, useOwner, useShelf } from "./owner";
+import { blockMark, clearDraft, putDraft, type Shelf } from "./storage";
+import "./entry.css";
+
+/* The ways into the builder: the first setup screen, and Plan → New plan. */
+
+/** The builder takes the place of Setup, so leaving it leads to Plan. */
+const openBuilder = () => go("build", "", here().page === "new");
+
+const counts = Array.from(
+  { length: MAX_DAYS - MIN_DAYS + 1 },
+  (_, i) => MIN_DAYS + i,
+);
+
+function CountSheet({
+  owner,
+  state,
+  replaces,
+  onClose,
+}: {
+  owner: string;
+  state: State | null;
+  /** A draft is still there. It goes when a number is tapped, not before. */
+  replaces: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet title="How many days?" view="count" onClose={onClose}>
+      <div className="be-counts" role="group" aria-label="Days per week">
+        {counts.map((n) => (
+          <button
+            type="button"
+            key={n}
+            aria-label={`${n} days`}
+            onClick={() => {
+              putDraft(owner, createDraft(n, state), blockMark(state));
+              onClose();
+              openBuilder();
+            }}
+          >
+            {n}
+          </button>
+        ))}
+      </div>
+      {replaces && (
+        <p className="ui-panel-text be-note">
+          Choosing a number replaces your draft.
+        </p>
+      )}
+    </Sheet>
+  );
+}
+
+function OverDialog({
+  owner,
+  shelf,
+  onReplace,
+  onClose,
+}: {
+  owner: string;
+  shelf: Shelf;
+  onReplace: () => void;
+  onClose: () => void;
+}) {
+  const [stuck, setStuck] = useState(false);
+  return (
+    <Dialog
+      title="Start over?"
+      body={
+        stuck
+          ? "The draft couldn’t be removed from this device. Try again."
+          : shelf.kind === "draft"
+            ? `Your draft has lifts on ${progress(shelf.draft)}. Your plan and History stay as they are.`
+            : "Your draft can’t be opened in this version of Formline. Your plan and History stay as they are."
+      }
+      onClose={onClose}
+      actions={
+        <>
+          <button type="button" className="ui-danger" onClick={onReplace}>
+            Replace draft
+          </button>
+          <button
+            type="button"
+            className="ui-danger"
+            onClick={() => (clearDraft(owner) ? onClose() : setStuck(true))}
+          >
+            Discard draft
+          </button>
+          <button type="button" className="ui-secondary" onClick={onClose}>
+            Keep draft
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+type Step = "count" | "over" | null;
+
+function useStart(state: State | null, onClose?: () => void) {
+  const owner = useOwner();
+  const shelf = useShelf(owner, state);
+  const [step, setStep] = useState<Step>(null);
+  const close = () => {
+    setStep(null);
+    onClose?.();
+  };
+  return {
+    shelf,
+    step,
+    ready: owner !== null,
+    /** Nothing that is there is ever replaced without asking. */
+    begin: () => setStep(shelf.kind === "empty" ? "count" : "over"),
+    sheet:
+      owner === null || step === null ? null : step === "count" ? (
+        <CountSheet
+          owner={owner}
+          state={state}
+          replaces={shelf.kind !== "empty"}
+          onClose={close}
+        />
+      ) : (
+        <OverDialog
+          owner={owner}
+          shelf={shelf}
+          onReplace={() => setStep("count")}
+          onClose={close}
+        />
+      ),
+  };
+}
+
+const resumeLabel = (shelf: Shelf & { kind: "draft" }) =>
+  `Resume split · ${progress(shelf.draft)}`;
+
+/** On the first setup screen, below the way to a suggested plan. */
+export function BuildOwn() {
+  const state = useContext(Context)?.state ?? null;
+  const { shelf, ready, begin, sheet } = useStart(state);
+  return (
+    <>
+      {shelf.kind === "draft" ? (
+        <>
+          <button
+            type="button"
+            className="ui-secondary be-resume"
+            onClick={openBuilder}
+          >
+            {resumeLabel(shelf)}
+          </button>
+          <button type="button" className="ui-quiet" onClick={begin}>
+            Start over
+          </button>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="ui-quiet"
+          disabled={!ready}
+          onClick={begin}
+        >
+          Build my own
+        </button>
+      )}
+      {sheet}
+    </>
+  );
+}
+
+/** Asked under Plan → New plan. Neither way changes anything yet. */
+export function NewPlan({
+  state,
+  body,
+  onClose,
+}: {
+  state: State;
+  body: string;
+  onClose: () => void;
+}) {
+  const { shelf, step, ready, begin, sheet } = useStart(state, onClose);
+  if (step) return sheet;
+  return (
+    <Dialog
+      title="Build a new plan?"
+      body={body}
+      onClose={onClose}
+      actions={
+        <>
+          <button
+            type="button"
+            className="ui-primary"
+            onClick={() => {
+              onClose();
+              go("new");
+            }}
+          >
+            Build a new plan
+          </button>
+          <button
+            type="button"
+            className="ui-secondary"
+            disabled={!ready}
+            onClick={() => {
+              if (shelf.kind !== "draft") return begin();
+              onClose();
+              openBuilder();
+            }}
+          >
+            {shelf.kind === "draft" ? resumeLabel(shelf) : "Build my own"}
+          </button>
+          {shelf.kind === "draft" && (
+            <button type="button" className="ui-quiet" onClick={begin}>
+              Start over
+            </button>
+          )}
+          <button type="button" className="ui-secondary" onClick={onClose}>
+            Cancel
+          </button>
+        </>
+      }
+    />
+  );
+}

@@ -45,7 +45,7 @@ interface Mark {
 }
 
 const TABS = ["today", "history", "exercises", "plan", "settings"];
-const TASKS = ["workout", "new", "edit", "summary"];
+const TASKS = ["workout", "new", "edit", "build", "summary"];
 const ENTRY = ["create", "signin", "join", "recover"];
 /** Screens that a detail can go back to, as its Back button names them. */
 const NAMES: Record<string, string> = {

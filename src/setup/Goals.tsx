@@ -622,6 +622,7 @@ export default function Goals({
   onLeave,
   leaveLabel,
   onRestore,
+  own,
 }: {
   startStep?: number;
   startSection?: "volume";
@@ -644,6 +645,8 @@ export default function Goals({
   onLeave?: () => void;
   leaveLabel: string;
   onRestore?: () => void;
+  /** The way to a split of one's own, instead of a suggestion. */
+  own?: ReactNode;
 }) {
   const [step, setStep] = useState(startStep);
   const [tuning, setTuning] = useState(false);
@@ -938,14 +941,19 @@ export default function Goals({
                   />
                 )}
               </div>
-              {onRestore && (
-                <button
-                  type="button"
-                  className="fs-quiet fs-restore-in-pane"
-                  onClick={onRestore}
-                >
-                  Restore a backup
-                </button>
+              {(own || onRestore) && (
+                <div className="fs-other-ways">
+                  {own}
+                  {onRestore && (
+                    <button
+                      type="button"
+                      className="fs-quiet fs-restore-in-pane"
+                      onClick={onRestore}
+                    >
+                      Restore a backup
+                    </button>
+                  )}
+                </div>
               )}
             </>
           )}

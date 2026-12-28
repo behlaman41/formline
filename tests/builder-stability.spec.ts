@@ -36,9 +36,18 @@ async function rowsOf(page: Page) {
     );
 }
 
+/** The same below the header, which is not as high in Search as in Browse. */
+async function rowsInPane(page: Page) {
+  const rows = await rowsOf(page);
+  const edge = await page
+    .locator("[data-pane]")
+    .evaluate((pane) => pane.getBoundingClientRect().top);
+  return rows.map(([id, y]): [string, number] => [id, y - edge]);
+}
+
 /** The furthest that any row went. The list has to hold the same lifts. */
-async function drift(page: Page, was: [string, number][]) {
-  const now = await rowsOf(page);
+async function drift(page: Page, was: [string, number][], rows = rowsOf) {
+  const now = await rows(page);
   expect(now.map(([id]) => id)).toEqual(was.map(([id]) => id));
   return Math.max(...now.map(([, y], i) => Math.abs(y - was[i][1])));
 }
@@ -239,6 +248,76 @@ for (const viewport of SIZES)
     expect(await scrolled(page)).toBe(0);
     await app.button("Close search").tap();
     expect(await drift(page, browse)).toBeLessThanOrEqual(1);
+  });
+
+/** Larger text from the first paint of every load, as a phone has it. */
+const alwaysEnlarge = (page: Page, text: string) =>
+  page.addInitScript((text) => {
+    const enlarge = () => {
+      if (!document.documentElement) return false;
+      document.documentElement.style.fontSize = text;
+      return true;
+    };
+    if (enlarge()) return;
+    const watch = new MutationObserver(() => enlarge() && watch.disconnect());
+    watch.observe(document, { childList: true });
+  }, text);
+
+for (const viewport of SIZES)
+  test(`${viewport.width} px, 200% text: Search with nothing typed comes back in place, and so does Browse`, async ({
+    app,
+    server,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize(viewport);
+    await alwaysEnlarge(page, "200%");
+    await app.open();
+    await app.readyOffline();
+    await server.stop();
+    const builder = await twoKinds(app);
+    // More than the one line that is assumed until it is measured.
+    const shortcuts = (await shortlist(app).boundingBox())!;
+    expect(shortcuts.height).toBeGreaterThan(100);
+
+    const openSearch = async () => {
+      await builder.filter("Search").tap();
+      // Enter puts the keyboard away.
+      await builder.search.press("Enter");
+      await expect(builder.search).not.toBeFocused();
+      await expect(builder.search).toHaveValue("");
+      await expect(shortlist(app)).toBeHidden();
+    };
+    const moves: number[] = [];
+    const reload = async () => {
+      expect(await scrolled(page)).toBeGreaterThan(200);
+      const was = await rowsOf(page);
+      await app.reload();
+      await expect(builder.search).toBeVisible();
+      await expect(builder.search).not.toBeFocused();
+      moves.push(await drift(page, was));
+      expect.soft(moves.at(-1), "after a reload").toBeLessThanOrEqual(1);
+    };
+    const close = async (was: [string, number][]) => {
+      await app.button("Close search").tap();
+      await expect(shortlist(app)).toBeVisible();
+      moves.push(await drift(page, was, rowsInPane));
+      expect.soft(moves.at(-1), "back in Browse").toBeLessThanOrEqual(1);
+    };
+
+    // Left in Browse, and not moved in Search.
+    await scrollTo(page, 0.1);
+    const browse = await rowsInPane(page);
+    await openSearch();
+    await reload();
+    await close(browse);
+
+    // Moved in Search, before the reload and after it.
+    await openSearch();
+    await scrollTo(page, 0.5);
+    await reload();
+    await scrollTo(page, 0.7);
+    await close(await rowsInPane(page));
+    console.log(`${viewport.width} px, empty Search: ${moves.join(", ")} px`);
   });
 
 test("no place or shortlist goes into the plan or a backup", async ({

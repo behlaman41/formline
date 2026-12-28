@@ -144,6 +144,12 @@
 .sb-quick-place {
   background: var(--pearl);
 }
+/* Only there to be measured: no room, no tap, no focus and nothing read. */
+.sb-quick-place[data-away] {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
 /* While a day has no name they stay in view, and nothing may hide behind them. */
 [data-quick] .sb-quick-place {
   position: sticky;

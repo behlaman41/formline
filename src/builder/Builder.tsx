@@ -202,7 +202,9 @@ export default function Builder(props: BuilderProps) {
   /* On a day with lifts the same shortcuts only open a shortlist. They are there
      for every day, so no row moves on the way from one to another. */
   const naming = starting || !day.slots.length;
-  const quick = view === "lifts" ? !searching : !day.slots.length;
+  /* Browse without them, in Search, still has to know how high they are. */
+  const away = searching && list === "browse";
+  const quick = view === "lifts" ? !searching || away : !day.slots.length;
 
   /* The order of the list. Only a shortcut changes it, never another day. */
   const [used] = useState(() => usedLifts(state));
@@ -221,10 +223,10 @@ export default function Builder(props: BuilderProps) {
   /** How much of Browse is above its rows. One line, until it is measured. */
   const above = useRef(56);
   useLayoutEffect(() => {
-    if (shortcuts.current) above.current = shortcuts.current.offsetHeight;
+    if (shortcuts.current) above.current = shortcuts.current.scrollHeight;
     scroller.current?.style.setProperty("--above", `${above.current}px`);
   });
-  const missing = searching && list === "browse" ? above : null;
+  const missing = away ? above : null;
 
   /** A row and where it was when another day was chosen. */
   const held = useRef<{ id: string; y: number } | null>(null);
@@ -560,7 +562,11 @@ export default function Builder(props: BuilderProps) {
         >
           <div className="fl-column" ref={fitPane}>
             {quick && (
-              <div className="sb-quick-place" ref={shortcuts}>
+              <div
+                className="sb-quick-place"
+                ref={shortcuts}
+                data-away={away || undefined}
+              >
                 <QuickName
                   naming={naming}
                   open={

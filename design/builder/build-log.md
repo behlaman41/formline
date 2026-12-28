@@ -34,3 +34,7 @@ Commit templates, current plan copy, movement descriptions, redundancy and move 
 
 - dfd1856 added local profile checks. Ordinary account switches, offline work, two windows and draft exclusion from backups and sync passed. Chrome ran 6 passes and 1 expected failure. WebKit passed the anonymous case and skipped six passkey cases.
 - Start fresh could claim a previous device draft created before any plan. Two missing block identities compared equal. Conversely, accepting the original log left that early draft behind. Assigned a fix and regression tests for both answers and pending ownership. Remove the expected-failure annotation and verify before sign-off.
+
+## Entry and replacement
+
+6c3b539 removes the builder-only toast that hid Today. 4143727 distinguishes the two red draft actions. 2a88244 exercises scrolling, hit areas, focus, cancellation and active workouts. All 56 new cases passed at 320 and 390 in both engines at normal and doubled root text size. Start over and Restore are below the fold at 320, reachable by scrolling or keyboard. The replacement heading receives focus. Draft and notices passed 26 checks and setup passed 6. The entry owner used two concurrent three-worker processes, so repeat in the single three-worker final run. WebKit overshoot remains assigned separately.

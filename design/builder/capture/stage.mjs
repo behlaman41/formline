@@ -104,7 +104,10 @@ function prepare({ scale }) {
         if (!watch.on) return;
         const boxes = {};
         for (const name in watch.things) boxes[name] = box(watch.things[name]);
-        watch.samples.push({ at, boxes });
+        // A sheet is not there yet when filming starts.
+        const panel = document.querySelector("dialog[open] .ui-panel");
+        const sheet = panel && Math.round(panel.getBoundingClientRect().top);
+        watch.samples.push({ at, boxes, sheet });
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -342,6 +345,15 @@ export class Phone {
           `${drift[name].most} px${drift[name].gone ? ", replaced" : ""}`,
         );
     }
+    // It may slide in and out, but never past the place where it rests.
+    const tops = taken.samples.map((s) => s.sheet);
+    const rests = tops.at(-1) ?? tops[0];
+    if (rests !== null && rests !== undefined)
+      this.check(
+        `${id}: the sheet does not overshoot`,
+        tops.every((top) => top === null || top >= rests - 1),
+        `rests at ${rests}, highest ${Math.min(...tops.filter((top) => top !== null))}`,
+      );
     const gaps = taken.samples
       .slice(1)
       .map((s, i) => s.at - taken.samples[i].at);

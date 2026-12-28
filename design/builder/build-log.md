@@ -22,3 +22,9 @@ Local branch `feat/split-builder` starts at `b943ffe`. See the [specification an
 ## Phase 2 · starts after phase 1 verification
 
 Commit templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately. Repeat visual, browser and offline verification.
+
+## Week corrections · shared working tree
+
+- 51daee8 extends the shared Page with a title action, custom class and in-page Back. 80617e6 uses it for Week, saves its scroll position, improves text scaling and wrapping, and matches draft error styling. c764ab2 covers starting weights and Week behavior.
+- All 62 Week and position checks passed with the other fixes in the working tree, including all 36 position regressions. Also 201 focused unit tests passed. Choosing weights manually asked for the first weight. Reuse showed 60 kg. Neither changed the log before confirmation.
+- Retest after the local draft fields are committed. Two additional cases need work before final verification. Dismissed advice returns on reload and Also trained reopens folded, changing the position of content below them.

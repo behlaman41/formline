@@ -30,6 +30,12 @@ For a phone test on a trusted Wi-Fi network, preview the built app with `npm run
 6. Log sets, correct mistakes by tapping completed rows, and finish the session. An interrupted workout can resume. The current tab can also retain unlogged inputs during a reload when session storage is available. Only logged sets are included in the workout and backup. Finishing early marks unfinished sets as skipped.
 7. Check History for past results and Plan for the schedule. Accept or decline set changes. A training week advances when you finish the planned sessions, regardless of the calendar.
 
+## Build your own split
+
+Choose **Build my own** during setup or under **Plan → New plan**. Choose two to six days. Tap lifts in workout order, switch days with the numbers at the bottom and open **See day** to adjust sets or move a lift. **Copy day** fills an empty day with its own copy. An unfamiliar name can stay in the draft until you replace it with a library lift or remove it.
+
+Open **Week** to review time, direct sets and training settings. **Save plan** puts the first day on Today. Replacing a block requires confirmation and keeps History. Until then the draft lives only in this browser profile on this device. Return through **Build my own** to resume it. Backups and account sync omit drafts. If a draft fails to save, keep the tab open and retry before leaving.
+
 ## Training with V4
 
 For specialization, tap the muscles to focus on, then use **Adjust all muscles** to fine-tune priorities. Review the week before accepting it. During training, tap a number to type, or use the buttons below it. The highlighted row is a draft until you tap **Log set**. The check indicates a saved set, and dashed rows are still ahead.

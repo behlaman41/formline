@@ -44,6 +44,6 @@ See [validation](validation.md) for test evidence and physical-device checks.
 
 ## Build my own split
 
-- [ ] Build, resume and save the four-day example. Check Undo, failures, progression and restore.
+- [x] Build, resume and save the four-day example. Check Undo, failures, progression and restore.
 - [ ] Review both sizes and engines, correct defects and run the regression suite.
 - [ ] Verify templates, copy, descriptions, comparisons and Find room in separate steps.

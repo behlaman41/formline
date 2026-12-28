@@ -295,3 +295,17 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 | Two windows | Neither reloads, and the notice names the other window. After it closes, Update now works. | Pass |
 | Layout | The notice covers nothing on Today and in a workout at 320, 390 and 1024 px, with 44 px targets. | Pass |
 | An installed app on a real iPhone or Android phone | Not run. | Untested |
+
+## Build my own split
+
+Run `npx playwright test tests/builder-journey.spec.ts tests/builder-draft.spec.ts tests/builder-edit.spec.ts --workers=3` with Chromium and WebKit installed. Run `npx vitest run src/builder` for local rules and progression. See the [build log](../../design/builder/build-log.md) for revisions, regressions and review notes.
+
+| Check | Observed | Result |
+|---|---|---|
+| Build the proposed four days within 36 taps | 36 taps at both widths. 22 lift entries, 67 sets and about 207 minutes. The fourth Romanian deadlift set takes hamstrings to 13. | Pass |
+| Edit a copy without changing its source | The second pair keeps its own prescriptions and order. Undo restores the earlier draft. | Pass |
+| Interrupt the draft or lose storage | Offline reopen restores the draft. Failed activation retains the previous block. Cancel keeps both. Retry is covered separately. | Pass |
+| Keep unresolved lifts out of training | They add no time or sets and prevent activation until replaced or removed. | Pass |
+| Activate an ordinary plan | The first targets and following week agree with the equivalent edited plan. Swap and backup restore work. Replacing a block keeps History. | Pass |
+| Restore a different log before claiming an account | The old draft stays on the device. The regression failed before df130c5 and passed after it in Chromium. WebKit passkey tests were skipped. | Pass in Chromium |
+| Train one-handed, relaunch in airplane mode and use the native keyboard on installed iOS and Android | No physical phones available. | Untested |

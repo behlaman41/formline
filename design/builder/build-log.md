@@ -29,3 +29,8 @@ Commit templates, current plan copy, movement descriptions, redundancy and move 
 - All 62 Week and position checks passed with the other fixes in the working tree, including all 36 position regressions. Also 201 focused unit tests passed. Choosing weights manually asked for the first weight. Reuse showed 60 kg. Neither changed the log before confirmation.
 - Retest after the local draft fields are committed. Two additional cases need work before final verification. Dismissed advice returns on reload and Also trained reopens folded, changing the position of content below them.
 - 489e9e4 supplies the optional scroll positions, shortlist, dismissal list and expanded state in local draft storage, including validation of malformed fields. Week can now use these without an uncommitted type dependency.
+
+## Profile isolation · release blocker
+
+- dfd1856 added local profile checks. Ordinary account switches, offline work, two windows and draft exclusion from backups and sync passed. Chrome ran 6 passes and 1 expected failure. WebKit passed the anonymous case and skipped six passkey cases.
+- Start fresh could claim a previous device draft created before any plan. Two missing block identities compared equal. Conversely, accepting the original log left that early draft behind. Assigned a fix and regression tests for both answers and pending ownership. Remove the expected-failure annotation and verify before sign-off.

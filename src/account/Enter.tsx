@@ -143,7 +143,11 @@ function Join({ code, onDone, onSkip }: Link) {
       />
     );
   return (
-    <Alone title="Join Formline" text="Use this invite to create your account.">
+    <Alone
+      form
+      title="Join Formline"
+      text="Use this invite to create your account."
+    >
       <CreateForm
         action="Create passkey and join"
         doing="Joining…"

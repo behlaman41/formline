@@ -28,6 +28,8 @@ const MESSAGES: Record<string, string> = {
     "Too many new accounts were made today. Try again tomorrow, or ask the person who runs this Formline for an invite link.",
   invalid_name:
     "Use a name of 1 to 60 characters, on one line and without hidden characters.",
+  name_taken:
+    "Someone here already has that name. Add an initial or a last name.",
   challenge_expired: "That took too long. Try again.",
   passkey_rejected: "That passkey wasn’t accepted. Try again, or use another.",
   passkey_exists: "This device already has a passkey for your account.",

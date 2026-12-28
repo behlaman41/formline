@@ -45,7 +45,7 @@ const remote = (state = workouts(3)) => ({
 async function synced({ storage, store }: Window) {
   await storage.saveState(NEW_PLAN);
   await storage.saveState(workouts(1));
-  await store.write({ type: "signedIn", account: person("ann") });
+  await store.write({ type: "signedIn", account: person("ann"), now: 1 });
   const { log } = await store.read();
   await store.write({
     type: "base",
@@ -167,27 +167,28 @@ it("a window with the old log cannot save over the new one", async () => {
   expect(isDirty(await main.store.read())).toBe(true);
 });
 
-it("removing the log for another account leaves a copy and a fresh start", async () => {
+it("puts the log away for another account, and brings it back", async () => {
   await synced(main);
-  const { log } = await main.store.read();
-  await main.store.write({ type: "signedIn", account: person("bob") });
-  const written = await main.store.write({
-    type: "switchAccount",
-    accountId: "bob",
-    saveId: log!.saveId,
-    remote: null,
-    state: null,
-    now: 9,
-  });
-  expect(written.records.log).toBeNull();
-  await expect(main.storage.saveState(NEW_PLAN)).rejects.toMatchObject({
-    code: "conflict",
-  });
+  const { log, link: before } = await main.store.read();
+  const signIn = (id: string) =>
+    main.store.write({ type: "signedIn", account: person(id), now: 9 });
+  expect((await signIn("bob")).records.log).toBeNull();
+  // A window that still shows Ann's log can not save it into Bob's.
+  await expect(
+    main.storage.saveState(withWorkout(log!.state)),
+  ).rejects.toMatchObject({ code: "conflict" });
   main.storage.acceptVersion(null);
   await main.storage.saveState(NEW_PLAN);
   const { kept, link } = await main.store.read();
-  expect(kept).toMatchObject([{ unsynced: true, state: log!.state }]);
+  expect(kept).toMatchObject([{ accountId: "ann", state: log!.state }]);
   expect(link).toMatchObject({ accountId: "bob", baseRevision: null });
+
+  await signIn("ann");
+  const back = await main.store.read();
+  expect(back.log!.state).toEqual(log!.state);
+  expect(back.link.baseRevision).toBe(before.baseRevision);
+  expect(isDirty(back)).toBe(false);
+  expect(back.kept).toMatchObject([{ accountId: "bob", state: NEW_PLAN }]);
 });
 
 it("what replaces a damaged log does not count as made from the base", async () => {
@@ -221,4 +222,57 @@ it("does not change the format that earlier versions of the app read", async () 
   expect(await databases.call(indexedDB)).toEqual([
     { name: "formline", version: 1 },
   ]);
+});
+
+it("gives damaged data only to the account whose log it was", async () => {
+  await synced(main);
+  const damage = async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const request = indexedDB.open("formline", 1);
+      request.onsuccess = () => resolve(request.result);
+    });
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction("snapshots", "readwrite");
+      tx.objectStore("snapshots").put({ version: 1, private: "x" }, "current");
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+  };
+  await damage();
+  const { store, storage } = await openWindow();
+  const who = async (id: string | null, byServer = false) => {
+    if (id)
+      await store.write({ type: "signedIn", account: person(id), now: 9 });
+    else await store.write({ type: "signedOut", byServer });
+  };
+  await storage.loadState().catch(() => {});
+  expect(await storage.damagedData("current")).toContain("private");
+  await storage.replaceState(NEW_PLAN);
+  expect(await storage.damagedData("previous")).toContain("private");
+  await who(null, true);
+  expect(await storage.damagedData("previous")).toContain("private");
+  await who(null);
+  await who("bob");
+  expect(await storage.damagedData("previous")).toBeNull();
+  await who(null);
+  expect(await storage.damagedData("previous")).toBeNull();
+  await who("ann");
+  expect(await storage.damagedData("previous")).toContain("private");
+});
+
+it("does not give a signed-out device's damaged log to anyone", async () => {
+  await synced(main);
+  await main.store.write({ type: "signedOut" });
+  const db = await new Promise<IDBDatabase>((resolve) => {
+    const request = indexedDB.open("formline", 1);
+    request.onsuccess = () => resolve(request.result);
+  });
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction("snapshots", "readwrite");
+    tx.objectStore("snapshots").put({ version: 1, private: "x" }, "current");
+    tx.oncomplete = () => resolve();
+  });
+  db.close();
+  const { storage } = await openWindow();
+  expect(await storage.damagedData("current")).toBeNull();
 });

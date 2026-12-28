@@ -417,7 +417,7 @@ withAccounts(
     await conflict.getByRole("button", { name: "Decide later" }).click();
     await expect(settingsChoose).toBeFocused();
 
-    // Replacing the local log creates a kept copy, showing grouped footer links when signed out.
+    // Signed out, neither the log nor the copy that replacing it left is offered.
     await settingsChoose.click();
     await expect(conflict).toBeVisible();
     await laptop.downloading(() =>
@@ -425,16 +425,13 @@ withAccounts(
     );
     await expect(conflict).toBeHidden();
     await laptop.signOut();
-    await expect(
-      laptop.button("Download a backup of this device’s log"),
-    ).toBeVisible();
-    await expect(laptop.button(/^Download the log kept on/)).toBeVisible();
+    await expect(laptop.button(/^Download/)).toHaveCount(0);
     for (const width of [320, 390]) {
       await laptop.page.setViewportSize({
         width,
         height: width === 320 ? 568 : 844,
       });
-      await checkGeometry(laptop.page, `welcome-kept@${width}`);
+      await checkGeometry(laptop.page, `welcome-left@${width}`);
     }
   },
 );
@@ -577,7 +574,7 @@ withAccounts(
       });
     }
 
-    // Create a kept copy on a second device, then sign out to show grouped footer links.
+    // Create a kept copy on a second device, which nobody is offered signed out.
     const second = await device();
     await ann.passkeys.copyTo(second.passkeys);
     await second.openWithoutAccounts();
@@ -594,15 +591,12 @@ withAccounts(
     );
     await expect(prompt).toBeHidden();
     await second.signOut();
-    await expect(
-      second.button("Download a backup of this device’s log"),
-    ).toBeVisible();
-    await expect(second.button(/^Download the log kept on/)).toBeVisible();
+    await expect(second.button(/^Download/)).toHaveCount(0);
     for (const [width, height] of viewports) {
       await second.page.setViewportSize({ width, height });
-      await checkGeometry(second.page, `welcome-kept@${width}`);
+      await checkGeometry(second.page, `welcome-left@${width}`);
       await second.page.screenshot({
-        path: `${dir}/welcome-kept-${width}.png`,
+        path: `${dir}/welcome-left-${width}.png`,
       });
     }
   },

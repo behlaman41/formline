@@ -21,6 +21,9 @@ export interface AccountContext {
 
 export const AccountsContext = createContext<AccountContext | null>(null);
 
+/** Whether the question about which log to keep is on screen. */
+export const DecidingContext = createContext(false);
+
 export function useAccounts(): AccountContext & { view: AccountsView } {
   const context = useContext(AccountsContext);
   if (!context) throw new Error("Missing accounts context");
@@ -28,6 +31,11 @@ export function useAccounts(): AccountContext & { view: AccountsView } {
   const view = useSyncExternalStore(accounts.subscribe, accounts.getView);
   return { ...context, view };
 }
+
+const reason = (cause: unknown) => ({
+  error: message(cause),
+  code: cause instanceof AccountError ? cause.code : "",
+});
 
 /** One request at a time, with what went wrong in words. */
 export function useTask() {
@@ -43,10 +51,7 @@ export function useTask() {
     try {
       await work();
     } catch (cause) {
-      setFailure({
-        error: message(cause),
-        code: cause instanceof AccountError ? cause.code : "",
-      });
+      setFailure(reason(cause));
     } finally {
       running.current = false;
       setBusy(false);
@@ -55,17 +60,35 @@ export function useTask() {
   return { busy, ...failure, run };
 }
 
-/** Something only the server knows. `reload` fetches it again. */
+/**
+ * Something only the server knows. `reload` fetches it again, and may be called
+ * at any time: only the newest request counts, because an answer that was under
+ * way can be from before whatever just changed.
+ */
 export function useFetched<T>(load: () => Promise<T>, key: string) {
   const [data, setData] = useState<T | null>(null);
-  const { busy, error, code, run } = useTask();
+  const [failure, setFailure] = useState({ error: "", code: "" });
+  const [busy, setBusy] = useState(false);
+  const newest = useRef(0);
   const reload = useCallback(
-    () => run(async () => setData(await load())),
+    async () => {
+      const mine = ++newest.current;
+      setBusy(true);
+      setFailure({ error: "", code: "" });
+      try {
+        const found = await load();
+        if (mine === newest.current) setData(found);
+      } catch (cause) {
+        if (mine === newest.current) setFailure(reason(cause));
+      } finally {
+        if (mine === newest.current) setBusy(false);
+      }
+    },
     // `load` is a new function on every render. `key` says when it differs.
-    [key, run],
+    [key],
   );
   useEffect(() => void reload(), [reload]);
-  return { data, busy, error, code, reload };
+  return { data, busy, ...failure, reload };
 }
 
 export function useOnline() {

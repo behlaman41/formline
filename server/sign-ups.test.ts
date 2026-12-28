@@ -19,9 +19,10 @@ const toggle = (owner: Device, enabled: unknown) =>
 const start = (device: Device, displayName: unknown = "Me") =>
   device.send("POST", "/api/sign-up/options", { displayName });
 
+let people = 0;
 /** Someone who looks at the passkey prompt. Returns how they finish. */
 async function halfway(device = h.device()) {
-  const { status, body } = await start(device);
+  const { status, body } = await start(device, `Person ${++people}`);
   expect(status).toBe(200);
   const response = device.authenticator.create(body.options);
   return () => device.send("POST", "/api/sign-up", { response });
@@ -181,10 +182,11 @@ describe("limits on sign-ups", () => {
     Number(headers.get("retry-after"));
 
   it("let one address make five accounts a day", async () => {
+    let made = 0;
     const make = () => {
       const device = h.device();
       device.headers = { "Fly-Client-IP": "203.0.113.9" };
-      return device.signUp("Me");
+      return device.signUp(`Me ${++made}`);
     };
     for (let i = 0; i < 5; i++) expect((await make()).status).toBe(201);
     const sixth = await make();

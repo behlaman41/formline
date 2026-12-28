@@ -199,6 +199,13 @@ function afterRead(run: Run, device: Device | null): Step {
   if (!link.accountId || !link.signedIn) return rest(run, { kind: "off" });
   if (link.paused) {
     const { paused } = link;
+    // From before the log of someone else was put away without asking.
+    if (paused.kind === "account")
+      return write(
+        run,
+        { type: "signedIn", account: paused.account, now: run.now },
+        { do: "restart" },
+      );
     // Both end by themselves: with another version of the app, or less data.
     const over =
       (paused.kind === "update_needed" && paused.build !== device.build) ||
@@ -216,7 +223,11 @@ function afterSession(run: Run, answer: SessionAnswer): Step {
   const device = run.device!;
   const { account } = answer.info;
   if (account.id !== device.link.accountId)
-    return write(run, { type: "signedIn", account }, { do: "restart" });
+    return write(
+      run,
+      { type: "signedIn", account, now: run.now },
+      { do: "restart" },
+    );
   return fetchLatest({ ...run, checked: true }, device);
 }
 

@@ -930,7 +930,7 @@ describe("invites and accounts, for an admin", () => {
     const { body, text } = await owner.get("/api/accounts");
     expect(body.accounts).toHaveLength(2);
     h.time += MINUTE;
-    expect((await h.device().signUp("Friend")).status).toBe(201);
+    expect((await h.device().signUp("Newcomer")).status).toBe(201);
     expect(
       (await owner.get("/api/accounts")).body.accounts.map(
         (account: { joinedBy: unknown }) => account.joinedBy,

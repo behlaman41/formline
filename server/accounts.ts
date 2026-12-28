@@ -72,6 +72,34 @@ export function readName(value: unknown): string {
   return name;
 }
 
+/**
+ * The same for names that only differ in spaces, capitals, Unicode form or how
+ * an emoji is drawn.
+ */
+const sameName = (name: string) =>
+  name
+    .replace(/[\uFE00-\uFE0F]/g, "")
+    .normalize("NFKC")
+    .toUpperCase()
+    .toLowerCase()
+    .normalize("NFKC")
+    .replace(/\p{Zs}+/gu, " ")
+    .trim();
+
+/**
+ * Throws if someone else has this name, because an admin would then have to
+ * guess whom a recovery link is for. Accounts that shared a name before this
+ * rule keep it, and `accountId` can respell its own.
+ */
+export function requireFreeName(db: Db, name: string, accountId = ""): void {
+  const key = sameName(name);
+  const names = db.prepare("SELECT id, display_name FROM accounts").all();
+  const own = names.find(({ id }) => id === accountId);
+  if (own && sameName(own.display_name as string) === key) return;
+  if (names.some((row) => sameName(row.display_name as string) === key))
+    throw new ApiError(409, "name_taken");
+}
+
 function readAccount(db: Db, id: string) {
   const row = db
     .prepare(
@@ -96,7 +124,8 @@ function ownDevice({ request }: Context): string {
 
 /**
  * Saves a new account with its first passkey and signs this device in. Call it
- * inside a transaction that has checked that it may exist.
+ * inside a transaction that has checked that it may exist. The name is checked
+ * here, as someone may have been faster since the options were made.
  */
 export function createAccount(
   context: Context,
@@ -105,6 +134,7 @@ export function createAccount(
   { isAdmin = false, action = "account_created" } = {},
 ): Reply & { accountId: string } {
   const { db, now } = context;
+  requireFreeName(db, displayName!);
   const id = randomUUID();
   db.prepare(
     `INSERT INTO accounts (id, user_handle, display_name, is_admin,
@@ -127,6 +157,8 @@ export async function joinOptions(context: Context): Promise<Reply> {
   const found = guardCode(context, context.address, code, (valid) =>
     findJoinCode(context, valid),
   );
+  // Only now, so that names cannot be guessed at without a code.
+  requireFreeName(context.db, name);
   const options = await registrationOptions(context, {
     ...found,
     displayName: name,
@@ -296,12 +328,17 @@ export async function verify(context: SignedInContext): Promise<Reply> {
 }
 
 export function renameAccount(context: SignedInContext): Reply {
-  const { db, session } = context;
+  const { db, limits, session } = context;
   const name = readName(context.json().displayName);
-  db.prepare("UPDATE accounts SET display_name = ? WHERE id = ?").run(
-    name,
-    session.accountId,
-  );
+  // It tells whether someone has that name.
+  limits.use("rename", session.accountId);
+  transaction(db, () => {
+    requireFreeName(db, name, session.accountId);
+    db.prepare("UPDATE accounts SET display_name = ? WHERE id = ?").run(
+      name,
+      session.accountId,
+    );
+  });
   return {
     status: 200,
     body: { account: readAccount(db, session.accountId) },

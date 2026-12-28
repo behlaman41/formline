@@ -1,4 +1,6 @@
+import type { State } from "../model";
 import { documentOf } from "./document";
+import { isEmpty, isOwn, type Link } from "./link";
 import { type Action, type Event, nextStep, startRun } from "./run";
 import {
   FakeDevice,
@@ -68,31 +70,33 @@ describe("who syncs", () => {
     expect(server.list("ann")).toHaveLength(2);
   });
 
-  it("asks when someone else turns out to be signed in", async () => {
+  it("puts the log away when someone else turns out to be signed in", async () => {
     await bothSynced();
     phone.save(withWorkout(phone.state!));
+    const { state } = phone;
     phone.cookie = "bob";
     const { outcome, actions } = await phone.run();
-    expect(outcome).toEqual({ kind: "paused" });
-    expect(phone.link.paused).toMatchObject({
-      kind: "account",
-      account: { id: "bob" },
-    });
-    expect(phone.link.accountId).toBe("ann");
+    expect(outcome).toEqual({ kind: "done" });
+    expect(phone.log).toBeNull();
+    expect(phone.link).toMatchObject({ accountId: "bob" });
+    expect(phone.kept).toMatchObject([{ accountId: "ann", state }]);
     expect(uploads(actions)).toEqual([]);
   });
 
-  it("asks after a 409 in the middle of a run", async () => {
+  it("does so after a 409 in the middle of a run", async () => {
     await bothSynced();
     phone.save(withWorkout(phone.state!));
+    const { state } = phone;
     const { outcome } = await phone.run((action) => {
       if (action.type === "upload") phone.cookie = "bob";
     });
-    expect(outcome).toEqual({ kind: "paused" });
-    expect(phone.link.paused?.kind).toBe("account");
+    expect(outcome).toEqual({ kind: "done" });
+    expect(phone.kept).toMatchObject([
+      { accountId: "ann", away: { clean: false }, state },
+    ]);
     expect(server.list("bob")).toEqual([]);
     expect(server.list("ann")).toHaveLength(1);
-    expect(phone.dirty).toBe(true);
+    expect(phone.log).toBeNull();
   });
 });
 
@@ -506,66 +510,167 @@ describe("answers", () => {
 });
 
 describe("another person on the same device", () => {
+  /** What Ann had here. The last workout is not in her account. */
+  let log: State;
+  let link: Link;
   beforeEach(async () => {
     await bothSynced();
     phone.save(withWorkout(phone.state!));
+    log = phone.state!;
+    link = phone.link;
     phone.signIn("bob");
-    expect(phone.link.paused?.kind).toBe("account");
-    expect(types((await phone.run()).actions)).toEqual([]);
   });
-
-  it("moves the data only when told to", async () => {
-    const { saveId } = phone.log!;
-    phone.save(withWorkout(phone.state!));
-    const move = { type: "moveToAccount", accountId: "bob" } as const;
-    // Not the log they were asked about.
-    expect(phone.write({ ...move, saveId }).ok).toBe(false);
-    phone.write({ ...move, saveId: phone.log!.saveId });
-    expect(phone.link).toMatchObject({ accountId: "bob", baseRevision: null });
-    await phone.run();
-    expect(server.latest("bob")!.data).toEqual(documentOf(phone.state!));
+  const place = ({ storeId, baseRevision, baseUpdatedAt }: Link) => ({
+    storeId,
+    baseRevision,
+    baseUpdatedAt,
+  });
+  it("gives them an empty device, and puts the log away", async () => {
+    expect(phone.log).toBeNull();
+    expect(phone.link).toMatchObject({
+      accountId: "bob",
+      baseRevision: null,
+      sent: null,
+    });
+    expect(phone.kept).toMatchObject([
+      { accountId: "ann", unsynced: true, state: log, away: { clean: false } },
+    ]);
+    expect((await phone.run()).outcome).toEqual({ kind: "done" });
+    expect(server.list("bob")).toEqual([]);
     expect(server.list("ann")).toHaveLength(1);
   });
 
-  it("starts empty if the other account is, with the old data kept", async () => {
-    const { state } = phone;
-    phone.write({
-      type: "switchAccount",
-      accountId: "bob",
-      saveId: phone.log!.saveId,
-      remote: null,
-      state: null,
-      now: 5,
-    });
-    expect(phone.log).toBeNull();
-    expect(phone.kept).toMatchObject([{ unsynced: true, state }]);
+  it("keeps what each of them trains apart", async () => {
+    phone.save(withWorkout(NEW_PLAN));
+    const bobs = phone.state!;
+    await phone.run();
+    expect(server.latest("bob")!.data).toEqual(documentOf(bobs));
+
+    phone.signIn("ann");
+    expect(phone.state).toBe(log);
+    expect(phone.link).toMatchObject(place(link));
+    expect(phone.dirty).toBe(true);
+    // No question, as nothing happened to it.
     expect((await phone.run()).outcome).toEqual({ kind: "done" });
-    expect(server.list("bob")).toEqual([]);
+    expect(server.latest("ann")!.data).toEqual(documentOf(log));
+
+    phone.signIn("bob");
+    expect(phone.state).toEqual(bobs);
+    expect(phone.dirty).toBe(false);
+    expect(server.list("bob")).toHaveLength(1);
   });
 
-  it("changes nothing if they cancel", async () => {
-    const { log } = phone;
-    const { baseRevision, cleanSaveId } = laptop.link;
-    phone.cookie = null;
-    phone.write({ type: "signedOut" });
-    expect(phone.log).toBe(log);
-    expect(phone.link).toMatchObject({ accountId: "ann", paused: null });
+  it("goes on with an upload whose answer never came", async () => {
+    phone.signIn("ann");
+    let lost = false;
+    await phone.run((action) => {
+      if (action.type !== "upload" || lost) return;
+      lost = true;
+      server.upload("ann", action.document, action.base);
+      return { type: "uploaded", now: 0, answer: { kind: "unreachable" } };
+    });
+    expect(lost).toBe(true);
+    phone.signIn("bob");
     phone.signIn("ann");
     expect((await phone.run()).outcome).toEqual({ kind: "done" });
-    expect(laptop.link).toMatchObject({ baseRevision, cleanSaveId });
+    expect(phone.link.paused).toBeNull();
+    expect(server.list("ann")).toHaveLength(2);
+  });
+
+  it("brings a plan without workouts back as one that may be replaced", () => {
+    const device = new FakeDevice(server);
+    device.save(NEW_PLAN);
+    device.signIn("cleo");
+    expect(isEmpty(device)).toBe(true);
+    device.signIn("dan");
+    device.signIn("cleo");
+    expect(device.state).toBe(NEW_PLAN);
+    expect(isEmpty(device)).toBe(true);
+  });
+
+  it("leaves it alone while they use the app, sign out and come back", async () => {
+    const away = phone.kept[0];
+    phone.save(workouts(2));
+    await phone.run();
+    for (const byServer of [false, true]) {
+      phone.write({ type: "signedOut", byServer });
+      expect(phone.kept).toEqual([away]);
+      expect(phone.link.accountId).toBe("bob");
+      phone.signIn("bob");
+      await phone.run();
+    }
+    expect(server.list("ann")).toHaveLength(1);
+    phone.signIn("ann");
+    expect((await phone.run()).outcome).toEqual({ kind: "done" });
+    expect(server.latest("ann")!.data).toEqual(documentOf(log));
+  });
+
+  it("does not open it for someone who came and went without a log", () => {
+    phone.cookie = null;
+    phone.write({ type: "signedOut" });
+    expect(phone.log).toBeNull();
+    expect(phone.link).toMatchObject({ accountId: "bob", signedIn: null });
+    phone.signIn("ann");
+    expect(phone.state).toBe(log);
+  });
+
+  it("can be the log that a third person finds nothing of", () => {
+    phone.save(NEW_PLAN);
+    phone.signIn("cleo");
+    expect(phone.log).toBeNull();
+    expect(phone.kept.map(({ accountId }) => accountId)).toEqual([
+      "ann",
+      "bob",
+    ]);
+    expect(phone.kept.some((copy) => isOwn(copy, "cleo"))).toBe(false);
+    phone.signIn("ann");
+    expect(phone.state).toBe(log);
+  });
+
+  it("does not mix up the copies of two people", () => {
+    const copy = { savedAt: 1, unsynced: false, state: log };
+    // From before copies had an owner: made while Ann's log was here.
+    phone.signIn("ann");
+    phone.kept = [{ ...copy, keptAt: 1 }];
+    phone.signIn("bob");
+    expect(phone.kept[0]).toMatchObject({ keptAt: 1, accountId: "ann" });
+    // Bob's copies do not push Ann's out, even if they are the same.
+    phone.save(log);
+    phone.write({
+      type: "goBack",
+      accountId: "bob",
+      saveId: phone.log!.saveId,
+      state: NEW_PLAN,
+      now: 5,
+    });
+    expect(phone.kept.map(({ accountId }) => accountId)).toEqual([
+      "ann",
+      "ann",
+      "bob",
+    ]);
+    expect(phone.kept.filter((each) => isOwn(each, "bob"))).toHaveLength(1);
+  });
+
+  it("puts the log away where an earlier version was still asking", async () => {
+    phone.signIn("ann");
+    phone.link = {
+      ...phone.link,
+      signedIn: person("bob"),
+      paused: { kind: "account", account: person("bob") },
+    };
+    phone.cookie = "bob";
+    expect((await phone.run()).outcome).toEqual({ kind: "done" });
+    expect(phone.log).toBeNull();
+    expect(phone.link).toMatchObject({ accountId: "bob" });
+    expect(server.list("bob")).toEqual([]);
+    phone.signIn("ann");
+    expect(phone.state).toBe(log);
+    expect(phone.link.paused).toBeNull();
   });
 });
 
 describe("another person on a device with a plan and no workouts", () => {
-  it("asks about a plan that someone made here", () => {
-    phone.save(NEW_PLAN);
-    phone.signIn("ann");
-    phone.signIn("bob");
-    expect(phone.link.accountId).toBe("ann");
-    expect(phone.link.paused).toMatchObject({ kind: "account" });
-  });
-
-  it("asks about a plan that came with the account", async () => {
+  it("puts away a plan that came with the account", async () => {
     laptop.save(NEW_PLAN);
     laptop.save({ ...NEW_PLAN, skipDeload: true });
     laptop.signIn("ann");
@@ -573,10 +678,12 @@ describe("another person on a device with a plan and no workouts", () => {
     phone.signIn("ann");
     await phone.run();
     expect(phone.state).toMatchObject({ skipDeload: true, history: [] });
+    const { state } = phone;
     phone.signIn("bob");
     await phone.run();
-    expect(phone.link.accountId).toBe("ann");
-    expect(phone.link.paused).toMatchObject({ kind: "account" });
+    expect(phone.log).toBeNull();
+    expect(phone.link).toMatchObject({ accountId: "bob" });
+    expect(phone.kept).toMatchObject([{ accountId: "ann", state }]);
     expect(server.list("bob")).toEqual([]);
   });
 

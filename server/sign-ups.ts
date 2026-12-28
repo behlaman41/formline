@@ -1,5 +1,10 @@
 import { randomBytes } from "node:crypto";
-import { createAccount, readName, SIGNED_UP } from "./accounts.ts";
+import {
+  createAccount,
+  readName,
+  requireFreeName,
+  SIGNED_UP,
+} from "./accounts.ts";
 import type { Config } from "./config.ts";
 import { audit, type Db, readMeta, transaction } from "./db.ts";
 import { ApiError } from "./http.ts";
@@ -70,6 +75,8 @@ export async function signUpOptions(context: Context): Promise<Reply> {
   limits.use("signUp", address);
   // Also bounds how many unfinished ones there can be.
   limits.use("signUpAll", "");
+  // After those limits, as it tells whether someone has that name.
+  requireFreeName(context.db, displayName);
   const options = await registrationOptions(context, {
     purpose: "sign_up",
     displayName,

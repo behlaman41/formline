@@ -39,6 +39,7 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
     <Alone
       title="Plan and log your workouts"
       text="An account backs up your log across devices."
+      form
     >
       {isShut(signUp) ? (
         <div className="ac-actions">
@@ -185,6 +186,7 @@ const NOTHING_MADE = [
   "sign_up_full",
   "no_admin_yet",
   "invalid_name",
+  "name_taken",
   "challenge_expired",
   "code_invalid",
 ];
@@ -241,7 +243,9 @@ export function CreateForm({
 
   const failed =
     last !== "create" ? signIn.error : code === "sign_up_limit" ? LIMIT : error;
-  const badName = missing || (last === "create" && code === "invalid_name");
+  const badName =
+    missing ||
+    (last === "create" && ["invalid_name", "name_taken"].includes(code));
   // The answer may have been lost after the account was made.
   const unsure =
     !!error &&
@@ -402,13 +406,15 @@ export function useNoScreenLock() {
 }
 
 /**
- * The way to everything that is on this device while Settings is out of reach.
- * It includes the copies of logs that were replaced.
+ * The way to what is on this device while Settings is out of reach, with the
+ * copies of logs that were replaced. Only for what was never in an account:
+ * whoever is here may not be the person whose account it is.
  */
 export function DeviceLogs({ onBackup }: { onBackup?: () => void }) {
   const { accounts, view } = useAccounts();
   const { data: kept } = useFetched(() => accounts.kept(), "kept");
   const copies = kept ?? [];
+  if (view.sync.link.accountId !== null) return null;
   if (!onBackup && !copies.length) return null;
   return (
     <div className="ac-device-logs">

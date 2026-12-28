@@ -251,6 +251,9 @@ test.describe("signed in", () => {
         await opener.click();
         const question = ann.sheet(sheet);
         await expect(question).toBeVisible();
+        // The answer with a consequence never looks like a plain next step.
+        await expect(question.locator(".ui-danger")).toHaveCount(1);
+        await expect(question.locator(".ui-primary")).toHaveCount(0);
         if (leave === "Escape") await ann.page.keyboard.press("Escape");
         else await question.getByRole("button", { name: leave }).click();
         await expect(question).toBeHidden();

@@ -1,20 +1,18 @@
-import { ArrowRight, ChevronRight, TriangleAlert } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { downloadJson } from "../app/Backup";
-import { at, dateText, plural } from "../app/data";
+import { dateText, plural } from "../app/data";
 import { Sheet } from "../app/ui";
-import type { State } from "../model";
 import { exportData } from "../storage";
-import type { FetchAnswer } from "../sync/answers";
-import { readDocument } from "../sync/document";
 import type { Shown } from "../sync/engine";
-import type { Account, Link, Pause, Remote } from "../sync/link";
+import type { Account, Link, Pause } from "../sync/link";
 import "./account.css";
 import type { Accounts } from "./client";
 import { useAccounts, useTask } from "./context";
+import { glance, glanceAt, type Glance } from "./glance";
 import { AccountError } from "./errors";
 import { Problem, TaskButton } from "./parts";
-import { moment } from "./words";
+import { deviceName, moment } from "./words";
 
 /** Saves the log as a file before anything takes its place. */
 export function downloadFirst({ state }: Shown) {
@@ -51,14 +49,6 @@ export function SyncPrompt({ onClose }: { onClose: () => void }) {
         onClose={onClose}
       />
     );
-  if (paused?.kind === "account")
-    return (
-      <WhoseLog
-        key={paused.account.id}
-        account={paused.account}
-        onClose={onClose}
-      />
-    );
   if (paused?.kind === "claim")
     return (
       <Unclaimed
@@ -70,96 +60,55 @@ export function SyncPrompt({ onClose }: { onClose: () => void }) {
   return null;
 }
 
-/** One of the logs to choose between: how much, how recent, and from where. */
-function Side({
-  title,
+/** A log at a glance: how much and how recent, then where it is. */
+function Facts({
   log,
   empty = "Empty",
-  facts,
+  where,
 }: {
-  title: string;
-  log: State | null;
+  log: Glance | null;
   /** What to say when there is no log. */
   empty?: string;
-  facts: string[];
+  where: string;
 }) {
-  const last = log?.history.at(-1);
   return (
-    <section className="ac-side" aria-label={title}>
-      <h3>{title}</h3>
-      <p className="ac-side-count">
-        {!log
-          ? empty
-          : last
-            ? plural(log.history.length, "workout")
-            : "No workouts yet"}
-      </p>
-      {last && <p>Latest {dateText(at(last))}</p>}
-      {log?.active && <p>One in progress</p>}
-      {facts.map((fact) => (
-        <p key={fact}>{fact}</p>
-      ))}
-    </section>
+    <span className="ac-facts-log">
+      <span className="ac-amount">
+        <span>
+          {!log
+            ? empty
+            : log.last !== null
+              ? plural(log.workouts, "workout")
+              : "No workouts yet"}
+        </span>
+        {log && log.last !== null && (
+          <span>Latest {dateText(log.last).replaceAll(" ", "\u00a0")}</span>
+        )}
+      </span>
+      <span className="ac-where">
+        {where}
+        {log?.active && ". One in progress"}
+      </span>
+    </span>
   );
 }
+const changed = ({ savedAt }: Shown) =>
+  `This device${savedAt ? `, changed ${whole(savedAt)}` : ""}`;
 
-const DeviceSide = ({ shown: { state, savedAt } }: { shown: Shown }) => (
-  <Side
-    title="This device"
-    log={state}
-    facts={savedAt ? [`Changed ${whole(savedAt)}`] : []}
-  />
-);
-
-const AccountSide = ({
-  title = "Your account",
-  remote,
-}: {
-  title?: string;
-  remote: Remote | null;
-}) => (
-  <Side
-    title={title}
-    log={remote && readDocument(remote.data)}
-    empty={remote ? "Can’t be read here" : "Nothing backed up yet"}
-    facts={
-      remote
-        ? [
-            `Backed up ${whole(Date.parse(remote.updatedAt))}`,
-            remote.deviceLabel,
-          ]
-        : []
-    }
-  />
-);
-
-/** "14 workouts, latest 26 Dec. Changed 28 Dec, 13:48." */
-function inside(log: State | null, ...facts: string[]): string {
-  const last = log?.history.at(-1);
-  const amount = last
-    ? `${plural(log!.history.length, "workout")}, latest ${dateText(at(last))}`
-    : "No workouts yet";
-  return [amount, ...(log?.active ? ["One in progress"] : []), ...facts]
-    .map((fact) => `${fact}.`)
-    .join(" ");
-}
-const onDevice = ({ state, savedAt }: Shown) =>
-  inside(state, ...(savedAt ? [`Changed ${whole(savedAt)}`] : []));
-
-/** An answer: which log goes where, what is in it, and what that replaces. */
+/** An answer: the log it keeps, and what that replaces. */
 function Direction({
-  from,
-  to,
   title,
   log,
+  empty,
+  where,
   disabled,
   onClick,
   children,
 }: {
-  from: string;
-  to: string;
   title: string;
-  log: string;
+  log: Glance | null;
+  empty?: string;
+  where: string;
   disabled: boolean;
   onClick: () => void;
   children: string;
@@ -170,18 +119,15 @@ function Direction({
       className="ac-choice is-direction"
       disabled={disabled}
       aria-labelledby={`${id}-title`}
-      aria-describedby={`${id}-text`}
+      aria-describedby={`${id}-log ${id}-text`}
       onClick={onClick}
     >
-      <b id={`${id}-title`}>{title}</b>
-      <span id={`${id}-text`}>
-        <span className="ac-route">
-          {from}
-          <ArrowRight size={14} strokeWidth={2} role="img" aria-label="to" />
-          {to}
-        </span>
-        <span className="ac-log">{log}</span>
-        <small>{children}</small>
+      <span id={`${id}-log`}>
+        <Facts log={log} empty={empty} where={where} />
+      </span>
+      <span className="ac-does">
+        <b id={`${id}-title`}>{title}</b>
+        <small id={`${id}-text`}>{children}</small>
       </span>
     </button>
   );
@@ -281,10 +227,11 @@ function WhichLog({
         </p>
         <div className="ac-choices">
           <Direction
-            from="This device"
-            to="Your account"
             title="Keep this device’s log"
-            log={shown ? onDevice(shown) : ""}
+            log={glance(shown?.state ?? null)}
+            // Not read yet, which takes a moment.
+            empty={shown ? "Empty" : "\u00a0"}
+            where={shown ? changed(shown) : "This device"}
             disabled={busy || !shown}
             onClick={() =>
               settle(() => accounts.engine.keepDevice(remote, shown!))
@@ -294,13 +241,10 @@ function WhichLog({
             Earlier copies for 30 days, and in Settings here.
           </Direction>
           <Direction
-            from="Your account"
-            to="This device"
             title="Use the account’s log"
-            log={inside(
-              readDocument(remote.data),
-              `Backed up ${whole(Date.parse(remote.updatedAt))} from ${remote.deviceLabel}`,
-            )}
+            log={glanceAt(remote)}
+            empty="Can’t be read here"
+            where={`Your account, backed up ${whole(Date.parse(remote.updatedAt))} from ${deviceName(remote.deviceLabel)}`}
             disabled={busy || !shown || training}
             onClick={() =>
               settle(() => {
@@ -313,148 +257,6 @@ function WhichLog({
               ? FINISH
               : `Replaces the log on this device. ${SAVED_FIRST}`}
           </Direction>
-        </div>
-        <Problem text={error} />
-      </div>
-    </Sheet>
-  );
-}
-
-function WhoseLog({
-  account,
-  onClose,
-}: {
-  account: Account;
-  onClose: () => void;
-}) {
-  const { accounts, view } = useAccounts();
-  const { shown, look } = useShown(accounts, String(view.sync.dirty));
-  const { busy, error, run } = useTask();
-  /** What the account has, once the person asked for it. */
-  const [theirs, setTheirs] = useState<
-    (FetchAnswer & { kind: "document" | "nothing" }) | null
-  >(null);
-  const name = account.displayName;
-  const training = !!shown?.state?.active && shown.dirty;
-  const settle = (work: () => Promise<boolean>) =>
-    run(async () => {
-      if (await work()) return onClose();
-      await look();
-      throw LATE;
-    });
-
-  if (theirs && shown) {
-    const remote = theirs.kind === "document" ? theirs.remote : null;
-    return (
-      <Sheet
-        title="Replace this device’s log?"
-        view="replace"
-        onClose={onClose}
-        onBack={() => setTheirs(null)}
-        footer={
-          <>
-            <TaskButton
-              className="ui-danger"
-              busy={busy}
-              doing="Replacing…"
-              onClick={() =>
-                settle(() => {
-                  downloadFirst(shown);
-                  return accounts.engine.switchAccount(account, remote, shown);
-                })
-              }
-            >
-              Replace this device’s log
-            </TaskButton>
-            <button
-              className="ui-secondary"
-              disabled={busy}
-              onClick={() => setTheirs(null)}
-            >
-              Cancel
-            </button>
-          </>
-        }
-      >
-        <div className="ac-prompt-body">
-          <div className="ac-compare">
-            <DeviceSide shown={shown} />
-            <AccountSide title={`${name}’s account`} remote={remote} />
-          </div>
-          {shown.dirty && (
-            <p className="ac-warning">
-              <TriangleAlert size={16} strokeWidth={1.8} aria-hidden />
-              <span>
-                Some changes on this device were never backed up to the account
-                they belong to.
-              </span>
-            </p>
-          )}
-          <p className="ui-panel-text">
-            We download a backup of this device’s log first, and keep a copy in
-            Settings.
-            {!remote && " Then this device starts empty."}
-          </p>
-          <Problem text={error} />
-        </div>
-      </Sheet>
-    );
-  }
-
-  return (
-    <Sheet
-      title="Whose log is this?"
-      view="whose"
-      onClose={onClose}
-      footer={<Later onClose={onClose}>Decide later</Later>}
-    >
-      <div className="ac-prompt-body">
-        <p className="ui-panel-text">
-          {name} signed in, but the training log on this device belongs to
-          another account. Nothing is backed up until you choose.
-        </p>
-        {shown && <p className="ac-holding">{onDevice(shown)}</p>}
-        <div className="ac-choices">
-          <Choice
-            title={`Keep it and back it up to ${name}’s account`}
-            disabled={busy || !shown}
-            onClick={() =>
-              settle(() => accounts.engine.moveToAccount(account, shown!))
-            }
-          />
-          <Choice
-            title={`Use ${name}’s log instead`}
-            disabled={busy || !shown || training}
-            onClick={() =>
-              run(async () => {
-                const answer = await accounts.engine.peek(account);
-                if (answer.kind === "nothing") setTheirs(answer);
-                else if (answer.kind !== "document")
-                  throw new AccountError(
-                    "unreachable",
-                    `We couldn’t fetch ${name}’s log. Try again in a moment.`,
-                  );
-                else if (!readDocument(answer.remote.data))
-                  throw new AccountError(
-                    "unreadable",
-                    `${name}’s log was made by a newer version of Formline. Update Formline first.`,
-                  );
-                else setTheirs(answer);
-              })
-            }
-          >
-            {training && FINISH}
-          </Choice>
-          <Choice
-            title="Cancel and sign out"
-            disabled={busy}
-            onClick={() =>
-              run(async () => {
-                await accounts.signOut();
-                onClose();
-              })
-            }
-          />
         </div>
         <Problem text={error} />
       </div>
@@ -494,7 +296,11 @@ function Unclaimed({
             : `The ${count ? "workout" : "plan"} on this device will be backed up to your account, ${account.displayName}.`}{" "}
           Nothing is backed up until you choose.
         </p>
-        {shown && <p className="ac-holding">{onDevice(shown)}</p>}
+        {shown && (
+          <p className="ac-holding">
+            <Facts log={glance(shown.state)} where={changed(shown)} />
+          </p>
+        )}
         <div className="ac-choices">
           <Choice
             title="Yes, back it up"

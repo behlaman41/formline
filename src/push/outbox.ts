@@ -1,5 +1,13 @@
 import type { Session } from "../model";
+import type { Link } from "../sync/link";
 import { type Item, restItem } from "./words";
+
+/**
+ * Whether what is in the log may go to the account that is signed in. It may
+ * be nobody's yet, or wait for an answer about which log to keep.
+ */
+export const isOwnLog = ({ signedIn, accountId, unclaimed, paused }: Link) =>
+  signedIn !== null && accountId === signedIn.id && !unclaimed && !paused;
 
 /** Sends the whole list. False if it has to be tried again. */
 export type SendItems = (items: Item[]) => Promise<boolean>;

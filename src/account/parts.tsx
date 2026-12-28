@@ -17,11 +17,14 @@ export function NoticeBar({
   tone,
   label = "Account notice",
   text,
+  hidden = false,
   children,
 }: {
   tone: "attention" | "problem" | "update";
   label?: string;
   text: string;
+  /** Out of sight for a moment, without moving the screen below it. */
+  hidden?: boolean;
   children: ReactNode;
 }) {
   const Icon =
@@ -32,7 +35,7 @@ export function NoticeBar({
         : TriangleAlert;
   return (
     <aside
-      className={`ac-notice is-${tone}`}
+      className={`ac-notice is-${tone} ${hidden ? "is-hidden" : ""}`}
       data-tone={tone}
       aria-label={label}
     >
@@ -117,11 +120,12 @@ export function TaskButton({
   );
 }
 
+const MARK = "M178 376V204a68 68 0 0 1 68-68h110M256 256h64";
 const Brand = () => (
   <p className="ac-brand">
     <svg viewBox="0 0 512 512" width="28" height="28" aria-hidden>
       <rect width="512" height="512" rx="128" />
-      <path d="M178 376V204a68 68 0 0 1 68-68h110M256 256h64" />
+      <path d={MARK} />
     </svg>
     Formline
   </p>
@@ -129,18 +133,22 @@ const Brand = () => (
 
 /**
  * A screen with nothing else on it, for everything before the app itself.
- * It hangs from the top, and messages have a place kept for them, so nothing
- * moves.
+ * What it is about stands above, what to do on a sheet of paper below. Where
+ * the paper starts depends on the kind of screen alone, and messages have a
+ * place kept for them, so nothing moves.
  */
 export function Alone({
   title,
   text,
   detail,
+  form = false,
   announce = false,
   children,
 }: {
   title: string;
   text?: string;
+  /** There is something to type, so the paper starts further up. */
+  form?: boolean;
   /** A second thing to know before acting. */
   detail?: string;
   /** It took the place of another screen because something went wrong. */
@@ -152,18 +160,28 @@ export function Alone({
     if (announce || here().move !== "none") focusQuietly(heading.current!);
   }, [announce]);
   return (
-    <main className="fl-alone ac-enter" ref={fit}>
-      <Brand />
-      <h1 className="ac-enter-title" ref={heading} tabIndex={-1}>
-        {title}
-      </h1>
-      {text && (
-        <p className="ac-enter-text" role={announce ? "alert" : undefined}>
-          {text}
-        </p>
-      )}
-      {detail && <p className="ac-enter-detail">{detail}</p>}
-      {children}
+    <main className={`fl-alone ac-enter ${form ? "has-form" : ""}`} ref={fit}>
+      <div className="ac-enter-head">
+        <Brand />
+        <svg
+          className="ac-enter-mark"
+          viewBox="156 114 222 284"
+          preserveAspectRatio="xMaxYMid"
+          aria-hidden
+        >
+          <path d={MARK} />
+        </svg>
+        <h1 className="ac-enter-title" ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+        {text && (
+          <p className="ac-enter-text" role={announce ? "alert" : undefined}>
+            {text}
+          </p>
+        )}
+        {detail && <p className="ac-enter-detail">{detail}</p>}
+      </div>
+      <div className="ac-enter-panel">{children}</div>
     </main>
   );
 }
@@ -236,20 +254,14 @@ export function ShortList<T>({
 }
 
 /**
- * How many parts of a screen may show what they fetched. Each waits for those
- * above it, so nothing that is already there moves when an answer comes late.
+ * How many parts of a screen are there, from the top. The next one waits, with
+ * its heading, for those above it: a list can be any length, so nothing below
+ * one that is still loading would keep its place, and a tap could go astray.
  */
-export function useInOrder(settled: boolean[]): number {
-  const [late, setLate] = useState(false);
-  const most = useRef(0);
-  useEffect(() => {
-    const timer = setTimeout(() => setLate(true), 3000);
-    return () => clearTimeout(timer);
-  }, []);
+export const inOrder = (settled: boolean[]) => {
   const waiting = settled.indexOf(false);
-  most.current = Math.max(most.current, waiting < 0 ? settled.length : waiting);
-  return late ? settled.length : most.current;
-}
+  return waiting < 0 ? settled.length : waiting;
+};
 
 interface Fetched<T> {
   data: T | null;
@@ -335,9 +347,12 @@ export function NameSheet({
             maxLength={60}
             required
             readOnly={busy}
+            aria-invalid={!!error || undefined}
             onChange={(event) => setValue(event.target.value)}
           />
         </label>
+        {/* Above the button, which keeps its place at the foot of the sheet. */}
+        <Problem text={error} />
         <TaskButton
           submit
           className="ui-primary"
@@ -347,7 +362,6 @@ export function NameSheet({
         >
           Save
         </TaskButton>
-        <Problem text={error} />
         {children}
       </form>
     </Sheet>

@@ -65,4 +65,9 @@ The first complete two-worker run passed 832, skipped 66 and failed two Chrome c
 
 Local verification complete. The [results and commit list](validation.md) cover three visual rounds, response measurements, remaining limits and a provisional 8/10. The [integration notes](integration.md) identify shared changes. WebKit frame pacing and physical device checks remain open for release.
 
-Next is phase 2. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.
+## Phase 2 · starting a week
+
+- After the phase 1 handoff at 72d46ae, 1e06c43 adds five named templates. They supply only the day names and order. dcb5252 adds Copy current plan. It opens Week with fresh IDs, independent settings, the accepted prescriptions and no training log or offers. It keeps personal names and replaces generated titles with My split. Unsupported plans get an explanation rather than silent edits.
+- Review round 4 covered 48 scenes, 116 stills and 32 films, with 80/80 checks. Reviewed the narrow template choice and empty week, the copied prescriptions, the confirmation and the enlarged explanation of copy limits. The capture check now tests both endpoints when the same sheet changes height.
+- Types, 160 builder unit tests, build, PWA, formatting and 222 browser cases passed. The walkthrough still takes 36 taps. One earlier Chrome replacement-heading failure at 320 and 200% text passed eight repeats and the final run. Cause unconfirmed.
+- In progress next is offline search by movement description. Follow with redundancy observations, move comparisons and Find room in separate commits.

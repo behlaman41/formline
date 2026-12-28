@@ -38,6 +38,10 @@ async function watchRows(page: Page) {
   return () => stop.evaluate((stop) => stop());
 }
 
+/** What the page itself was told, whatever the options say. */
+const lessMotion = (page: Page) =>
+  page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+
 /** Nothing runs off the side, and no text is cut from a control. */
 async function expectFits(page: Page) {
   const wide = await page.evaluate(() => {
@@ -58,7 +62,8 @@ for (const viewport of phones)
   test.describe(`at ${viewport.width} px, with motion`, () => {
     test.use({
       viewport,
-      contextOptions: { reducedMotion: "no-preference" },
+      // The config asks for less motion, and `contextOptions` alone loses to it.
+      reducedMotion: "no-preference",
     });
 
     test("rows stay under the thumb however fast they are tapped", async ({
@@ -67,8 +72,15 @@ for (const viewport of phones)
       const { page } = app;
       const builder = new BuilderScreen(app);
       await app.open();
+      expect(await lessMotion(page)).toBe(false);
       // Without a name, so the shortcuts are there when the first pick lands.
       await builder.open(2);
+      // The whole screen rises as it opens. Only what a tap moves counts here.
+      await page
+        .locator("main")
+        .evaluate((main) =>
+          Promise.allSettled(main.getAnimations().map((x) => x.finished)),
+        );
       const names = UPPER.slice(0, 3);
       const places = [];
       for (const name of names) {
@@ -460,6 +472,7 @@ const moving = (app: App) =>
 test("less motion still marks, says and places everything", async ({ app }) => {
   const builder = new BuilderScreen(app);
   await app.open();
+  expect(await lessMotion(app.page)).toBe(true);
   await builder.open(2);
   await builder.shape("Lower");
   for (const name of LOWER) {

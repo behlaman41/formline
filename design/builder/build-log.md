@@ -16,8 +16,12 @@ Local only on `feat/split-builder` from `b943ffe`. [Specification and journey](p
 - 51daee8 extends shared Page for Week. 80617e6, 489e9e4, fc252c6 and 701ce42 restore view state. Before fixes, 30 of 36 position cases failed, with shifts up to 453 px. Now 82 Week and position checks passed, including expanded Also trained and dismissed advice. Picker changes measured 0 px movement at 100%, 150% and 200% text. Shortcuts stay visible in Lifts and select a shortlist on previously filled days, leaving the name alone.
 - b8600bb and ae1c891 clip the outer modal and scale headings. After 2decaad, the moved row stays visible. Reviewed corrected reorder and editor interruption films. 140 of 140 focused checks and 22 motion tests passed. Final reorder needs transform and opacity only.
 
+## Enlarged Search
+
+9e0785b measures the wrapped shortcut row even when an empty Search hides it. At 200% text, offline reload drift fell from 56 px to 0 px in both engines and sizes. Stability and position passed 66 checks, with another 84 for journey, draft and entry. These were shared-tree runs and the two engine processes used three workers each. At 320 the header itself can return fully shown after up to 24 px of header scroll. Browse keeps its position relative to the pane.
+
 ## Next
 
-Finish ownership, enlarged empty Search, normal-motion coverage and unfilmed response checks. Repeat captures and the full browser suite in a single three-worker run on committed code. Repeat types, tests, sweeps, build, PWA and formatting. Physical phone testing is unavailable. The Today multiplication sign measured 4.23:1 outside builder screens.
+Finish ownership, normal-motion coverage and unfilmed response checks. Repeat captures and the full browser suite in a single three-worker run on committed code. Repeat types, tests, sweeps, build, PWA and formatting. Physical phone testing is unavailable. The Today multiplication sign measured 4.23:1 outside builder screens.
 
 Phase 2 starts after phase 1 verification. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.

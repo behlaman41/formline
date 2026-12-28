@@ -24,10 +24,14 @@ Local only on `feat/split-builder` from `b943ffe`. [Specification and journey](p
 
 - df130c5 ties a pre-plan draft to the first locally created plan only after checking the stored block and account. Restoring another backup cannot establish that link. Regression failed on 3254faa, then 38 browser checks passed with 12 WebKit account skips and 145 builder unit tests passed. If the link cannot be established the draft stays on the device. Two anonymous users sharing a device cannot be distinguished.
 - 5dbc554 uses only transform for the move and fades Undo. Reviewed round-1-transform/films/reorder-move.png. The chosen lift crosses in front, then Undo appears. Day, Week and title drift measured 0 px in all four cases. 56a1978 checks the actual motion preference and interrupts after the initial entrance. 54 edit and motion checks, 16 rapid repeats and 20 film checks passed.
-- An adjacent run with two workers per engine passed 93 and failed one WebKit draft storage Retry case. Three retries passed. The single three-worker suite and ten targeted repetitions will check for recurrence.
+- An adjacent run with two workers per engine passed 93 and failed one WebKit draft storage Retry case. Three retries passed. It passed in the full suite and ten focused repeats. Cause unconfirmed.
+
+## Phase 1 regression run at 56a1978
+
+Unchanged app and test trees. Types passed, 2,085 unit tests passed. Programming, volume and swap sweeps exited successfully. Build and 8 PWA checks passed. Full Playwright with three workers and V1–V3 builds passed 722 with 66 skipped, 0 failures, 0 retries. Both engines counted 36 taps. With the shortcuts fixed in place, one tap follows scrolling at 390 and seven at 320. See [validation](../../.specs/mvp/validation.md#build-my-own-split).
 
 ## Next
 
-Review the unfilmed measurements from a440fcd and round 2 captures. Confirm types, tests, sweeps, build, PWA, formatting and full browser results. Physical phone testing is unavailable. The Today multiplication sign measured 4.23:1 outside builder screens.
+Review the unfilmed measurements from a440fcd and round 2 captures. The first timing run overlapped regression tests. Physical phone testing is unavailable. The Today multiplication sign measured 4.23:1 outside builder screens.
 
 Phase 2 starts after phase 1 verification. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.

@@ -28,10 +28,12 @@ Local only on `feat/split-builder` from `b943ffe`. [Specification and journey](p
 
 ## Phase 1 regression run at 56a1978
 
-Unchanged app and test trees. Types passed, 2,085 unit tests passed. Programming, volume and swap sweeps exited successfully. Build and 8 PWA checks passed. Full Playwright with three workers and V1–V3 builds passed 722 with 66 skipped, 0 failures, 0 retries. Both engines counted 36 taps. With the shortcuts fixed in place, one tap follows scrolling at 390 and seven at 320. See [validation](../../.specs/mvp/validation.md#build-my-own-split).
+Unchanged app and test trees. Types passed, 2,085 unit tests passed. Programming, volume and swap sweeps exited successfully. Build and 8 PWA checks passed. Full Playwright with three workers and V1–V3 builds passed 722 with 66 skipped, 0 failures, 0 retries. Both engines counted 36 taps. With the shortcuts fixed in place, one tap follows scrolling at 390 and seven at 320. See [validation](validation.md).
 
-## Next
+## Unfilmed measurements and next checks
 
-Review the unfilmed measurements from a440fcd and round 2 captures. The first timing run overlapped regression tests. Physical phone testing is unavailable. The Today multiplication sign measured 4.23:1 outside builder screens.
+On an earlier build, 172 editor interruptions all ended on the last lift. In quieter repeats, ordinary contact and release p95 stayed within 49 ms using DOM and animation-frame proxies. WebKit 320 missed a frame in 2 of 20 editor interruptions on both runs. Chrome 390 missed in 6 of 20 back-to-back bursts with no pause. At 80 ms spacing it passed. No hardware confirmation.
+
+The Week action extended 22 px into the simulated 34 px bottom inset on both engines. Fix in builder styles and recheck. Round 2 captures are in progress. Verify hit corners, type growth, clipping, contrast, confirming twice, phone Back and position after Undo. Keep to one heavy run and two browser workers until the shared timed run ends. The Today multiplication sign measured 4.23:1 outside the builder. Physical phones are unavailable.
 
 Phase 2 starts after phase 1 verification. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.

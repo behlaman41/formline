@@ -68,7 +68,3 @@ Run `node research/programming-v2/check-plans.mjs` for A–H and add `--matrix` 
 ## V4
 
 Use the combined V4 flow for the shell, setup, workout controls and summary, with the standalone Neon log and Fable typography. Bundle fonts locally. Exercise the full journey on Chromium and WebKit, including a small phone, same-day replacement, and upgrades from the three saved releases.
-
-## Build my own split
-
-Isolate draft storage, lift selection, day editing and week review under `src/builder`. Activate through the existing new-plan path. Verify the [four-day journey](../../design/builder/proposal.md) and backup compatibility before adding shortcuts and comparisons.

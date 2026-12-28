@@ -49,10 +49,3 @@ See the [product research](research/programming-v3/02-rp-macrofactor.md) and [V3
 4. Validate offline upgrades and package the local production build.
 
 All four passed locally on 27 December 2026. See the [V4 checks](.specs/mvp/validation.md#v4-readability-and-workout-flow). The local preview serves V4. The next field check is a real session on the phone, judging readability at arm's length, one-handed logging and the swap flow with gym equipment. Next in line are V4.1 (rest presets, gym profiles, exercise notes) and V4.2 (reminders).
-
-## Build my own split
-
-1. Build and resume a four-day week offline, then save it and start Upper A. Verify progression, History and restore.
-2. Add templates, a copy of the current plan, movement details, comparisons and Find room. Check each preview against the accepted week.
-
-Track the [local build and evidence](design/builder/build-log.md).

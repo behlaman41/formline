@@ -41,9 +41,3 @@ See [validation](validation.md) for test evidence and physical-device checks.
 ## Swapping an exercise
 
 - [x] AC-032 to AC-038. One swap sheet for today or from now on, exclusions that carry into new plans, undo, and a ranking audit (`node research/swaps/check.mjs`).
-
-## Build my own split
-
-- [x] Build, resume and save the four-day example. Check Undo, failures, progression and restore.
-- [ ] Review both sizes and engines, correct defects and run the regression suite.
-- [ ] Verify templates, copy, descriptions, comparisons and Find room in separate steps.

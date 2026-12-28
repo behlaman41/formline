@@ -12,8 +12,10 @@ Local branch `feat/split-builder` starts at `b943ffe`. See the [specification an
 
 ## Round 1 · corrections pending
 
-- 128 scenes, 376 stills, 116 films at 372b195 plus local changes. First report passed 424 of 428 checks. Investigate four replacement focus reports despite visible heading focus. Check actual scroll reach of setup actions and enlarged picker rows. Existing Plan swap targets and Today contrast flagged outside the builder.
-- Reviewed pickup, counts, day switching, Week, settings, replacement, enlarged text and failure states. Three picks read 35 minutes and 9 sets. Filled-to-filled transitions stay anchored. Returned the empty-to-filled jump, narrow settings wrap and cross-draft dismissals for correction.
+- Final round 1 at e219bde captured 128 scenes, 376 stills and 116 films. The updated focus check passed. Of 487 assertions, 475 passed. Eleven WebKit failures show sheets jumping above their resting position. One interrupted Chromium tap failed while filming stalled for 667 ms and passed without filming.
+- Reviewed the 320 and 390 pickup, day switch, Week, settings, replacement, enlarged text and failure states. Three picks read 35 minutes and 9 sets. Filled-to-filled switches stay anchored. The editor interruption film shows the WebKit jump and the reorder film shows a lift disappearing behind its neighbor.
+- Returned motion, empty-to-filled drift, narrow settings wrap, dismissal scope, enlarged titles, duplicate red actions, save-error consistency and the toast obscuring Today for correction. Verify whether partially visible controls scroll into reach. The multiplication sign on Today measured 4.23:1 outside the builder.
+- Provisional round 1 score 5/10. Intent 2 for the complete measured journey, hierarchy 1 for competing destructive actions, continuity 0 for lost position and sheet jumps, response 1 pending reliable timing, recovery 1 for tested retry paths with access checks outstanding. No release sign-off.
 - New offline position tests in 1b63cf8 passed 6 of 36 before fixes. At 390 and 320, Day shifted 242 and 453 px, Week 231 and 403 px, Search 173 and 380 px. Browse after a Search reload moved 4 px at 390.
 - Next, verify corrected positions, profile isolation, both starting-weight options, focus and reach. Repeat captures, rerun all checks and the full browser suite, then commit the phase 1 review. Physical phone checks are unavailable.
 

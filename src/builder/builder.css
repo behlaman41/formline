@@ -1,8 +1,11 @@
 /* The shell of the split builder and its lift list. The header, the days and
    the action stay where they are. Only the list between them scrolls. */
 
-.sb {
-  padding-bottom: var(--keyboard, 0px);
+.ui-stage > .sb {
+  height: calc(100% - var(--keyboard, 0px));
+  /* Only with very large text: the header leaves, the bottom stays. */
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   background: var(--pearl);
 }
 
@@ -33,6 +36,10 @@
 .sb-more {
   margin-right: -11px;
 }
+/* Level with the name, which sits low to stay close to the line below it. */
+.sb-bar > .ui-icon {
+  margin-top: 7px;
+}
 .sb-names {
   flex: 1;
   min-width: 0;
@@ -42,7 +49,7 @@
   width: fit-content;
   max-width: 100%;
   min-width: 44px;
-  min-height: 44px;
+  min-height: 45px;
   padding: 10px 0 2px;
   display: flex;
   align-items: flex-end;
@@ -66,14 +73,16 @@
 /* Over the name, so the heading stays a heading. */
 .sb-title button {
   position: absolute;
-  inset: 0 -8px;
+  /* Not to the left, where Back is. */
+  inset: 0 -8px 0 0;
+  --press-inset: 0 0 0 -8px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-inner);
   background: none;
 }
 .sb-setup {
-  --press-inset: 0 -8px 4px;
+  --press-inset: 0 -8px 8px;
   --press-radius: var(--radius-inner);
   min-height: 44px;
   padding: 2px 0 0;
@@ -90,9 +99,7 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
-/* The room under that line belongs to its target, not to the gap. */
 .sb-filters {
-  margin-top: -10px;
   padding-bottom: 8px;
 }
 
@@ -139,14 +146,15 @@
 }
 .sb-quick {
   padding-bottom: 8px;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(4.05rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .sb-quick button {
-  min-width: 0;
+  flex: 1 1 auto;
+  min-width: 3.75rem;
   min-height: 48px;
-  padding: 4px 2px;
+  padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-inner);
   background: var(--paper);
@@ -160,10 +168,13 @@
 
 .sb-pane {
   position: relative;
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 0;
+  min-height: 9rem;
   display: flex;
   flex-direction: column;
+}
+.sb-pane > .fl-scroll {
+  overscroll-behavior-y: auto;
 }
 .sb-list {
   padding-bottom: 8px;
@@ -288,6 +299,9 @@
   text-align: left;
   color: var(--moss);
 }
+.sb-muscles {
+  grid-template-columns: repeat(auto-fit, minmax(6.1rem, 1fr));
+}
 .sb-muscles .ui-chip {
   grid-template-columns: minmax(0, 1fr);
   padding: 4px 10px;
@@ -318,7 +332,9 @@
 /* ── Days, totals and the action ────────────────────────── */
 
 .sb-foot {
-  position: relative;
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
   flex-shrink: 0;
   padding-bottom: max(12px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--hairline);
@@ -398,9 +414,10 @@
 .sb-facts {
   min-height: 48px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  column-gap: 8px;
   font: var(--type-support);
   color: var(--ink-secondary);
 }
@@ -409,9 +426,6 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-.sb-time {
-  min-width: 8.5rem;
-}
 .sb-time[data-over],
 .sb-time[data-over] b {
   color: var(--warning);
@@ -419,7 +433,7 @@
 .sb-week {
   --press-inset: 0 -8px;
   --press-radius: var(--radius-inner);
-  min-width: 7.5rem;
+  margin-left: auto;
   min-height: 48px;
   padding: 0;
   display: flex;
@@ -504,12 +518,7 @@
   color: var(--ink-secondary);
 }
 
-/* A phone on its side, or very large text: the page gives way, not the list. */
-@media (max-height: 420px) {
-  .sb {
-    overflow-y: auto;
-  }
-  .sb-pane {
-    flex: 1 0 12rem;
-  }
+/* Three words that must not break, however large the text is. */
+.sb-filters .ui-cell {
+  font-size: min(0.875rem, 7vw);
 }

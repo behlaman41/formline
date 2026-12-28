@@ -469,7 +469,7 @@ export default function Builder(props: BuilderProps) {
           )}
           {lifts && !searching && (
             <Segments
-              className="sb-filters"
+              className="sb-filters bd-filters"
               label="Find lifts by"
               value={filter}
               options={FILTERS}
@@ -571,7 +571,10 @@ export default function Builder(props: BuilderProps) {
             />
           </div>
           <div className="sb-facts">
-            <span className="sb-time" data-over={facts.over > 0 || undefined}>
+            <span
+              className="sb-time bd-time"
+              data-over={facts.over > 0 || undefined}
+            >
               ~<b>{facts.minutes}</b> min
               {facts.over > 0 && (
                 <>

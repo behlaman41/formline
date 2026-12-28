@@ -141,7 +141,7 @@ const meta = {
   reps: args.reps,
   machine: load(),
   loads: args.resume && earlier ? earlier.loads : [],
-  browsers: args.resume && earlier ? earlier.browsers : {},
+  browsers: earlier?.browsers ?? {},
 };
 const keep = () => writeFileSync(metaFile, JSON.stringify({ ...meta, minutes: meta.minutes + (Date.now() - began) / 60000 }, null, 1));
 

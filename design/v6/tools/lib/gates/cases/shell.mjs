@@ -70,6 +70,43 @@ add("next-tap", "The first tap after a screen change", async (t) => {
   await elsewhere.now({ within: 1500 });
 }, { envs: (e) => ["chrome-390", "webkit-390"].includes(e.key) });
 
+add("tap-flash", "The browser’s own blue tap colour", async (t) => {
+  const seen = {};
+  const look = async (name) => {
+    seen[name] = await t.page.evaluate(() => {
+      const root = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
+      const all = [...root.querySelectorAll("a[href], button, summary, label, input, select, textarea")].filter((el) => el.getClientRects().length);
+      const flash = all.filter((el) => {
+        const c = getComputedStyle(el).getPropertyValue("-webkit-tap-highlight-color");
+        if (!c) throw new Error("This browser does not tell its tap colour");
+        return !/, 0\)$|^transparent$|\/ 0\)$/.test(c);
+      });
+      return { controls: all.length, flash: flash.length, such: [...new Set(flash.map((el) => (el.getAttribute("aria-label") || el.innerText || el.tagName).replace(/\s+/g, " ").trim().slice(0, 24)))].slice(0, 5) };
+    });
+  };
+  await t.seed(null);
+  await look("setup goal");
+  await t.tap("Continue", { settle: 500 });
+  await look("setup priorities");
+  await t.tap("Continue", { settle: 500 });
+  await look("setup time");
+  for (const [name, route] of [["today", "#/today"], ["history", "#/history"], ["plan", "#/plan"], ["settings", "#/settings"]]) {
+    await t.seed("month", { route });
+    await look(name);
+  }
+  await t.seed("workoutLogging", { route: "#/workout" });
+  await look("workout");
+  await t.tap("Set options");
+  await look("workout options");
+  const none = t.probe("no-flash", "I01.D I02.D I11.D I12.D I13.D I14.D I15.D", "No control asks the browser for its blue tap flash", async () => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.flash ? `${v.flash} of ${v.controls}: ${v.such.join(", ")}` : `0 of ${v.controls}`])), (v) => Object.values(v).length === 9 && Object.values(v).every((x) => /^0 of [1-9]/.test(x)), { proxy: "The tap colour each control asks for. A desktop browser does not draw it" });
+  const kept = seen.workout;
+  await none.sabotage("the browser’s own colour given back", async () => {
+    await t.page.addStyleTag({ content: "*{-webkit-tap-highlight-color:rgba(51,181,229,.4)!important}" }).catch(() => t.page.evaluate(() => document.querySelectorAll("*").forEach((el) => el.style.setProperty("-webkit-tap-highlight-color", "rgba(51,181,229,.4)", "important"))));
+    await look("workout");
+  }, () => void (seen.workout = kept));
+  await none.now();
+}, { envs: (e) => ["chrome-390", "chrome-320"].includes(e.key) });
+
 add("tabs", "Rapid tabs", async (t) => {
   await t.seed("long", { route: "#/today" });
   const at = {};

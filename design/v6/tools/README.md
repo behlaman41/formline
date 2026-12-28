@@ -77,6 +77,10 @@ node design/v6/tools/gates.mjs --list
 
 **Order and load.** Timed cases run first, one at a time, and wait for a one-minute load below 0.36 per core. A timing above 0.65 per core is marked “load too high” and is never a pass. One that failed or passed narrowly in between is taken again.
 
+**One label, one version.** For a sign-off, measure a frozen copy, not the checkout: `mkdir <folder> && git archive <commit> | tar -x -C <folder>`, link `node_modules` into it, and pass `--app <folder>` to `gates.mjs` and `look.mjs`. `gates.mjs` refuses to add to a label whose app source has changed.
+
+**Double-tap guard.** After a screen change the app ignores the spot of the last tap for about 300 ms (`.ui-tapped`). Steps wait until it is gone (`uncovered` in `kit.mjs`). `shell-next-tap` checks how long it lasts.
+
 **The rule for a pass.** A gate has one reader and one judge. It passes only if the same two also said “wrong” in the same run about a state that is wrong. Without that it is “unproven”.
 
 ```js

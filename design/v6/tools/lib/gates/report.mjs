@@ -93,7 +93,7 @@ export function writeReport(out, { meta, results, reference }) {
 
   const counts = {};
   for (const g of all) counts[g.status] = (counts[g.status] ?? 0) + 1;
-  const loads = meta.loads.map(([, l]) => l);
+  const loads = results.filter((r) => !r.timed).flatMap((r) => r.load);
   const timedRuns = results.filter((r) => r.timed);
   const timedLoads = timedRuns.flatMap((r) => r.load);
   const md = [];

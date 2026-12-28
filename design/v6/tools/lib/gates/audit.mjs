@@ -59,7 +59,8 @@ async function inPageAudit({ only }) {
       .trim()
       .slice(0, 60);
   const scrollerOf = (el) => {
-    for (let at = el.parentElement; at; at = at.parentElement)
+    // Never the page behind an open sheet.
+    for (let at = el.parentElement; at && at.tagName !== "DIALOG"; at = at.parentElement)
       if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1) return at;
     return null;
   };
@@ -176,7 +177,7 @@ async function inPageAudit({ only }) {
       let ok = false;
       for (const part of [0.5, 0.05, 0.25, 0.75, 0.95, 1]) {
         pane.scrollTop = start + y - (view.top + view.height * part - (part === 1 ? 2 : 0));
-        if (mine(x, y - (pane.scrollTop - start))) {
+        if (mine(x, y + zone.getBoundingClientRect().top - box.top)) {
           ok = true;
           break;
         }

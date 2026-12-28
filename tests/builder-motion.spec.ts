@@ -103,14 +103,25 @@ class Motion {
     await look();
     expect(await this.strange(), "only transform and opacity move").toEqual([]);
   }
-  /** Barely moving, because a rate of zero can never be told to finish. */
+  /**
+   * Barely moving, because a rate of zero can never be told to finish. It has a
+   * longer way at the app's own rate: WebKit's `finish()` can stop 1 ms short,
+   * and at a tiny rate it never makes up for that.
+   */
   release() {
     return this.page.evaluate(() => {
       const { playing } = (
         window as unknown as { motion: { playing: Set<Animation> } }
       ).motion;
       for (const animation of playing)
-        if (animation.playState === "running") animation.playbackRate = 1e-3;
+        if (animation.playState === "running") {
+          const at = Number(animation.currentTime);
+          const effect = animation.effect!;
+          const duration = Number(effect.getTiming().duration);
+          effect.updateTiming({ duration: duration * 1000 });
+          animation.currentTime = at * 1000;
+          animation.playbackRate = 1;
+        }
     });
   }
   strange() {
@@ -253,6 +264,27 @@ async function expectFlat(page: Page) {
     }),
   );
   expect(left).toEqual(left.map(() => [0, "auto", "none", "none"]));
+}
+
+/**
+ * Every row is in its place at once. WebKit may still list an animation that it
+ * finished 1 ms short, until the next frame. By then nothing may be left.
+ */
+async function expectSettled(page: Page) {
+  const now = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".bd-lifts > li")].map((row) => {
+      const { zIndex, clipPath, transform } = getComputedStyle(row);
+      const moving = row.getAnimations().filter((one) => {
+        const end = Number(one.effect!.getComputedTiming().endTime);
+        return one.pending || end - Number(one.currentTime) > 1;
+      });
+      const { isIdentity } = new DOMMatrixReadOnly(transform);
+      return [moving.length, zIndex, clipPath, isIdentity];
+    }),
+  );
+  expect(now).toEqual(now.map(() => [0, "auto", "none", true]));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(done)));
+  await expectFlat(page);
 }
 
 for (const viewport of phones)
@@ -454,7 +486,7 @@ for (const viewport of phones)
       await motion.release();
       await page.emulateMedia({ reducedMotion: "reduce" });
       await expect(page.locator("[data-front]")).toHaveCount(0);
-      await expectFlat(page);
+      await expectSettled(page);
       await builder.expectLifts([second, first, third, ...LOWER.slice(3)]);
     });
   });

@@ -38,6 +38,8 @@ test("two taps on Log within 200 ms record one set, and one rest", async ({
     expect((await status(app)).filter((s) => s === "logged")).toHaveLength(1);
     // What the second tap could have hit is untouched.
     await app.reload();
+    // The page has loaded before the app has shown the workout it kept.
+    await expect(app.button("Log set 2")).toBeVisible();
     expect((await status(app)).filter((s) => s === "logged")).toHaveLength(1);
     await workout.set(1).click();
     await app.button("Set options").click();

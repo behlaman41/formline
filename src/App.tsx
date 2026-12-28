@@ -617,9 +617,8 @@ export default function App() {
       setState(next);
       setLoad({ kind: "ready" });
       setStartingOver(false);
+      // Today shows the new plan by itself. A message would cover its lifts.
       leave("today");
-      if (current)
-        setNotice({ text: "New plan started. Your history is still here." });
     } finally {
       activating.current = false;
     }

@@ -220,9 +220,28 @@
   .bw-figures b {
     font-size: 1.125rem;
   }
-  .bw-figures strong,
+  /* What it is over by goes below the minutes before it leaves the row. As in
+     `bw-parts`, the dot before it is then behind the edge. */
+  .bw-figures > span:has(> strong) {
+    --dot: 0.85em;
+    margin-left: calc(-1 * var(--dot));
+    text-indent: var(--dot);
+    white-space: normal;
+    clip-path: inset(0 0 0 var(--dot));
+  }
+  .bw-figures strong {
+    position: relative;
+    display: inline-block;
+    padding-left: var(--dot);
+    text-indent: 0;
+    white-space: nowrap;
+  }
   .bw-figures i {
-    display: inline;
+    position: absolute;
+    left: 0;
+    display: block;
+    width: var(--dot);
+    text-align: center;
     font-style: normal;
   }
 }
@@ -563,7 +582,25 @@
   font-size: min(0.875rem, 6.6cqw);
 }
 .bs-field .is-long .ui-cell {
-  font-size: min(0.875rem, 5cqw);
+  font-size: 0.875rem;
+}
+/* Three long words that no longer fit side by side go one below the other. The
+   plate only travels sideways, so here the answer itself has its look. */
+@container (max-width: 18rem) {
+  .is-long > .ui-rail {
+    padding-block: var(--pad);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .is-long .ui-plate {
+    display: none;
+  }
+  .is-long .ui-cell {
+    --press-inset: 0;
+  }
+  .is-long .ui-cell:has(input:checked) {
+    background: var(--paper);
+    box-shadow: inset 0 0 0 2px var(--moss);
+  }
 }
 .bs-muscle .ui-cell {
   font-size: min(0.875rem, 7cqw);

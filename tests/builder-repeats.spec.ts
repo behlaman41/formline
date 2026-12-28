@@ -111,7 +111,8 @@ for (const viewport of [
       await expect(said(app)).toBeHidden();
       await expect(
         app.page.getByText("Cable Fly replaced Machine Chest Press"),
-      ).toBeVisible();
+      ).toBeInViewport({ ratio: 1 });
+      await expect(app.button("Undo")).toBeInViewport({ ratio: 1 });
       await expect(builder.weekDay("Upper")).toContainText(`~${after} min`);
       await expect(builder.muscle("Chest")).toContainText("9");
 

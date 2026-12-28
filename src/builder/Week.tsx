@@ -371,6 +371,14 @@ export default function Week({
   const [earlier] = useState(last);
   const lift = last === earlier ? null : last;
   useLayoutEffect(dropOldChange, []);
+  /** Advice is below the days, so what came of it can be out of sight above. */
+  const advised = useRef(false);
+  useLayoutEffect(() => {
+    if (lift && advised.current)
+      list.current
+        ?.querySelector(`[data-item="${lift.dayId}"]`)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [lift, list]);
 
   const { plan } = draft;
   const known = useMemo(() => counted(plan), [plan]);
@@ -442,6 +450,7 @@ export default function Week({
     setView({ kind: "lift", slotId, ...how });
   };
   const follow = (fix: Fix, nested = false) => {
+    advised.current = true;
     switch (fix.kind) {
       case "lift":
         return openLift(fix.dayId, fix.slotId, { move: fix.move, nested });
@@ -836,7 +845,10 @@ export default function Week({
                       type="button"
                       className={`bw-muscle ${off && !sets ? "is-off" : ""} ${complete && !sets && !off ? "is-gap" : ""}`}
                       key={muscle}
-                      onClick={() => setView({ kind: "muscle", muscle })}
+                      onClick={() => {
+                        advised.current = false;
+                        setView({ kind: "muscle", muscle });
+                      }}
                     >
                       <span>
                         {muscleNames[muscle]}

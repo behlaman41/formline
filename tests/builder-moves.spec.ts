@@ -255,7 +255,10 @@ for (const viewport of [
         move(app, name).getByRole("button", { name: /\bUpper\b/ }),
       );
       await expect(app.page.getByRole("dialog")).toHaveCount(0);
-      await expect(app.page.getByText(`${name} moved to Upper`)).toBeVisible();
+      await expect(app.page.getByText(`${name} moved to Upper`)).toBeInViewport(
+        { ratio: 1 },
+      );
+      await expect(app.button("Undo")).toBeInViewport({ ratio: 1 });
       await expect(builder.weekDay("Legs")).toContainText("12 sets");
       await builder.tap(app.button("Undo"));
       await expect(builder.weekDay("Legs")).toContainText("16 sets");

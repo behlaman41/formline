@@ -4,6 +4,7 @@ import type { Day, Exercise, Muscle, Profile } from "../model";
 import { ORDER, plural } from "../planning/dose";
 import { muscleNames } from "../setup/edit";
 import { Mark } from "../ui/marks";
+import { cueOf } from "./descriptions";
 import { LiftStatus } from "./LiftStatus";
 import {
   hiddenLifts,
@@ -35,6 +36,7 @@ const Row = memo(function Row({
   low,
   high,
   standing,
+  cue,
   onTap,
 }: {
   id: string;
@@ -43,6 +45,8 @@ const Row = memo(function Row({
   low: number;
   high: number;
   standing: Standing;
+  /** What it looks like. Only results say it. */
+  cue?: string;
   onTap: Tap;
 }) {
   return (
@@ -53,11 +57,22 @@ const Row = memo(function Row({
       data-standing={standing}
       aria-pressed={standing === "in" ? undefined : standing === "picked"}
       aria-haspopup={standing === "in" ? "dialog" : undefined}
+      aria-describedby={cue && `cue-${id}`}
       onClick={() => onTap(id)}
     >
       <Mark shape="circle" />
       <span className="sb-row-text">
-        <b>{name}</b>
+        {cue ? (
+          <span className="sb-what">
+            <b>{name}</b>
+            {/* Read as the description, after the name and the numbers. */}
+            <span className="sb-cue" id={`cue-${id}`} aria-hidden>
+              {cue}
+            </span>
+          </span>
+        ) : (
+          <b>{name}</b>
+        )}
         <small>
           <span className="sb-figures" aria-hidden="true">
             {sets} × {low}–{high}
@@ -208,6 +223,7 @@ export function Picker({
           low={x.repLow}
           high={x.repHigh}
           standing={!slot ? "off" : fresh.has(slot.id) ? "picked" : "in"}
+          cue={query ? cueOf(x.id) : undefined}
           onTap={onTap}
         />
         {status(x.id)}
@@ -227,7 +243,7 @@ export function Picker({
         <p className="sb-sr" role="status">
           {none
             ? "Nothing in the library matches"
-            : `${plural(found.lifts.length, "lift")} found`}
+            : `${plural(found.lifts.length, "lift")} ${found.described ? "may fit that description" : "found"}`}
         </p>
         {found.lifts.length > 0 && (
           <div className="sb-paper">{found.lifts.map(row)}</div>
@@ -254,6 +270,7 @@ export function Picker({
                     Allow again
                   </button>
                 )}
+                <span className="sb-cue">{cueOf(x.id)}</span>
               </div>
             ))}
             {found.blocked.some(({ avoided }) => !avoided) && (
@@ -264,8 +281,16 @@ export function Picker({
             )}
           </Group>
         )}
-        {(none || kept) && (
-          <Group title={none ? "Not in the library" : "In your draft"}>
+        {(none || kept || found.described) && (
+          <Group
+            title={
+              none
+                ? "Not in the library"
+                : kept
+                  ? "In your draft"
+                  : "None of these?"
+            }
+          >
             <button
               type="button"
               className="sb-row"

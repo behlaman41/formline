@@ -98,6 +98,15 @@ async function tooManySets(t) {
   await seedPage(t.page, t.server, { state, route: "#/plan" });
   await askForStart(t);
 }
+/** Plan, for someone whose settings rule lifts out. */
+async function seedProfile(t, change) {
+  const { month } = t.fixtures.states;
+  const profile = { ...month.plan.profile, ...change };
+  t.fixtures = {
+    states: { month: { ...month, plan: { ...month.plan, profile } } },
+  };
+  await seed(t, "month", "#/plan");
+}
 async function gone(t) {
   await t.page.getByRole("dialog").last().waitFor({ state: "hidden" });
   // The panel still covers what is below it while it slides away.
@@ -246,6 +255,17 @@ async function fourDays(t, fixture) {
 }
 
 /* Scenes */
+
+const RECALL = "the one where I face the pad and open my arms";
+const RECALLED = "Reverse Pec Deck";
+async function remember(t, words) {
+  if (!(await t.shows(ui.searchBox, ui.filter("Search"))))
+    await t.tap(ui.filter("Search"), "Search");
+  const box = await t.find(ui.searchBox);
+  await box.fill(words);
+  await t.settle();
+  return box;
+}
 
 // 40 characters, the most the field takes.
 const LONG = "Heavy upper body and arms with shoulders";
@@ -757,23 +777,10 @@ export const scenes = [
     group: "2 Lifts",
     title: "A lift the settings rule out",
     async play(t) {
-      const { plan } = t.fixtures.states.month;
-      t.fixtures = {
-        states: {
-          month: {
-            ...t.fixtures.states.month,
-            plan: {
-              ...plan,
-              profile: {
-                ...plan.profile,
-                excluded: ["lat-pulldown"],
-                equipment: ["dumbbell", "cable", "machine", "bodyweight"],
-              },
-            },
-          },
-        },
-      };
-      await seed(t, "month", "#/plan");
+      await seedProfile(t, {
+        excluded: ["lat-pulldown"],
+        equipment: ["dumbbell", "cable", "machine", "bodyweight"],
+      });
       await t.tap(button(/^New plan/), "New plan");
       await begin(t, 3);
       await t.still("lifts-history", "The list for someone with a history");
@@ -816,6 +823,154 @@ export const scenes = [
       await gone(t);
       await toWeek(t);
       await t.still("uncounted-week", "Week does not count it");
+    },
+  },
+  {
+    id: "recall",
+    group: "2 Lifts",
+    title: "Finding a lift by what it looks like",
+    from: "picked",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toLifts(t, 2);
+      const box = await remember(t, "");
+      await box.focus();
+      await t.keyboard(true);
+      await t.record(
+        "recall-type",
+        "Typing what is remembered",
+        () => box.pressSequentially(RECALL, { delay: 20 }),
+        {
+          done: ui.row(RECALLED),
+          still: { field: ui.searchBox, Week: ui.week, "day 1": ui.day(1) },
+        },
+      );
+      await t.still("recall-found", "The lift, with the keyboard up");
+      const row = await t.find(ui.row(RECALLED));
+      t.check("nothing is picked by itself", !(await pressed(t, RECALLED)));
+      const at = await row.boundingBox();
+      const days = await (await t.find(ui.day(1))).boundingBox();
+      t.check(
+        "the whole result is above the days",
+        at.y + at.height <= days.y + 1,
+        `ends at ${Math.round(at.y + at.height)}, days at ${Math.round(days.y)}`,
+      );
+      await t.record(
+        "recall-toggle",
+        "Picked, taken back and picked in one go",
+        async () => {
+          for (let i = 0; i < 3; i++)
+            await t.page.touchscreen.tap(at.x + at.width / 2, at.y + 20);
+          await picked(t, RECALLED);
+        },
+        {
+          still: {
+            field: ui.searchBox,
+            row: ui.row(RECALLED),
+            Week: ui.week,
+          },
+        },
+      );
+      t.check("the words stay", (await box.inputValue()) === RECALL);
+      await t.still("recall-picked", "Picked, words kept");
+      await t.keyboard(false);
+      await t.page.keyboard.press("Enter");
+      await remember(t, "open my arms");
+      await t.still("recall-several", "Three lifts it can mean");
+      await scroll(t, "end");
+      await t.still("recall-none", "Below them, none of these");
+      await remember(t, "curl");
+      await t.still("recall-names", "Results for a name");
+      await t.tap(ui.seeDay, "See day");
+      await t.tap(ui.row(RECALLED), RECALLED);
+      await t.find(ui.sheet(RECALLED));
+      await t.still("recall-details", "The same words in lift details");
+    },
+  },
+  {
+    id: "recall-hidden",
+    group: "2 Lifts",
+    title: "A remembered lift the settings rule out",
+    async play(t) {
+      await seedProfile(t, {
+        excluded: ["db-reverse-fly"],
+        equipment: ["dumbbell", "bodyweight"],
+      });
+      await t.tap(button(/^New plan/), "New plan");
+      await begin(t, 3);
+      await remember(t, RECALL);
+      await t.still("recall-equipment", "The lift needs machines");
+      await remember(t, "open my arms");
+      await t.still("recall-avoided", "One avoided, two without equipment");
+      await scroll(t, "end");
+      await t.still("recall-avoided-end", "The rest of it");
+    },
+  },
+  {
+    id: "recall-match",
+    group: "2 Lifts",
+    title: "A description kept in the draft, matched later",
+    from: "blank",
+    async play(t, storage) {
+      await resume(t, storage);
+      await remember(t, "Open my arms");
+      await t.tap(button(/^Keep/), "Keep in draft");
+      await t.still("recall-kept", "Kept, uncounted");
+      await t.tap(ui.seeDay, "See day");
+      await t.tap(button(/^\d* ?Open my arms/), "Open my arms");
+      await t.find(ui.anySheet);
+      await t.settle();
+      const box = await t.find((p) =>
+        p.getByRole("searchbox", { name: "Search the library" }),
+      );
+      await box.fill("open my arms");
+      await t.still("recall-library", "The library says what each looks like");
+    },
+  },
+  {
+    id: "recall-large",
+    group: "6 Extremes",
+    title: "Finding a lift by description at 200 %",
+    from: "picked",
+    async play(t, storage) {
+      await resume(t, storage, { scale: 2 });
+      await toLifts(t, 2);
+      const box = await remember(t, RECALL);
+      await box.focus();
+      await t.keyboard(true);
+      await t.still("recall-large-keys", "Keyboard up at 200 %");
+      await t.keyboard(false);
+      await t.page.keyboard.press("Enter");
+      await t.still("recall-large", "The result at 200 %");
+      const long = "Dumbbell Overhead Triceps Extension";
+      await remember(t, long);
+      await t.tap(ui.row(long), long);
+      await picked(t, long);
+      await t.still("recall-large-long", "The longest name at 200 %");
+      await t.tap(ui.seeDay, "See day");
+      await t.tap(ui.row(long), long);
+      await t.find(ui.sheet(long));
+      await t.still("recall-large-details", "Its details at 200 %");
+    },
+  },
+  {
+    id: "recall-reduced",
+    group: "6 Extremes",
+    title: "Picking a described lift with reduced motion",
+    from: "picked",
+    async play(t, storage) {
+      await resume(t, storage, { reduced: true });
+      await toLifts(t, 2);
+      await remember(t, RECALL);
+      await t.record(
+        "recall-pick-reduced",
+        "The mark is simply there",
+        () => t.tap(ui.row(RECALLED), RECALLED),
+        {
+          still: { field: ui.searchBox, row: ui.row(RECALLED), Week: ui.week },
+        },
+      );
+      t.check("one tap picks it", await pressed(t, RECALLED));
     },
   },
 

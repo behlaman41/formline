@@ -12,6 +12,7 @@ import { MAX_SETS, muscleNames, patchSlot } from "../setup/edit";
 import { equipmentNames, hiddenBySetup, rankSwaps } from "../setup/equipment";
 import { Stepper } from "../setup/parts";
 import { Sheet } from "../ui/Sheet";
+import { cueOf } from "./descriptions";
 import { blocked, library, search } from "./lifts";
 import { LiftStatus, tellChange, useLastChange } from "./LiftStatus";
 import {
@@ -69,11 +70,14 @@ function Fact({
 function LiftRow({
   lift,
   note,
+  cue,
   off,
   onPick,
 }: {
   lift: Exercise;
   note: ReactNode;
+  /** What it looks like, for someone who is looking for a name. */
+  cue?: string;
   off?: boolean;
   onPick: () => void;
 }) {
@@ -82,6 +86,7 @@ function LiftRow({
       <span className="ui-row-text">
         <b>{lift.name}</b>
         <small>{note}</small>
+        {cue && <span className="be-cue">{cue}</span>}
       </span>
       {!off && <Repeat2 size={18} strokeWidth={1.8} aria-hidden />}
     </button>
@@ -156,6 +161,7 @@ function Library({
                   ? "Already on this day"
                   : `${range(x)} · ${equipmentNames[x.type]}`
               }
+              cue={found ? cueOf(x.id) : undefined}
               onPick={() => onPick(x.id)}
             />
           ))}
@@ -165,7 +171,14 @@ function Library({
         <section aria-label="Not available">
           <h3 className="be-label">Not available</h3>
           {missing.map(({ exercise: x, reason }) => (
-            <LiftRow key={x.id} lift={x} off note={reason} onPick={() => {}} />
+            <LiftRow
+              key={x.id}
+              lift={x}
+              off
+              note={reason}
+              cue={cueOf(x.id)}
+              onPick={() => {}}
+            />
           ))}
         </section>
       )}
@@ -453,6 +466,7 @@ export default function LiftEditor({
       }
     >
       {status}
+      <p className="be-cue">{cueOf(lift.id)}</p>
       <div className="be-facts" role="status">
         <Fact
           title={muscleNames[muscle]}

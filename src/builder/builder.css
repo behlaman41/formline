@@ -269,9 +269,12 @@
   align-items: center;
   column-gap: 12px;
 }
-.sb-row-text > b {
+.sb-row-text > b,
+.sb-what {
   flex: 999 1 9rem;
   min-width: 0;
+}
+.sb-row-text b {
   font: var(--type-row);
   overflow-wrap: anywhere;
 }
@@ -300,11 +303,29 @@
   white-space: nowrap;
   color: var(--moss-ink);
 }
+/* What a lift looks like, in results. Below the name and beside the figures, so
+   there is room for "In day" and no row grows with it. */
+.sb-what > b {
+  display: block;
+}
+.sb-cue {
+  display: block;
+  margin-top: 2px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.sb-blocked > .sb-cue {
+  flex: 1 0 100%;
+  margin-top: -2px;
+}
 @media (max-width: 359px) {
   .sb-row {
     min-height: 60px;
   }
   .sb-row-text > b,
+  .sb-what,
   .sb-row-text > small {
     flex: 1 0 100%;
   }

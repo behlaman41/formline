@@ -26,6 +26,7 @@ import {
   equipmentNames,
   rankSwaps,
 } from "../setup/equipment";
+import { VAGUE, alsoOf, becomes, cueOf, gist } from "./descriptions";
 
 /* What the lift list shows and in which order. It only reads the library and
    the profile, never the picks, so a pick can never move a row. */
@@ -227,21 +228,24 @@ const wordsOf = (text: string) =>
     .flatMap((word) => (SHORT.get(word) ?? word).split(" "))
     .map(single);
 
-const index = exercises.map((x) => ({
-  exercise: x,
-  name: wordsOf(x.name),
-  closed: plain(x.name).replaceAll(" ", ""),
-  all: wordsOf(
-    `${x.name} ${muscleNames[x.muscleGroup]} ${x.type} ${ALSO[x.id] ?? ""}`,
-  ),
-}));
+const index = exercises.map((x) => {
+  const known = `${x.name} ${muscleNames[x.muscleGroup]} ${x.type} ${ALSO[x.id] ?? ""}`;
+  const cue = new Set(wordsOf(gist(cueOf(x.id))));
+  const told = new Set([...cue, ...wordsOf(gist(alsoOf(x.id)))]);
+  return {
+    exercise: x,
+    name: wordsOf(x.name),
+    closed: plain(x.name).replaceAll(" ", ""),
+    all: wordsOf(known),
+    cue,
+    told,
+    described: new Set([...told, ...wordsOf(gist(known))]),
+  };
+});
+type Entry = (typeof index)[number];
 
 /** 0 for a name that starts this way, then names, then anything else known. */
-function rank(
-  entry: (typeof index)[number],
-  words: string[],
-  closed: string,
-): number | null {
+function rank(entry: Entry, words: string[], closed: string): number | null {
   const covers = (known: string[]) =>
     words.every((word) => known.some((other) => other.startsWith(word)));
   if (words.every((word, i) => entry.name[i]?.startsWith(word))) return 0;
@@ -252,6 +256,29 @@ function rank(
   )
     return 1;
   return covers(entry.all) ? 2 : null;
+}
+
+/** Two telling words of a description, or it could be any lift. */
+const ENOUGH = 2;
+/**
+ * How well a lift fits what someone remembers of it: the lower, the better. It
+ * has to know every word, so a lift that is not in the library stays unknown.
+ * Only the last word can be unfinished, once the others say enough.
+ */
+function fit(
+  { cue, told, described }: Entry,
+  words: readonly string[],
+): number | null {
+  const last = words[words.length - 1];
+  const whole =
+    last && !described.has(last) && becomes(last, described)
+      ? words.slice(0, -1)
+      : words;
+  const telling = whole.filter((word) => told.has(word) && !VAGUE.has(word));
+  if (new Set(telling).size < ENOUGH) return null;
+  if (!whole.every((word) => described.has(word))) return null;
+  // What the cue says counts most. Of two that say it all, the shorter one.
+  return cue.size / 100 - whole.filter((word) => cue.has(word)).length;
 }
 
 const join = (items: string[]) =>
@@ -293,6 +320,8 @@ export interface Found {
   lifts: Exercise[];
   /** Real matches that the setup or the avoid list keeps out. */
   blocked: Blocked[];
+  /** No name matched. These only fit the description, so it may be none. */
+  described?: true;
 }
 
 export function search(profile: Profile, query: string): Found {
@@ -302,16 +331,24 @@ export function search(profile: Profile, query: string): Found {
   const place = new Map<string, number>(
     eligibleExercises(profile).map((x, i) => [x.id, i]),
   );
-  const matches = index
-    .flatMap((entry, i) => {
-      const score = rank(entry, words, closed);
-      if (score === null) return [];
-      const x = entry.exercise;
-      return [{ x, score, at: place.get(x.id) ?? 1_000 + i }];
-    })
-    .sort((a, b) => a.score - b.score || a.at - b.at)
-    .map(({ x }) => x);
+  const best = (scoreOf: (entry: Entry) => number | null) =>
+    index
+      .flatMap((entry, i) => {
+        const score = scoreOf(entry);
+        if (score === null) return [];
+        const x = entry.exercise;
+        return [{ x, score, at: place.get(x.id) ?? 1_000 + i }];
+      })
+      .sort((a, b) => a.score - b.score || a.at - b.at)
+      .map(({ x }) => x);
+  // A name always wins. What someone remembers only counts without one.
+  const named = best((entry) => rank(entry, words, closed));
+  const remembered = wordsOf(gist(query));
+  const matches = named.length
+    ? named
+    : best((entry) => fit(entry, remembered));
   return {
+    described: (!named.length && matches.length > 0) || undefined,
     lifts: matches.filter((x) => place.has(x.id)),
     blocked: matches.flatMap((x) => {
       const reason = blocked(profile, x.id);

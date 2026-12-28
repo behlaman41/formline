@@ -301,6 +301,28 @@
   margin: 0 0 12px;
 }
 
+/* What the lift looks like, right below its name. */
+.be-cue {
+  margin: 0;
+  display: block;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+p.be-cue {
+  padding-bottom: 12px;
+}
+/* There it would push Remove out of view. Search says it on every phone. */
+@media (max-height: 619px) {
+  p.be-cue {
+    display: none;
+  }
+}
+.be-row:disabled .be-cue {
+  color: var(--ink-muted);
+}
+
 /* Both numbers a set changes, side by side in rooms that never change size. */
 .be-facts {
   padding: 0 0 12px;

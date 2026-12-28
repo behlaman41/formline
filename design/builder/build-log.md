@@ -33,3 +33,10 @@ Commit named templates, copying the current plan, movement descriptions, redunda
 - Picker owner reports 24 draft and journey cases passing across both engines and 18 passing picker unit tests. The four-day case measured 36 taps.
 - Inspected first-round Chrome Lifts stills at 320 and 390. The three picks, 35 minutes, 9 sets and day selection read cleanly. At 320, prescriptions wrap and the keyboard leaves the day selector and totals reachable. The simulated keyboard cannot establish real phone behavior.
 - Returned the reported 56 px jump on an empty-to-filled day change and lost search and Day positions for correction. Review Week persistence separately. Full capture review, a final clean run and phase 2 are pending.
+
+## Week review and first capture round
+
+- Week owner reports 26 focused unit and compatibility tests and 24 week-related scene runs passing. Earlier 10 of 12 timeouts at setup were absent in the rerun. Retest Resume on the final build.
+- Round 1 at 372b195 plus local changes covered 128 scenes, 376 stills and 116 films. Its first report passed 424 of 428 assertions. Investigate all four replacement focus reports, which show the heading despite a failed button check. Keep initial focus off the destructive action.
+- Reviewed Week day totals, muscle counts, settings, blocked and red replacement actions, failure states, enlarged text and day-switch film. Filled-to-filled controls stay put. The narrow settings summary wraps a separator awkwardly. A new Week assignment covers shared Page use, wrapping, scroll on resume, draft-specific observation dismissal and proof of both history weight options.
+- Confirm scrollability of partially visible setup actions at 320 and enlarged picker results with the keyboard. Existing Plan swap targets and Today contrast were flagged outside builder screens. Keep these separate from candidate regressions.

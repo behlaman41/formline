@@ -141,8 +141,15 @@
 
 /* ── Shortcuts for an empty day ─────────────────────────── */
 
+/* They stay in view above the rows, and nothing may hide behind them. */
 .sb-quick-place {
-  flex-shrink: 0;
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: var(--pearl);
+}
+.sb-pane > [data-quick] {
+  scroll-padding-top: 64px;
 }
 .sb-quick {
   padding-bottom: 8px;

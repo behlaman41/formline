@@ -191,10 +191,13 @@ export default function Builder(props: BuilderProps) {
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node) return;
-    node.scrollTop =
+    const top =
       view === "day"
         ? (dayTops.current.get(day.id) ?? 0)
         : Math.max(0, (tops.current.get(list) ?? TOP) + quickHeight());
+    // What was there before can have been short, which locks the scroller.
+    if (top) node.removeAttribute("data-fits");
+    node.scrollTop = top;
     // In the list, a new day only changes the marks and what is above the rows.
   }, [view, list, turn, day.id, quickly]);
 
@@ -388,6 +391,11 @@ export default function Builder(props: BuilderProps) {
     patch({ filter: "browse", query: "" });
   };
 
+  /** A pick or another day leaves the keyboard and the query as they are. */
+  const keepTyping = (event: MouseEvent) => {
+    if (document.activeElement === input.current) event.preventDefault();
+  };
+
   const exit = () => {
     if (resting.current !== undefined) rest();
     onExit();
@@ -478,32 +486,27 @@ export default function Builder(props: BuilderProps) {
           )}
         </div>
       </header>
-      {quickly && (
-        <div className="sb-quick-place" ref={quick}>
-          <div className="fl-column">
-            <QuickName
-              copies={copies}
-              onShape={giveShape}
-              onMore={() => setPanel({ kind: "name" })}
-              onCopy={() => setPanel({ kind: "copy" })}
-            />
-          </div>
-        </div>
-      )}
       <div className="sb-pane">
         <div
           className="fl-scroll"
           key={lifts ? "lifts" : "day"}
           ref={scroller}
           data-pane
+          data-quick={quickly || undefined}
           onScroll={scrolled}
-          // A pick leaves the keyboard and the query as they are.
-          onMouseDown={(event) => {
-            if (searching && document.activeElement === input.current)
-              event.preventDefault();
-          }}
+          onMouseDown={keepTyping}
         >
           <div className="fl-column" ref={fitPane}>
+            {quickly && (
+              <div className="sb-quick-place" ref={quick}>
+                <QuickName
+                  copies={copies}
+                  onShape={giveShape}
+                  onMore={() => setPanel({ kind: "name" })}
+                  onCopy={() => setPanel({ kind: "copy" })}
+                />
+              </div>
+            )}
             {lifts ? (
               <Picker
                 draft={draft}
@@ -543,6 +546,7 @@ export default function Builder(props: BuilderProps) {
             className="sb-days"
             role="group"
             aria-label="Days"
+            onMouseDown={keepTyping}
             style={{ "--days": plan.days.length } as CSSProperties}
           >
             {plan.days.map((one, i) => (

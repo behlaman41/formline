@@ -18,3 +18,14 @@ Run `npx playwright test tests/builder-journey.spec.ts tests/builder-draft.spec.
 - `npx playwright test --workers=3` with WEBKIT_EXECUTABLE and FORMLINE_V1_BUILD through FORMLINE_V3_BUILD set passed 389 in Chrome and 333 in WebKit, with no failures or retries. The 66 skips cover 54 WebKit passkey cases (12 for builder profiles), two Chrome-only interactions and ten optional screenshots. The 454 passes and 54 skips outside builder specs match the base. The earlier WebKit storage Retry failure also passed ten focused repetitions. Its cause remains unknown.
 - The four-day journey used 36 taps, zero keystrokes and zero drags in each browser at each size. Scrolling preceded one tap at 390 and seven at 320.
 - `npx prettier --check` passed for changed code and tests. It reported pre-existing formatting in ROADMAP.md and the MVP plan, spec and tasks at this revision.
+
+## Phase 1 candidate at ffa9563
+
+Types passed, 2,085 unit tests passed, all three research sweeps returned the same results as above and all eight PWA checks passed. The production build emitted one 811.35 kB app script (263.51 kB gzip) and an 80.13 kB worker. The size and lucide-react warnings remain. The missing final newline in this file was the only new formatting finding.
+
+The first complete two-worker run of 900 cases passed 443 in Chrome and 389 in WebKit. Five Chrome and 61 WebKit cases were skipped. Two Chrome cases failed during repeated removals in the existing editor at 320 px.
+
+- `builder-entry.spec.ts` — New plan offers the draft, and every answer can be hit, at 200% text. Passed ten focused repeats.
+- `v4-editor.spec.ts` — uneven sides stay readable. Failed one of ten focused repeats, and one of 60 at the original base `b943ffe`.
+
+Both failed at Remove on Seated Leg Curl. The missed taps landed 65–66 ms after the previous removal. The older editor schedules scrolling to the Undo message after 60 ms. The coincident timing suggests a race but the first traces did not establish the cause.

@@ -38,3 +38,7 @@ Commit templates, current plan copy, movement descriptions, redundancy and move 
 ## Entry and replacement
 
 6c3b539 removes the builder-only toast that hid Today. 4143727 distinguishes the two red draft actions. 2a88244 exercises scrolling, hit areas, focus, cancellation and active workouts. All 56 new cases passed at 320 and 390 in both engines at normal and doubled root text size. Start over and Restore are below the fold at 320, reachable by scrolling or keyboard. The replacement heading receives focus. Draft and notices passed 26 checks and setup passed 6. The entry owner used two concurrent three-worker processes, so repeat in the single three-worker final run. WebKit overshoot remains assigned separately.
+
+## Motion follow-up
+
+b8600bb clips the outer modal to stop WebKit scrolling on focus. ae1c891 scales sheet headings. 2decaad keeps the moving lift in front. Watched the new interrupted editor and reorder films at both widths and engines. All 140 checks across 24 scenes and 22 stepped motion tests passed. Nearby specs passed 101 with 5 skipped. One filmed Chromium gap reached 200 ms. Use the unfilmed response evidence for timing. Returned reorder for transform and opacity only, and the normal-motion edit tests for an explicit motion-mode check.

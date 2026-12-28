@@ -9,7 +9,10 @@
   max-height: none;
   margin: 0;
   padding: 0;
+  /* Hidden can still be scrolled, which WebKit does to show the focused title
+     while its panel is below the edge. Older browsers keep the first one. */
   overflow: hidden;
+  overflow: clip;
   border: 0;
   background: none;
   color: var(--ink);

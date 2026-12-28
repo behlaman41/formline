@@ -47,6 +47,7 @@ import {
   type Draft,
 } from "./model";
 import { observe, type Fix, type Observation } from "./observations";
+import Repeats from "./Repeats";
 import Settings from "./Settings";
 import { changeOf, nameOf, suggestedSlots, withSlots } from "./slot-edits";
 import {
@@ -76,7 +77,8 @@ type View =
   | { kind: "lift"; slotId: string }
   /** `nested` when it was opened from the list of all observations. */
   | { kind: "muscle"; muscle: Muscle; nested?: boolean }
-  | { kind: "order"; dayId: string; nested?: boolean };
+  | { kind: "order"; dayId: string; nested?: boolean }
+  | { kind: "repeat"; id: string; nested?: boolean };
 
 /** What changed, at the row of a day or in the place it left. */
 interface Said extends Message {
@@ -454,6 +456,8 @@ export default function Week({
         return setView({ kind: "order", dayId: fix.dayId, nested });
       case "muscle":
         return setView({ kind: "muscle", muscle: fix.muscle, nested });
+      case "repeat":
+        return setView({ kind: "repeat", id: fix.id, nested });
       case "settings":
         return setView({ kind: "settings" });
     }
@@ -980,6 +984,19 @@ export default function Week({
               ({ fix }) => fix.kind === "order" && fix.dayId === day.id,
             );
             if (item) left.putAway(item.id);
+            close();
+          }}
+          onClose={close}
+          onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
+        />
+      )}
+      {view?.kind === "repeat" && (
+        <Repeats
+          {...shared}
+          id={view.id}
+          onOpen={(dayId, slotId) => openLift(dayId, slotId)}
+          onKeep={() => {
+            left.putAway(view.id);
             close();
           }}
           onClose={close}

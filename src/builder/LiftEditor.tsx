@@ -67,7 +67,8 @@ function Fact({
   );
 }
 
-function LiftRow({
+/** One lift that a tap puts in the place of another. */
+export function LiftRow({
   lift,
   note,
   cue,

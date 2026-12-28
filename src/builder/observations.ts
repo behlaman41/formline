@@ -2,11 +2,12 @@ import {
   exercise,
   hasExercise,
   type Day,
+  type Exercise,
   type Muscle,
   type Plan,
   type Slot,
 } from "../model";
-import { available, missing } from "../movements";
+import { available, missing, pattern } from "../movements";
 import { neighbours, readSchedule } from "../planning/calendar";
 import {
   MAX_SLOT_SETS,
@@ -16,7 +17,12 @@ import {
   targetSets,
 } from "../planning/dose";
 import { dayCap } from "../planning/levels";
-import { accessoryNames, equipmentNames, restores } from "../setup/equipment";
+import {
+  accessoryNames,
+  equipmentNames,
+  rankSwaps,
+  restores,
+} from "../setup/equipment";
 import { orderNote, suggestedOrder } from "../setup/order";
 import { weekdays } from "../setup/schedule";
 import {
@@ -45,6 +51,8 @@ export type Fix =
   | { kind: "order"; dayId: string }
   | { kind: "add"; dayId: string; muscle: Muscle }
   | { kind: "muscle"; muscle: Muscle }
+  /** By the ID of what `repeats` found. */
+  | { kind: "repeat"; id: string }
   | { kind: "settings" };
 
 export interface Observation {
@@ -72,10 +80,11 @@ const RANK = {
   gap: 4,
   order: 5,
   most: 6,
-  dated: 7,
-  focusLow: 8,
-  low: 9,
-  undated: 10,
+  repeat: 7,
+  dated: 8,
+  focusLow: 9,
+  low: 10,
+  undated: 11,
 } as const;
 type Ranked = Observation & { rank: number };
 
@@ -302,6 +311,95 @@ function crowded(plan: Plan): Ranked[] {
   ]);
 }
 
+/** From here on several lifts that do the same job are worth a look. */
+const MANY = 3;
+const NUMBERS = ["Three", "Four", "Five", "Six", "Seven"];
+/** What lifts with one primary muscle and one movement pattern are called. */
+const KINDS: Record<string, string> = {
+  "chest:horizontal_push": "chest presses",
+  "back:row": "rows",
+  "quads:squat": "squat movements",
+  "hamstrings:hinge": "hip hinges",
+  "hamstrings:knee_flexion": "leg-curl movements",
+  "glutes:hip_extension": "hip extensions",
+  "side_delts:lateral_raise": "lateral raises",
+  "rear_delts:reverse_fly": "reverse flyes",
+  "front_delts:vertical_push": "shoulder presses",
+  "biceps:elbow_flexion": "biceps curls",
+  "triceps:elbow_extension": "triceps extensions",
+  "calves:calf_raise": "calf raises",
+  "traps:shrug": "shrugs",
+};
+
+export interface Repeat {
+  /** Changes with the lifts and their sets, but not with their order. */
+  id: string;
+  day: Day;
+  muscle: Muscle;
+  /** Such as "Three chest presses". */
+  title: string;
+  sets: number;
+  /** In training order. */
+  slots: Slot[];
+  /** Lifts for the muscle that move another way, the closest first. */
+  others: Exercise[];
+}
+
+/**
+ * Lifts on one day that share a primary muscle and a movement pattern. A day
+ * with a name that still needs a match waits, because that may be one more.
+ */
+export function repeats(plan: Plan): Repeat[] {
+  return plan.days
+    .filter((day) => isComplete({ ...plan, days: [day] }))
+    .flatMap((day) => {
+      const groups = new Map<string, Slot[]>();
+      for (const slot of day.slots) {
+        const id = slot.exerciseId;
+        const kind = `${exercise(id).muscleGroup}:${pattern(id)}`;
+        groups.set(kind, [...(groups.get(kind) ?? []), slot]);
+      }
+      return Array.from(groups, ([kind, slots]) => ({ kind, slots }))
+        .filter(({ slots }) => slots.length >= MANY)
+        .map(({ kind, slots }): Repeat => {
+          const { muscleGroup: muscle } = exercise(slots[0].exerciseId);
+          const count = NUMBERS[slots.length - MANY] ?? `${slots.length}`;
+          const work = slots.map((s) => `${s.exerciseId}x${s.sets}`).sort();
+          return {
+            id: `repeat:${day.id}:${work}`,
+            day,
+            muscle,
+            title: `${count} ${KINDS[kind] ?? `${lower(muscle)} lifts with one movement`}`,
+            sets: slots.reduce((sum, s) => sum + s.sets, 0),
+            slots,
+            others: rankSwaps(
+              slots[0].exerciseId,
+              eligibleExercises(plan.profile, muscle),
+            )
+              .filter(
+                ({ close, exercise: x }) =>
+                  !close && !day.slots.some((s) => s.exerciseId === x.id),
+              )
+              .map((swap) => swap.exercise),
+          };
+        });
+    });
+}
+
+const repeated = (plan: Plan): Ranked[] =>
+  repeats(plan).map(({ id, day, muscle, title, sets, slots, others }) => ({
+    rank: RANK.repeat,
+    id,
+    place: day.name,
+    dayIds: [day.id],
+    text: `${title}, ${plural(sets, "set")}.`,
+    detail: `${listed(slots.map(nameOf))}. Keep them if that is your plan.`,
+    fix: { kind: "repeat", id },
+    action: others.length
+      ? `See other ${lower(muscle)} lifts`
+      : "See these lifts",
+  }));
+
 /** Days in a row that train the same muscles, also into the next week. */
 function spacing(plan: Plan): Ranked[] {
   const { days, profile } = plan;
@@ -377,6 +475,7 @@ export function observe(
     ...overtime(known),
     ...tiring(known),
     ...crowded(known),
+    ...repeated(plan),
     ...volume(known, isComplete(plan)),
     ...spacing(known),
   ]

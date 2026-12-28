@@ -215,8 +215,8 @@ export function dayFor(plan: Plan, muscle: Muscle): Day {
 
 /**
  * What someone chose to leave as it is, without what no longer applies to this
- * week. Gaps and low counts go unsaid while a day is empty, so those stay until
- * it is filled. What stops a save cannot be put away.
+ * week. Gaps, low counts and repeats go unsaid while a day is unfinished, so
+ * those stay until it is filled. What stops a save cannot be put away.
  */
 export function stillAway(
   plan: Plan,
@@ -228,7 +228,7 @@ export function stillAway(
   );
   const complete = isComplete(plan);
   return [...away].filter(
-    (id) => applies.has(id) || (!complete && /^(gap|low):/.test(id)),
+    (id) => applies.has(id) || (!complete && /^(gap|low|repeat):/.test(id)),
   );
 }
 

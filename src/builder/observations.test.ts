@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Plan, Profile } from "../model";
+import { exercises, type Plan, type Profile } from "../model";
+import { pattern } from "../movements";
 import { defaultProfile } from "../planning/dose";
 import { applySetup } from "../setup/equipment";
-import { cheapestCut, observe } from "./observations";
+import { cheapestCut, observe, repeats } from "./observations";
 
 const UPPER = [
   "barbell-bench-press",
@@ -208,5 +209,103 @@ describe("what is worth a look", () => {
 
   it("copes with a week that has nothing in it", () => {
     expect(observe(week([[], []]))).toEqual([]);
+  });
+});
+
+describe("lifts that do the same job", () => {
+  const PRESSES = [
+    "barbell-bench-press",
+    "incline-dumbbell-press",
+    "machine-chest-press",
+  ];
+  const said = (plan: Plan) =>
+    observe(plan).filter(({ id }) => id.startsWith("repeat"));
+
+  it("counts them and names them on the day they are on", () => {
+    const plan = week([
+      LOWER,
+      [PRESSES[0], "seated-cable-row", [PRESSES[1], 4], [PRESSES[2], 2]],
+    ]);
+    const before = JSON.stringify(plan);
+    const all = said(plan);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({
+      place: "Day 2",
+      dayIds: ["d1"],
+      text: "Three chest presses, 9 sets.",
+      detail:
+        "Barbell Bench Press, Incline Dumbbell Press and Machine Chest Press. Keep them if that is your plan.",
+      action: "See other chest lifts",
+      fix: { kind: "repeat", id: all[0].id },
+    });
+    expect(all[0].blocks).toBeUndefined();
+    expect(repeats(plan)[0]).toMatchObject({ id: all[0].id, sets: 9 });
+    expect(JSON.stringify(plan)).toBe(before);
+    expect(said(week([[...PRESSES, "push-up"], []]))[0].text).toBe(
+      "Four chest presses, 12 sets.",
+    );
+  });
+
+  it("needs three on one day with one muscle and one movement", () => {
+    for (const days of [
+      // Two on one day and one on another.
+      [PRESSES.slice(0, 2), PRESSES.slice(2)],
+      // A fly is for the chest and moves another way.
+      [[...PRESSES.slice(0, 2), "cable-fly"], LOWER],
+      // A close-grip bench is the same movement and counts for the triceps.
+      [[...PRESSES.slice(0, 2), "close-grip-bench"], LOWER],
+      // One hinge is for the back, the others for the hamstrings.
+      [["deadlift", "romanian-deadlift", "stiff-leg-deadlift"], UPPER],
+      // Curls all of them, two for the biceps and two for the forearms.
+      [["cable-curl", "barbell-curl", "hammer-curl", "reverse-curl"], LOWER],
+      [UPPER, LOWER],
+    ])
+      expect(said(week(days))).toEqual([]);
+  });
+
+  it("waits for a day with a name that has no match, and not for the week", () => {
+    expect(said(week([PRESSES, []]))).toHaveLength(1);
+    expect(said(week([[...PRESSES, ""], LOWER]))).toEqual([]);
+    expect(said(week([PRESSES, ["back-squat", ""]]))).toHaveLength(1);
+  });
+
+  it("is about these lifts and sets, in whatever order", () => {
+    const [{ id }] = said(week([PRESSES, []]));
+    const idOf = (...days: Parameters<typeof week>[0]) =>
+      said(week(days))[0].id;
+    expect(idOf([PRESSES[2], "cable-curl", PRESSES[0], PRESSES[1]], [])).toBe(
+      id,
+    );
+    expect(idOf([[PRESSES[0], 4], PRESSES[1], PRESSES[2]], [])).not.toBe(id);
+    expect(idOf([...PRESSES, "push-up"], [])).not.toBe(id);
+    expect(idOf([PRESSES[0], PRESSES[1], "push-up"], [])).not.toBe(id);
+  });
+
+  it("offers only what can be used, moves another way and is not there yet", () => {
+    const others = (lifts: string[], patch: Partial<Profile> = {}) =>
+      repeats(week([lifts, []], patch))[0].others.map((x) => x.id);
+    expect(others(PRESSES).sort()).toEqual(["cable-fly", "pec-deck"]);
+    expect(others([...PRESSES, "pec-deck"])).toEqual(["cable-fly"]);
+    expect(others(PRESSES, { excluded: ["cable-fly"] })).toEqual(["pec-deck"]);
+    const none = { equipment: ["barbell", "dumbbell"] } as const;
+    const limited = week([PRESSES, []], { equipment: [...none.equipment] });
+    expect(repeats(limited)[0].others).toEqual([]);
+    expect(said(limited)[0].action).toBe("See these lifts");
+  });
+
+  it("has a name for every kind the library can repeat", () => {
+    const kinds = new Map<string, string[]>();
+    for (const x of exercises) {
+      const kind = `${x.muscleGroup}:${pattern(x.id)}`;
+      kinds.set(kind, [...(kinds.get(kind) ?? []), x.id]);
+    }
+    const many = [...kinds.values()].filter((ids) => ids.length > 2);
+    expect(many.length).toBeGreaterThan(8);
+    for (const ids of many) {
+      const [{ title, slots }] = repeats(week([ids, []]));
+      expect(slots).toHaveLength(ids.length);
+      expect(title).toMatch(/^(Three|Four|Five|Six|Seven) /);
+      expect(title).not.toMatch(/one movement|undefined/);
+    }
   });
 });

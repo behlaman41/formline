@@ -7,6 +7,7 @@ import {
   counted,
   createDraft,
   moveDraftDay,
+  openDay,
   removeDraftDay,
   type Draft,
 } from "./model";
@@ -152,6 +153,22 @@ describe("what someone keeps as it is", () => {
     expect(idsOf(more).some((id) => id.startsWith("low:quads:"))).toBe(true);
     const trained = pick(draft, 1, ["barbell-bench-press"]);
     expect(still(trained, ["gap:chest:true"])).toEqual([]);
+  });
+
+  it("keeps repeated lifts away while a name on their day has no match", () => {
+    const presses = [
+      "barbell-bench-press",
+      "incline-dumbbell-press",
+      "machine-chest-press",
+    ];
+    const draft = build(presses, ["back-squat"], ["deadlift"]);
+    const id = idsOf(draft).find((id) => id.startsWith("repeat:"))!;
+    expect(still(draft, [id])).toEqual([id]);
+    const open = addUnknown(openDay(draft, draft.plan.days[0].id), "Svend");
+    expect(idsOf(open)).not.toContain(id);
+    expect(still(open, [id])).toEqual([id]);
+    const more = pick(draft, 0, ["push-up"]);
+    expect(still(more, [id])).toEqual([]);
   });
 
   it("outlives an empty day, which leaves gaps unsaid", () => {

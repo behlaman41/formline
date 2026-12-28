@@ -70,6 +70,8 @@ export const LOWER = [
   "Standing Calf Raise",
 ];
 
+const PRESSES = ["Incline Dumbbell Press", "Machine Chest Press"];
+
 /* Ways of getting somewhere */
 
 async function seed(t, fixture, route = "#/today") {
@@ -209,6 +211,13 @@ export const bases = {
   },
   async week(t) {
     await fourDays(t, null);
+  },
+  /** Three presses on day 1. An empty day keeps gaps from being said first. */
+  async presses(t) {
+    await seed(t, null);
+    await begin(t, 3);
+    await shape(t, "Upper");
+    await pick(t, [UPPER[0], UPPER[1], ...PRESSES]);
   },
   /** The same week, with a block and twelve workouts behind it. */
   async replacing(t) {
@@ -1269,6 +1278,85 @@ export const scenes = [
     },
   },
   {
+    id: "repeat",
+    group: "4 Week",
+    title: "Three chest presses, another lift, kept",
+    from: "presses",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toWeek(t);
+      await t.still("repeat-week", "Three chest presses on Upper");
+      await openRepeat(t);
+      await t.still("repeat-sheet", "What is there and what else there is");
+      await t.record(
+        "repeat-which",
+        "Cable Fly asks what it replaces",
+        () => t.tap(ui.inSheet(/^Cable Fly/), "Cable Fly"),
+        { done: ui.sheet("Use Cable Fly") },
+      );
+      await t.still("repeat-which", "Which lift it replaces");
+      await t.tap(ui.inSheet("Back"), "Back");
+      await t.find(ui.sheet("Three chest presses"));
+      await t.settle();
+      t.check(
+        "Back returns to what there is",
+        (await t.focused()).includes("Three chest presses"),
+        await t.focused(),
+      );
+      await t.tap(ui.inSheet(/^Cable Fly/), "Cable Fly");
+      await t.tap(ui.inSheet(/^Machine Chest Press/), "Machine Chest Press");
+      await gone(t);
+      await t.still("repeat-swapped", "Replaced, with Undo at its day");
+      await t.tap(ui.undo, "Undo");
+      await t.find(ui.text("Three chest presses, 9 sets."));
+      await openRepeat(t);
+      await t.tap(ui.inSheet("Keep as is"), "Keep as is");
+      await gone(t);
+      t.check(
+        "what was kept is not said again",
+        !(await t.has(ui.text("Three chest presses, 9 sets."))),
+      );
+      await t.still("repeat-kept", "Kept as it is");
+    },
+  },
+  {
+    id: "repeat-large",
+    group: "6 Extremes",
+    title: "Repeated lifts at 200 %",
+    from: "presses",
+    async play(t, storage) {
+      await resume(t, storage, { scale: 2 });
+      await toWeek(t);
+      const more = await t.find(button("See other chest lifts"));
+      await more.scrollIntoViewIfNeeded();
+      await t.still("repeat-large-week", "Three chest presses at 200 %");
+      await openRepeat(t);
+      await t.still("repeat-large-sheet", "What is there at 200 %");
+      await scroll(t, "end");
+      await t.still("repeat-large-others", "Other lifts at 200 %");
+      await t.tap(ui.inSheet(/^Cable Fly/), "Cable Fly");
+      await t.find(ui.sheet("Use Cable Fly"));
+      await t.still("repeat-large-which", "Which lift at 200 %");
+    },
+  },
+  {
+    id: "repeat-reduced",
+    group: "6 Extremes",
+    title: "Repeated lifts with reduced motion",
+    from: "presses",
+    async play(t, storage) {
+      await resume(t, storage, { reduced: true });
+      await toWeek(t);
+      await t.record(
+        "repeat-reduced-open",
+        "The sheet opens, reduced motion",
+        () => openRepeat(t),
+        { still: { "Save plan": ui.save } },
+      );
+      await t.still("repeat-reduced", "Repeated lifts, reduced motion");
+    },
+  },
+  {
     id: "week-reorder",
     group: "4 Week",
     title: "Reorder, add and remove days",
@@ -1631,6 +1719,10 @@ async function rename(t, name) {
   await t.tap(ui.inSheet("Save name"), "Save name");
   await gone(t);
   await t.find(ui.heading(name));
+}
+async function openRepeat(t) {
+  await t.tap(button("See other chest lifts"), "See other chest lifts");
+  await t.find(ui.sheet("Three chest presses"));
 }
 async function replaceable(t, storage) {
   await t.open({ storage });

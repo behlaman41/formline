@@ -21,9 +21,41 @@ async function shortWeek(builder: BuilderScreen) {
   await builder.tap(builder.week);
   await expect(builder.save).toBeVisible();
 }
+/** The same, with far too much on the first day. */
+async function longWeek(builder: BuilderScreen) {
+  await builder.open(2);
+  await builder.shape("Upper");
+  await builder.pick([...UPPER, ...LOWER]);
+  await builder.tap(builder.day(2));
+  await builder.shape("Lower");
+  await builder.pick([SQUAT]);
+  await builder.tap(builder.week);
+}
 const toDay = (app: App) => app.button(/^(Back to )?Day \d$/);
 const muscles = (app: App) => app.region("Direct sets per week");
 const look = (app: App) => app.region("Worth a look");
+const also = (app: App) =>
+  app.page.locator("details").filter({ hasText: "Also trained" });
+const OPEN = ["open", ""] as const;
+const overtime = (app: App) =>
+  look(app).getByText(/^~\d+ min, \d+ over your limit\.$/);
+/** What is said first, with the day or muscle it is about. */
+const news = (app: App) => look(app).locator(".bw-look-body");
+/** Puts away what is said first, and returns what is said after it. */
+async function keepAsIs(app: App) {
+  const first = (await news(app).textContent())!;
+  await look(app)
+    .getByRole("button", { name: /^Keep as is/ })
+    .tap();
+  await expect(news(app)).not.toHaveText(first);
+  return (await news(app).textContent())!;
+}
+/** With nothing left to say, everything below moves up. */
+async function keepAll(app: App) {
+  const keeps = look(app).getByRole("button", { name: /^Keep as is/ });
+  while (await keeps.isVisible()) await keeps.tap();
+  await expect(look(app)).toBeHidden();
+}
 const topOf = (target: Locator) =>
   target.evaluate((node) => node.getBoundingClientRect().top);
 
@@ -153,6 +185,11 @@ test("Keep as is counts for one draft, and not for the next", async ({
   await toDay(app).tap();
   await builder.week.tap();
   await expect(heading).toHaveText(second);
+  await also(app).locator("summary").tap();
+  await expect(also(app)).toHaveAttribute(...OPEN);
+  await app.reload();
+  await expect(heading).toHaveText(second);
+  await expect(also(app)).toHaveAttribute(...OPEN);
 
   await toDay(app).tap();
   await builder.back.tap();
@@ -171,6 +208,166 @@ test("Keep as is counts for one draft, and not for the next", async ({
   await builder.pick([SQUAT]);
   await builder.tap(builder.week);
   await expect(heading).toHaveText(first);
+  await expect(also(app)).toBeVisible();
+  await expect(also(app)).not.toHaveAttribute(...OPEN);
+});
+
+test("a count that changes is news, also after one that was kept", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await longWeek(builder);
+  const over = overtime(app);
+  await expect(over).toBeVisible();
+  const said = await over.innerText();
+  await keepAsIs(app);
+  await expect(over).toBeHidden();
+  await app.reload();
+  await expect(look(app)).toBeVisible();
+  await expect(over).toBeHidden();
+
+  await toDay(app).tap();
+  await builder.day(1).tap();
+  await builder.addSet(BENCH);
+  await builder.week.tap();
+  await expect(over).toBeVisible();
+  await expect(over).not.toHaveText(said);
+  await keepAsIs(app);
+  await expect(over).toBeHidden();
+  await app.reload();
+  await expect(look(app)).toBeVisible();
+  await expect(over).toBeHidden();
+});
+
+test("the Undo of a day leaves what was opened and kept since", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await longWeek(builder);
+  await app.button("Add day").tap();
+  await expect(builder.weekDay("Day 3")).toBeVisible();
+  // Gaps wait until every day has lifts, so there is little to say now.
+  await expect(overtime(app)).toBeVisible();
+  await keepAll(app);
+  await also(app).locator("summary").tap();
+  await expect(also(app)).toHaveAttribute(...OPEN);
+  await app.button("Undo").tap();
+  await expect(builder.weekDay("Day 3")).toBeHidden();
+  for (const reloads of [false, true]) {
+    if (reloads) await app.reload();
+    await expect(news(app)).toContainText("3 direct sets.");
+    await expect(overtime(app)).toBeHidden();
+    await expect(builder.weekDay("Day 3")).toBeHidden();
+    await expect(also(app)).toHaveAttribute(...OPEN);
+  }
+});
+
+test("quick taps on Also trained end as the last one left it", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await shortWeek(builder);
+  const press = (times: number) =>
+    also(app)
+      .locator("summary")
+      .evaluate((node: HTMLElement, times) => {
+        for (let i = 0; i < times; i++) node.click();
+      }, times);
+  await press(5);
+  await expect(also(app)).toHaveAttribute(...OPEN);
+  await app.reload();
+  await expect(also(app)).toHaveAttribute(...OPEN);
+  await press(3);
+  await expect(also(app)).not.toHaveAttribute(...OPEN);
+  await app.reload();
+  await expect(also(app)).toBeVisible();
+  await expect(also(app)).not.toHaveAttribute(...OPEN);
+});
+
+test("an earlier visit does not fold what was opened since", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await shortWeek(builder);
+  // The browser remembers this visit with everything folded.
+  await app.page.goBack();
+  await expect(app.button("Resume split · 2 of 2 days")).toBeVisible();
+  await app.page.goForward();
+  await expect(builder.save).toBeVisible();
+  await also(app).locator("summary").tap();
+  await toDay(app).tap();
+  await builder.week.tap();
+  await expect(also(app)).toHaveAttribute(...OPEN);
+});
+
+test("what is opened and kept while the plan saves outlives a failure", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await shortWeek(builder);
+  await builder.kept();
+  /* The write is under way for as long as it has something to read. */
+  const slow = await app.page.evaluateHandle(() => {
+    const { put } = IDBObjectStore.prototype;
+    let failing = false;
+    IDBObjectStore.prototype.put = function (...args) {
+      const request = put.apply(this, args);
+      const wait = () => {
+        if (failing) this.transaction.abort();
+        else this.count().onsuccess = wait;
+      };
+      wait();
+      return request;
+    };
+    return {
+      fail: () => {
+        failing = true;
+        IDBObjectStore.prototype.put = put;
+      },
+    };
+  });
+  await builder.save.tap();
+  const saving = app.button("Saving…");
+  await expect(saving).toBeVisible();
+  const next = await keepAsIs(app);
+  await also(app).locator("summary").tap();
+  await expect(saving).toBeVisible();
+  await slow.evaluate((slow) => slow.fail());
+  const again = app.page
+    .getByRole("alert")
+    .getByRole("button", { name: "Try again" });
+  await expect(again).toBeVisible();
+  for (const reloads of [false, true]) {
+    if (reloads) await app.reload();
+    await expect(news(app)).toHaveText(next);
+    await expect(also(app)).toHaveAttribute(...OPEN);
+  }
+  await builder.save.tap();
+  await expect(app.button("Start Upper")).toBeVisible();
+});
+
+test("a retry also stores what was kept after the draft failed to", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await shortWeek(builder);
+  const storage = await builder.breaks("draft");
+  await also(app).locator("summary").tap();
+  await expect(builder.unsaved).toBeVisible();
+  const next = await keepAsIs(app);
+  await expect(builder.unsaved).toBeVisible();
+  await storage.mend();
+  await builder.unsaved.getByRole("button", { name: "Try again" }).tap();
+  await builder.kept();
+  await app.reload();
+  await expect(news(app)).toHaveText(next);
+  await expect(also(app)).toHaveAttribute(...OPEN);
 });
 
 for (const viewport of [
@@ -213,6 +410,63 @@ for (const viewport of [
         0,
       );
     });
+
+    for (const way of ["a reload", "a closed app"] as const)
+      test(`the place inside Also trained is there after ${way}`, async ({
+        app,
+        context,
+      }) => {
+        const builder = new BuilderScreen(app);
+        await app.open();
+        await builder.open(2);
+        await builder.shape("Upper");
+        await builder.pick(UPPER);
+        await builder.tap(builder.day(2));
+        await builder.shape("Lower");
+        await builder.pick(LOWER);
+        await builder.tap(builder.week);
+        await expect(look(app)).toBeVisible();
+        await keepAll(app);
+        await also(app).locator("summary").tap();
+        await expect(also(app)).toHaveAttribute(...OPEN);
+
+        const row = (app: App) => also(app).getByRole("listitem").nth(1);
+        const was = await row(app).evaluate(async (node) => {
+          await document.fonts.ready;
+          const pane = node.closest("[data-pane]")!;
+          const { top } = pane.getBoundingClientRect();
+          const end = pane.scrollHeight - pane.clientHeight;
+          const by = node.getBoundingClientRect().top - top - 24;
+          // The very end would pass for the place that was left.
+          pane.scrollTop = Math.round(Math.min(pane.scrollTop + by, end - 40));
+          return {
+            y: node.getBoundingClientRect().top,
+            text: node.textContent!,
+            top: pane.scrollTop,
+            end,
+          };
+        });
+        expect(was.top).toBeGreaterThan(80);
+        expect(was.top).toBeLessThan(was.end);
+
+        // At once, before the place has come to rest.
+        let later = app;
+        if (way === "a reload") await app.reload();
+        else {
+          await app.page.goto("about:blank");
+          await app.page.close();
+          later = new App(await context.newPage(), app.url);
+          await later.open();
+          await new BuilderScreen(later).resume("2 of 2 days");
+        }
+        await expect(also(later)).toHaveAttribute(...OPEN);
+        await expect(look(later)).toBeHidden();
+        await expect(row(later)).toHaveText(was.text);
+        await later.page.evaluate(() => document.fonts.ready);
+        await expect
+          .poll(async () => Math.abs((await topOf(row(later))) - was.y))
+          .toBeLessThanOrEqual(1);
+      });
 
     test("one line of settings never starts or ends with a dot", async ({
       app,

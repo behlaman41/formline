@@ -196,7 +196,7 @@ export function buildStillScenes(meta) {
         {
           scrollTo: [
             { role: "button", name: /Add one set|Remove one set/i },
-            { role: "heading", name: /Your call/i },
+            { role: "heading", name: /Suggested set changes|Your call/i },
           ],
         },
       ],
@@ -277,6 +277,37 @@ export function buildStillScenes(meta) {
           },
           afterMs: 320,
         },
+      ],
+    },
+
+    // The planner answers within a few frames here, so its question is held back.
+    {
+      id: "still-setup-calculating",
+      title: "Setup: Volume while sets are being worked out",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        // Numbers for the first choice are known. Then another number of days.
+        { tap: { role: "button", name: "Continue" }, afterMs: 1500 },
+        { tap: { fallbackCss: ".fs-nav button, .fs-back" }, afterMs: 600 },
+        { tap: { role: "radio", name: /^5/, within: { role: "radiogroup", name: "Days per week" } }, afterMs: 400 },
+        { holdWorker: 15000 },
+        { tap: { role: "button", name: "Continue" }, afterMs: 900 },
+      ],
+    },
+    {
+      id: "still-setup-building",
+      title: "Setup: Building the plan",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" }, afterMs: 1500 },
+        { holdWorker: 15000 },
+        { tap: { role: "button", name: "Build my plan" }, afterMs: 700 },
       ],
     },
 
@@ -724,6 +755,24 @@ export function buildMotionScenes(meta) {
       settleWaitMs: 420,
     },
 
+    {
+      id: "motion-setup-calculating",
+      title: "Setup: Numbers arriving after a changed week (held back 0.9 s)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        // Numbers for the first choice are known. Then another number of days.
+        { tap: { role: "button", name: "Continue" }, afterMs: 1500 },
+        { tap: { fallbackCss: ".fs-nav button, .fs-back" }, afterMs: 600 },
+        { tap: { role: "radio", name: /^5/, within: { role: "radiogroup", name: "Days per week" } }, afterMs: 400 },
+        { holdWorker: 900 },
+      ],
+      action: { kind: "tap", target: { role: "button", name: "Continue" } },
+      settleWaitMs: 1700,
+    },
+
     // ==================== 2. PUSH NAVIGATIONS & BACK ====================
     {
       id: "motion-push-session",
@@ -746,10 +795,7 @@ export function buildMotionScenes(meta) {
       route: sessionRoute,
       action: {
         kind: "tap",
-        target: [
-          { role: "button", name: /History|Back/i },
-          { role: "link", name: /History/i },
-        ],
+        target: { fallbackCss: ".fl-back" },
       },
       settleWaitMs: 420,
     },
@@ -774,10 +820,8 @@ export function buildMotionScenes(meta) {
       route: trendRoute,
       action: {
         kind: "tap",
-        target: [
-          { role: "button", name: /Exercises|History|Back/i },
-          { role: "link", name: /Exercises|History/i },
-        ],
+        // Its own Back. By name this found the History tab, in rounds one and two.
+        target: { fallbackCss: ".fl-back" },
       },
       settleWaitMs: 420,
     },
@@ -826,10 +870,7 @@ export function buildMotionScenes(meta) {
       setup: [{ waitVisible: { role: "heading", name: "Account" } }],
       action: {
         kind: "tap",
-        target: [
-          { role: "button", name: /^Settings$/i },
-          { role: "link", name: /^Settings$/i },
-        ],
+        target: { fallbackCss: ".fl-back" },
       },
       settleWaitMs: 420,
     },

@@ -229,7 +229,6 @@ add("sign-out-cancel", "Sign out and delete: changing one’s mind", async (t) =
 for (const [id, paused, title, link] of [
   ["both", { kind: "ask", reason: "both" }, "Choose what to keep"],
   ["restored", { kind: "ask", reason: "restored" }, "Choose what to keep", { baseUpdatedAt: "2026-12-27T20:45:00.000Z" }],
-  ["whose", { kind: "account", account: OTHER }, "Whose log is this?"],
   ["claim", { kind: "claim", account: OTHER }, "Is this training yours?"],
 ])
   add(`question-${id}`, `Sync question: ${title} (${id})`, async (t) => {
@@ -264,12 +263,6 @@ for (const [id, paused, title, link] of [
     again.judgeOnly("nothing", 0);
     await again.now();
     if (paused.kind === "claim") return;
-    if (paused.kind === "account") {
-      await t.tap(t.sheet().getByRole("button", { name: /log instead/ }), { settle: 1200 });
-      const replace = t.probe("replace", "S26.E I06.E", "Using the other log asks once more, and Cancel changes nothing", async () => ({ dialog: await t.sheet("Replace this device’s log?").count(), alert: await said(t), same: JSON.stringify((await t.db()).state) === before }), (v) => (v.dialog === 1 || v.alert !== "") && v.same);
-      replace.judgeOnly("replaced at once", { dialog: 0, alert: "", same: false });
-      return void (await replace.now({ within: 3000 }));
-    }
     await t.tap(t.sheet().getByRole("button", { name: /^Use the account’s log/ }), { settle: 1500 });
     const used = t.probe("used", "S26.E", "“Use the account’s log” brings that log and keeps this device’s in Settings", async () => {
       const kept = await t.db("kept");

@@ -4,10 +4,16 @@ const add = (id, title, run, more = {}) => cases.push({ id: `today-${id}`, owner
 const rows = (t) => t.page.locator("main .td-lineup summary, main details.fl-target > summary");
 
 add("optional-reps", "Optional reps on Today and in the workout", async (t) => {
+  // Said once, inside an opened lift, and not on every closed row.
+  const tip = /even if you try\s+\d+|or \d+ on set\s\d|optional/gi;
+  const read = async () => ({ closed: (await rows(t).allInnerTexts()).join(" ").match(tip)?.length ?? 0, all: (await t.region("Targets").innerText()).match(tip)?.length ?? 0 });
+  const said = t.probe("said", "S06.E S08.E", "An optional rep is explained once, in the opened lift it is for, and the closed rows stay plain", read, (v) => v.closed === 0 && v.all === 1);
   await t.seed("fresh");
-  const said = t.probe("said", "S06.E S08.E", "An optional rep is said on Today, on the lift it is for", async () => (await t.region("Targets").innerText()).match(/or \d+ on set \d|optional/i)?.[0] ?? "nothing", (v) => v !== "nothing");
+  await t.tap(rows(t).first(), { settle: 500 });
   await said.wrong("a first week, which has none");
   await t.seed("month");
+  await said.wrong("before a lift is opened");
+  await t.tap(rows(t).first(), { settle: 500 });
   await said.now();
   await t.tap(/^Start /, { settle: 700 });
   const there = t.probe("in-workout", "S08.E", "The workout shows the same optional rep on that set", async () => (await t.page.getByRole("list", { name: "Working sets" }).innerText()).match(/.{0,8}optional/i)?.[0] ?? "nothing", (v) => v !== "nothing");

@@ -217,6 +217,14 @@ export async function runSetupSteps(page, steps = []) {
       await loc.waitFor({ state: "visible", timeout: 5000 });
     } else if (step.waitMs) {
       await page.waitForTimeout(step.waitMs);
+    } else if (step.holdWorker) {
+      // The planner's worker does its real work, only its question comes later.
+      await page.evaluate((ms) => {
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (...message) {
+          setTimeout(() => send.apply(this, message), ms);
+        };
+      }, step.holdWorker);
     } else if (step.press) {
       await page.keyboard.press(step.press);
       await page.waitForTimeout(step.afterMs ?? 100);

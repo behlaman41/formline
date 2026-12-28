@@ -144,6 +144,43 @@ add("system-back", "The phone’s own Back in the middle of Setup", async (t) =>
   await held.now();
 });
 
+add("calculating", "While sets are being worked out", async (t) => {
+  // The worker does its work, only the question reaches it later.
+  await t.page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    window.__hold = 0;
+    Worker.prototype.postMessage = function (...message) {
+      if (window.__hold) setTimeout(() => send.apply(this, message), window.__hold);
+      else send.apply(this, message);
+    };
+  });
+  await toStep(t, 2);
+  await minutes(t, 45);
+  await t.tap("Continue", { settle: 0 });
+  await solved(t);
+  await t.settle(1200);
+  const read = async () => ({ cards: (await t.page.locator(".fs-vol-option").allInnerTexts()).map((x) => x.replace(/\s+/g, " ")), spoken: await t.page.locator(".fs-vol-option input").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label"))), busy: await t.page.locator(".fs-volume").getAttribute("aria-busy") });
+  const old = await read();
+  const proxy = "The app’s own worker, asked 4 s late, because on this machine it answers too fast to be seen";
+  const honest = t.probe("no-old-numbers", "I04.E I04.B S04.E", "After the time was changed, no card shows a number of sets until the new one is there, and it is said that they are being worked out", read, (v) => v.cards.length >= 3 && v.cards.every((x) => !/\d+ (of \d+ )?sets/.test(x)) && v.spoken.every((x) => /Calculating/.test(x)) && v.busy === "true", { proxy });
+  await honest.wrong("with the numbers for 45 minutes");
+  await t.page.evaluate(() => (window.__hold = 4000));
+  await stepBack(t);
+  await minutes(t, 100);
+  await t.tap("Continue", { settle: 700 });
+  await honest.now();
+  const still = await t.anchors("arrive", "I04.C S04.C", "The cards do not move when the numbers arrive", { first: t.page.locator(".fs-vol-option").nth(0), last: t.page.locator(".fs-vol-option").nth(2), foot: t.page.locator(".fs-foot button").last() });
+  const came = t.probe("arrived", "I04.E", "Then the numbers for the new time are there", read, (v) => v.busy !== "true" && v.cards.every((x) => /\d+ (of \d+ )?sets/.test(x)) && v.cards.join() !== old.cards.join(), { proxy });
+  await came.wrong("while waiting");
+  await came.now({ within: 7000 });
+  await still.now();
+  await still.prove();
+  const building = t.probe("building", "I04.E S04.E", "“Build my plan” says that it is building until the plan is there", async () => ({ button: await t.page.locator(".fs-foot button").last().innerText({ timeout: 500 }).catch(() => ""), busy: await t.page.locator(".fs-foot button").last().getAttribute("aria-busy", { timeout: 500 }).catch(() => null) }), (v) => /Building/.test(v.button) && v.busy === "true", { proxy });
+  await building.wrong("before the tap");
+  await t.tap("Build my plan", { settle: 400 });
+  await building.now();
+});
+
 add("worker-blocked", "The planner’s worker cannot start", async (t) => {
   await t.page.addInitScript(() => {
     window.Worker = class {
@@ -272,7 +309,7 @@ add("review-edit", "Review: edit, back and accept without losing anything", asyn
   const names = () => t.page.locator(".fs-session").allInnerTexts().then((all) => all.map((x) => x.replace(/\s+/g, " ")).join(" | "));
   const before = await names();
   const back = t.probe("back", "S05.C S05.E I04.C", "Edit time, on, and back to the plan gives the same workouts", names, (v) => v === before && v !== "");
-  await t.tap("Edit time", { settle: 700 });
+  await t.tap(/^Edit time/, { settle: 700 });
   await back.wrong("on the time step");
   await t.tap("Continue", { settle: 900 });
   await t.tap(t.page.locator(".fs-foot button").last(), { settle: 0 });

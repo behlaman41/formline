@@ -9,7 +9,7 @@ const S = [];
 const IS = {
   "setup-goal": "Choose your goal", "setup-priorities": "Muscle priorities|Set muscle priorities", "setup-all-muscles": "^All muscles", "setup-time": "Plan your time", "setup-weekdays": "Sunday|Sun\\b",
   "setup-equipment": "Equipment and effort", "setup-volume-short": "Add \\d+ min|Use Standard", "setup-stations": "Benches, racks", "setup-avoid": "^Exercises to avoid", "setup-review": "Accept plan",
-  "today-fresh": "Start Upper", "today-month": "Start Upper", "today-eight-lifts": "Start Full body A", "today-long": "Start", "today-offers": "Your call", "today-active": "Resume workout", "today-deload": "Deload|deload", "today-block-end": "Start next block", "today-return": "Start Upper",
+  "today-fresh": "Start Upper", "today-month": "Start Upper", "today-eight-lifts": "Start Full body A", "today-long": "Start", "today-offers": "suggested set changes?|Your call", "today-active": "Resume workout", "today-deload": "Deload|deload", "today-block-end": "Start next block", "today-return": "Start Upper",
   "today-row-open": "in reserve", "today-deload-sheet": "Deload timing", "today-discard": "Discard this workout",
   "workout-fresh": "Log set 1", "workout-logging": "Log set 2", "workout-one-arm": "One side", "workout-unequal": "left[\\s\\S]*right", "workout-caution": "iscomfort", "workout-done": "of \\d+ sets logged", "workout-rest": "Rest\\s*\\d:", "workout-options": "options", "finish-early": "Finish early", "finish-all": "Finish workout\\?", "swap-in-workout": "Just today",
   "summary-partial": "finished", "summary-discomfort": "iscomfort", plan: "Workouts", "plan-swap": "Exclude", "plan-new": "Build a new plan", editor: "Save changes", "editor-day": "Remove day", "editor-reorder": "Done",

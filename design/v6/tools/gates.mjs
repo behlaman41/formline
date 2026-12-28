@@ -166,7 +166,7 @@ const open = async (engine) => {
   return browsers[engine];
 };
 
-const LIMIT = { contact: 50, release: 80, "release-held": 80 };
+const LIMIT = { contact: 50, key: 50, release: 80, "release-held": 80 };
 const narrow = (r) => {
   const limit = LIMIT[r.id.split("/").at(-1)];
   return Boolean(limit) && (JSON.parse(r.value).p95 ?? 0) > limit * 0.9;
@@ -179,11 +179,12 @@ async function run(job, server, attempts = []) {
   const before = load();
   let error = null;
   let session;
+  const cleanups = [];
   try {
     session = await openPage(await open(env.engine), env, { cpu: c.timed && env.engine === "chrome" ? args.cpu : 1, context: c.context });
     server.clearApiOverrides();
     const t = new Tester({ ...session, env, server, fx, caseId: c.id, owner: c.owner, evidenceDir: join(out, "evidence"), results });
-    Object.assign(t, { reps: args.reps, quiet: () => quiet(2, load().quietThreshold * 0.77), browser: browsers[env.engine] });
+    Object.assign(t, { cleanups, appDir: args.app, dist: build.outDir, reps: args.reps, quiet: () => quiet(2, load().quietThreshold * 0.77), browser: browsers[env.engine] });
     const limit = c.timed ? 900_000 : 150_000;
     let timer;
     await Promise.race([
@@ -196,6 +197,7 @@ async function run(job, server, attempts = []) {
       await session.page.screenshot({ path: join(out, "evidence", `stopped-${c.id}-${env.key}.png`) }).catch(() => {});
   }
   await session?.context.close().catch(() => {});
+  for (const clean of cleanups) await clean().catch(() => {});
   const after = load();
   meta.loads.push([Math.round((Date.now() - Date.parse(meta.startedAt)) / 1000), after.load1m]);
   writeFileSync(

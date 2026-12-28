@@ -42,15 +42,19 @@ const install = (page) =>
       };
       return [read(el), read(el, "::after"), read(el, "::before")].join("¦");
     };
-    T.arm = ({ index, x, y }) => {
+    addEventListener("keydown", () => T.slow && block(T.slow), true);
+    T.arm = ({ index, x, y, key }) => {
       const run = { index, frames: [], down: null, up: null, tintAt: null, doneAt: null, tint: false, on: true };
       T.run = run;
       const target = document.elementFromPoint(x, y)?.closest(tappable) ?? document.elementFromPoint(x, y);
       const calm = target ? look(target) : "";
       const down = (e) => (run.down ??= e.timeStamp);
       const up = (e) => (run.up ??= e.timeStamp);
-      addEventListener("pointerdown", down, { capture: true, once: true });
-      addEventListener("pointerup", up, { capture: true, once: true });
+      if (key) addEventListener("keydown", (e) => { down(e); up(e); }, { capture: true, once: true });
+      else {
+        addEventListener("pointerdown", down, { capture: true, once: true });
+        addEventListener("pointerup", up, { capture: true, once: true });
+      }
       const tick = (t) => {
         if (!run.on) return;
         run.frames.push(t);
@@ -138,7 +142,7 @@ async function series(t, action, { count, hold, T, from = 0, slow = 0 }) {
       const step = action.step(t, n);
       await install(t.page);
       await uncovered(t.page);
-      const box = await hitBox(step.target.first());
+      const box = step.key ? { x: 0, y: 0, width: 2, height: 2 } : await hitBox(step.target.first());
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
       const index = `${hold ? "h" : "t"}${slow ? "s" : ""}${n}`;
       // As a script, because the app’s security policy forbids eval in the page.
@@ -151,9 +155,10 @@ async function series(t, action, { count, hold, T, from = 0, slow = 0 }) {
       await t.page.evaluate(([a, slow]) => {
         window.__time.slow = slow;
         window.__time.arm(a);
-      }, [{ index, x, y }, slow]);
+      }, [{ index, x, y, key: Boolean(step.key) }, slow]);
       await t.page.waitForTimeout(34);
-      await press(t, x, y, hold);
+      if (step.key) await t.page.keyboard.press(step.key);
+      else await press(t, x, y, hold);
       let late = false;
       await t.page
         .waitForFunction(() => window.__time?.run.doneAt, undefined, { timeout: 3000, polling: 50 })
@@ -190,6 +195,7 @@ async function series(t, action, { count, hold, T, from = 0, slow = 0 }) {
 
 const judgeContact = (v) => v.lost === 0 && v.p95 !== null && v.p95 <= BUDGETS.contactP95Ms && v.untinted === 0;
 const judgeRelease = (v) => v.lost === 0 && v.p95 !== null && v.p95 <= BUDGETS.releaseP95Ms && v.worst <= BUDGETS.localSilenceMaxMs;
+const judgeKey = (v) => v.lost === 0 && v.p95 !== null && v.p95 <= BUDGETS.contactP95Ms && v.worst <= BUDGETS.localSilenceMaxMs;
 const judgeFrames = (v) => v.clean >= 0.95 && v.mostMissed <= 1 && v.widest <= BUDGETS.maxGapRatioT && v.longest < BUDGETS.longTaskMs;
 
 const contactOf = (runs) => ({ ...summarizeTimings(runs.map((r) => r.contact)), untinted: runs.filter((r) => r.contact === null).length, lost: runs.filter((r) => r.down === null).length });
@@ -214,17 +220,19 @@ export async function timeAction(t, action) {
   await t.quiet();
   const before = sampleMachineLoad();
   const count = action.reps ? Math.min(t.reps, action.reps) : t.reps;
-  const quick = await series(t, action, { count, hold: 0, T });
-  const held = await series(t, action, { count, hold: 120, T });
+  const quick = await series(t, action, { count: action.keys ? count * 2 : count, hold: 0, T });
+  const held = action.keys ? [] : await series(t, action, { count, hold: 120, T });
   const slowRuns = await series(t, action, { count: 4, hold: 0, T, slow: 130 });
   const after = sampleMachineLoad();
   const busy = Math.max(before.load1m, after.load1m) > before.quietThreshold;
 
+  let proof = null;
   const rows = (dim) => action.rows.split(" ").map((r) => `${r}.${dim}`).join(" ");
   const untraced = [...quick, ...held].reduce((n, r) => n + (r.untraced ?? 0), 0);
-  const how = chrome
+  const clock = chrome
     ? `${untraced > (quick.length + held.length) * 0.4 ? "Proxy: mostly the next animation frame, because the trace did not show the frames" : "Presented frame, from a Chrome trace"} at 4× slower CPU${untraced ? ` (${untraced} of ${2 * (quick.length + held.length)} readings use the next animation frame instead)` : ""}. Presented by a desktop without a phone’s touch layer or glass`
     : "Proxy: next animation frame. WebKit offers no presentation trace";
+  const how = action.passkey ? `${clock}. ${action.passkey(t)}` : clock;
   const add = async (id, what, runs, view, judge, budget, more = {}) => {
     const probe = t.probe(`${action.id}/${id}`, rows("D"), what, async () => current, judge, { budget, proxy: how, ...more });
     let current = view(slowRuns);
@@ -238,8 +246,15 @@ export async function timeAction(t, action) {
     return probe;
   };
 
+  // A key has no tint and is not held: the character itself is the answer.
+  if (action.keys) {
+    proof = await t.shot(`${action.id}-typed`);
+    await add("key", "From pressing a key to its result on screen", quick, releaseOf, judgeKey, `p95 ≤ ${BUDGETS.contactP95Ms} ms, worst ≤ ${BUDGETS.localSilenceMaxMs} ms, for every key`, { proxy: `${how}. ${action.keys}` });
+    await add("frames", "Frames from the key to 300 ms after its result", quick, framesOf, judgeFrames, `≥ 95 % of runs without a miss, none over 1, no gap over ${BUDGETS.maxGapRatioT} T, no task ≥ 50 ms`, { proxy: `Animation-frame gaps${chrome ? ", which show a blocked page but not a dropped compositor frame" : ". Long tasks are invisible in WebKit"}. T = ${r1(T)} ms` });
+    return;
+  }
+
   // The tint, as pixels: hold, photograph, slide away so that nothing happens.
-  let proof = null;
   let pixels = null;
   if (action.each) await action.each(t, 0);
   const step = action.step(t, 0);

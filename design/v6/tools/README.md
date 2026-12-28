@@ -81,6 +81,10 @@ node design/v6/tools/gates.mjs --list
 
 **Double-tap guard.** After a screen change the app ignores the spot of the last tap for about 300 ms (`.ui-tapped`). Steps wait until it is gone (`uncovered` in `kit.mjs`). `shell-next-tap` checks how long it lasts.
 
+**Real accounts.** Cases `real-…`, `time-join` and `time-recover` start Formline's own server (`server/main.ts` of the judged folder) on an empty database, see `lib/gates/real-server.mjs`. Link `server/node_modules` into the frozen copy as well. Chrome uses its virtual authenticator. WebKit has none, so there the server tests' software authenticator answers `navigator.credentials`.
+
+**Keyboard.** Cases `typing-…` use stand-ins: “over” tells the page through `visualViewport` that a keyboard covers it, “shrink” makes the window shorter. A field that is only covered on a page of its own is an “environment-limit”, because a phone scrolls to it by itself. Timed keys (`time-type-…`, `time-chart-key`) start at the native `keydown`; the character on screen is the answer, p95 ≤ 50 ms.
+
 **The rule for a pass.** A gate has one reader and one judge. It passes only if the same two also said “wrong” in the same run about a state that is wrong. Without that it is “unproven”.
 
 ```js
@@ -135,6 +139,8 @@ Append to `buildStillScenes(meta)`:
   ],
 }
 ```
+
+Other steps: `fill`, `press`, `waitMs`, `scrollContainer`, and `{ holdWorker: 900 }`, which lets the planner answer that many ms late so that “calculating” can be seen.
 
 ### Adding a motion interaction
 

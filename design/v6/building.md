@@ -56,7 +56,7 @@ const [said, setSaid] = useState<Message | null>(null); // { text, undo }
 | `returnTo`  | A selector that gets focus after Undo when the control that led here is gone, such as the restored row.             |
 | `className` | Margins. The line is at least 48 px high, on the wash green, with Undo at its right edge.                           |
 
-It does this by itself: fades in once, makes room by moving only what is below it, waits 10 seconds (6 without Undo) and longer while touched, focused by keyboard or hidden, and closes up without moving anything while a finger is down. An Undo that can no longer work goes away. After Undo, focus returns to the control that led there. If the row that had focus is gone, focus goes to Undo.
+It does this by itself: its words are readable in the first frame and only the colour behind them fades in, it is uncovered by what makes room below it, waits 10 seconds (6 without Undo) and longer while touched, focused by keyboard or hidden, and closes up without moving anything while a finger is down. An Undo that can no longer work goes away. After Undo, focus returns to the control that led there. If the row that had focus is gone, focus goes to Undo.
 
 - Rows below it pass over it for a moment, so on a card they need the card's background, as with `unfold`.
 - Put it directly **below** the row or in the place the row left. Never between a control and the thumb that just used it, and never in a footer.

@@ -1,4 +1,5 @@
 // What all screens share: tabs, sheets, focus, keys, reduced motion.
+import { uncovered } from "../kit.mjs";
 const cases = [];
 const add = (id, title, run, more = {}) => cases.push({ id: `shell-${id}`, owner: "shell", title, run, ...more });
 const hash = (t) => t.page.evaluate(() => location.hash);
@@ -151,6 +152,66 @@ add("tabs", "Rapid tabs", async (t) => {
   await t.tab("History");
   await place.now();
 });
+
+const leave = {
+  "phone-back": ["the phone’s Back", "#/history", (t) => t.page.evaluate(() => history.back())],
+  "app-back": ["the app’s Back", "#/history", (t, at) => t.page.touchscreen.tap(at.back.x, at.back.y)],
+  tab: ["the Plan tab", "#/plan", (t, at) => t.page.touchscreen.tap(at.plan.x, at.plan.y)],
+};
+for (const [id, [how, want, act]] of Object.entries(leave))
+  add(`mid-push-${id}`, `Leaving in the middle of a push with ${how}`, async (t) => {
+    await t.seed("long", { route: "#/history" });
+    const row = t.page.locator("[data-item]").nth(3).getByRole("button");
+    await t.page.locator(".fl-scroll").evaluate((el) => (el.scrollTop = 170));
+    await t.settle(250);
+    const was = { y: (await row.boundingBox()).y, top: await t.page.locator(".fl-scroll").evaluate((el) => el.scrollTop) };
+    const middle = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+    const at = { plan: middle(await t.page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Plan" }).boundingBox()) };
+    // Once in peace, to know where Back will be.
+    await t.tap(row, { settle: 600 });
+    at.back = middle(await t.page.locator(".fl-back").boundingBox());
+    const read = async () => ({
+      hash: await t.page.evaluate(() => location.hash.replace(/(session)\/.*/, "$1")), heading: await t.page.locator("main h1").first().innerText(), mains: await t.page.locator("main").count(),
+      moving: await t.page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.getTiming().iterations === 1).length),
+      askew: await t.page.locator("main").first().evaluate((el) => [el, ...el.querySelectorAll("[data-pane], .fl-scroll")].some((n) => { const x = getComputedStyle(n); return x.transform !== "none" || x.opacity !== "1"; })),
+      ...(want === "#/history" && { off: await row.boundingBox({ timeout: 500 }).then((b) => Math.round(Math.abs(b.y - was.y) * 10) / 10).catch(() => null) }),
+    });
+    const lands = t.probe("lands", "I03.E I03.C S13.C", `${how[0].toUpperCase()}${how.slice(1)} during the push leads to the right screen at rest${want === "#/history" ? ", with the row where it was" : ""}, and address and heading agree`, read, (v) => v.hash === want && (want === "#/history" ? v.heading === "History" && v.off !== null && v.off <= 1 : /plan/i.test(v.heading) || v.heading !== "History") && v.mains === 1 && !v.moving && !v.askew, { budget: "≤ 1 px, nothing left moving" });
+    await lands.wrong("in the workout that was opened");
+    await t.back();
+    await t.settle(500);
+    const tries = [];
+    for (const pause of [20, 70, 130]) {
+      await uncovered(t.page);
+      const p = middle(await row.boundingBox());
+      // The push is known to be under way when its animation runs.
+      const running = t.page.evaluate(() => new Promise((done) => { const until = performance.now() + 1500; const look = () => { const a = document.querySelector("main")?.getAnimations({ subtree: true }).find((x) => x.playState === "running"); if (document.querySelector(".fl-back") && a) done(true); else if (performance.now() > until) done(false); else requestAnimationFrame(look); }; look(); }));
+      await t.page.touchscreen.tap(p.x, p.y);
+      const under = await running;
+      await t.page.waitForTimeout(pause);
+      const mid = await t.page.evaluate(() => { const a = document.querySelector("main")?.getAnimations({ subtree: true }).find((x) => x.playState === "running"); return a ? Math.round(a.currentTime) : null; });
+      await act(t, at);
+      await t.settle(900);
+      const end = await read();
+      tries.push({ pause, under, mid, hash: end.hash, off: end.off });
+      if (pause !== 130) {
+        if (end.hash !== "#/history") {
+          await t.tab("History");
+          await t.settle(500);
+          await t.page.locator(".fl-scroll").evaluate((el, y) => (el.scrollTop = y), was.top);
+          await t.settle(200);
+        }
+      }
+    }
+    await lands.now();
+    const every = t.probe("every-moment", "I03.E I03.C", "The same at three moments of the push, at least one of them while the screen was still moving", async () => tries, (v) => v.some((x) => x.mid !== null) && v.every((x) => x.hash === want && (x.off === undefined || (x.off !== null && x.off <= 1))));
+    every.judgeOnly("stuck in the workout", [{ pause: 20, under: true, mid: 40, hash: "#/session", off: null }]);
+    await every.now({ image: false });
+    await t.reload();
+    const after = t.probe("reload", "I03.E", "A reload stays there, so the browser’s history agrees with the screen", async () => t.page.evaluate(() => location.hash), (v) => v === want);
+    after.judgeOnly("somewhere else", "#/session/x");
+    await after.now({ image: false });
+  });
 
 add("sheet", "Sheets: focus, closing, opening again at once", async (t) => {
   await t.seed("month");

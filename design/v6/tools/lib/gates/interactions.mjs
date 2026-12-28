@@ -1,6 +1,7 @@
 // The timed actions: which rows each one speaks for, how to get there, what to
 // press each time and what on screen says that the app took it.
 import { account } from "./cases/account-tools.mjs";
+import { passkeyProxy, passkeys, realServer, visit } from "./real-server.mjs";
 
 const role = (t, kind, name, root = t.page) => root.getByRole(kind, { name, exact: typeof name === "string" }).first();
 /** Accepted when what this reads has changed. */
@@ -17,7 +18,57 @@ const switches = () => [...document.querySelectorAll("[role=switch]")].map((el) 
 const heading = (re) => when((source) => new RegExp(source, "i").test(document.querySelector("h1")?.textContent ?? ""), re);
 const field = (label) => ({ read: `() => [...document.querySelectorAll("input")].find((el) => /${label}/i.test(el.getAttribute("aria-label") ?? el.labels?.[0]?.textContent ?? ""))?.value` });
 
+const TYPED = "Desktop key presses into the real field. A phone’s own keyboard adds its own delay before the page hears of a key";
+/** Types into an empty field and takes it back, over and over. */
+const typing = (field, keys) => {
+  let text = "";
+  let at = 0; // goes on from the warm-up to the repetitions
+  const after = keys.map((key) => (text = key === "Backspace" ? text.slice(0, -1) : text + key));
+  return {
+    keys: TYPED, rest: 330,
+    step: () => { const i = at++ % keys.length; return { key: keys[i], accept: { test: "(want) => document.activeElement.value === want", arg: after[i] } }; },
+    into: async (t) => { at = 0; await t.tap(field(t)); await t.page.keyboard.press("ControlOrMeta+A"); await t.page.keyboard.press("Backspace"); },
+  };
+};
+const weight = typing((t) => t.page.locator(".wk-step-value input").nth(0), ["8", "2", ".", "5", "Backspace", "Backspace", "Backspace", "Backspace"]);
+const repetitions = typing((t) => t.page.locator(".wk-step-value input").nth(1), ["1", "2", "Backspace", "Backspace"]);
+const named = typing((t) => t.page.getByRole("textbox", { name: "Your name" }), ["N", "o", "o", "r", "Backspace", "Backspace", "Backspace", "Backspace"]);
+/** The real server, a new invite or recovery link for every repetition. */
+let guests = 0; // no two people here may have one name
+const entry = (open) => ({
+  open: async (t) => {
+    t.site = null;
+    const site = await realServer(t);
+    t.admin = await site.admin();
+    t.keys = await passkeys(t);
+  },
+  each: async (t) => { await t.page.context().clearCookies(); await t.keys.forget(); await open(t); },
+});
+const busyNow = when(() => document.querySelector(".ac-form .ui-primary")?.getAttribute("aria-busy") === "true" || !document.querySelector(".ac-form"));
+
 export const interactions = [
+  { id: "type-weight", rows: "I16 S08", ...weight, open: async (t) => { await workout("workoutFresh")(t); await weight.into(t); } },
+  { id: "type-reps", rows: "I16 S08", ...repetitions, open: async (t) => { await workout("workoutFresh")(t); await repetitions.into(t); } },
+  { id: "type-name", rows: "I16 S22", ...named, open: async (t) => { await account(t, { state: null, mode: "open", route: "#/join/an-invite-code" }); await named.into(t); } },
+  {
+    id: "chart-key", rows: "I08 S15", keys: "Desktop arrow keys, as with a keyboard or a screen reader’s slider gesture", rest: 330,
+    open: async (t) => { await t.seed("month", { route: `#/exercise/${t.fx.meta.firstTrendExerciseId}` }); await t.page.locator(".fl-plot").focus(); },
+    step: (t, i) => ({ key: i % 2 ? "ArrowRight" : "ArrowLeft", accept: changes(() => [document.querySelector(".fl-chart-value")?.innerText, document.querySelector(".fl-chart-date")?.innerText, document.querySelector(".fl-plot").getAttribute("aria-valuenow")].join()) }),
+  },
+  {
+    id: "join", rows: "S22 I25", reps: 10, rest: 900, passkey: passkeyProxy,
+    ...entry(async (t) => { await visit(t, await t.site.invite(t.admin)); await t.page.getByRole("textbox", { name: "Your name" }).fill(`Guest ${++guests}`); await t.page.keyboard.press("Tab"); }),
+    step: (t) => ({ target: role(t, "button", "Create passkey and join"), accept: busyNow }),
+  },
+  {
+    id: "recover", rows: "S23 I25", reps: 10, rest: 900, passkey: passkeyProxy,
+    ...entry(async (t) => {
+      // Ten links an hour for one account, so each round has somebody else.
+      const friend = await t.site.friend(t.admin, `Guest ${++guests}`);
+      await visit(t, await t.site.recovery(t.admin, friend.account));
+    }),
+    step: (t) => ({ target: role(t, "button", "Create new passkey"), accept: busyNow }),
+  },
   { id: "goal", rows: "S01 I13", open: setup(0), step: (t, i) => ({ target: role(t, "radio", i % 2 ? /^Balanced/ : /^Specialize/), accept: changes(checked) }) },
   { id: "deficit-switch", rows: "S01 I15", open: setup(0), step: (t) => ({ target: role(t, "switch", /calorie deficit/i), accept: changes(switches) }) },
   {

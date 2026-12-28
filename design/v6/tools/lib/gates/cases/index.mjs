@@ -8,5 +8,7 @@ import shell from "./shell.mjs";
 import slider from "./slider.mjs";
 import timing from "./timing.mjs";
 import today from "./today.mjs";
+import real from "./real.mjs";
+import typing from "./typing.mjs";
 import workout from "./workout.mjs";
-export const allCases = [...timing, ...slider, ...setup, ...today, ...workout, ...plan, ...history, ...account, ...shell, ...journey, ...screens];
+export const allCases = [...timing, ...slider, ...setup, ...today, ...workout, ...typing, ...plan, ...history, ...account, ...real, ...shell, ...journey, ...screens];

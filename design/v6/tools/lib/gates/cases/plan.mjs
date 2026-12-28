@@ -58,6 +58,40 @@ add("swap-keep", "Swap without excluding", async (t) => {
   await none.now();
 });
 
+add("swap-avoided", "Choosing a lift that was excluded", async (t) => {
+  await t.seed("month", { route: "#/plan" });
+  const before = await t.state();
+  await t.tap(planSwap(t), { settle: 600 });
+  await t.tap(t.sheet().getByRole("button", { name: /^Use / }), { settle: 700 });
+  const after = await t.state();
+  const [out] = after.plan.profile.excluded;
+  const slot = before.plan.days.flatMap((d) => d.slots).find((s) => s.exerciseId === out).id;
+  const lift = (state) => state.plan.days.flatMap((d) => d.slots).find((s) => s.id === slot)?.exerciseId;
+  const into = lift(after);
+  const exercise = (id) => t.fx.mod.exercise(id).name;
+  t.fixture += ` · ${exercise(out)} replaced by ${exercise(into)} and excluded, through the app`;
+  const now = async () => { const s = await t.state(); return { lift: lift(s), excluded: s.plan.profile.excluded }; };
+  await t.tap(t.page.locator("main").getByRole("button", { name: `Swap ${exercise(into)}` }).first(), { settle: 600 });
+  const fold = t.sheet().locator("details").filter({ hasText: /avoid/i });
+  const named = new RegExp(`(^|[Uu]se )${exercise(out).replace(/[()]/g, "\\$&")}`);
+  const avoided = fold.getByRole("button", { name: named });
+  const apart = t.probe("kept-apart", "S12.E I22.E", "The excluded lift is not among the suggestions. It stands in its own list, which says that using it allows it again", async () => ({ all: await t.sheet().getByRole("button", { name: named }).count(), apart: await avoided.count(), says: /allows? it again/i.test(await fold.innerText()), open: await fold.evaluate((el) => el.open) }), (v) => v.open && v.all === 1 && v.apart === 1 && v.says);
+  await apart.wrong("before opening the list");
+  await t.tap(fold.locator("summary"), { settle: 500 });
+  await apart.now();
+  const used = t.probe("used", "S12.E I22.E S16.E", "Choosing it puts it into the plan and off the excluded list, and the lift it replaces stays allowed", now, (v) => v.lift === out && v.excluded.length === 0);
+  await used.wrong("before choosing");
+  await t.tap(avoided, { settle: 700 });
+  await used.now({ within: 1000 });
+  const tells = t.probe("said", "I22.E I19.E", "The message says that the lift is allowed again", async () => (await t.page.locator("main .ui-status, .fl-toast").allInnerTexts()).join(" ").replace(/\s+/g, " "), (v) => /allowed again/.test(v) && v.includes(exercise(out)));
+  tells.judgeOnly("only the swap", `Replaced ${exercise(into)} Undo`);
+  await tells.now();
+  const undone = t.probe("undone", "S12.E I22.E I19.E", "Undo brings back the other lift and the exclusion", now, (v) => v.lift === into && v.excluded.length === 1 && v.excluded[0] === out);
+  await undone.wrong("before Undo");
+  await t.tap(said(t));
+  await undone.now({ within: 1000 });
+}, { envs: (e) => e.kind === "plain" || Boolean(e.text) });
+
 add("undo-expiry", "Undo goes after ten seconds", async (t) => {
   await t.seed("month", { route: "#/plan" });
   await t.tap(planSwap(t), { settle: 600 });

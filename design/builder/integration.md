@@ -14,7 +14,8 @@ The branch starts at `b943ffe`. Keep the generator and editor available. A perso
 - **`src/ui/InlineStatus.tsx`** remembers how far a message scrolled to reveal Undo. Using Undo restores that scroll if the person has not since scrolled elsewhere. It handles a message whose original row returns immediately too. When integrating concurrent changes to the shared controls, preserve only one implementation of each behavior and recheck `tests/builder-return.spec.ts`.
 - **`src/ui/modal.css`** clips the outer dialog so WebKit cannot scroll it to the focused heading mid-entrance. Older engines retain the hidden overflow fallback. The inner panel still scrolls. Shared sheet headings now scale with root text size within a width-dependent cap, keeping space for the content on small phones.
 - **`tests/support/app.ts`** keeps the previous Undo visible after expanding a lift and checks the next removal's own message. This prevents the older editor's delayed scroll from moving Remove under the automation pointer. The editor itself is unchanged.
-- **`README.md`** explains how to open the builder, resume a local draft and activate a plan.
+- **`tests/v6-workout.spec.ts`** waits for Log set 2 to appear after reload before counting logged sets. The two taps, their timing and the exact count remain unchanged.
+- **`README.md`** explains how to start or copy a split, compare changes with Find room, resume a local draft and activate a plan.
 
 ## Decisions to preserve
 

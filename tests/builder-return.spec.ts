@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import type { Priority } from "../src/model";
 import { fresh } from "../src/session";
 import { handPlan } from "../src/simulation/driver";
 import { exportData } from "../src/storage";
@@ -74,10 +75,11 @@ async function shortWeek(builder: BuilderScreen) {
 }
 
 /** The same, about to replace a plan that is in use. */
-async function replacement(app: App) {
+async function replacement(app: App, priority?: Priority) {
   const plan = handPlan(
     { A: [["leg-press", 2]], B: [["seated-cable-row", 2]] },
     { days: 2 },
+    priority,
   );
   const builder = new BuilderScreen(app);
   await app.page.clock.install();
@@ -163,6 +165,22 @@ for (const viewport of [
       await question.getByRole("button", { name: "Cancel" }).tap();
       await expect(question).toBeHidden();
       await expect(builder.save).toBeVisible();
+    });
+
+    test("a double tap answers neither a missing focus nor what follows it", async ({
+      app,
+    }) => {
+      // Back is a focus of the plan in use, and the new week has no lift for it.
+      const { builder, question } = await replacement(app, "emphasize");
+      const gap = app.sheet(/^Save without direct /);
+      await doubleTap(app.page, builder.save, gap);
+      await expect(gap).toBeVisible();
+      await doubleTap(
+        app.page,
+        gap.getByRole("button", { name: "Save without" }),
+        question,
+      );
+      await expect(question).toBeVisible();
     });
 
     test("a double tap on Replace plan stays on Today", async ({ app }) => {
@@ -252,6 +270,43 @@ for (const viewport of [
       await builder.resume("1 of 2 days");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await kept();
+    });
+
+    test("Undo leaves a day where someone scrolled it since", async ({
+      app,
+    }) => {
+      const { page } = app;
+      const name = "Seated Leg Curl";
+      const builder = new BuilderScreen(app);
+      await app.open();
+      await builder.open(2);
+      await builder.shape("Upper");
+      await builder.pick(LONG_DAY);
+      await builder.tap(builder.toDay);
+      const pane = page.locator("[data-pane]");
+      await builder.row(name).evaluate((node) => {
+        const pane = node.closest("[data-pane]")!;
+        const edge = pane.getBoundingClientRect().bottom;
+        pane.scrollTop += node.getBoundingClientRect().bottom - edge + 4;
+      });
+      const before = await pane.evaluate((node) => node.scrollTop);
+      await builder.addSet(name);
+      await expect(app.button("Undo")).toBeInViewport({ ratio: 1 });
+      await settled(page);
+      const shown = await pane.evaluate((node) => node.scrollTop);
+      expect(shown, "the message scrolled the day").toBeGreaterThan(before + 1);
+      // Further on, where Undo is whole and a tap on it scrolls nothing.
+      const chosen = await pane.evaluate((node) => {
+        node.scrollTop += 20;
+        return node.scrollTop;
+      });
+      expect(chosen).toBeGreaterThan(shown + 1);
+      await settled(page);
+      await app.button("Undo").tap();
+      await expect(page.locator(".ui-status")).toHaveCount(0);
+      await expect(builder.row(name)).toContainText("3 × 10–15");
+      await settled(page);
+      expect(await pane.evaluate((node) => node.scrollTop)).toBe(chosen);
     });
 
     for (const [where, name] of [

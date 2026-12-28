@@ -474,6 +474,18 @@ p.be-cue {
 .be-day .ui-row-text > small {
   font-variant-numeric: tabular-nums;
 }
+.be-day .ui-row-text > .be-pick {
+  font-weight: 600;
+  color: var(--moss);
+}
+.be-days {
+  margin-top: 8px;
+}
+/* Beside the name, however much is said below it. */
+.be-days .be-day-number {
+  align-self: flex-start;
+  margin-top: -0.1rem;
+}
 .be-day > svg {
   color: var(--ink-rest);
 }

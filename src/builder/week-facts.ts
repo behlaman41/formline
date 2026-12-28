@@ -187,19 +187,26 @@ export const guideText = ({ start, from }: Guide) =>
 export const rangeText = ({ range }: Guide) =>
   range ? `Planning range ${range[0]}–${range[1]}.` : "";
 
+/** Whether at least half of a day's sets are for the same half of the body. */
+export function suits(day: Day, muscle: Muscle): boolean {
+  const legs = LEGS.includes(muscle);
+  const balance = day.slots.reduce((sum, { exerciseId, sets }) => {
+    const same = LEGS.includes(exercise(exerciseId).muscleGroup) === legs;
+    return sum + (same ? sets : -sets);
+  }, 0);
+  return muscle === "abs" || balance >= 0;
+}
+
 /**
  * Where another muscle's work goes best: a day that already trains that half of
  * the body, then the one with the most time left.
  */
 export function dayFor(plan: Plan, muscle: Muscle): Day {
-  const legs = LEGS.includes(muscle);
-  const fit = ({ day, sets, limit, minutes }: DayFact) => {
-    const same = day.slots
-      .filter((s) => LEGS.includes(exercise(s.exerciseId).muscleGroup) === legs)
-      .reduce((sum, s) => sum + s.sets, 0);
-    const suits = muscle === "abs" || !sets || same * 2 >= sets;
-    return { day, suits, room: limit - minutes };
-  };
+  const fit = ({ day, limit, minutes }: DayFact) => ({
+    day,
+    suits: suits(day, muscle),
+    room: limit - minutes,
+  });
   return dayFacts(plan)
     .map(fit)
     .reduce((best, next) =>

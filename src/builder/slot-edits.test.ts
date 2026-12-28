@@ -13,7 +13,6 @@ import {
 } from "./model";
 import {
   changeOf,
-  destinations,
   findSlot,
   liftOf,
   minutesOf,
@@ -75,17 +74,6 @@ describe("numbers", () => {
       dayMinutes({ ...third, slots: [press] }),
     );
     expect(weekSets(start.plan, "quads")).toBe(15);
-  });
-
-  test("other days show what they would become, and refuse a second one", () => {
-    const calf = slotOf(start, 0, "standing-calf-raise");
-    const [second, third] = destinations(start.plan, calf);
-    expect(second).toMatchObject({ number: 2, taken: true });
-    expect(third).toMatchObject({ number: 3, taken: false, limit: 60 });
-    const moved = moveLift(start, calf, third.day.id);
-    expect(third.to).toBe(minutesOf(moved.plan, third.day.id));
-    expect(third.to).toBeGreaterThan(third.from);
-    expect(destinations(start.plan, "nothing")).toEqual([]);
   });
 
   test("a range says when it is for each side", () => {

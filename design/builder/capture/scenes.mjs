@@ -212,6 +212,22 @@ export const bases = {
   async week(t) {
     await fourDays(t, null);
   },
+  /** Too much for the back on day 1, and days that suit a row or do not. */
+  async effects(t) {
+    await seed(t, null);
+    // The fifth stays empty, which keeps gaps from being said first.
+    await begin(t, 5);
+    const days = [
+      ["Lat Pulldown", "Cable Pullover", "One-Arm Dumbbell Row", UPPER[1]],
+      [UPPER[4], UPPER[0]],
+      [LOWER[0]],
+      ["Lat Pulldown"],
+    ];
+    for (const [i, lifts] of days.entries()) {
+      if (i) await day(t, i + 1);
+      await pick(t, lifts);
+    }
+  },
   /** Three presses on day 1. An empty day keeps gaps from being said first. */
   async presses(t) {
     await seed(t, null);
@@ -1158,6 +1174,68 @@ export const scenes = [
     },
   },
   {
+    id: "move-compare",
+    group: "3 Day",
+    title: "Every other day for one lift, before and after",
+    from: "week",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toDay(t, 1);
+      await t.tap(ui.row(UPPER[4]), UPPER[4]);
+      await t.find(ui.sheet(UPPER[4]));
+      await t.record("move-open", "The other days", () => toMoves(t), {
+        done: ui.sheet(`Move ${UPPER[4]}`),
+      });
+      await t.still("move-curl", "Cable Curl, before and after");
+      const says = async (name, words) => {
+        const text = await (await t.find(ui.inSheet(name))).innerText();
+        t.check(`${name} says ${words}`, text.includes(words), text);
+      };
+      await says(/Lower A/, "~46 → ~53 min");
+      await says(/Lower A/, "Biceps 0 → 3 sets");
+      await scroll(t, "end");
+      await t.still("move-curl-end", "The last day");
+      await t.tap(ui.inSheet("Back"), "Back");
+      await t.find(ui.sheet(UPPER[4]));
+      await t.settle();
+      await t.tap(ui.inSheet("More sets"), "More sets");
+      await toMoves(t);
+      await t.still("move-pending", "With a set that is not saved yet");
+      await t.record(
+        "move-done",
+        "It leaves for Lower A",
+        () => t.tap(ui.inSheet(/Lower A/), "Lower A"),
+        {
+          done: ui.undo,
+          still: { Week: ui.week },
+          // On the small phone its two lines scroll the list a little, so that
+          // Undo is whole.
+          follow: { "row above": ui.row(UPPER[3]) },
+        },
+      );
+      await t.still("move-done", "Moved, with its set and Undo");
+    },
+  },
+  {
+    id: "move-effects",
+    group: "3 Day",
+    title: "A match, and what else a move brings",
+    from: "effects",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toDay(t, 1);
+      await t.tap(ui.row(UPPER[1]), UPPER[1]);
+      await toMoves(t);
+      await t.still("move-effects", "A match, and a row after a curl");
+      await t.tap(ui.close, "Close");
+      await gone(t);
+      await toWeek(t);
+      await t.tap(button("Compare days"), "Compare days");
+      await t.find(ui.anySheet);
+      await t.still("move-advice", "Opened from advice in Week");
+    },
+  },
+  {
     id: "remove",
     group: "3 Day",
     title: "Remove and Undo",
@@ -1317,6 +1395,49 @@ export const scenes = [
         !(await t.has(ui.text("Three chest presses, 9 sets."))),
       );
       await t.still("repeat-kept", "Kept as it is");
+    },
+  },
+  {
+    id: "move-large",
+    group: "6 Extremes",
+    title: "Comparing days at 200 %",
+    from: "effects",
+    async play(t, storage) {
+      await resume(t, storage, { scale: 2 });
+      await toDay(t, 1);
+      await t.tap(ui.row(UPPER[1]), UPPER[1]);
+      await t.tap(ui.inSheet("More sets"), "More sets");
+      await toMoves(t);
+      await t.still("move-large", "The numbers at 200 %");
+      await scroll(t, 300);
+      await t.still("move-large-days", "The days at 200 %");
+      await scroll(t, "end");
+      await t.still("move-large-end", "The last day at 200 %");
+    },
+  },
+  {
+    id: "move-reduced",
+    group: "6 Extremes",
+    title: "Comparing days with reduced motion",
+    from: "week",
+    async play(t, storage) {
+      await resume(t, storage, { reduced: true });
+      await toDay(t, 1);
+      await t.tap(ui.row(UPPER[4]), UPPER[4]);
+      await t.find(ui.sheet(UPPER[4]));
+      await t.record(
+        "move-reduced-open",
+        "The other days, reduced motion",
+        () => toMoves(t),
+        { done: ui.sheet(`Move ${UPPER[4]}`) },
+      );
+      await t.still("move-reduced", "Other days, reduced motion");
+      await t.record(
+        "move-reduced-done",
+        "It leaves, reduced motion",
+        () => t.tap(ui.inSheet(/Lower A/), "Lower A"),
+        { done: ui.undo, still: { Week: ui.week } },
+      );
     },
   },
   {
@@ -1719,6 +1840,10 @@ async function rename(t, name) {
   await t.tap(ui.inSheet("Save name"), "Save name");
   await gone(t);
   await t.find(ui.heading(name));
+}
+async function toMoves(t) {
+  await t.tap(ui.inSheet("Move to day"), "Move to day");
+  await t.find(ui.sheet(/^Move/));
 }
 async function openRepeat(t) {
   await t.tap(button("See other chest lifts"), "See other chest lifts");

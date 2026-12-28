@@ -74,7 +74,7 @@ type View =
   | { kind: "settings" }
   | { kind: "all" }
   | { kind: "gap" }
-  | { kind: "lift"; slotId: string }
+  | { kind: "lift"; slotId: string; move?: boolean; nested?: boolean }
   /** `nested` when it was opened from the list of all observations. */
   | { kind: "muscle"; muscle: Muscle; nested?: boolean }
   | { kind: "order"; dayId: string; nested?: boolean }
@@ -433,14 +433,18 @@ export default function Week({
 
   const close = () => setView(null);
   const openDay = (dayId: string) => update({ ...draft, dayId, view: "day" });
-  const openLift = (dayId: string, slotId: string) => {
+  const openLift = (
+    dayId: string,
+    slotId: string,
+    how?: { move?: boolean; nested: boolean },
+  ) => {
     if (dayId !== draft.dayId) update({ ...draft, dayId });
-    setView({ kind: "lift", slotId });
+    setView({ kind: "lift", slotId, ...how });
   };
   const follow = (fix: Fix, nested = false) => {
     switch (fix.kind) {
       case "lift":
-        return openLift(fix.dayId, fix.slotId);
+        return openLift(fix.dayId, fix.slotId, { move: fix.move, nested });
       case "day":
         return openDay(fix.dayId);
       case "add":
@@ -927,7 +931,9 @@ export default function Week({
         <LiftEditor
           {...shared}
           slotId={view.slotId}
+          start={view.move ? "move" : "lift"}
           onClose={close}
+          onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
           onChanged={() => mark()}
         />
       )}

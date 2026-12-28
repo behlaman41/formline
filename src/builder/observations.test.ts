@@ -182,6 +182,30 @@ describe("what is worth a look", () => {
     expect(text).toContain("10 sets of Leg Extension.");
   });
 
+  it("offers to compare days for a lift that another day can take", () => {
+    const heavy: [string, number][] = [
+      ["leg-extension", 6],
+      ["back-squat", 6],
+      ["leg-press", 6],
+    ];
+    const crowd = (plan: Plan) =>
+      observe(plan).find(({ id }) => id.startsWith("day:d0:quads"))!;
+    expect(crowd(week([heavy, UPPER]))).toMatchObject({
+      detail: expect.stringMatching(/Another day could take Leg Press\.$/),
+      action: "Compare days",
+      fix: { kind: "lift", dayId: "d0", slotId: "d0s2", move: true },
+    });
+    // One that every day has cannot go anywhere, and the only one stays.
+    for (const plan of [
+      week([heavy, ["leg-press"]]),
+      week([[["leg-press", 10]], UPPER], { volume: "lean" }),
+    ])
+      expect(crowd(plan)).toMatchObject({
+        action: "See quads lifts",
+        fix: { kind: "muscle", muscle: "quads" },
+      });
+  });
+
   it("checks real weekdays into the next week", () => {
     const plan = week([LOWER, UPPER, LOWER], { schedule: at([0, 3, 6]) });
     const [pair] = observe(plan).filter(({ id }) => id.startsWith("dated"));

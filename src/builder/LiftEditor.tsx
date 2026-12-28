@@ -22,9 +22,9 @@ import {
   type BuilderProps,
   type Draft,
 } from "./model";
+import { compareMoves, type Destination } from "./moves";
 import {
   changeOf,
-  destinations,
   findSlot,
   liftOf,
   minutesOf,
@@ -33,6 +33,7 @@ import {
   readStep,
   weekSets,
 } from "./slot-edits";
+import { lower } from "./week-facts";
 import "./day.css";
 
 type View = "lift" | "swap" | "move";
@@ -64,6 +65,68 @@ function Fact({
         {[was && `was ${was}`, note].filter(Boolean).join(" · ")}
       </small>
     </div>
+  );
+}
+
+const JOINS: Record<Destination["kind"], string> = {
+  empty: ", the first on this day",
+  same: ", new on this day",
+  legs: ", new on a leg day",
+  upper: ", new on an upper-body day",
+};
+
+/** One day with everything that changes there. A tap makes the move. */
+function DayRow({
+  to: { day, number, taken, minutes, limit, sets, kind, effects, pick },
+  muscle,
+  onPick,
+}: {
+  to: Destination;
+  muscle: Muscle;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="be-row be-day"
+      disabled={taken}
+      onClick={onPick}
+    >
+      <span className="be-day-number">{number}</span>
+      <span className="ui-row-text">
+        <b>{day.name}</b>
+        {pick && (
+          <small className="be-pick">
+            {pick === "match" ? "Good match" : "Most room"}
+          </small>
+        )}
+        {taken ? (
+          <small>Already has this lift</small>
+        ) : (
+          <>
+            <small>
+              {minutes.was > 0 && `~${minutes.was} → `}~{minutes.now} min
+              {"\u00a0"}·{" "}
+              {minutes.now > limit ? (
+                <em>
+                  {minutes.now - limit} over your {limit}
+                </em>
+              ) : (
+                `${limit} limit`
+              )}
+            </small>
+            <small>
+              {muscleNames[muscle]} {sets.was} → {plural(sets.now, "set")}
+              {!sets.was && JOINS[kind]}
+            </small>
+            {effects.map((text) => (
+              <small key={text}>{text}</small>
+            ))}
+          </>
+        )}
+      </span>
+      {!taken && <ChevronRight size={18} strokeWidth={1.8} aria-hidden />}
+    </button>
   );
 }
 
@@ -202,16 +265,22 @@ export default function LiftEditor({
   draft,
   update,
   slotId,
+  start = "lift",
   onClose,
+  onBack,
   onChanged,
 }: BuilderProps & {
   slotId: string;
+  /** What it opens with. */
+  start?: "lift" | "move";
   onClose: () => void;
+  /** Where Back leads from what it opened with. */
+  onBack?: () => void;
   /** The screen behind says what changed. Called right before the change. */
   onChanged?: () => void;
 }) {
   const id = useId();
-  const [view, setView] = useState<View>("lift");
+  const [view, setView] = useState<View>(start);
   const [sets, setSets] = useState<number | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
@@ -333,19 +402,39 @@ export default function LiftEditor({
     minutesOf(plan, day.id),
   ];
 
-  const done = () => {
-    if (!read) {
-      setWrong(true);
-      stepInput.current?.focus();
-      return;
-    }
-    const parts = [
-      now !== slot.sets && `${plural(now, "set")}, was ${slot.sets}`,
+  /** What is not saved yet, in words. */
+  const pending = [
+    now !== slot.sets && `${plural(now, "set")}, was ${slot.sets}`,
+    read &&
       read.increment !== slot.increment &&
-        `${read.increment ?? standard} kg weight step`,
-    ].filter(Boolean);
-    commit(preview, parts.join(" · "), true);
+      `${read.increment ?? standard} kg weight step`,
+  ].filter(Boolean);
+  const done = () => {
+    if (read) return commit(preview, pending.join(" · "), true);
+    setWrong(true);
+    stepInput.current?.focus();
   };
+
+  /** The week for its muscle, and its day with this many minutes. */
+  const facts = (minutes: number) => (
+    <div className="be-facts" role="status">
+      <Fact
+        title={muscleNames[muscle]}
+        value={`${week}`}
+        unit={week === 1 ? "set" : "sets"}
+        was={week === wasWeek ? undefined : `${wasWeek}`}
+        note="this week"
+      />
+      <Fact
+        title={day.name}
+        value={`~${minutes}`}
+        unit="min"
+        was={minutes === wasMinutes ? undefined : `~${wasMinutes}`}
+        note={minutes > limit ? `${minutes - limit} over` : `${limit} limit`}
+        over={minutes > limit}
+      />
+    </div>
+  );
 
   if (view === "swap") {
     const swaps = rankSwaps(lift.id, eligibleExercises(plan.profile, muscle));
@@ -406,52 +495,41 @@ export default function LiftEditor({
     );
   }
 
-  if (view === "move")
+  if (view === "move") {
+    const { from, to } = compareMoves(draft, preview, slotId)!;
     return (
       <Sheet
         title={`Move ${name}`}
         view="move"
         onClose={onClose}
-        onBack={() => setView("lift")}
+        onBack={start === "move" ? onBack : () => setView("lift")}
       >
+        {facts(from.minutes.now)}
         <p className="be-note">
-          {day.name} goes from ~{minutes} to ~
-          {minutesOf(removeLift(preview, slotId).plan, day.id)} min.
+          {day.name} goes from {from.sets.was} to {from.sets.now} direct{" "}
+          {lower(muscle)} sets
+          {day.slots.length === 1 && " and has no lift left"}. {name} goes last
+          on its new day.
+          {pending.length > 0 && ` Not saved yet: ${pending.join(" · ")}.`}
         </p>
-        {destinations(preview.plan, slotId).map((to) => (
-          <button
-            type="button"
-            className="be-row be-day"
-            key={to.day.id}
-            disabled={to.taken}
-            onClick={() =>
-              commit(
-                moveLift(preview, slotId, to.day.id),
-                `${name} moved to ${to.day.name}`,
-              )
-            }
-          >
-            <span className="be-day-number">{to.number}</span>
-            <span className="ui-row-text">
-              <b>{to.day.name}</b>
-              <small>
-                {to.taken ? (
-                  "Already has this lift"
-                ) : (
-                  <>
-                    {to.from ? `~${to.from} → ~${to.to} min` : `~${to.to} min`}
-                    {to.to > to.limit && <em> · {to.to - to.limit} over</em>}
-                  </>
-                )}
-              </small>
-            </span>
-            {!to.taken && (
-              <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
-            )}
-          </button>
-        ))}
+        <div className="be-days">
+          {to.map((x) => (
+            <DayRow
+              key={x.day.id}
+              to={x}
+              muscle={muscle}
+              onPick={() =>
+                commit(
+                  moveLift(preview, slotId, x.day.id),
+                  `${name} moved to ${x.day.name}`,
+                )
+              }
+            />
+          ))}
+        </div>
       </Sheet>
     );
+  }
 
   const problem = blocked(plan.profile, lift.id);
   const bad = !read && wrong;
@@ -468,23 +546,7 @@ export default function LiftEditor({
     >
       {status}
       <p className="be-cue">{cueOf(lift.id)}</p>
-      <div className="be-facts" role="status">
-        <Fact
-          title={muscleNames[muscle]}
-          value={`${week}`}
-          unit={week === 1 ? "set" : "sets"}
-          was={week === wasWeek ? undefined : `${wasWeek}`}
-          note="this week"
-        />
-        <Fact
-          title={day.name}
-          value={`~${minutes}`}
-          unit="min"
-          was={minutes === wasMinutes ? undefined : `~${wasMinutes}`}
-          note={minutes > limit ? `${minutes - limit} over` : `${limit} limit`}
-          over={minutes > limit}
-        />
-      </div>
+      {facts(minutes)}
       <div className="be-tune be-sets">
         <span className="be-tune-text">
           <b>Sets</b>

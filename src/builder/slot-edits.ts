@@ -1,5 +1,4 @@
 import {
-  dayLimit,
   exercise,
   hasExercise,
   type Day,
@@ -51,41 +50,6 @@ export function minutesOf(plan: Plan, dayId: string): number {
 
 export const weekSets = (plan: Plan, muscle: Muscle): number =>
   setsByMuscle(counted(plan).days)[muscle] ?? 0;
-
-export interface Destination {
-  day: Day;
-  /** Its place in the week, from 1. */
-  number: number;
-  from: number;
-  to: number;
-  limit: number;
-  /** It has this lift already, and a lift appears once per day. */
-  taken: boolean;
-}
-
-export function destinations(plan: Plan, slotId: string): Destination[] {
-  const found = findSlot(plan, slotId);
-  if (!found) return [];
-  return plan.days.flatMap((day, i) =>
-    day.id === found.day.id
-      ? []
-      : [
-          {
-            day,
-            number: i + 1,
-            from: minutesOf(plan, day.id),
-            to: minutesOf(
-              withSlots(plan, day.id, [...day.slots, found.slot]),
-              day.id,
-            ),
-            limit: dayLimit(plan, day),
-            taken:
-              !!liftOf(found.slot) &&
-              day.slots.some((s) => s.exerciseId === found.slot.exerciseId),
-          },
-        ],
-  );
-}
 
 /* Edits */
 

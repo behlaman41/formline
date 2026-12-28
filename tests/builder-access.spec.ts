@@ -124,7 +124,10 @@ for (const viewport of phones)
           const view = app.sheet(title);
           await expect(view).toBeVisible();
           await expectAccess(page, `Editor, ${open}`);
-          await builder.tap(view.getByRole("button", { name: "Back" }));
+          // A day can say what it has for the back.
+          await builder.tap(
+            view.getByRole("button", { name: "Back", exact: true }),
+          );
           await expect(sheet).toBeVisible();
         }
       });

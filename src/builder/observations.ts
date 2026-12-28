@@ -46,7 +46,8 @@ import { counted } from "./model";
    anything, and none of them grades the split. */
 
 export type Fix =
-  | { kind: "lift"; dayId: string; slotId: string }
+  /** `move` opens the other days for it. */
+  | { kind: "lift"; dayId: string; slotId: string; move?: true }
   | { kind: "day"; dayId: string }
   | { kind: "order"; dayId: string }
   | { kind: "add"; dayId: string; muscle: Muscle }
@@ -285,17 +286,28 @@ function crowded(plan: Plan): Ranked[] {
   return plan.days.flatMap((day): Ranked[] => [
     ...muscleFacts({ ...plan, days: [day] })
       .filter(({ sets }) => sets > cap)
-      .map(({ muscle, sets }): Ranked => ({
-        rank: RANK.most,
-        id: `day:${day.id}:${muscle}:${sets}`,
-        place: day.name,
-        dayIds: [day.id],
-        muscle,
-        text: `${sets} ${lower(muscle)} sets in one workout.`,
-        detail: `Formline plans up to ${cap}. Another day could take some.`,
-        fix: { kind: "muscle", muscle },
-        action: `See ${lower(muscle)} lifts`,
-      })),
+      .map(({ muscle, sets, work }): Ranked => {
+        // Later lifts give way first. The only one stays.
+        const last = work.length > 1 ? work[work.length - 1] : undefined;
+        const moves =
+          last &&
+          plan.days.some(
+            ({ slots }) => !slots.some((s) => s.exerciseId === last.exerciseId),
+          );
+        return {
+          rank: RANK.most,
+          id: `day:${day.id}:${muscle}:${sets}`,
+          place: day.name,
+          dayIds: [day.id],
+          muscle,
+          text: `${sets} ${lower(muscle)} sets in one workout.`,
+          detail: `Formline plans up to ${cap}. Another day could take ${moves ? exercise(last.exerciseId).name : "some"}.`,
+          fix: moves
+            ? { kind: "lift", dayId: day.id, slotId: last.slotId, move: true }
+            : { kind: "muscle", muscle },
+          action: moves ? "Compare days" : `See ${lower(muscle)} lifts`,
+        };
+      }),
     ...day.slots
       .filter((slot) => slot.sets > MAX_SLOT_SETS)
       .map((slot): Ranked => ({
@@ -458,6 +470,32 @@ function spacing(plan: Plan): Ranked[] {
       action: "Choose weekdays",
     },
   ];
+}
+
+/**
+ * What would be worth a look on a day once more work for a muscle is on it, and
+ * is not now. Its time and its order are for whoever asks.
+ */
+export function sideEffects(
+  before: Plan,
+  after: Plan,
+  dayId: string,
+  muscle: Muscle,
+): string[] {
+  const local = (plan: Plan) => {
+    const known = counted(plan);
+    return [...crowded(known), ...repeated(plan), ...spacing(known)];
+  };
+  const said = new Set(local(before).map(({ text }) => text));
+  return local(after)
+    .filter(
+      ({ rank, dayIds, text }) =>
+        dayIds.includes(dayId) &&
+        !said.has(text) &&
+        // Two days in a row can also say something new because they share less.
+        (rank !== RANK.dated || text.toLowerCase().includes(lower(muscle))),
+    )
+    .map(({ text }) => text);
 }
 
 /**

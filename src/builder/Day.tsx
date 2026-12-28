@@ -79,6 +79,11 @@ export default function Day(props: BuilderProps) {
     ? [...slots.slice(0, gone.gone), gone.at, ...slots.slice(gone.gone)]
     : slots;
 
+  const focusRow = (id: string) => {
+    const row = list.current?.querySelector<HTMLElement>(rowOf(id));
+    if (row) focusQuietly(row);
+    return row;
+  };
   const status = (at: string, vacated = false, returnTo = rowOf(at)) => (
     <LiftStatus
       key="status"
@@ -87,7 +92,8 @@ export default function Day(props: BuilderProps) {
       at={at}
       vacated={vacated}
       returnTo={returnTo}
-      onUndo={() => markFront(at)}
+      // The line where a lift was goes at once, and the lift takes its place.
+      onUndo={() => markFront(at, vacated ? () => focusRow(at) : undefined)}
       className="bd-status"
     />
   );
@@ -105,12 +111,9 @@ export default function Day(props: BuilderProps) {
         dayId: day.id,
       }),
     );
-    markFront(moving.id, () => {
-      const row = list.current?.querySelector<HTMLElement>(rowOf(moving.id));
-      if (!row) return;
-      focusQuietly(row);
-      row.scrollIntoView({ block: "nearest" });
-    });
+    markFront(moving.id, () =>
+      focusRow(moving.id)?.scrollIntoView({ block: "nearest" }),
+    );
     update(next);
   };
   const press = (id: string, index: number) => {
@@ -163,72 +166,71 @@ export default function Day(props: BuilderProps) {
           </div>
         )}
         {rows.length > 0 ? (
-          <ol
-            className="bd-lifts"
-            aria-label="Lifts in training order"
-            data-mode={moving ? "place" : reordering ? "pick" : undefined}
-          >
-            {rows.map((slot) => {
-              if (typeof slot === "string")
-                return (
-                  <Fragment key={slot}>
-                    {/* The same line as below the lift, so Undo gives focus back. */}
-                    <li className="bd-gone" key="said" data-moves={slot}>
+          <div className="bd-card">
+            <ol
+              className="bd-lifts"
+              aria-label="Lifts in training order"
+              data-mode={moving ? "place" : reordering ? "pick" : undefined}
+            >
+              {rows.map((slot) => {
+                if (typeof slot === "string")
+                  return (
+                    <li className="bd-gone" key={slot} data-moves={slot}>
                       {status(slot, true)}
+                    </li>
+                  );
+                const index = slots.indexOf(slot);
+                const lift = liftOf(slot);
+                const name = nameOf(draft, slot);
+                const picked = moving?.id === slot.id;
+                return (
+                  <Fragment key={slot.id}>
+                    <li data-item={slot.id} data-moves={slot.id}>
+                      <button
+                        type="button"
+                        className="bd-lift"
+                        aria-haspopup={reordering ? undefined : "dialog"}
+                        aria-pressed={reordering ? picked : undefined}
+                        aria-label={
+                          moving && !picked
+                            ? `Position ${index + 1}, now ${name}`
+                            : undefined
+                        }
+                        onClick={() => press(slot.id, index)}
+                      >
+                        <span className="bd-node" aria-hidden>
+                          {index + 1}
+                        </span>
+                        <b>{name}</b>{" "}
+                        {lift ? (
+                          <>
+                            <span className="bd-dose">
+                              {slot.sets} × {range(lift)}
+                            </span>{" "}
+                            <small>{muscleNames[lift.muscleGroup]}</small>
+                          </>
+                        ) : (
+                          <small className="is-uncounted">
+                            Uncounted. Choose a lift
+                          </small>
+                        )}
+                        <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+                      </button>
+                    </li>
+                    {/* Apart from the lift, so that only the lift is in front. */}
+                    <li
+                      className="bd-said"
+                      role="none"
+                      data-moves={`${slot.id}:said`}
+                    >
+                      {status(slot.id)}
                     </li>
                   </Fragment>
                 );
-              const index = slots.indexOf(slot);
-              const lift = liftOf(slot);
-              const name = nameOf(draft, slot);
-              const picked = moving?.id === slot.id;
-              return (
-                <Fragment key={slot.id}>
-                  <li data-item={slot.id} data-moves={slot.id}>
-                    <button
-                      type="button"
-                      className="bd-lift"
-                      aria-haspopup={reordering ? undefined : "dialog"}
-                      aria-pressed={reordering ? picked : undefined}
-                      aria-label={
-                        moving && !picked
-                          ? `Position ${index + 1}, now ${name}`
-                          : undefined
-                      }
-                      onClick={() => press(slot.id, index)}
-                    >
-                      <span className="bd-node" aria-hidden>
-                        {index + 1}
-                      </span>
-                      <b>{name}</b>{" "}
-                      {lift ? (
-                        <>
-                          <span className="bd-dose">
-                            {slot.sets} × {range(lift)}
-                          </span>{" "}
-                          <small>{muscleNames[lift.muscleGroup]}</small>
-                        </>
-                      ) : (
-                        <small className="is-uncounted">
-                          Uncounted. Choose a lift
-                        </small>
-                      )}
-                      <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
-                    </button>
-                  </li>
-                  {/* Apart from the lift, so that only the lift is in front. */}
-                  <li
-                    key="said"
-                    className="bd-said"
-                    role="none"
-                    data-moves={`${slot.id}:said`}
-                  >
-                    {status(slot.id)}
-                  </li>
-                </Fragment>
-              );
-            })}
-          </ol>
+              })}
+            </ol>
+            <div className="bd-edge" data-moves="edge" />
+          </div>
         ) : (
           <p className="bd-empty">No lifts yet</p>
         )}

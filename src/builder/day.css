@@ -21,7 +21,44 @@
   font: var(--type-segment);
 }
 
-/* The lifts: one paper list, with a fine line through its numbers. */
+/* The lifts: one paper list, with a fine line through its numbers.
+
+   When a message below a lift goes, the list is shorter at once and its rows
+   travel up. So the card is no box around them, which would cut off the last
+   one. Its paper hangs from an edge that travels as the rows do. The sides and
+   the top stay, and only they cut anything off. */
+
+.bd-card {
+  position: relative;
+  /* The line around it. */
+  padding: 1px;
+  clip-path: inset(0 0 -100vh round var(--radius-card) var(--radius-card) 0 0);
+}
+.bd-card::before {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  inset: 0 0 auto;
+  height: var(--radius-card);
+  border: 1px solid var(--hairline);
+  border-bottom: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  pointer-events: none;
+}
+.bd-edge {
+  position: relative;
+  z-index: -1;
+}
+.bd-edge::before {
+  content: "";
+  position: absolute;
+  inset: auto -1px -1px;
+  /* More than any day needs. What is above the card is cut off. */
+  height: 200rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: var(--paper);
+}
 
 .bd-lifts,
 .bd-preview {
@@ -29,17 +66,22 @@
   padding: 0;
   list-style: none;
 }
-.bd-lifts {
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius-card);
-  background: var(--paper);
-  overflow: hidden;
-}
 /* Rows pass over each other and over a message, so each has its own ground. */
 .bd-lifts > li {
   position: relative;
   padding: 0 12px;
   background: var(--paper);
+}
+/* It can be there before the card has made room for it. */
+.bd-lifts > li.bd-said {
+  background: none;
+}
+/* What is last stays within the corners of the card. The last lift has its
+   message after it, which has no ground and room for the ring of Undo. */
+.bd-lifts > :is([data-item]:nth-last-child(2), .bd-gone:last-child) {
+  border-radius: 0 0 calc(var(--radius-card) - 1px)
+    calc(var(--radius-card) - 1px);
+  overflow: clip;
 }
 /* While a lift passes others, messages go behind every lift. */
 .bd-lifts:has(> [data-front]) > [data-item] {

@@ -1,5 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
-import type { State } from "../src/model";
+import type { Plan, State } from "../src/model";
+import { finish, fresh, start } from "../src/session";
+import { handPlan, T0 } from "../src/simulation/driver";
+import { exportData } from "../src/storage";
 import { App } from "./support/app";
 import { BuilderScreen, LOWER, UPPER } from "./support/builder";
 import { expectAccess } from "./support/builder-access";
@@ -337,4 +340,274 @@ test("a template is there offline, and resumes after the app was closed", async 
     await expect(again.day(i + 1)).toHaveAccessibleName(
       `Day ${i + 1}, ${name}, ${i === 1 ? "1 exercise, selected" : "empty"}`,
     );
+});
+
+/* A copy of the plan in use */
+
+const copyPlan = (app: App) =>
+  countSheet(app).getByRole("button", { name: "Copy current plan" });
+
+/** Three named days on chosen weekdays, with a workout behind them. */
+function inUse(change?: (plan: Plan) => void): State {
+  const plan = handPlan(
+    {
+      A: [
+        ["leg-press", 4],
+        ["cable-curl", 2],
+      ],
+      B: [["seated-cable-row", 3]],
+      C: [["lat-pulldown", 1]],
+    },
+    {
+      minutes: 50,
+      rir: 3,
+      excluded: ["dip"],
+      schedule: [1, 3, 6].map((weekday, i) => ({
+        weekday,
+        minutes: 40 + 5 * i,
+      })),
+      volume: "high",
+    },
+  );
+  plan.name = "Winter block";
+  ["Legs and arms", "Day 3", "Upper B"].forEach(
+    (name, i) => (plan.days[i].name = name),
+  );
+  plan.days[0].slots[0].increment = 7.5;
+  change?.(plan);
+  const state = start(fresh(plan, T0), T0);
+  const active = structuredClone(state.active!);
+  for (const entry of active.entries)
+    entry.sets = entry.sets.map(() => ({ kg: 40, reps: 10, rir: 2 }));
+  return finish({ ...state, active }, T0 + 3_600_000);
+}
+async function restore(app: App, state: State) {
+  await app.open();
+  await app.chooseBackup({ name: "plan.json", content: exportData(state) });
+  await expect(app.button(/^Start /)).toBeVisible();
+}
+/** Plan → New plan → Build my own. */
+async function askForStart(app: App) {
+  const builder = new BuilderScreen(app);
+  await builder.askForPlan();
+  await builder.start.tap();
+  await expect(countSheet(app)).toBeVisible();
+  return builder;
+}
+const chosen = ({ name, profile, days }: Plan) => ({
+  name,
+  profile,
+  days: days.map((day) => ({
+    name: day.name,
+    slots: day.slots.map(({ id: _, ...slot }) => slot),
+  })),
+});
+const idsOf = (plan: Plan) =>
+  plan.days.flatMap((day) => [day.id, ...day.slots.map((slot) => slot.id)]);
+
+for (const viewport of phones)
+  test.describe(`a copy at ${viewport.width} × ${viewport.height}`, () => {
+    test.use({ viewport });
+
+    test("it is edited offline, resumed and saved, and the plan stays until then", async ({
+      app,
+      context,
+      server,
+    }) => {
+      await restore(app, inUse());
+      let builder = new BuilderScreen(app);
+      const before = await builder.saved();
+      await askForStart(app);
+      await builder.tap(copyPlan(app));
+
+      // The whole split, as it was, with nothing to answer yet.
+      await expect(app.heading("Winter block")).toBeVisible();
+      await expect(app.page.getByRole("dialog")).toHaveCount(0);
+      for (const [day, name, sets] of [
+        ["Tue", "Legs and arms", 6],
+        ["Thu", "Day 3", 3],
+        ["Sun", "Upper B", 1],
+      ] as const)
+        await expect(builder.weekDay(name)).toHaveText(
+          new RegExp(`^${day}\\s*${name}\\s*${sets} sets?`),
+        );
+      await builder.kept();
+      const { draft } = JSON.parse((await stored(app.page))!);
+      expect(chosen(draft.plan)).toEqual(chosen(before.plan));
+
+      await app.readyOffline();
+      await server.stop();
+      await expect(fetch(server.url)).rejects.toThrow();
+      await builder.tap(builder.weekDay("Legs and arms"));
+      await builder.expectLifts(["Leg Press", "Cable Curl"]);
+      await builder.addSet("Cable Curl");
+      await builder.swap("Leg Press", "Back Squat");
+      await builder.kept();
+      await app.page.close();
+
+      const later = new App(await context.newPage(), server.url);
+      builder = new BuilderScreen(later);
+      await later.open();
+      // Neither the copy nor its changes have reached the plan.
+      expect(await builder.saved()).toEqual(before);
+      await builder.askForPlan();
+      await builder.resume("3 of 3 days");
+      await builder.expectLifts(["Back Squat", "Cable Curl"]);
+      await builder.tap(builder.week);
+      const question = later.sheet("Replace your plan?");
+      await builder.tap(builder.save);
+      await expect(question).toContainText(
+        "Your next workout will be Legs and arms.",
+      );
+      await question.getByRole("button", { name: "Cancel" }).tap();
+      await expect(question).toBeHidden();
+      await builder.tap(builder.save);
+      await question.getByRole("button", { name: "Replace plan" }).tap();
+      await expect(later.button("Start Legs and arms")).toBeVisible();
+
+      const after = await builder.saved();
+      const expected = structuredClone(before.plan);
+      expected.days[0].slots = [
+        { id: "", exerciseId: "back-squat", sets: 4 },
+        { id: "", exerciseId: "cable-curl", sets: 3 },
+      ];
+      expect(chosen(after.plan)).toEqual(chosen(expected));
+      expect(new Set([...idsOf(after.plan), ...idsOf(before.plan)]).size).toBe(
+        14,
+      );
+      expect(after.history).toEqual(before.history);
+      expect(after).toMatchObject({
+        pass: 1,
+        active: null,
+        nextDayId: after.plan.days[0].id,
+        loadStart: 1,
+      });
+      expect(after.blockId).not.toBe(before.blockId);
+      expect(await stored(later.page)).toBeNull();
+    });
+
+    test("a double tap on it leaves the plan and Save alone", async ({
+      app,
+    }) => {
+      const { page } = app;
+      await page.clock.install();
+      await restore(app, inUse());
+      const builder = await askForStart(app);
+      await doubleTap(page, copyPlan(app), builder.save);
+      await expect(builder.save).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      // Back leads to its first day, and from there out of the builder.
+      await app.button(/^(Back to )?Day 1$/).tap();
+      await builder.expectLifts(["Leg Press", "Cable Curl"]);
+      await builder.back.tap();
+      await expect(app.heading("Winter block")).toBeVisible();
+      await expect(app.button("New plan")).toBeVisible();
+    });
+
+    for (const text of ["100%", "200%"])
+      test(`it can be read and hit at ${text} text`, async ({ app }) => {
+        const { page } = app;
+        await restore(app, inUse());
+        await page.evaluate(
+          (text) => (document.documentElement.style.fontSize = text),
+          text,
+        );
+        const builder = await askForStart(app);
+        await expectAccess(page, "How many days, with a plan");
+        await copyPlan(app).focus();
+        await page.keyboard.press("Enter");
+        await expect(builder.save).toBeVisible();
+        await expect(app.heading("Winter block")).toBeFocused();
+        await expectAccess(page, "Week of a copied plan");
+      });
+
+    for (const text of ["100%", "200%"])
+      test(`a plan it cannot hold says why at ${text} text`, async ({
+        app,
+      }) => {
+        const { page } = app;
+        await restore(
+          app,
+          inUse((plan) => (plan.days[0].slots[0].sets = 12)),
+        );
+        await page.evaluate(
+          (text) => (document.documentElement.style.fontSize = text),
+          text,
+        );
+        const builder = await askForStart(app);
+        await expect(countSheet(app)).toContainText(
+          "Your current plan can’t be copied yet. Leg Press on Legs and arms has 12 sets, and a split has up to 10. Change that in Edit plan first.",
+        );
+        await expect(copyPlan(app)).toHaveCount(0);
+        await expectAccess(page, "How many days, with a plan that stays");
+        expect(await stored(page)).toBeNull();
+        await countSheet(app)
+          .getByRole("button", { name: "3 days", exact: true })
+          .tap();
+        await expect(builder.day(3)).toHaveAccessibleName("Day 3, empty");
+      });
+  });
+
+test("a draft stays until the plan is copied in its place", async ({ app }) => {
+  const { page } = app;
+  await restore(app, inUse());
+  const builder = new BuilderScreen(app);
+  await builder.askForPlan();
+  await builder.open(2);
+  await builder.pick(UPPER.slice(0, 1));
+  await builder.kept();
+  await builder.back.click();
+  const before = await stored(page);
+  await builder.askForPlan();
+  await app.button("Start over").tap();
+  await app
+    .sheet("Start over?")
+    .getByRole("button", { name: "Replace draft" })
+    .tap();
+  await expect(countSheet(app)).toContainText(
+    "Choosing a number or copying your plan replaces your draft.",
+  );
+  await expect(copyPlan(app)).toBeVisible();
+  await countSheet(app).getByRole("button", { name: "Close" }).tap();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await stored(page)).toBe(before);
+
+  await builder.askForPlan();
+  await app.button("Start over").tap();
+  await app
+    .sheet("Start over?")
+    .getByRole("button", { name: "Replace draft" })
+    .tap();
+  await copyPlan(app).tap();
+  await expect(app.heading("Winter block")).toBeVisible();
+  expect(await stored(page)).not.toContain("barbell-bench-press");
+});
+
+test("a copy asks again about a focus without direct work", async ({ app }) => {
+  await restore(
+    app,
+    inUse((plan) => {
+      plan.profile.goal = "specialize";
+      plan.profile.priorities.calves = "emphasize";
+    }),
+  );
+  const builder = await askForStart(app);
+  await copyPlan(app).tap();
+  await builder.save.tap();
+  await expect(app.sheet(/^Save without direct /)).toBeVisible();
+  await expect(app.sheet("Replace your plan?")).toHaveCount(0);
+  await app
+    .sheet(/^Save without direct /)
+    .getByRole("button", { name: "Save without" })
+    .tap();
+  await expect(app.sheet("Replace your plan?")).toBeVisible();
+});
+
+test("nothing can be copied before there is a plan", async ({ app }) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await builder.start.tap();
+  await expect(useTemplate(app)).toBeVisible();
+  await expect(copyPlan(app)).toHaveCount(0);
+  await expect(countSheet(app)).not.toContainText("copied");
 });

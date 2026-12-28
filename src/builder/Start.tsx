@@ -9,7 +9,13 @@ import { coverTap } from "../ui/Modal";
 import { Sheet } from "../ui/Sheet";
 import { createDraft, type Draft } from "./model";
 import { progress, useOwner, useShelf } from "./owner";
-import { templateDays, templateDraft, templates } from "./starts";
+import {
+  copyPlan,
+  copyProblem,
+  templateDays,
+  templateDraft,
+  templates,
+} from "./starts";
 import { blockMark, clearDraft, putDraft, type Shelf } from "./storage";
 import "./entry.css";
 
@@ -73,6 +79,10 @@ function StartSheet({
         </div>
       </Sheet>
     );
+  // The plan belongs to a workout until that is finished.
+  const live = state && !state.active ? state : null;
+  const problem = live && copyProblem(live.plan);
+  const copies = live !== null && problem === null;
   return (
     <Sheet title="How many days?" view="count" onClose={onClose}>
       <div className="be-counts" role="group" aria-label="Days per week">
@@ -89,7 +99,8 @@ function StartSheet({
       </div>
       {replaces && (
         <p className="ui-panel-text be-note">
-          Choosing a number replaces your draft.
+          Choosing a number{copies && " or copying your plan"} replaces your
+          draft.
         </p>
       )}
       <div className="be-shortcuts">
@@ -100,7 +111,22 @@ function StartSheet({
         >
           Use a template
         </button>
+        {copies && (
+          <button
+            type="button"
+            className="ui-secondary"
+            onClick={() => start(copyPlan(live))}
+          >
+            Copy current plan
+          </button>
+        )}
       </div>
+      {problem && (
+        <p className="ui-panel-text be-note">
+          Your current plan can’t be copied yet. {problem} Change that in Edit
+          plan first.
+        </p>
+      )}
     </Sheet>
   );
 }

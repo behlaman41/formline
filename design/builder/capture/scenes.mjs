@@ -15,6 +15,7 @@ export const ui = {
   countSheet: (p) => p.getByRole("dialog", { name: /How many days/ }),
   useTemplate: sheetButton("Use a template"),
   templateSheet: (p) => p.getByRole("dialog", { name: "Use a template" }),
+  copyPlan: sheetButton("Copy current plan"),
   template: (name) => sheetButton(new RegExp(`^${esc(name)} · `)),
   day: (n) => {
     const name = new RegExp(`^Day ${n}\\b`);
@@ -82,6 +83,20 @@ async function begin(t, days) {
   await t.tap(ui.build, "Build my own");
   await t.tap(ui.count(days), `${days} days`);
   await t.find(ui.seeDay);
+}
+/** Plan → New plan → Build my own. */
+async function askForStart(t) {
+  await t.tap(button(/^New plan/), "New plan");
+  await t.tap(ui.build, "Build my own");
+  await t.find(ui.countSheet);
+}
+/** The same question, for a plan with more sets than the builder takes. */
+async function tooManySets(t) {
+  if (!t.context) await t.open();
+  const state = structuredClone(t.fixtures.states.month);
+  state.plan.days[0].slots[0].sets = 12;
+  await seedPage(t.page, t.server, { state, route: "#/plan" });
+  await askForStart(t);
 }
 async function gone(t) {
   await t.page.getByRole("dialog").last().waitFor({ state: "hidden" });
@@ -431,6 +446,100 @@ export const scenes = [
         "The templates come up without moving",
         () => t.tap(ui.useTemplate, "Use a template"),
         { done: ui.templateSheet },
+      );
+    },
+  },
+
+  {
+    id: "start-copy",
+    group: "1 Entry",
+    title: "The plan in use, copied",
+    async play(t) {
+      await seed(t, "month", "#/plan");
+      const plan = await t.page.getByRole("heading", { level: 1 }).innerText();
+      await askForStart(t);
+      await t.still("count-plan", "The day count for someone with a plan");
+      await t.record(
+        "copy-plan",
+        "The copy opens in Week",
+        () => t.tap(ui.copyPlan, "Copy current plan"),
+        { done: ui.save },
+      );
+      await t.still("copied-week", "The copied split");
+      await scroll(t, "end");
+      await t.still("copied-week-end", "The rest of it");
+      await t.tap(button(/^(Back to )?Day 1$/), "Back to Day 1");
+      await t.find(ui.addLifts);
+      await t.still("copied-day", "Its first day");
+      await toWeek(t);
+      await t.tap(ui.save, "Save plan");
+      await t.find(ui.anySheet);
+      await t.still("copied-replace", "Saving it asks before replacing");
+      await t.page.keyboard.press("Escape");
+      await gone(t);
+      await t.page.evaluate(() => (location.hash = "#/plan"));
+      await t.find(button(/^New plan/));
+      t.check("the plan in use is still there", await t.has(ui.heading(plan)));
+    },
+  },
+  {
+    id: "start-copy-draft",
+    group: "1 Entry",
+    title: "Copying the plan in place of a draft",
+    from: "replacing",
+    async play(t, storage) {
+      await t.open({ storage });
+      await t.page.goto(`${t.server.url}#/plan`);
+      await t.tap(button(/^New plan/), "New plan");
+      await t.tap(button("Start over"), "Start over");
+      await t.tap(ui.inSheet("Replace draft"), "Replace draft");
+      await t.find(ui.copyPlan);
+      await t.still("count-plan-replace", "The count says what goes");
+    },
+  },
+  {
+    id: "start-copy-stuck",
+    group: "1 Entry",
+    title: "A plan that a split cannot hold",
+    async play(t) {
+      await tooManySets(t);
+      await t.still("copy-stuck", "Why it can’t be copied yet");
+      t.check("no button to copy it", !(await t.has(ui.copyPlan)));
+    },
+  },
+  {
+    id: "start-copy-large",
+    group: "1 Entry",
+    title: "Copying at 200% text",
+    async play(t) {
+      await t.open({ scale: 2 });
+      await tooManySets(t);
+      await t.still("copy-stuck-large", "Why not, at 200% text");
+      await scroll(t, "end");
+      await t.still("copy-stuck-large-end", "The rest of it");
+      await t.page.keyboard.press("Escape");
+      await gone(t);
+      await seed(t, "month", "#/plan");
+      await askForStart(t);
+      await t.still("count-plan-large", "Both shortcuts at 200% text");
+      await t.tap(ui.copyPlan, "Copy current plan");
+      await t.find(ui.save);
+      await t.still("copied-week-large", "The copied split at 200% text");
+    },
+  },
+  {
+    id: "start-copy-reduced",
+    group: "1 Entry",
+    title: "Copying with reduced motion",
+    async play(t) {
+      await t.open({ reduced: true });
+      await seed(t, "month", "#/plan");
+      await askForStart(t);
+      await t.record(
+        "copy-plan-reduced",
+        "The copy opens without moving",
+        () => t.tap(ui.copyPlan, "Copy current plan"),
+        { done: ui.save },
       );
     },
   },

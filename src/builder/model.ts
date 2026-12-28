@@ -50,7 +50,10 @@ export type Draft = {
   dismissed?: string[];
   /** Whether "Also trained" is open. */
   alsoOpen?: boolean;
-  /** By day ID: the name Formline supplied, without its letter. */
+  /**
+   * By day ID: the name Formline supplied, without its letter. Empty for a name
+   * that only looks supplied, such as a copied Day 3 that comes first.
+   */
   shapes: Record<string, string>;
   /**
    * By slot ID: what someone typed for a lift that is not in the library. Its
@@ -111,7 +114,7 @@ const hasLift = (day: Day, exerciseId: string) =>
 
 /** Neither Formline nor the lifter has named this day yet. */
 export const isUnnamed = (d: Draft, day: Day): boolean =>
-  !d.shapes[day.id] && /^Day \d+$/.test(day.name);
+  !Object.hasOwn(d.shapes, day.id) && /^Day \d+$/.test(day.name);
 
 /**
  * Numbers the unnamed days by position and letters the supplied names that

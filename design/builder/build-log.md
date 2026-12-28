@@ -42,3 +42,9 @@ Commit templates, current plan copy, movement descriptions, redundancy and move 
 ## Motion follow-up
 
 b8600bb clips the outer modal to stop WebKit scrolling on focus. ae1c891 scales sheet headings. 2decaad keeps the moving lift in front. Watched the new interrupted editor and reorder films at both widths and engines. All 140 checks across 24 scenes and 22 stepped motion tests passed. Nearby specs passed 101 with 5 skipped. One filmed Chromium gap reached 200 ms. Use the unfilmed response evidence for timing. Returned reorder for transform and opacity only, and the normal-motion edit tests for an explicit motion-mode check.
+
+## Positions and expanded Week
+
+- fc252c6 keeps the shortcut row in Lifts so switching destinations no longer displaces lifts. Once a day has been filled and left, shortcuts choose a shortlist without renaming it. Picker owner measured 0 px movement for picks and day changes at 100%, 150% and 200% text, with 122 browser tests passing. Both flagged enlarged lift targets were reachable. Recheck an empty Search box at enlarged text.
+- 701ce42 and 831ba79 persist Also trained and dismissed observations in the draft. The global cache is gone. Week and position checks passed 82 cases including reopening within 1 px. Journey, edit and draft passed 60, including the 36-tap build. The 130 builder unit checks passed. Browser runs overlapped at four workers, so rely on the single three-worker run for final verification.
+- A transient reorder or Undo line closes on reload. During a storage error, killing the app before pagehide may lose the latest view-only changes.

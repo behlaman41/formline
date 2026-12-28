@@ -10,6 +10,7 @@ import { openOverlay } from "../app/route";
 import { focusQuietly, lastControl } from "./focus";
 import { play, presentY, remaining, still } from "./motion";
 import { fit } from "./pane";
+import { coverTap } from "./tap";
 
 export type Kind = "sheet" | "dialog";
 export interface ModalProps {
@@ -72,35 +73,6 @@ const DROP = 8;
 export function dropGhost() {
   ghost?.shell.remove();
   ghost = null;
-}
-
-/* The second half of a double tap, meant for what just closed, must not reach
-   what was behind it. A clear spot takes it. Taps elsewhere count at once. */
-const SPOT = 48;
-const DOUBLE = 250;
-let lastTap = { x: 0, y: 0, time: -Infinity };
-if (typeof document !== "undefined")
-  document.addEventListener(
-    "click",
-    ({ clientX: x, clientY: y, detail }) => {
-      // A key or a script cannot tap twice by accident.
-      if (detail) lastTap = { x, y, time: performance.now() };
-    },
-    true,
-  );
-
-function coverTap() {
-  const left = DOUBLE - (performance.now() - lastTap.time);
-  if (left <= 0) return;
-  const spot = document.createElement("div");
-  spot.className = "ui-tapped";
-  spot.setAttribute("aria-hidden", "true");
-  spot.setAttribute("popover", "manual");
-  spot.style.left = `${lastTap.x - SPOT / 2}px`;
-  spot.style.top = `${lastTap.y - SPOT / 2}px`;
-  document.body.append(spot);
-  if (spot.showPopover) spot.showPopover();
-  setTimeout(() => spot.remove(), left);
 }
 
 /** Plays the way out from wherever the sheet was. Nothing waits for it. */
@@ -215,6 +187,7 @@ export function Modal({
     };
     overlay.current = openOverlay(step, onBack ? 2 : 1);
     node.showModal();
+    coverTap();
     // Not the Close button, which WebKit would draw a ring around.
     heading.current!.focus({ preventScroll: true });
     document.documentElement.setAttribute("data-modal", "");
@@ -358,6 +331,7 @@ export function Modal({
     body.current!.scrollTop = layer.top;
     heading.current!.focus({ preventScroll: true });
     slide(body.current!, back);
+    coverTap();
   }, [view]);
 
   return (

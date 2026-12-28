@@ -33,24 +33,45 @@ const follow = (was: Plate, index: number, count: number): Plate => ({
 /** Position in cells of a plate whose screen was replaced, and when. */
 const left = new Map<string, { at: number; time: number }>();
 
+/** About how wide a letter is, in parts of its size. */
+const wide = (letter: string) =>
+  /[ijlI.,’']/.test(letter)
+    ? 0.27
+    : /[frt]/.test(letter)
+      ? 0.4
+      : /[mwMW]/.test(letter)
+        ? 0.88
+        : /[A-Z]/.test(letter)
+          ? 0.68
+          : 0.6;
+/** The longest word of all answers. CSS never makes a cell narrower. */
+const longest = (labels: readonly string[]) =>
+  Math.max(
+    0,
+    ...labels
+      .flatMap((label) => label.split(/\s+/))
+      .map((word) => [...word].reduce((sum, letter) => sum + wide(letter), 0)),
+  );
+
 /**
  * The rail and its one travelling plate. Changing `index` slides the plate from
  * wherever it is now. Below zero, nothing is chosen.
  */
 function Rail({
   index,
-  count,
+  labels,
   carry,
   className = "",
   children,
 }: {
   index: number;
-  count: number;
+  labels: readonly string[];
   /** Lets a rail on the next screen pick the plate up from this one. */
   carry?: string;
   className?: string;
   children: ReactNode;
 }) {
+  const count = labels.length;
   const plateRef = useRef<HTMLElement>(null);
   const [plate, setPlate] = useState<Plate>({
     index,
@@ -101,7 +122,7 @@ function Rail({
   return (
     <div
       className={`ui-rail ${className}`}
-      style={{ "--cells": count } as CSSProperties}
+      style={{ "--cells": count, "--word": longest(labels) } as CSSProperties}
     >
       <i
         ref={plateRef}
@@ -135,7 +156,7 @@ export function Segments<T extends string | number>({
     <div role="radiogroup" aria-label={label} className={className}>
       <Rail
         index={options.findIndex((o) => o.value === value)}
-        count={options.length}
+        labels={options.map((o) => o.label)}
       >
         {options.map((o) => (
           <label className="ui-cell" key={o.value}>
@@ -177,7 +198,7 @@ export function Choice<T extends string | number | boolean | null>({
   const rail = (shown: typeof options) => (
     <Rail
       index={shown.findIndex(([option]) => option === value)}
-      count={shown.length}
+      labels={shown.map(([, text]) => text)}
     >
       {shown.map(([option, text]) => (
         <button
@@ -224,7 +245,7 @@ export function SegmentLinks({
     <nav aria-label={label}>
       <Rail
         index={links.findIndex((link) => link.href === current)}
-        count={links.length}
+        labels={links.map((link) => link.label)}
         carry={label}
       >
         {links.map((link) => (

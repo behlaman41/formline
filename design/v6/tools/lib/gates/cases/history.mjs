@@ -73,7 +73,7 @@ add("session", "A past workout: partial and skipped", async (t) => {
   await t.seed("summaryPartial", { route: `#/session/${t.fx.meta.partialSessionId}` });
   const state = await t.state();
   const session = state.history.find((s) => s.id === t.fx.meta.partialSessionId);
-  const want = session.entries.reduce((n, e) => n + e.sets.filter((s) => s && !s.skipped).length, 0);
+  const want = session.entries.reduce((n, e) => n + e.sets.filter((s) => s?.reps > 0).length, 0);
   const text = async () => (await t.page.locator("main").innerText()).replace(/\s+/g, " ");
   const says = t.probe("counts", "S14.E", "It says how many sets were logged, and what was not", async () => ({ text: (await text()).match(/\d+ (of \d+ )?sets?( logged)?/i)?.[0] ?? "", missing: /not logged|skipped|not done|no sets/i.test(await text()) }), (v) => v.text.startsWith(String(want)) && v.missing, { budget: `${want} sets` });
   says.judgeOnly("another number", { text: `${want + 1} sets`, missing: true });

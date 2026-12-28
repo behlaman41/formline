@@ -9,7 +9,14 @@ import {
   Repeat2,
   Trash2,
 } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   dayLimit,
   exercise,
@@ -37,6 +44,7 @@ import { numbers, SearchBox } from "./Goals";
 import { orderNote, resetOrder, suggestedOrder } from "./order";
 import { InlineStatus, type Message } from "../ui/InlineStatus";
 import { Segments } from "../ui/Segmented";
+import { coverTap } from "../ui/tap";
 import { Sheet, Stepper } from "./parts";
 import {
   DayTime,
@@ -332,26 +340,13 @@ export default function PlanEditor({
   const { list: lifts, mark: markLifts } = useReorder<HTMLDivElement>();
   const { list: sessions, mark: markDays } = useReorder<HTMLElement>();
 
+  useLayoutEffect(coverTap, []);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     // The control that opened a sheet can be gone, for example after removing its day.
     if (!view && document.activeElement === document.body)
       heading.current?.focus({ preventScroll: true });
   }, [view]);
-
-  // A way back that is out of sight is none. Only ever moves the screen when
-  // the line is not all there, once the screen it is on has come back.
-  useEffect(() => {
-    if (!said?.undo) return;
-    const timer = setTimeout(
-      () =>
-        [...document.querySelectorAll(".fs-status > .ui-status:not([inert])")]
-          .findLast((line) => !line.closest("[popover]"))
-          ?.scrollIntoView({ block: "nearest" }),
-      60,
-    );
-    return () => clearTimeout(timer);
-  }, [said]);
 
   // The first change needs a look at the whole week, so that is done before it.
   const opened = useRef(plan);

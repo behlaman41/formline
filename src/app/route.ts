@@ -118,6 +118,9 @@ type Step =
   | { kind: "push" | "replace"; visit: Visit; layer: number }
   | { kind: "travel"; by: number };
 const steps: Step[] = [];
+/** A step that takes longer than this was dropped by the browser, and is taken
+    again. Too soon on a slow phone, and one Back would become two. */
+const LOST = 2000;
 let travelling: ReturnType<typeof setTimeout> | undefined;
 /** Layers that the browser's history has, once every step is done. */
 let layered = 0;
@@ -141,7 +144,7 @@ function run() {
     const step = steps.shift()!;
     if (step.kind !== "travel") write(step);
     else {
-      travelling = setTimeout(arrived, 600);
+      travelling = setTimeout(arrived, LOST);
       history.go(step.by);
     }
   }

@@ -6,11 +6,12 @@
   justify-content: space-between;
   gap: 8px;
 }
-.fs-title-row > .fs-icon-btn {
+/* Level with the first line of the title. The edge of the scroller cuts off its
+   first 3px, so it reaches 4px further down. */
+.fs .fs-title-row > .fs-icon-btn {
+  height: 48px;
   margin: -5px -13px 0 0;
-}
-.fs-title-row + .fs-meta {
-  margin-top: 2px;
+  padding-bottom: 4px;
 }
 .fs-meta {
   min-height: 44px;

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import type { App } from "./support/app";
 import { expect, test } from "./support/test";
 
 const muscles = [
@@ -220,3 +221,356 @@ for (const [width, height] of [
     }
     await check("reorder");
   });
+
+/**
+ * Waits until the step that was just taken is in the browser's history. That
+ * follows the screen by a moment, which only a script is fast enough to hit.
+ */
+const settled = (page: Page) =>
+  page.evaluate(() => new Promise((done) => setTimeout(done, 50)));
+const back = async (page: Page) => {
+  await settled(page);
+  await page.goBack();
+};
+/** Chrome mixes up two places when a reload comes within a few milliseconds. */
+const reload = async (page: Page) => {
+  await settled(page);
+  await page.reload();
+};
+
+test("browser Back and Forward preserve every choice across Setup steps and review", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await app.open();
+
+  // Step 0: Goal & calorie deficit.
+  await setup.choose("Goal", "Specialize");
+  await page.getByRole("switch", { name: /calorie deficit/ }).check();
+
+  // Step 1: Priorities (including closing "All muscles" via system Back).
+  await setup.next("Choose your focus");
+  await setup.focusTile("Chest").click();
+  await app.button(/^Adjust all muscles/).click();
+  const sheet = app.sheet("All muscles");
+  await sheet
+    .getByRole("radiogroup", { name: "Calves priority" })
+    .getByRole("radio", { name: "Off" })
+    .click();
+  await back(page);
+  await expect(sheet).toHaveCount(0);
+  await expect(app.heading("Choose your focus")).toBeVisible();
+  await expect(setup.focusTile("Chest")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Step 2: Days, time slider, workout style, and experience.
+  await setup.next("Plan your time");
+  await setup.choose("Days per week", "3");
+  const slider = page.getByRole("slider", { name: "Time per session" });
+  await slider.fill("95");
+  await expect(slider).toHaveAttribute("aria-valuetext", "95 minutes");
+  await setup.choose("Workout style", "Focused");
+  await setup.choose("Lifting experience", "Advanced");
+
+  // System Back from Time -> Priorities, then Forward -> Time.
+  await back(page);
+  await expect(app.heading("Choose your focus")).toBeVisible();
+  await expect(setup.focusTile("Chest")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(setup.focusTile("Calves")).toContainText("Off");
+
+  await page.goForward();
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await expect(slider).toHaveValue("95");
+  await expect(slider).toHaveAttribute("aria-valuetext", "95 minutes");
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Days per week" })
+      .getByRole("radio", { name: /^3/ }),
+  ).toBeChecked();
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Workout style" })
+      .getByRole("radio", { name: "Focused" }),
+  ).toBeChecked();
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Lifting experience" })
+      .getByRole("radio", { name: "Advanced" }),
+  ).toBeChecked();
+
+  // Enable weekdays with a custom Monday limit, then advance to Step 4.
+  await page.getByRole("switch", { name: /Choose weekdays/ }).check();
+  await page.getByLabel("Monday time limit").selectOption("45");
+  await setup.next("Equipment and effort");
+
+  // Step 3: Equipment and volume level.
+  await setup.toggleEquipment("Barbell", false);
+  await setup.choose("Training volume", "Lean");
+  const leanRadio = page
+    .getByRole("radiogroup", { name: "Training volume" })
+    .getByRole("radio", { name: /^Lean\b/ });
+  await expect(leanRadio).toBeChecked();
+
+  // Walk all the way back through browser history: Step 3 -> 2 -> 1 -> 0.
+  await back(page);
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await expect(
+    page.getByRole("switch", { name: /Choose weekdays/ }),
+  ).toBeChecked();
+  await expect(page.getByLabel("Monday time limit")).toHaveValue("45");
+
+  await back(page);
+  await expect(app.heading("Choose your focus")).toBeVisible();
+  await expect(setup.focusTile("Chest")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  await back(page);
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Goal" })
+      .getByRole("radio", { name: /^Specialize/ }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole("switch", { name: /calorie deficit/ }),
+  ).toBeChecked();
+
+  // Walk forward through browser history: Step 0 -> 1 -> 2 -> 3.
+  await page.goForward();
+  await expect(app.heading("Choose your focus")).toBeVisible();
+  await page.goForward();
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await expect(page.getByLabel("Monday time limit")).toHaveValue("45");
+  await page.goForward();
+  await expect(app.heading("Equipment and effort")).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Barbell" }),
+  ).not.toBeChecked();
+  await expect(leanRadio).toBeChecked();
+
+  // On-screen Back followed by browser Forward returns to Step 4 with state intact.
+  await app.button("Time").click();
+  await expect(app.heading("Plan your time")).toBeVisible();
+  // Wait for route.ts's async history sync (balance -> history.go(-1)) to finish.
+  await expect
+    .poll(() => page.evaluate(() => history.state?.formline?.layer))
+    .toBe(2);
+  await page.goForward();
+  await expect(app.heading("Equipment and effort")).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Barbell" }),
+  ).not.toBeChecked();
+  await expect(leanRadio).toBeChecked();
+
+  // Build -> Review -> system Back -> Step 4 -> system Forward -> Review.
+  await setup.build();
+  await expect(app.button("Accept plan")).toBeVisible();
+  await back(page);
+  await expect(app.heading("Equipment and effort")).toBeVisible();
+  await expect(leanRadio).toBeChecked();
+  await page.goForward();
+  await expect(app.button("Accept plan")).toBeVisible();
+});
+
+test("New plan setup preserves choices across system Back/Forward and cancels cleanly", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await app.setup.shortPlan(1);
+  await app.tab("Plan");
+  await app.button("New plan").click();
+  await app
+    .sheet("Build a new plan?")
+    .getByRole("button", { name: "Build a new plan" })
+    .click();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+
+  await setup.choose("Goal", "Specialize");
+  await setup.next("Choose your focus");
+  await setup.focusTile("Chest").click();
+  await setup.next("Plan your time");
+  const slider = page.getByRole("slider", { name: "Time per session" });
+  await slider.fill("85");
+  await expect(slider).toHaveAttribute("aria-valuetext", "85 minutes");
+
+  // Back through every Setup step and out to Plan, then Forward all the way back.
+  await back(page);
+  await expect(app.heading("Choose your focus")).toBeVisible();
+  await back(page);
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await back(page);
+  await expect(app.button("New plan")).toBeVisible();
+
+  await page.goForward();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Goal" })
+      .getByRole("radio", { name: /^Specialize/ }),
+  ).toBeChecked();
+  await page.goForward();
+  await expect(app.heading("Choose your focus")).toBeVisible();
+  await expect(setup.focusTile("Chest")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.goForward();
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await expect(slider).toHaveValue("85");
+
+  // Cancel from deep inside Setup unwinds cleanly back to Plan.
+  await app.button("Cancel").click();
+  await expect(app.button("New plan")).toBeVisible();
+});
+
+const kept = (page: Page) =>
+  page.evaluate(() => sessionStorage.getItem("formline.setup"));
+
+/** Choices that differ from the defaults on every step, ending on the last. */
+async function choose(app: App) {
+  const { page, setup } = app;
+  await setup.choose("Goal", "Specialize");
+  await setup.next("Choose your focus");
+  await setup.focusTile("Chest").click();
+  await setup.next("Plan your time");
+  await setup.choose("Days per week", "3");
+  await page.getByRole("slider", { name: "Time per session" }).fill("95");
+  await setup.next("Equipment and effort");
+  await setup.toggleEquipment("Barbell", false);
+  await expect(app.heading("Equipment and effort")).toBeVisible();
+}
+/** From the last step to the first, with everything as it was chosen. */
+async function expectChosen(app: App) {
+  const { page, setup } = app;
+  await expect(app.heading("Equipment and effort")).toBeVisible();
+  await expect(
+    page.getByRole("checkbox", { name: "Barbell" }),
+  ).not.toBeChecked();
+  await back(page);
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await expect(
+    page.getByRole("slider", { name: "Time per session" }),
+  ).toHaveValue("95");
+  await back(page);
+  await expect(setup.focusTile("Chest")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await back(page);
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Specialize/ })).toBeChecked();
+}
+
+test("choices on a fresh device are there after leaving the app and coming back", async ({
+  app,
+}) => {
+  const { page } = app;
+  await app.open();
+  const address = page.url();
+  await choose(app);
+  await expectChosen(app);
+  // Nothing is left to go back to here, so this leaves the app.
+  await back(page);
+  await expect(page).toHaveURL("about:blank");
+  await page.goForward();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(page.getByRole("radio", { name: /^Specialize/ })).toBeChecked();
+  for (const title of [
+    "Choose your focus",
+    "Plan your time",
+    "Equipment and effort",
+  ])
+    await app.setup.next(title);
+
+  // Left from the last step, and opened again by its address.
+  await page.goto("about:blank");
+  await page.goto(address);
+  await expectChosen(app);
+});
+
+test("a reload in the middle of Setup keeps the choices and the step", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await app.open();
+  await choose(app);
+  await reload(page);
+  await expectChosen(app);
+
+  // Finished, so nothing of it is kept, nor in a later plan.
+  for (const title of [
+    "Choose your focus",
+    "Plan your time",
+    "Equipment and effort",
+  ])
+    await setup.next(title);
+  await setup.build();
+  await app.button("Accept plan").click();
+  await expect(app.button(/^Start /)).toBeVisible();
+  expect(await kept(page)).toBeNull();
+
+  const another = async () => {
+    await app.button("New plan").click();
+    await app
+      .sheet("Build a new plan?")
+      .getByRole("button", { name: "Build a new plan" })
+      .click();
+    await expect(app.heading("Choose your goal")).toBeVisible();
+  };
+  const balanced = page.getByRole("radio", { name: /^Balanced/ });
+  await app.tab("Plan");
+  await another();
+  await expect(balanced).toBeChecked();
+  // The same for a new plan, until it is cancelled.
+  await setup.choose("Goal", "Maintain");
+  await setup.next("Set muscle priorities");
+  await reload(page);
+  await expect(app.heading("Muscle priorities")).toBeVisible();
+  await back(page);
+  await expect(page.getByRole("radio", { name: /^Maintain/ })).toBeChecked();
+  await app.button("Cancel").click();
+  await expect(app.button("New plan")).toBeVisible();
+  expect(await kept(page)).toBeNull();
+  await another();
+  await expect(balanced).toBeChecked();
+});
+
+test("Save leaves nothing of the editor behind in the history", async ({
+  app,
+}) => {
+  const { page, setup, editor } = app;
+  await setup.shortPlan(1);
+  await app.tab("Plan");
+  const place = () =>
+    page.evaluate(() => {
+      const { index, layer } = (
+        history.state as { formline: { index: number; layer: number } }
+      ).formline;
+      return `${location.hash} ${index} ${layer}`;
+    });
+  const before = await place();
+  await app.button("Edit plan and goals").click();
+  // Through the goals and back, so there were steps above the editor.
+  await app.button("Edit time").click();
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await back(page);
+  const [first] = await editor.dayNames();
+  let day = await editor.openDay(first);
+  day = await day.rename("Heavy day");
+  await day.done();
+  await app.button("Save changes").click();
+  await expect(app.button("Edit plan and goals")).toBeVisible();
+  await expect.poll(place).toBe(before);
+  expect(await kept(page)).toBeNull();
+  // One press, and it is where Plan was opened from.
+  await back(page);
+  await expect(app.button(/^Start Heavy day/)).toBeVisible();
+  expect(await place()).toMatch(/^#\/today 0 0$/);
+});

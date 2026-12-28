@@ -132,8 +132,10 @@ export function sampleMachineLoad() {
   const [load1m, load5m, load15m] = os.loadavg();
   const cpus = os.cpus();
   const cpuCount = cpus.length || 1;
-  // On macOS/Linux, load1m > 0.65 * cpuCount indicates meaningful contention.
+  // Over 0.65 per core a timing means nothing. Timing starts below 0.36 per
+  // core (4 of 11), because the measuring itself adds two or three.
   const quietThreshold = round(cpuCount * 0.65, 2);
+  const startThreshold = round(cpuCount * 0.364, 1);
   return {
     timestamp: new Date().toISOString(),
     platform: `${os.platform()} ${os.release()} (${os.arch()})`,
@@ -145,88 +147,36 @@ export function sampleMachineLoad() {
     load5m: round(load5m, 2),
     load15m: round(load15m, 2),
     quietThreshold,
-    isQuiet: load1m <= quietThreshold,
+    startThreshold,
+    isQuiet: load1m <= startThreshold,
   };
 }
 
 /**
- * Normalize exported Formline state for cross-build comparison (§7 step 2):
- * strips generated timestamps, session IDs, block IDs, and slot UUIDs while
- * preserving plan structure, exercise order, exclusions, logged sets,
- * feedback, offers/decisions, and active draft values.
+ * Makes exported logs of two builds comparable (§7 step 2). Every random id
+ * becomes the order in which it first appears, every time becomes "time".
+ * Nothing else is dropped, so a field that one build does not know shows up.
  */
 export function normalizeExportedState(raw) {
-  if (!raw) return null;
-  const st = raw.state ?? raw;
-  const normSet = (s) => {
-    if (s === null || s === "skip") return s;
-    return {
-      kg: s.kg,
-      reps: s.reps,
-      rir: s.rir ?? null,
-      partial: Boolean(s.partial),
-      sides: s.sides ? { left: s.sides.left, right: s.sides.right } : null,
-      stopReason: s.stopReason ?? null,
-    };
+  const ids = new Map();
+  const id = (v) => {
+    if (!ids.has(v)) ids.set(v, `#${ids.size + 1}`);
+    return ids.get(v);
   };
-  const normEntry = (e) => ({
-    exerciseId: e.slot?.exerciseId ?? e.exerciseId ?? null,
-    target: e.target
-      ? {
-          sets: e.target.sets,
-          reps: e.target.reps,
-          kg: e.target.kg ?? null,
-          rir: e.target.rir ?? null,
-        }
-      : null,
-    sets: (e.sets || []).map(normSet),
-  });
-  const normSession = (s) => ({
-    pass: s.pass,
-    deload: Boolean(s.deload),
-    dayName: s.dayName ?? null,
-    entries: (s.entries || []).map(normEntry),
-    feedback: s.feedback ?? {},
-    recovery: s.recovery ?? {},
-  });
-
-  const plan = st.plan
-    ? {
-        name: st.plan.name,
-        profile: st.plan.profile
-          ? {
-              goal: st.plan.profile.goal,
-              days: st.plan.profile.days,
-              minutes: st.plan.profile.minutes,
-              volume: st.plan.profile.volume,
-              experience: st.plan.profile.experience,
-              cut: Boolean(st.plan.profile.cut),
-              avoided: [...(st.plan.profile.avoided || [])].sort(),
-              equipment: [...(st.plan.profile.equipment || [])].sort(),
-              schedule: st.plan.profile.schedule ?? null,
-            }
-          : null,
-        days: (st.plan.days || []).map((d) => ({
-          name: d.name,
-          slots: (d.slots || []).map((sl) => ({
-            exerciseId: sl.exerciseId,
-            sets: sl.sets,
-            reps: sl.reps ?? null,
-          })),
-        })),
-      }
-    : null;
-
-  return {
-    plan,
-    pass: st.pass ?? null,
-    buildingPasses: st.buildingPasses ?? null,
-    skipDeload: Boolean(st.skipDeload),
-    blockComplete: Boolean(st.blockComplete),
-    doneDayCount: (st.doneDayIds || []).length,
-    historyCount: (st.history || []).length,
-    history: (st.history || []).map(normSession),
-    active: st.active ? normSession(st.active) : null,
-    decisionsCount: (st.decisions || []).length,
+  const walk = (value, key = "") => {
+    if (Array.isArray(value)) return value.map((v) => walk(v, key));
+    if (value && typeof value === "object") return Object.fromEntries(Object.keys(value).sort().map((k) => [k, walk(value[k], k)]));
+    if (typeof value === "number" && value > 1e12) return "time";
+    if (typeof value === "string" && key !== "exerciseId" && (key === "id" || /Ids?$/.test(key))) return id(value);
+    return value;
   };
+  return walk(raw?.state ?? raw);
+}
+
+/** Paths at which two normalized logs differ. */
+export function differences(a, b, path = "", out = []) {
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differences(a[k], b[k], path ? `${path}.${k}` : k, out);
+  } else if (a !== b) out.push(`${path}: ${JSON.stringify(a)?.slice(0, 60)} → ${JSON.stringify(b)?.slice(0, 60)}`);
+  return out;
 }

@@ -177,7 +177,10 @@ function checkDay(value: unknown, path: string): Day {
   return value as Day;
 }
 
-function checkProfile(value: unknown, path: string): asserts value is Profile {
+export function checkProfile(
+  value: unknown,
+  path: string,
+): asserts value is Profile {
   const profile = fields(
     value,
     path,

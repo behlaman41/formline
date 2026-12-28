@@ -11,7 +11,7 @@ const IS = {
   "setup-equipment": "Equipment and effort", "setup-volume-short": "Add \\d+ min|Use Standard", "setup-stations": "Benches, racks", "setup-avoid": "^Exercises to avoid", "setup-review": "Accept plan",
   "today-fresh": "Start Upper", "today-month": "Start Upper", "today-eight-lifts": "Start Full body A", "today-long": "Start", "today-offers": "Your call", "today-active": "Resume workout", "today-deload": "Deload|deload", "today-block-end": "Start next block", "today-return": "Start Upper",
   "today-row-open": "in reserve", "today-deload-sheet": "Deload timing", "today-discard": "Discard this workout",
-  "workout-fresh": "Log set 1", "workout-logging": "Log set 2", "workout-one-arm": "One side", "workout-caution": "iscomfort", "workout-done": "of \\d+ sets logged", "workout-rest": "Rest\\s*\\d:", "workout-options": "options", "finish-early": "Finish early", "finish-all": "Finish workout\\?", "swap-in-workout": "Just today",
+  "workout-fresh": "Log set 1", "workout-logging": "Log set 2", "workout-one-arm": "One side", "workout-unequal": "left[\\s\\S]*right", "workout-caution": "iscomfort", "workout-done": "of \\d+ sets logged", "workout-rest": "Rest\\s*\\d:", "workout-options": "options", "finish-early": "Finish early", "finish-all": "Finish workout\\?", "swap-in-workout": "Just today",
   "summary-partial": "finished", "summary-discomfort": "iscomfort", plan: "Workouts", "plan-swap": "Exclude", "plan-new": "Build a new plan", editor: "Save changes", "editor-day": "Remove day", "editor-reorder": "Done",
   history: "Week \\d", "history-exercises": "Latest top set|kg", "history-empty": "No workouts|first workout|nothing", "past-session": "kg", trend: "Total work", "settings-local": "Export backup", "settings-signed-in": "Alex Rivera|Backed up",
   welcome: "Create account", "welcome-invite-only": "Sign in", "sign-up": "Your name", "sign-up-cancelled": "Try again", "sign-in": "^Sign in", join: "Join Formline", "join-dead": "doesn’t work|no longer|invite", recover: "Create new passkey", account: "Delete account", people: "Maya Lin", "sync-question": "Choose what to keep",
@@ -93,6 +93,11 @@ for (const [name, state, row] of [["workout-fresh", "workoutFresh", "S08"], ["wo
     await t.seed(state, { route: "#/workout" });
     if (state === "workoutUnequal") await t.tap(/^Next · /, { settle: 600 });
   });
+screen("workout", "workout-unequal", "S09", ["I09", "I11"], async (t) => {
+  await t.seed("workoutUnequal", { route: "#/workout" });
+  await t.tap(/^Next · /, { settle: 600 });
+  await t.tap(/^Unequal/);
+});
 screen("workout", "workout-rest", "S09", ["I18"], (t) => t.seed("workoutResting", { route: "#/workout", restRemainingMs: 170_000 }));
 screen("workout", "workout-options", "S08", ["I05"], async (t) => {
   await t.seed("workoutLogging", { route: "#/workout" });

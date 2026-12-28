@@ -183,3 +183,67 @@ test("a change to the deload is told at the block it changes", async ({
   await expect(said.getByRole("button", { name: "Undo" })).toBeVisible();
   await expect(page.locator(".fl-toast")).toHaveCount(0);
 });
+
+for (const text of ["100%", "200%"])
+  test(`renaming a plan has a whole target at ${text} text`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openEditor(app);
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, text);
+    // What answers a finger, which the edge of the scroller can cut short.
+    const size = await app.button("Rename plan").evaluate((button) => {
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      const x = (left + right) / 2;
+      const middle = (top + bottom) / 2;
+      const answers = (atX: number, atY: number) =>
+        button.contains(document.elementFromPoint(atX, atY));
+      const run = (hit: (by: number) => boolean) => {
+        let n = 0;
+        while (n < 100 && hit(n + 0.5)) n++;
+        return n;
+      };
+      return {
+        wide:
+          run((by) => answers(x + by, middle)) +
+          run((by) => answers(x - by, middle)),
+        high:
+          run((by) => answers(x, middle + by)) +
+          run((by) => answers(x, middle - by)),
+      };
+    });
+    expect(size.wide).toBeGreaterThanOrEqual(44);
+    expect(size.high).toBeGreaterThanOrEqual(44);
+  });
+
+test("at twice the text size, Undo leaves an edited lift where it was", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openEditor(app);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await page.locator(".fs-session").first().click();
+  const dialog = page.getByRole("dialog");
+  const row = dialog.locator(".fs-lift-name").nth(1);
+  const name = await row.locator("b").innerText();
+  await row.click();
+  const swap = dialog.getByRole("button", { name: "Swap", exact: true });
+  await swap.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const was = (await swap.boundingBox())!.y;
+  await swap.click();
+  await dialog.locator(".fs-pick:enabled").first().click();
+  const undo = dialog.getByRole("button", { name: "Undo" });
+  await expect(undo).toBeInViewport({ ratio: 1 });
+  await expect(row).not.toContainText(name);
+  await undo.click();
+  await expect(row).toContainText(name);
+  await expect
+    .poll(async () => Math.abs((await swap.boundingBox())!.y - was))
+    .toBeLessThan(1.5);
+});

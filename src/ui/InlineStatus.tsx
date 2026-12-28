@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { focusQuietly } from "./focus";
-import { play } from "./motion";
+import { play, presentY } from "./motion";
 
 export interface Message {
   text: string;
@@ -149,17 +149,16 @@ function reflow(line: HTMLElement, change: () => void) {
   });
 }
 
-/** An Undo below the fold helps nobody. Scrolls only as far as it takes. */
-function reveal(line: HTMLElement) {
-  const pane = line.closest<HTMLElement>(PANE);
-  if (!pane) return;
-  const hidden =
-    line.getBoundingClientRect().bottom +
-    8 -
-    pane.getBoundingClientRect().bottom;
-  if (hidden <= 0) return;
+/** Where a pane was before a line below the fold moved it, and where to. */
+interface Moved {
+  pane: HTMLElement;
+  from: number;
+  to: number;
+}
+
+function scrollTo(pane: HTMLElement, top: number) {
   const was = pane.scrollTop;
-  pane.scrollTop += hidden;
+  pane.scrollTop = top;
   play(
     pane.firstElementChild,
     [
@@ -170,6 +169,33 @@ function reveal(line: HTMLElement) {
     "--e-move",
   );
 }
+
+/** An Undo below the fold helps nobody. Scrolls only as far as it takes. */
+function reveal(line: HTMLElement, before: Moved | null): Moved | null {
+  const pane = line.closest<HTMLElement>(PANE);
+  if (!pane) return before;
+  // Where it will be at rest: the pane can still be on its way from before.
+  const moving = pane.firstElementChild ? presentY(pane.firstElementChild) : 0;
+  const hidden =
+    line.getBoundingClientRect().bottom -
+    moving +
+    8 -
+    pane.getBoundingClientRect().bottom;
+  // WebKit scrolls by whole pixels, and a second write for the pixel that is
+  // left over takes it back to where it was.
+  if (hidden <= 1) return before;
+  const from = pane.scrollTop;
+  scrollTo(pane, from + Math.ceil(hidden));
+  const to = pane.scrollTop;
+  // A fraction of a pixel that is left over is no move.
+  if (Math.abs(to - from) < 1) return before;
+  // A step further on the same way still leads back to its start.
+  const further = before && Math.abs(before.to - from) < 1;
+  return { pane, from: further ? before.from : from, to };
+}
+
+/** Whether it is still where that left it. Someone who scrolled stays there. */
+const untouched = ({ pane, to }: Moved) => Math.abs(pane.scrollTop - to) <= 1;
 
 let down = false;
 if (typeof document !== "undefined") {
@@ -206,6 +232,7 @@ function Line({
   const box = useRef<HTMLDivElement>(null);
   const caller = useRef<Element | null>(null);
   const undoing = useRef(false);
+  const moved = useRef<Moved | null>(null);
   /** Stays for the moment it takes to go. */
   const [shown, setShown] = useState(message);
   if (message && message !== shown) setShown(message);
@@ -223,7 +250,6 @@ function Line({
       inside.style.display = "none";
       reflow(line, () => (inside.style.display = ""));
     }
-    reveal(line);
     // What is below passes over it first.
     play(
       inside,
@@ -233,6 +259,23 @@ function Line({
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [there]);
+
+  // Each new way back is brought into view, also in a line that is there still.
+  const seen = useRef(false);
+  useLayoutEffect(() => {
+    const first = !seen.current;
+    seen.current = !!message;
+    if (!message || !(first || message.undo)) return;
+    if (host && performance.now() - since > 1_000) return;
+    const look = () => {
+      moved.current = reveal(root.current!, moved.current);
+    };
+    look();
+    // A sheet that comes back to this view scrolls to its old place first.
+    const frame = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message]);
 
   useLayoutEffect(() => {
     if (!going) return;
@@ -266,6 +309,11 @@ function Line({
     const { activeElement } = document;
     const undone = undoing.current;
     undoing.current = false;
+    // All is as it was, so the row that was tapped is back where it was too.
+    if (undone && moved.current)
+      scrollTo(moved.current.pane, moved.current.from);
+    // Another message, or none, is not what the screen moved for.
+    if (undone || !message?.undo) moved.current = null;
     // Its time can run out while the keys are on Undo.
     const leaving = !message && !!box.current?.contains(activeElement);
     if (activeElement && activeElement !== document.body && !leaving) return;
@@ -319,6 +367,9 @@ function Line({
               }}
               onClick={({ currentTarget }) => {
                 undoing.current = true;
+                // Asked now: the change itself can shift what is on screen.
+                if (moved.current && !untouched(moved.current))
+                  moved.current = null;
                 currentTarget.blur();
                 shown.undo!();
               }}

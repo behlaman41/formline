@@ -3,6 +3,7 @@ import { followLink, useRoute } from "../app/route";
 import type { Move } from "../app/route";
 import { dropGhost } from "./Modal";
 import { play } from "./motion";
+import { coverTap } from "./tap";
 
 const SCROLLERS = ".fl-scroll, .fs-scroll, .wk-top";
 
@@ -35,6 +36,7 @@ export function Shell({
     if (was.turn === turn && was.screen === screen) return;
     shown.current = { turn, screen };
     dropGhost();
+    coverTap();
     // The first screen is simply there.
     if (was.screen === "opening") return;
     enter(

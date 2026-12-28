@@ -323,6 +323,7 @@ function Chart({
   const valueNumRef = useRef<HTMLSpanElement>(null);
   const dateTextRef = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(320);
+  const [grow, setGrow] = useState(1);
   const [picked, setPicked] = useKept("picked", points.length - 1);
 
   const safePicked = Math.min(Math.max(0, picked), points.length - 1);
@@ -339,6 +340,10 @@ function Chart({
     if (!node) return;
     const measure = () => {
       const next = Math.round(node.clientWidth);
+      // The labels follow the person's text size, so their room does too.
+      setGrow(
+        parseFloat(getComputedStyle(document.documentElement).fontSize) / 16,
+      );
       if (next > 0) setWidth((prev) => (prev === next ? prev : next));
       if (gestureRef.current.pointerId !== null) {
         const rect =
@@ -363,12 +368,17 @@ function Chart({
       const sc = ticks(Math.min(...vals), Math.max(...vals));
       for (const v of sc) maxChars = Math.max(maxChars, number(v).length);
     }
-    return 14 + maxChars * 8;
-  }, [available, points]);
+    return 14 + maxChars * 8 * grow;
+  }, [available, points, grow]);
 
   const pad = useMemo(
-    () => ({ top: 12, right: 12, bottom: 28, left: padLeft }),
-    [padLeft],
+    () => ({
+      top: 12 * grow,
+      right: 12,
+      bottom: 8 + 20 * grow,
+      left: padLeft,
+    }),
+    [padLeft, grow],
   );
 
   const start = at(points[0]!.session);
@@ -710,7 +720,11 @@ function Chart({
                   y1={yOf(value)}
                   y2={yOf(value)}
                 />
-                <text x={pad.left - 8} y={yOf(value) + 4} textAnchor="end">
+                <text
+                  x={pad.left - 8}
+                  y={yOf(value) + 4 * grow}
+                  textAnchor="end"
+                >
                   {number(value)}
                 </text>
               </g>
@@ -741,10 +755,15 @@ function Chart({
               />
             ))}
           </g>
-          <text x={pad.left} y={CHART_HEIGHT - 6}>
+          {/* Large text needs the whole width for the two dates. */}
+          <text x={grow > 1.25 ? 0 : pad.left} y={CHART_HEIGHT - 6 * grow}>
             {dateText(start)}
           </text>
-          <text x={width - pad.right} y={CHART_HEIGHT - 6} textAnchor="end">
+          <text
+            x={width - pad.right}
+            y={CHART_HEIGHT - 6 * grow}
+            textAnchor="end"
+          >
             {dateText(at(points.at(-1)!.session))}
           </text>
         </svg>

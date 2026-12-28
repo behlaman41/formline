@@ -73,7 +73,7 @@ add("time", "Time: weekdays, limits, back and forth", async (t) => {
   text.judgeOnly("60 shown", { seen: "", said: "60 minutes" });
   await text.now();
   const toggle = t.page.getByRole("switch", { name: /Choose weekdays/ });
-  const seven = t.probe("seven-days", "S03.C S03.E I12.E", "All seven weekdays are on screen at once, each at least 44 px high and wide", async () => t.page.locator("label, button").evaluateAll((all) => all.filter((el) => /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test((el.getAttribute("aria-label") || el.querySelector("input")?.getAttribute("aria-label") || el.innerText).trim()) && el.getBoundingClientRect().width).map((el) => { const b = el.getBoundingClientRect(); return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height), in: b.left >= 0 && b.right <= innerWidth }; })), (v) => v.length >= 7 && v.slice(0, 7).every((b) => b.w >= 40 && b.h >= 43.5 && b.in), { budget: "7 in view, ≥ 44 px high" });
+  const seven = t.probe("seven-days", "S03.C S03.E I12.E", "All seven weekdays are on screen at once, each at least 44 px high and wide", async () => t.page.locator("label, button").evaluateAll((all) => all.filter((el) => /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test((el.getAttribute("aria-label") || el.querySelector("input")?.getAttribute("aria-label") || el.innerText).trim()) && el.getBoundingClientRect().width).map((el) => { const b = el.getBoundingClientRect(); return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height), in: b.left >= 0 && b.right <= innerWidth }; })), (v) => v.length >= 7 && v.slice(0, 7).every((b) => b.w >= 43.5 && b.h >= 43.5 && b.in), { budget: "7 in view, each ≥ 44 × 44 px" });
   await seven.wrong("before the switch");
   await t.tap(toggle, { settle: 600 });
   await seven.now();
@@ -157,9 +157,9 @@ add("worker-blocked", "The planner’s worker cannot start", async (t) => {
   const options = t.probe("estimate", "S04.E I13.E", "Step 4 still shows sets and time for every level", async () => ({ blocked: await t.page.evaluate(() => window.__blocked ?? 0), levels: (await t.page.locator(".fs-vol-option").allInnerTexts()).filter((x) => /\d+ sets/.test(x)).length }), (v) => v.blocked > 0 && v.levels >= 3);
   options.judgeOnly("no numbers", { blocked: 1, levels: 0 });
   await options.now({ within: 15000 });
-  await t.tap("Build my plan", { settle: 0 });
   const built = t.probe("built", "S04.E S05.E", "“Build my plan” still builds one", async () => t.button("Accept plan").count(), (n) => n === 1);
-  await built.wrong("the moment after the tap");
+  await built.wrong("before the tap");
+  await t.tap("Build my plan", { settle: 0 });
   await built.now({ within: 20000 });
 });
 
@@ -271,9 +271,10 @@ add("review-edit", "Review: edit, back and accept without losing anything", asyn
   await t.settle(400);
   const names = () => t.page.locator(".fs-session").allInnerTexts().then((all) => all.map((x) => x.replace(/\s+/g, " ")).join(" | "));
   const before = await names();
-  const back = t.probe("back", "S05.C S05.E I04.C", "Back to equipment and forward again gives the same workouts", names, (v) => v === before && v !== "");
-  await stepBack(t);
-  await back.wrong("on step 4");
+  const back = t.probe("back", "S05.C S05.E I04.C", "Edit time, on, and back to the plan gives the same workouts", names, (v) => v === before && v !== "");
+  await t.tap("Edit time", { settle: 700 });
+  await back.wrong("on the time step");
+  await t.tap("Continue", { settle: 900 });
   await t.tap(t.page.locator(".fs-foot button").last(), { settle: 0 });
   await t.visible(t.button("Accept plan"), 20000);
   await t.settle(400);

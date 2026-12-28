@@ -50,6 +50,7 @@ import {
   replaceState,
   saveState,
 } from "./storage";
+import { dropOtherDrafts } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
 import { PaneContext } from "./ui/pane";
@@ -590,6 +591,12 @@ export default function App() {
     else void once();
   };
 
+  // Also after a backup or an account brought the plan, not only after Setup.
+  const hasPlan = !!state;
+  useEffect(() => {
+    if (load.kind === "ready") dropOtherDrafts(hasPlan);
+  }, [load.kind, hasPlan]);
+
   let view: ReactNode;
   /** Tells apart the kinds of screen that share an address. */
   const screen =
@@ -931,16 +938,22 @@ function Tabbed({
           style={{ transform: `translateX(${current * 100}%)` }}
           aria-hidden
         />
-        {TABS.map(({ page: to, label, Icon }) => (
-          <a
-            key={to}
-            href={`#/${to}`}
-            aria-current={tab === to ? "page" : undefined}
-          >
-            <Icon size={20} strokeWidth={tab === to ? 2.25 : 1.8} aria-hidden />
-            {label}
-          </a>
-        ))}
+        <div className="fl-tabs-row">
+          {TABS.map(({ page: to, label, Icon }) => (
+            <a
+              key={to}
+              href={`#/${to}`}
+              aria-current={tab === to ? "page" : undefined}
+            >
+              <Icon
+                size={20}
+                strokeWidth={tab === to ? 2.25 : 1.8}
+                aria-hidden
+              />
+              {label}
+            </a>
+          ))}
+        </div>
       </nav>
       <PaneContext.Provider value={paneId}>{view}</PaneContext.Provider>
     </div>

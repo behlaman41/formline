@@ -10,7 +10,7 @@
 // Every series ends with three repetitions in which the page is made slow on
 // purpose. The same reader and judge must call those slow.
 
-import { comparePngs, hitBox, r1 } from "./kit.mjs";
+import { comparePngs, hitBox, r1, uncovered } from "./kit.mjs";
 import { analyzeRafIntervals, BUDGETS, measureIdlePeriod, sampleMachineLoad, summarizeTimings } from "./stats.mjs";
 
 const TAPPABLE = 'button, summary, a[href], [data-press], label:has(> input:is([type="radio"], [type="checkbox"]))';
@@ -89,17 +89,21 @@ async function press(t, x, y, hold) {
   } else await t.page.touchscreen.tap(x, y);
 }
 
-/** When each marked frame was drawn, from a Chrome trace. ms after the mark. */
-function drawnAfterMarks(events) {
-  const marks = events.filter((e) => e.cat?.includes("blink.user_timing") && /^gate-(tint|done)-/.test(e.name));
-  const seq = (e) => e.args?.frameSeqId ?? e.args?.data?.frameSeqId;
-  const commits = events.filter((e) => e.name === "Commit" && seq(e) !== undefined).sort((a, b) => a.ts - b.ts);
-  const draws = events.filter((e) => e.name === "DrawFrame" && seq(e) !== undefined);
+/**
+ * When each marked frame was presented, from a Chrome trace. ms after the mark.
+ * Mark → the commit that carries it → the draw of that or a later frame →
+ * Chrome's own note that the frame was presented.
+ */
+function shownAfterMarks(events) {
+  const marks = events.filter((e) => /^gate-(tint|done)-/.test(e.name));
+  const by = (name) => events.filter((e) => e.name === name).sort((a, b) => a.ts - b.ts);
+  const [commits, draws, shown] = [by("Commit").filter((e) => e.args?.frameSeqId), by("DrawFrame"), by("AnimationFrame::Presentation")];
   const out = {};
   for (const mark of marks) {
     const commit = commits.find((e) => e.pid === mark.pid && e.ts + (e.dur ?? 0) >= mark.ts);
-    const draw = commit && draws.filter((e) => e.pid === mark.pid && seq(e) === seq(commit)).sort((a, b) => a.ts - b.ts)[0];
-    if (draw && draw.ts - mark.ts < 500_000) out[mark.name] = (draw.ts - mark.ts) / 1000;
+    const draw = commit && draws.find((e) => e.pid === mark.pid && e.args.layerTreeId === commit.args.layerTreeId && e.args.frameSeqId >= commit.args.frameSeqId);
+    const light = draw && shown.find((e) => e.pid === mark.pid && e.ts >= draw.ts);
+    if (light && light.ts - mark.ts < 500_000) out[mark.name] = (light.ts - mark.ts) / 1000;
   }
   return out;
 }
@@ -111,7 +115,7 @@ export async function trace(t, work) {
   t.cdp.on("Tracing.dataCollected", take);
   await t.cdp.send("Tracing.start", {
     transferMode: "ReportEvents",
-    traceConfig: { includedCategories: ["blink.user_timing", "disabled-by-default-devtools.timeline.frame", "devtools.timeline.frame"], excludedCategories: ["*"] },
+    traceConfig: { includedCategories: ["blink.user_timing", "devtools.timeline", "disabled-by-default-devtools.timeline", "devtools.timeline.frame", "disabled-by-default-devtools.timeline.frame"], excludedCategories: ["*"] },
   });
   let result;
   try {
@@ -133,6 +137,7 @@ async function series(t, action, { count, hold, T, from = 0, slow = 0 }) {
       if (action.each) await action.each(t, n);
       const step = action.step(t, n);
       await install(t.page);
+      await uncovered(t.page);
       const box = await hitBox(step.target.first());
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
       const index = `${hold ? "h" : "t"}${slow ? "s" : ""}${n}`;
@@ -163,7 +168,7 @@ async function series(t, action, { count, hold, T, from = 0, slow = 0 }) {
     }
     return list;
   });
-  const drawn = events ? drawnAfterMarks(events) : {};
+  const drawn = events ? shownAfterMarks(events) : {};
   for (const run of runs) {
     const when = (kind, seen, next) => {
       if (!seen) return null;
@@ -218,7 +223,7 @@ export async function timeAction(t, action) {
   const rows = (dim) => action.rows.split(" ").map((r) => `${r}.${dim}`).join(" ");
   const untraced = [...quick, ...held].reduce((n, r) => n + (r.untraced ?? 0), 0);
   const how = chrome
-    ? `Time at which the frame was drawn, from a Chrome trace at ${"4×"} slower CPU${untraced ? ` (${untraced} readings not found in the trace use the next animation frame)` : ""}. Drawn is not yet lit on glass`
+    ? `${untraced > (quick.length + held.length) * 0.4 ? "Proxy: mostly the next animation frame, because the trace did not show the frames" : "Presented frame, from a Chrome trace"} at 4× slower CPU${untraced ? ` (${untraced} of ${2 * (quick.length + held.length)} readings use the next animation frame instead)` : ""}. Presented by a desktop without a phone’s touch layer or glass`
     : "Proxy: next animation frame. WebKit offers no presentation trace";
   const add = async (id, what, runs, view, judge, budget, more = {}) => {
     const probe = t.probe(`${action.id}/${id}`, rows("D"), what, async () => current, judge, { budget, proxy: how, ...more });

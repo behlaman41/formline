@@ -7,7 +7,7 @@
   overflow: hidden;
   background: var(--pearl);
   color: var(--ink);
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.4;
 }
 .fs :where(h1, h2, h3, p, ul, dl, dd, fieldset, legend) {
@@ -22,7 +22,7 @@
   font-style: normal;
 }
 .fs :where(small) {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .fs :where(svg) {
   flex-shrink: 0;
@@ -63,6 +63,7 @@
   display: grid;
   grid-template-columns: 1fr auto 1fr;
   align-items: center;
+  container-type: inline-size;
 }
 .fs .fs-back,
 .fs .fs-action {
@@ -86,14 +87,29 @@
 }
 .fs-brand {
   padding-left: 12px;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 .fs-nav-mid {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink-secondary);
+}
+/* Large text: the way back needs the room. The bar below shows the step, and
+   it is still read out. */
+@container (max-width: 17rem) {
+  .fs-nav-mid {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .fs .fs-nav > .fs-action {
+    grid-column: 3;
+  }
 }
 .fs-scroll {
   flex: 1;
@@ -265,7 +281,7 @@
 .fs-link-row b {
   display: block;
   font-family: var(--font-display);
-  font-size: 15.5px;
+  font-size: 0.96875rem;
   letter-spacing: -0.01em;
 }
 .fs-link-row small {
@@ -341,7 +357,7 @@
 }
 .fs-field-value b {
   font-family: var(--font-num);
-  font-size: 26px;
+  font-size: 1.625rem;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
@@ -351,12 +367,20 @@
 
 .fs-muscle {
   min-height: 56px;
-  display: grid;
-  grid-template-columns: minmax(82px, 1fr) minmax(204px, 268px);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
   font-weight: 600;
   border-top: 1px solid var(--hairline-soft);
+}
+/* The name gets a line of its own when large text leaves no room beside it. */
+.fs-muscle > span {
+  flex: 1 1 5.1rem;
+}
+.fs-muscle > [role="radiogroup"] {
+  flex: 100 1 204px;
+  max-width: 16.75rem;
 }
 
 .fs .fs-link-row {
@@ -810,7 +834,7 @@
 .fs-position > span {
   display: block;
   margin-bottom: 6px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ink-secondary);
 }
@@ -858,7 +882,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--ink-secondary);
 }
 .fs-select select {
@@ -900,7 +924,7 @@
 }
 .fs-group legend {
   margin-bottom: 8px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink-secondary);
 }
@@ -912,7 +936,7 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
 }
 .fs-facts div + div {
   border-top: 1px solid var(--hairline-soft);
@@ -934,10 +958,10 @@
   .fs .fs-back,
   .fs .fs-action {
     padding-inline: 8px;
-    font-size: 14px;
+    font-size: 0.875rem;
   }
   .fs-nav-mid {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .fs-scroll,
   .fs-foot,
@@ -945,9 +969,8 @@
     padding-inline: 14px;
   }
   .fs-muscle {
-    grid-template-columns: 82px 1fr;
-    gap: 2px;
-    font-size: 14.5px;
+    column-gap: 2px;
+    font-size: 0.90625rem;
   }
   .fs-muscle .ui-cell {
     font-size: 0.8125rem;

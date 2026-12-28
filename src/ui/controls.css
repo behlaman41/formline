@@ -9,16 +9,31 @@
   position: relative;
   min-width: 0;
   padding: 0 var(--pad);
+  container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(var(--cells), minmax(0, 1fr));
+  /* All in one row, unless the longest word would have to break for that. */
+  --need: calc(var(--word) * 0.862rem);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(var(--need), (100% - 0.5px) / var(--cells))), 1fr)
+  );
   border-radius: var(--radius-control);
   background: var(--stone);
+}
+/* In more than one row nothing travels. The chosen cell has its own ring. */
+.ui-rail > * {
+  --one: calc(100cqi / var(--cells));
+  --ring: clamp(0px, (var(--need) - var(--one)) * 999, 2px);
 }
 .ui-plate {
   position: absolute;
   inset-block: 4px;
   left: var(--pad);
-  width: calc((100% - 2 * var(--pad)) / var(--cells));
+  width: clamp(
+    0px,
+    (var(--one) - var(--need)) * 999 + 0.5px,
+    (100% - 2 * var(--pad)) / var(--cells)
+  );
   transition:
     transform var(--t-select) var(--e-out),
     opacity var(--t-mark) var(--e-out);
@@ -50,7 +65,7 @@
   min-width: 0;
   min-height: var(--rail, 48px);
   margin: 0;
-  padding: 4px 3px;
+  padding: 4px 0;
   display: grid;
   place-items: center;
   border: 0;
@@ -63,11 +78,13 @@
   cursor: pointer;
 }
 .ui-cell > span {
-  max-width: 100%;
+  /* The gap to the next cell is there to be used before a word is broken. */
+  max-width: calc(100% + 2px);
   overflow-wrap: anywhere;
 }
 .ui-cell:is([aria-pressed="true"], [aria-current], :has(input:checked)) {
   color: var(--moss-ink);
+  box-shadow: inset 0 0 0 var(--ring, 0) var(--moss);
 }
 /* WebKit does not call a radio focus-visible when arrows follow a touch. */
 .ui-cell:is(:focus-visible, :has(input:focus-visible)),
@@ -208,7 +225,13 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
 
 .ui-chips {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Three beside each other, and fewer when the text is large: a chip is never
+     narrower than its longest word, its padding and its mark. */
+  --chip: calc(4.45rem + 34px);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(var(--chip), (100% - 17px) / 3)), 1fr)
+  );
   gap: 8px;
 }
 .ui-chip {
@@ -232,6 +255,10 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
 .ui-chip > span {
   grid-row: 1;
   grid-column: 1;
+  min-width: 0;
+  /* The gap before the mark is there to be used before a word is broken. */
+  margin-right: -4px;
+  overflow-wrap: anywhere;
 }
 .ui-chip > .ui-mark {
   grid-row: 1;
@@ -738,7 +765,10 @@ html[data-input="keys"] .ui-option:has(> input:focus) {
 
 @media (max-width: 370px) {
   .ui-chips {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(var(--chip), (100% - 9px) / 2)), 1fr)
+    );
   }
   .ui-cell {
     letter-spacing: -0.015em;

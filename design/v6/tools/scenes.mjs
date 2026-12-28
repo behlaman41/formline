@@ -13,6 +13,13 @@ const DIALOG = { role: "dialog" };
 const TODAY_ROW =
   "details.fl-target > summary, li[data-item] > details > summary";
 
+/** From lift 1, which is done, to the one-arm lift, and its two sides open. */
+const ONE_ARM = [
+  { waitVisible: { role: "button", name: /^Next · / } },
+  { tap: { role: "button", name: /^Next · / }, afterMs: 500 },
+  { tap: [{ role: "button", name: "Unequal" }, { role: "radio", name: "Unequal" }], afterMs: 220 },
+];
+
 /**
  * Every still screen & state to capture at each viewport size, browser, and theme.
  */
@@ -304,22 +311,6 @@ export function buildStillScenes(meta) {
       setup: [{ waitVisible: { role: "button", name: /^Log set 4/ } }],
     },
     {
-      id: "still-workout-unequal",
-      title: "Workout: Unequal unilateral sides",
-      fixture: "workoutUnequal",
-      route: "#/workout",
-      setup: [
-        { waitVisible: { role: "button", name: /^Log set / } },
-        {
-          tap: [
-            { role: "button", name: "Unequal" },
-            { role: "radio", name: "Unequal" },
-          ],
-          afterMs: 180,
-        },
-      ],
-    },
-    {
       id: "still-workout-discomfort",
       title: "Workout: Discomfort caution on lift",
       fixture: "workoutDiscomfort",
@@ -455,8 +446,12 @@ export function buildStillScenes(meta) {
       id: "still-plan-active-lock",
       title: "Plan tab (locked while workout active)",
       fixture: "workoutLogging",
-      route: "#/plan",
-      setup: [{ waitVisible: { role: "heading", level: 1 } }],
+      route: "#/workout",
+      setup: [
+        { tap: [{ role: "button", name: /Today/i }, { role: "link", name: /Today/i }], afterMs: 400 },
+        { tap: { role: "link", name: "Plan", within: MAIN_NAV }, afterMs: 400 },
+        { waitVisible: { role: "heading", level: 1 } },
+      ],
     },
 
     // --- Swap sheet (from Today, Plan, mid-workout) ---
@@ -610,39 +605,65 @@ export function buildStillScenes(meta) {
         { waitVisible: { text: /Maya Lin/i } },
       ],
     },
-    // ==================== 13. ADDITIONAL ROUND-2 MOTIONS ====================
+    // --- States that the redesign added ---
     {
-      id: "motion-swap-apply-plan",
-      title: "Swap: Apply replacement on Plan",
+      id: "still-today-eight-lifts",
+      title: "Today: A day of eight lifts",
+      fixture: "eightLifts",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "button", name: /^Start / } }],
+    },
+    {
+      id: "still-today-deload-skipped",
+      title: "Today: Deload skipped, with Undo",
+      fixture: "month",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: /Deload/ }, afterMs: 300 },
+        { tap: { role: "button", name: /^Skip the deload/, within: DIALOG }, afterMs: 600 },
+        { waitVisible: { role: "button", name: "Undo" } },
+      ],
+    },
+    {
+      id: "still-today-discarded",
+      title: "Today: Workout discarded, with Undo",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        { tap: { role: "button", name: /Today/i }, afterMs: 500 },
+        { tap: { role: "button", name: "Discard workout" }, afterMs: 400 },
+        { tap: { role: "button", name: "Discard workout", within: DIALOG }, afterMs: 700 },
+        { waitVisible: { role: "button", name: "Undo" } },
+      ],
+    },
+    {
+      id: "still-workout-unequal",
+      title: "Workout: Unequal sides on a one-arm lift",
+      fixture: "workoutUnequal",
+      route: "#/workout",
+      setup: ONE_ARM,
+    },
+    {
+      id: "still-plan-swapped",
+      title: "Plan: Lift swapped, with Undo",
       fixture: "month",
       route: "#/plan",
       setup: [
-        { tap: { role: "button", name: /^Swap / }, afterMs: 300 },
-        { waitVisible: DIALOG },
+        { tap: { role: "button", name: /^Swap / }, afterMs: 400 },
+        { tap: { role: "button", name: /^Use /, within: DIALOG }, afterMs: 700 },
+        { waitVisible: { role: "button", name: "Undo" } },
       ],
-      action: {
-        kind: "tap",
-        target: [
-          { role: "button", name: /\bUse\b|^Update /i, within: DIALOG },
-        ],
-      },
-      settleWaitMs: 480,
     },
     {
-      id: "motion-plan-reorder",
-      title: "Plan editor: Reorder workout day",
-      fixture: "month",
-      route: "#/edit",
+      id: "still-account-invite-dead",
+      title: "Account: Invite that no longer works",
+      fixture: "new",
+      accountMode: "invalid-code",
+      route: "#/join/dead-code",
       setup: [
-        { waitVisible: { role: "button", name: "Save changes" } },
-        { tap: { role: "button", name: "Reorder" }, afterMs: 160 },
-        { waitVisible: { role: "button", name: /Move .* later/i } },
+        { fill: { target: { role: "textbox", name: "Your name" }, value: "Alex Rivera" } },
+        { tap: { role: "button", name: "Create passkey and join" }, afterMs: 700 },
       ],
-      action: {
-        kind: "tap",
-        target: { role: "button", name: /Move .* later/i },
-      },
-      settleWaitMs: 420,
     },
   ];
 }

@@ -679,3 +679,48 @@ test("an undo leaves with its change, and after ten seconds", async ({
   const now = await saved(app);
   expect(lifts(now)[0]).toEqual(["leg-press", "bodyweight-glute-bridge"]);
 });
+
+test("at twice the text size, Undo leaves the lift where it was", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await open(app, secondWeek());
+  await app.tab("Plan");
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  const opener = app.button(`Swap ${HIP}`);
+  const undo = page.getByRole("status").getByRole("button", { name: "Undo" });
+  const pane = page.locator(".fl-scroll");
+  const top = async () => (await opener.boundingBox())!.y;
+  const swap = async () => {
+    await opener.click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: new RegExp(`^Use ${BRIDGE}`) })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // All of the way back can be seen, for which the screen has to move.
+    await expect(undo).toBeInViewport({ ratio: 1 });
+  };
+  await opener.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const was = await top();
+  const scrolled = await pane.evaluate((el) => el.scrollTop);
+  await swap();
+  expect(await pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(scrolled);
+  await undo.click();
+  await expect(opener).toBeVisible();
+  // WebKit tells its place in whole pixels only.
+  await expect
+    .poll(async () => Math.abs((await top()) - was))
+    .toBeLessThan(1.5);
+
+  // Someone who has scrolled since stays where they went.
+  await swap();
+  await pane.evaluate((el) => (el.scrollTop -= 30));
+  const chosen = await pane.evaluate((el) => el.scrollTop);
+  await undo.click();
+  await expect(opener).toBeVisible();
+  expect(await pane.evaluate((el) => el.scrollTop)).toBeCloseTo(chosen, 0);
+});

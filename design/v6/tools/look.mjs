@@ -5,9 +5,10 @@
 //   node design/v6/tools/look.mjs --app <folder> --label <name>
 //     [--only <pattern>] [--browser chrome|webkit|both]
 //     [--sizes 390x844,320x568] [--cpu 4] [--theme auto|light|dark|both]
-//     [--out <dir>] [--no-1x] [--skip-stills] [--skip-motion]
+//     [--out <dir>] [--no-1x] [--skip-stills] [--skip-motion] [--resume]
 
-import { existsSync, mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -43,6 +44,7 @@ function parseArgs(argv) {
     include1x: true,
     skipStills: false,
     skipMotion: false,
+    resume: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -58,6 +60,7 @@ function parseArgs(argv) {
     else if (k === "--no-1x") args.include1x = false;
     else if (k === "--skip-stills") args.skipStills = true;
     else if (k === "--skip-motion") args.skipMotion = true;
+    else if (k === "--resume") args.resume = true;
     else if (k === "--help" || k === "-h") {
       console.log(
         `Usage: node design/v6/tools/look.mjs [options]
@@ -70,7 +73,8 @@ function parseArgs(argv) {
   --cpu <rate>              Primary Chrome CPU throttle rate (default: 4; also measures 1x unless --no-1x)
   --theme auto|light|dark|both   Color schemes (default: auto)
   --skip-stills             Skip still captures
-  --skip-motion             Skip motion captures`,
+  --skip-motion             Skip motion captures
+  --resume                  Keep scenes of this label that are done, take the rest`,
       );
       process.exit(0);
     }
@@ -231,6 +235,16 @@ async function main() {
 
     const stillsResults = [];
     const motionsResults = [];
+    // Each scene is written down when it is done, for --resume.
+    const doneDir = join(args.out, "done");
+    mkdirSync(doneDir, { recursive: true });
+    const saved = (...key) => {
+      const file = join(doneDir, `${key.join("--")}.json`);
+      if (!args.resume || !existsSync(file)) return null;
+      const result = JSON.parse(readFileSync(file, "utf8"));
+      return result.error ? null : result;
+    };
+    const save = (result, ...key) => writeFileSync(join(doneDir, `${key.join("--")}.json`), JSON.stringify(result));
 
     // -------------------- STILLS --------------------
     for (const { name: browserName, browser } of activeBrowsers) {
@@ -248,6 +262,12 @@ async function main() {
           );
           try {
             for (const scene of stillScenes) {
+              const key = ["still", browserName, size.key, theme, scene.id];
+              const before = saved(...key);
+              if (before) {
+                stillsResults.push(before);
+                continue;
+              }
               const imgPath = join(
                 args.out,
                 "stills",
@@ -295,6 +315,7 @@ async function main() {
                   error: msg,
                 });
               }
+              save(stillsResults.at(-1), ...key);
             }
           } finally {
             await context.close();
@@ -320,6 +341,11 @@ async function main() {
       );
       try {
         for (const scene of motionScenes) {
+          const before = saved("motion", browserName, scene.id);
+          if (before) {
+            motionsResults.push(before);
+            continue;
+          }
           const filmstripPath = join(
             args.out,
             "filmstrips",
@@ -412,6 +438,7 @@ async function main() {
               error: msg,
             });
           }
+          save(motionsResults.at(-1), "motion", browserName, scene.id);
         }
       } finally {
         await context.close();
@@ -441,6 +468,17 @@ async function main() {
     };
 
     writeReports(args.out, data);
+
+    // Two scenes with the same picture: one of them does not show its state.
+    const pictures = new Map();
+    for (const { imagePath, id, browser, size, theme } of stillsResults) {
+      if (!imagePath || !existsSync(imagePath)) continue;
+      const key = `${browser} ${size} ${theme} ${createHash("sha1").update(readFileSync(imagePath)).digest("hex")}`;
+      pictures.set(key, [...(pictures.get(key) ?? []), id]);
+    }
+    const twins = [...pictures].filter(([, ids]) => ids.length > 1);
+    for (const [key, ids] of twins) console.log(`[look] SAME PICTURE (${key.split(" ").slice(0, 3).join(" ")}): ${ids.join(", ")}`);
+    writeFileSync(join(args.out, "same-picture.json"), JSON.stringify(twins.map(([key, ids]) => ({ where: key.split(" ").slice(0, 3).join(" "), ids })), null, 1));
 
     const stillOk = stillsResults.filter((s) => !s.error).length;
     const stillFail = stillsResults.filter((s) => s.error).length;

@@ -191,7 +191,9 @@ export function useKept<T>(name: string, initial: T | (() => T)) {
 export function fit(node: HTMLElement | null) {
   if (!node) return;
   const measure = () => {
-    const end = parseFloat(getComputedStyle(node).paddingBottom) || 0;
+    const { overflowY, paddingBottom } = getComputedStyle(node);
+    // Its height includes the padding below only while it can scroll.
+    const end = overflowY === "clip" ? 0 : parseFloat(paddingBottom) || 0;
     const fits = node.scrollHeight - end <= node.clientHeight + 0.5;
     // The keyboard covers the screen without making it smaller.
     const typing = node.contains(

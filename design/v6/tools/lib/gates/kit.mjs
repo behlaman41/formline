@@ -67,6 +67,7 @@ export class Tester {
   async tap(target, { settle = 350, position } = {}) {
     const loc = typeof target === "string" || target instanceof RegExp ? this.button(target) : target.first();
     await loc.waitFor({ state: "attached", timeout: 5000 });
+    await uncovered(this.page);
     const box = await hitBox(loc);
     const x = box.x + box.width * (position?.[0] ?? 0.5);
     const y = box.y + box.height * (position?.[1] ?? 0.5);
@@ -235,6 +236,8 @@ export class Tester {
       }
       return out;
     };
+    const pane = () => this.page.evaluate(() => (document.querySelector("dialog[open] .ui-panel-body") ?? document.querySelector(".fl-scroll, .fs-scroll, .wk-top"))?.scrollTop ?? 0);
+    const from = await pane();
     const before = await read();
     const missing = names.filter((n) => !before[n]);
     if (missing.length) throw new Error(`Anchor not on screen: ${missing.join(", ")}`);
@@ -252,6 +255,13 @@ export class Tester {
     const probe = this.probe(id, rows, what, compare, (moved) => Object.values(moved).every((d) => typeof d === "number" && d <= tolerance), {
       budget: `≤ ${tolerance} px`,
     });
+    const now = probe.now;
+    probe.now = async (options) => {
+      const ok = await now(options);
+      const scrolled = r1((await pane()) - from);
+      if (!ok && scrolled) probe.record.note = `The app itself had scrolled the pane by ${scrolled} px, which it does to bring a message into view`;
+      return ok;
+    };
     probe.prove = () =>
       probe.sabotage(
         `${names[0]} pushed 3 px down`,
@@ -346,6 +356,14 @@ export class Tester {
 }
 
 export const r1 = (n) => Math.round(n * 10) / 10;
+
+/**
+ * After a screen change the app lays a clear element over the last tap for up
+ * to 300 ms, against double taps. Measured through it, a control seems dead.
+ * Waits at most 1.5 s, so a cover that stays is still found.
+ * `shell-next-tap` checks how long it lasts.
+ */
+export const uncovered = (page) => page.waitForFunction(() => !document.querySelector(".ui-tapped"), undefined, { timeout: 1500 }).catch(() => {});
 
 /** The box a finger can use: a label for hidden inputs, else the control. */
 export async function hitBox(loc) {

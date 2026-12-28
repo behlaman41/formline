@@ -256,3 +256,77 @@ test("a lift opened and closed quickly ends as last asked, and stays put", async
     expect((await row.boundingBox())!.y).toBeCloseTo(y, 0);
   }
 });
+
+/** Every lift that does not answer 1 px inside one of its corners. */
+const deafCorners = (page: Page) =>
+  page
+    .getByRole("region", { name: "Targets" })
+    .locator("summary")
+    .evaluateAll((rows) =>
+      rows.flatMap((row, i) => {
+        row.scrollIntoView({ block: "center" });
+        const { left, right, top, bottom } = row.getBoundingClientRect();
+        return [
+          [left + 1, top + 1],
+          [right - 1, top + 1],
+          [left + 1, bottom - 1],
+          [right - 1, bottom - 1],
+        ].flatMap(([x, y]) => {
+          const hit = document.elementFromPoint(x, y);
+          // Desktop WebKit draws its scroll bar over the right edge.
+          return row.contains(hit) ||
+            (x > left + 1 && hit?.matches(".fl-scroll"))
+            ? []
+            : [`${i + 1}: ${hit?.className || hit?.tagName}`];
+        });
+      }),
+    );
+
+for (const [width, height, text] of [
+  [390, 844, 1],
+  [320, 568, 1],
+  [320, 568, 2],
+])
+  test(`a lift answers up to its corners at ${width} × ${height}, text × ${text}`, async ({
+    app,
+  }) => {
+    const { page, workout } = app;
+    await page.setViewportSize({ width, height });
+    await open(app, trained(6, steady));
+    const enlarge = () =>
+      page.evaluate((size) => {
+        document.documentElement.style.fontSize = `${size * 100}%`;
+      }, text);
+    await enlarge();
+    const targets = app.region("Targets");
+    await expect(targets.getByText("one more rep is optional")).toBeVisible();
+
+    // Really tapped, right below the line that explains the extra rep.
+    const row = targets.getByRole("group").first();
+    for (const side of ["left", "right"] as const) {
+      await row.locator("summary").scrollIntoViewIfNeeded();
+      const box = (await row.locator("summary").boundingBox())!;
+      const x = side === "left" ? box.x + 1 : box.x + box.width - 1;
+      const bar = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)!.matches(".fl-scroll"),
+        [x, box.y + 1],
+      );
+      await page.touchscreen.tap(bar ? x - 16 : x, box.y + 1);
+      if (side === "left") await expect(row).toHaveAttribute("open", "");
+      else await expect(row).not.toHaveAttribute("open", "");
+    }
+    await expect.poll(() => deafCorners(page)).toEqual([]);
+    await row.locator("summary").click();
+    await expect
+      .poll(() => deafCorners(page), "with the first one open")
+      .toEqual([]);
+
+    // The second lift can still go further once the first set is logged.
+    await app.button(/^Start /).click();
+    await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+    await workout.log(1, { kg: "42.5", rir: "2" });
+    await app.button(/^Today, workout/).click();
+    await enlarge();
+    await expect(targets.getByText("one more rep is optional")).toBeVisible();
+    await expect.poll(() => deafCorners(page), "during a workout").toEqual([]);
+  });

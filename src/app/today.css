@@ -413,10 +413,12 @@
   color: var(--moss);
 }
 
-/* Says once what "or 7" under a target means. */
+/* Says once what "or 7" under a target means. It sits close enough to touch the
+   first row, which still has to answer up to its corners. */
 .td-once {
   position: relative;
   z-index: 1;
+  pointer-events: none;
   margin: -4px 0 -3px;
   padding-right: 26px;
   font: var(--type-unit);

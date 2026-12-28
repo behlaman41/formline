@@ -195,6 +195,16 @@ export class Phone {
     const loc = await this.find(ways);
     this.trail.push(name || String(loc));
     await loc.scrollIntoViewIfNeeded();
+    // Nobody aims at a thing that is still on its way.
+    await loc.evaluate(async (el) => {
+      const frame = () => new Promise((r) => requestAnimationFrame(r));
+      const where = () => JSON.stringify(el.getBoundingClientRect());
+      for (let was = "", i = 0; was !== where() && i < 60; i++) {
+        was = where();
+        await frame();
+        await frame();
+      }
+    });
     const at = await loc.boundingBox();
     if (!at) throw new Error(`Nothing to touch: ${name || loc}`);
     const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];

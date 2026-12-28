@@ -707,21 +707,36 @@ export const scenes = [
         (await t.focused()).includes(lift),
         await t.focused(),
       );
-      const at = await (await t.find(ui.row(lift))).boundingBox();
+      // Another lift, because the app ignores a tap for 250 ms on the very spot
+      // where a sheet was just closed.
+      const other = LOWER[0];
+      const spots = [];
+      for (const name of [lift, other]) {
+        const at = await (await t.find(ui.row(name))).boundingBox();
+        spots.push([at.x + at.width / 2, at.y + at.height / 2]);
+      }
       await t.record(
         "editor-interrupt",
-        "Opened, dismissed at once, opened again",
+        "Dismissed halfway in, another lift opened halfway out",
         async () => {
-          const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
-          await t.page.touchscreen.tap(x, y);
-          await t.page.waitForSelector("dialog[open]");
+          await t.page.touchscreen.tap(...spots[0]);
+          // Halfway through the motion on purpose.
+          await t.page.waitForTimeout(100);
           await t.page.keyboard.press("Escape");
-          await t.page.touchscreen.tap(x, y);
+          await t.page.waitForTimeout(60);
+          await t.page.touchscreen.tap(...spots[1]);
         },
         { still: { "day 1": ui.day(1) } },
       );
+      t.check(
+        "the lift tapped last is open",
+        await t.has(ui.sheet(other)),
+        await t.focused(),
+      );
       await t.still("editor-after-interrupt", "After the interruption");
-      if (!(await t.has(ui.anySheet))) await t.tap(ui.row(lift), lift);
+      if (await t.has(ui.anySheet)) await t.page.keyboard.press("Escape");
+      await gone(t);
+      await t.tap(ui.row(lift), lift);
       await t.tap(more, "More sets");
       await t.record(
         "editor-done",
@@ -931,6 +946,7 @@ export const scenes = [
       await t.tap(button("Done"), "Done");
       await t.tap(button("Add day"), "Add day");
       await t.settle();
+      t.check("Add day adds a fifth", await t.has(button(/^5\b/)));
       await t.still("week-five", "A fifth, empty day");
     },
   },
@@ -1026,6 +1042,8 @@ export const scenes = [
     from: "picked",
     async play(t, storage) {
       await resume(t, storage);
+      const lift = await t.find(ui.row("Machine Chest Press"));
+      await lift.scrollIntoViewIfNeeded();
       await t.fail("draft");
       await t.record(
         "draft-fails",

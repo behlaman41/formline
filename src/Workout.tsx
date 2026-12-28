@@ -305,6 +305,47 @@ function LiveWorkout({
     };
   }, [mode]);
 
+  // The layout for typing stays until a press is over. A press takes the focus
+  // away first, and its button must not move from under it.
+  useEffect(() => {
+    let down = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      clearTimeout(timer);
+      // After the click, which belongs to the same press.
+      timer = setTimeout(() => {
+        if (!down)
+          mainRef.current?.toggleAttribute(
+            "data-typing",
+            !!document.activeElement?.matches(".wk-editor input"),
+          );
+      });
+    };
+    const press = () => (down = true);
+    const release = () => {
+      down = false;
+      settle();
+    };
+    const typing = ({ target }: FocusEvent) => {
+      if ((target as Element).matches(".wk-editor input"))
+        mainRef.current?.setAttribute("data-typing", "");
+    };
+    document.addEventListener("focusin", typing);
+    document.addEventListener("focusout", settle);
+    addEventListener("pointerdown", press, true);
+    addEventListener("pointerup", release, true);
+    addEventListener("pointercancel", release, true);
+    settle();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("focusin", typing);
+      document.removeEventListener("focusout", settle);
+      removeEventListener("pointerdown", press, true);
+      removeEventListener("pointerup", release, true);
+      removeEventListener("pointercancel", release, true);
+    };
+  }, []);
+
   // The keyboard covers the screen without making it smaller. The workout then
   // fits in what is left, with the field being typed in inside it.
   useEffect(() => {

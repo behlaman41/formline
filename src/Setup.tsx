@@ -181,53 +181,49 @@ export default function Setup({
   onCancelRef.current = onCancel;
   const guardsRef = useRef<(() => void)[]>([]);
   const onSystemBackRef = useRef<() => void>(() => {});
+  /** Only there does Back leave Setup, so only there does the editor ask. */
+  const asksAt = ({ cursor, stops }: SetupTrail) =>
+    cursor === 0 &&
+    stops[0].kind === "review" &&
+    !!planRef.current &&
+    unsavedRef.current &&
+    !!onCancelRef.current;
 
-  const syncGuards = (count: number) => {
+  const syncGuards = (count: number, instead = false) => {
     while (guardsRef.current.length < count) {
-      guardsRef.current.push(guardBack(() => onSystemBackRef.current()));
+      guardsRef.current.push(
+        guardBack(() => onSystemBackRef.current(), instead),
+      );
     }
     while (guardsRef.current.length > count) {
       guardsRef.current.pop()?.();
     }
   };
 
+  /** Whatever is being built no longer fits what was just done. */
+  const stopBuilding = () => {
+    buildReqRef.current += 1;
+    setBuilding(false);
+    setError(null);
+  };
+
   const commitTrail = (next: SetupTrail) => {
+    // The editor's guard goes as the first step from there comes.
+    const instead = asksAt(trailRef.current);
     trailRef.current = next;
-    syncGuards(next.cursor);
+    syncGuards(next.cursor, instead);
     setTrail(next);
   };
 
   onSystemBackRef.current = () => {
     const cur = trailRef.current;
     if (cur.cursor <= 0) return;
-    buildReqRef.current += 1;
-    setBuilding(false);
-    setError(null);
+    stopBuilding();
     const mark = (history.state as { formline?: { layer?: number } } | null)
       ?.formline;
-    const stopNow = currentStop(cur);
-    const editorGuard =
-      stopNow.kind === "review" &&
-      !!planRef.current &&
-      unsavedRef.current &&
-      !!onCancelRef.current
-        ? 1
-        : 0;
-    const markCursor =
-      typeof mark?.layer === "number"
-        ? Math.max(0, mark.layer - editorGuard)
-        : undefined;
-    const next = backTrail(cur, markCursor);
-    const nextStop = currentStop(next);
-    // Returning to Review with unsaved edits on an existing plan mounts
-    // PlanEditor's discard guard, which pushes over any forward history.
-    const willPushEditorGuard =
-      nextStop.kind === "review" &&
-      !!planRef.current &&
-      unsavedRef.current &&
-      !!onCancelRef.current &&
-      next.cursor === 0;
-    commitTrail(willPushEditorGuard ? dropForward(next) : next);
+    const next = backTrail(cur, mark?.layer);
+    // Its discard guard takes the place of whatever came after it.
+    commitTrail(asksAt(next) ? dropForward(next) : next);
   };
 
   useEffect(() => {
@@ -251,14 +247,7 @@ export default function Setup({
       if (overlayOpen()) return;
       const cur = trailRef.current;
       const stopNow = currentStop(cur);
-      const editorGuard =
-        stopNow.kind === "review" &&
-        !!planRef.current &&
-        unsavedRef.current &&
-        !!onCancelRef.current
-          ? 1
-          : 0;
-      const expectedLayer = cur.cursor + editorGuard;
+      const expectedLayer = cur.cursor + (asksAt(cur) ? 1 : 0);
       if (mark.layer <= expectedLayer) return;
       const next = forwardTrail(cur, mark.layer - expectedLayer);
       if (!next) return;
@@ -284,9 +273,7 @@ export default function Setup({
       ) {
         return;
       }
-      buildReqRef.current += 1;
-      setBuilding(false);
-      setError(null);
+      stopBuilding();
       commitTrail(next);
     };
     addEventListener("popstate", onPopState);
@@ -359,12 +346,7 @@ export default function Setup({
 
   const toReview = (clearForward: boolean) => {
     const next = reviewTrail(trailRef.current, clearForward);
-    const willPushEditorGuard =
-      !!planRef.current &&
-      unsavedRef.current &&
-      !!onCancelRef.current &&
-      next.cursor === 0;
-    commitTrail(willPushEditorGuard ? dropForward(next) : next);
+    commitTrail(asksAt(next) ? dropForward(next) : next);
   };
 
   const change = (next: Plan, _exact = false) => {
@@ -487,7 +469,7 @@ export default function Setup({
   };
 
   const pickVolume = (level: VolumeLevel) => {
-    setError(null);
+    stopBuilding();
     setVolumeChosen(true);
     if (usingLogged) {
       setUsingLogged(false);
@@ -499,7 +481,7 @@ export default function Setup({
 
   const pickLogged = () => {
     if (!logged) return;
-    setError(null);
+    stopBuilding();
     if (!usingLogged) setManualRecent({ ...profile.recent });
     setUsingLogged(true);
     setProfile({ ...profile, recent: { ...logged.sets } });
@@ -516,6 +498,7 @@ export default function Setup({
         <PlanEditor
           plan={plan}
           dirty={unsaved}
+          asksOnBack={trail.cursor === 0}
           saveLabel={initial ? "Save changes" : "Accept plan"}
           footerNotice={
             reviewShortfall ? (
@@ -563,9 +546,10 @@ export default function Setup({
       ) : (
         <Goals
           step={step}
-          onStep={(nextStep) =>
-            commitTrail(stepTrail(trailRef.current, nextStep))
-          }
+          onStep={(nextStep) => {
+            stopBuilding();
+            commitTrail(stepTrail(trailRef.current, nextStep));
+          }}
           startSection={section}
           profile={profile}
           confirmed={confirmed}
@@ -577,7 +561,7 @@ export default function Setup({
           reuseWeights={hasHistory ? reuseWeights : undefined}
           onReuseWeights={setReuseWeights}
           onChange={(next) => {
-            setError(null);
+            stopBuilding();
             // New specialization plans default to grouping related muscles.
             // An explicit choice, including flexible, survives further edits.
             if (
@@ -607,7 +591,7 @@ export default function Setup({
           }}
           onConfirm={(choices) => {
             const next = { ...confirmed, ...choices };
-            setError(null);
+            stopBuilding();
             setConfirmed(next);
             setProfile(applySetup(profile, next));
           }}

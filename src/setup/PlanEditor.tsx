@@ -305,6 +305,7 @@ function withGone<T extends { id: string }>(
 export default function PlanEditor({
   plan,
   dirty,
+  asksOnBack,
   saveLabel,
   footerNotice,
   onChange,
@@ -314,6 +315,8 @@ export default function PlanEditor({
 }: {
   plan: Plan;
   dirty: boolean;
+  /** Whether the system's Back would leave, not only go a step back. */
+  asksOnBack: boolean;
   saveLabel: string;
   /** Optional unresolved-shortfall notice carried from Setup above Accept. */
   footerNotice?: ReactNode;
@@ -352,7 +355,7 @@ export default function PlanEditor({
   const opened = useRef(plan);
   useEffect(() => whenIdle(() => void planWarnings(opened.current)), []);
 
-  const leaving = dirty && !!onCancel;
+  const leaving = dirty && asksOnBack && !!onCancel;
   useEffect(
     () => (leaving ? guardBack(() => setView({ kind: "discard" })) : undefined),
     [leaving],

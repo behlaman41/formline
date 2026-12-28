@@ -327,3 +327,41 @@ test("quick steps all count, stop at the ends and come back", async ({
   await expect(app.button("Log set 1")).toBeVisible();
   expect(await well()).toEqual(before);
 });
+
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+])
+  test(`Log answers the first tap after typing at 200% text (${width} × ${height})`, async ({
+    app,
+  }) => {
+    const { page, setup, workout } = app;
+    const [day] = await setup.shortPlan(1);
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await app.start(day.name);
+    await expect(workout.screen).toHaveAttribute("data-tall", "");
+    await workout.fill({ kg: "60", reps: "10" });
+    await expect(workout.reps).toBeFocused();
+    // Pressed for a moment, as a mouse or a slow finger does.
+    await app.button("Log set 1").scrollIntoViewIfNeeded();
+    await page.mouse.move(...(await middle(app, "Log set 1")));
+    await page.mouse.down();
+    await page.waitForTimeout(80);
+    await page.mouse.up();
+    await expect(app.button("Log set 2")).toBeVisible();
+    // Nothing is typed any more, so the page scrolls as one again.
+    await expect(workout.screen).not.toHaveAttribute("data-typing");
+
+    await workout.fill({ kg: "60", reps: "9" });
+    await app.button("Log set 2").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(550);
+    await page.touchscreen.tap(...(await middle(app, "Log set 2")));
+    await expect
+      .poll(
+        async () => (await status(app)).filter((s) => s === "logged").length,
+      )
+      .toBe(2);
+  });

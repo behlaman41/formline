@@ -388,17 +388,25 @@
   min-height: 54px;
   padding: 10px 14px 10px 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
 .fs-link-row > span {
   flex: 1;
 }
+/* Where large text leaves no room, these two take a line of their own. The
+   margins make them wrap together: the arrow's 18px and the gap before it. */
 .fs-link-row em {
+  margin-inline: auto 28px;
   color: var(--ink-muted);
   white-space: nowrap;
 }
+.fs-link-row em + svg {
+  margin-inline-start: -28px;
+}
 .fs-link-row > svg {
+  flex: none;
   color: var(--ink-rest);
   transition: transform var(--t-select) var(--e-out);
 }

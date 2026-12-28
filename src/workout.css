@@ -1189,11 +1189,11 @@
 }
 
 /* The same when text is so large that the editor leaves no room for a set. */
-.ui-stage > .workout[data-tall]:not(:has(.wk-editor input:focus)) {
+.ui-stage > .workout[data-tall]:not([data-typing]) {
   overflow-y: auto;
 }
 
-.workout[data-tall]:not(:has(.wk-editor input:focus)) {
+.workout[data-tall]:not([data-typing]) {
   > * {
     flex-shrink: 0;
   }
@@ -1221,20 +1221,20 @@
     padding-bottom: var(--keyboard, 0px);
   }
 
-  .ui-stage > .workout:has(.wk-editor input:focus) {
+  .ui-stage > .workout[data-typing] {
     overflow: hidden;
   }
 
-  .ui-stage > .workout:has(.wk-editor input:focus) > .wk-layout {
+  .ui-stage > .workout[data-typing] > .wk-layout {
     flex: 1;
   }
 
-  .workout:has(.wk-editor input:focus) .wk-top {
+  .workout[data-typing] .wk-top {
     padding-bottom: 0;
     overflow-y: auto;
   }
 
-  .workout:has(.wk-editor input:focus) .wk-editor {
+  .workout[data-typing] .wk-editor {
     flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto;

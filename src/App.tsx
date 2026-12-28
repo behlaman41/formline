@@ -134,8 +134,11 @@ export default function App() {
     (next: Notice | null) => setMessage(next && { ...next, on: here().key }),
     [],
   );
-  const [startingOver, setStartingOver] = useState(false);
+  const [overAgreed, setStartingOver] = useState(false);
   const route = useRoute();
+  // A place of its own, so Back returns to what is said about the data.
+  const startingOver =
+    overAgreed && load.kind === "failed" && route.page === "new";
   // What follows a workout is drawn between frames, while the workout stays on
   // screen as it was. Everything is saved before that.
   const wasWorkout = useDeferredValue(route.page === "workout");
@@ -243,6 +246,7 @@ export default function App() {
       else if (!saved || page === "workout") go("today", undefined, true);
     } catch (error) {
       setLoad({ kind: "failed", error });
+      if (here().page === "new") leave("today");
     }
   }, []);
   useEffect(() => void open(), [open]);
@@ -355,6 +359,9 @@ export default function App() {
     [route.key],
   );
 
+  // A question belongs to the screen that asked it.
+  useEffect(() => setQuestion(null), [route.key]);
+
   // An undo goes with its change, not at the moment someone taps it.
   useEffect(() => {
     if (!notice?.valid) return;
@@ -402,6 +409,17 @@ export default function App() {
     if (shown) held.current = route.page;
     else if (held.current !== route.page) held.current = null;
   });
+  // Such as a typed address. Today is what is shown then.
+  const nothing =
+    load.kind === "ready" &&
+    state !== null &&
+    !entering &&
+    !undecided &&
+    EDITING.includes(route.page) &&
+    (route.page === "workout") !== !!state.active;
+  useEffect(() => {
+    if (nothing) leave("today");
+  }, [nothing]);
 
   /** Domain functions throw readable errors. Nothing is saved when they do. */
   const attempt = useCallback((work: () => void) => {
@@ -621,7 +639,10 @@ export default function App() {
             title: "Start with a new plan?",
             body: "Saving the plan replaces the data that couldn’t be opened. If you have a backup, restore it instead.",
             action: "Build a new plan",
-            onConfirm: () => setStartingOver(true),
+            onConfirm: () => {
+              setStartingOver(true);
+              go("new");
+            },
           })
         }
       />
@@ -645,14 +666,14 @@ export default function App() {
     view = (
       <Setup
         onRestore={restore}
-        onCancel={startingOver ? () => setStartingOver(false) : undefined}
+        onCancel={startingOver ? () => goBack("today") : undefined}
         onSave={(plan) =>
           withSession(({ fresh }) =>
             attempt(() => {
               commit(fresh(plan, Date.now()), startingOver);
               setLoad({ kind: "ready" });
               setStartingOver(false);
-              go("today", undefined, true);
+              leave("today");
             }),
           )
         }

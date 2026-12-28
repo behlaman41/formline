@@ -125,13 +125,7 @@ test("existing data is replaced only after confirmation", async ({ app }) => {
   expect((await app.exportBackup()).data).toEqual(older.data);
 });
 
-test("a damaged log can be downloaded before and after restoring a good backup", async ({
-  app,
-}) => {
-  await app.setup.shortPlan(1);
-  const good = await app.exportBackup();
-  const broken = { version: 1, revision: 12, state: { history: "damaged" } };
-  await app.saved();
+async function damage(app: App, broken: object) {
   await app.page.evaluate(
     (record) =>
       new Promise<void>((resolve, reject) => {
@@ -148,6 +142,16 @@ test("a damaged log can be downloaded before and after restoring a good backup",
       }),
     broken,
   );
+}
+
+test("a damaged log can be downloaded before and after restoring a good backup", async ({
+  app,
+}) => {
+  await app.setup.shortPlan(1);
+  const good = await app.exportBackup();
+  const broken = { version: 1, revision: 12, state: { history: "damaged" } };
+  await app.saved();
+  await damage(app, broken);
   await app.reload();
   await expect(app.heading("Your data didn’t open")).toBeVisible();
   const download = async () => {
@@ -166,4 +170,56 @@ test("a damaged log can be downloaded before and after restoring a good backup",
   await app.reload();
   expect((await app.exportBackup()).data).toEqual(good.data);
   await download();
+});
+
+test("Back from starting over on a damaged log leads to what it said", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await setup.shortPlan(1);
+  await app.saved();
+  await damage(app, {
+    version: 1,
+    revision: 12,
+    state: { history: "damaged" },
+  });
+  await app.reload();
+  const failed = app.heading("Your data didn’t open");
+  const startOver = async () => {
+    await app.button("Start with a new plan").click();
+    await app
+      .sheet("Start with a new plan?")
+      .getByRole("button", { name: "Build a new plan" })
+      .click();
+    await expect(app.heading("Choose your goal")).toBeVisible();
+  };
+  const settled = () => page.waitForTimeout(50);
+  await startOver();
+  await setup.next("Set muscle priorities");
+  await settled();
+  await page.goBack();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await settled();
+  await page.goBack();
+  await expect(failed).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // Cancel does the same, and a reload asks again.
+  await startOver();
+  await app.button("Cancel").click();
+  await expect(failed).toBeVisible();
+  await startOver();
+  await settled();
+  await page.reload();
+  await expect(failed).toBeVisible();
+
+  await startOver();
+  await setup.next("Set muscle priorities");
+  await setup.next("Plan your time");
+  await setup.next("Equipment and effort");
+  await setup.build();
+  await app.button("Accept plan").click();
+  await expect(app.button(/^Start /)).toBeVisible();
+  await app.reload();
+  await expect(app.button(/^Start /)).toBeVisible();
 });

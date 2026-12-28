@@ -430,6 +430,114 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   await expect(app.button("New plan")).toBeVisible();
 });
 
+test("Back leaves the review of a new plan, one step at a time", async ({
+  app,
+}) => {
+  const { page, setup, editor } = app;
+  await setup.shortPlan(1);
+  await app.tab("Plan");
+  await app.button("New plan").click();
+  await app
+    .sheet("Build a new plan?")
+    .getByRole("button", { name: "Build a new plan" })
+    .click();
+  await setup.next("Set muscle priorities");
+  await setup.next("Plan your time");
+  await setup.next("Equipment and effort");
+  await setup.build();
+  // A sheet on top closes first.
+  await app.button("Rename plan").click();
+  await back(page);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const days = await editor.dayNames();
+
+  await back(page);
+  await expect(app.heading("Equipment and effort")).toBeVisible();
+  await settled(page);
+  await page.goForward();
+  await expect(app.button("Accept plan")).toBeVisible();
+  expect(await editor.dayNames()).toEqual(days);
+  for (const title of [
+    "Equipment and effort",
+    "Plan your time",
+    "Muscle priorities",
+    "Choose your goal",
+  ]) {
+    await back(page);
+    await expect(app.heading(title)).toBeVisible();
+  }
+  await back(page);
+  await expect(app.button("New plan")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+/** Opens Setup for another plan, up to its last question. */
+async function anotherPlan(app: App) {
+  const { setup } = app;
+  await app.tab("Plan");
+  await app.button("New plan").click();
+  await app
+    .sheet("Build a new plan?")
+    .getByRole("button", { name: "Build a new plan" })
+    .click();
+  await setup.next("Set muscle priorities");
+  await setup.next("Plan your time");
+  await setup.next("Equipment and effort");
+}
+
+for (const [what, title] of [
+  ["going a step back", "Plan your time"],
+  ["changing an answer", "Equipment and effort"],
+])
+  test(`${what} while a plan is being built calls it off`, async ({ app }) => {
+    const { page, setup } = app;
+    await setup.shortPlan(1);
+    await anotherPlan(app);
+    const barbell = page.getByRole("checkbox", { name: "Barbell" });
+    await expect(barbell).toBeChecked();
+    // In one go, because the plan is there within moments on a computer.
+    await page.evaluate((back) => {
+      const button = (name: string) =>
+        [...document.querySelectorAll("button")].find(
+          (node) => node.textContent === name,
+        )!;
+      button("Build my plan").click();
+      return new Promise<void>((done) =>
+        queueMicrotask(() => {
+          if (back) button("Time").click();
+          else
+            document
+              .querySelector<HTMLElement>('.ui-chip input[type="checkbox"]')!
+              .click();
+          done();
+        }),
+      );
+    }, what === "going a step back");
+    await page.waitForTimeout(1500);
+    await expect(app.heading(title)).toBeVisible();
+    await expect(app.button("Accept plan")).toHaveCount(0);
+    if (title === "Plan your time") await setup.next("Equipment and effort");
+    else await expect(barbell).not.toBeChecked();
+    await expect(app.button("Build my plan")).toBeEnabled();
+  });
+
+test("two steps back at once from the review are two steps", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await setup.shortPlan(1);
+  await anotherPlan(app);
+  await setup.build();
+  await settled(page);
+  // Not two calls of back(): WebKit takes those for one within the same task.
+  await page.evaluate(() => history.go(-2));
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await settled(page);
+  await expect(app.heading("Plan your time")).toBeVisible();
+  await back(page);
+  await expect(app.heading("Muscle priorities")).toBeVisible();
+});
+
 const kept = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem("formline.setup"));
 

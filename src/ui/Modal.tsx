@@ -1,11 +1,5 @@
 import { ChevronLeft, X } from "lucide-react";
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  type ReactNode,
-} from "react";
+import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { openOverlay } from "../app/route";
 import { focusQuietly, lastControl } from "./focus";
 import { play, presentY, remaining, still } from "./motion";
@@ -321,7 +315,9 @@ export function Modal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => overlay.current?.setLayers(onBack ? 2 : 1), [onBack]);
+  // Before it is drawn, like the step of the sheet itself.
+  const deep = !!onBack;
+  useLayoutEffect(() => overlay.current?.setLayers(deep ? 2 : 1), [deep]);
 
   useLayoutEffect(() => {
     if (shown.current === view) return;

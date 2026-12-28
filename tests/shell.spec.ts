@@ -459,6 +459,87 @@ for (const way of ["Escape", "the backdrop", "the system's Back"])
     expect(await hash(page)).toBe("#/plan");
   });
 
+for (const way of ["two steps back at once", "a typed address"])
+  test(`a question does not follow ${way}`, async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await app.tab("Plan");
+    await app.button("New plan").click();
+    await expect(app.sheet("Build a new plan?")).toBeVisible();
+    await expect.poll(() => layer(page)).toBe(1);
+    await page.evaluate((typed) => {
+      if (typed) location.hash = "#/history";
+      else history.go(-2);
+    }, way === "a typed address");
+    await expect(app.heading("History")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(() => layer(page)).toBe(0);
+    expect(await hash(page)).toBe("#/history");
+  });
+
+test("a reload in between leaves no second copy of a tab to go back through", async ({
+  app,
+}) => {
+  const { page } = app;
+  await open(app);
+  await app.tab("Plan");
+  await app.button("New plan").click();
+  await app
+    .sheet("Build a new plan?")
+    .getByRole("button", { name: "Build a new plan" })
+    .click();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect.poll(() => hash(page)).toBe("#/new");
+  await app.reload();
+  await app.button("Cancel").click();
+  await expect(app.button("New plan")).toBeVisible();
+  await expect.poll(() => hash(page)).toBe("#/plan");
+  await page.goBack();
+  await expect(app.button(/^Start /)).toBeVisible();
+
+  await app.button(/^Start /).click();
+  await expect(app.workout.screen).toBeVisible();
+  await app.reload();
+  await app.button(/^Today, workout/).click();
+  await expect(app.button(/^Resume/)).toBeVisible();
+  const index = () => page.evaluate(() => history.state.formline.index);
+  await expect.poll(index).toBe(0);
+});
+
+test("Back pressed twice after a reload is one step", async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  await app.tab("History");
+  await page.locator("[data-item]").first().getByRole("button").click();
+  await expect(page.locator(".fl-back")).toHaveText("History");
+  await app.reload();
+  await page.locator(".fl-back").evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(app.heading("History")).toBeVisible();
+  // Time enough for a second one to arrive.
+  await page.waitForTimeout(300);
+  expect(await hash(page)).toBe("#/history");
+});
+
+test("an address that has nothing to open leads to Today", async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  const type = (to: string) =>
+    page.evaluate((next) => void (location.hash = next), to);
+  await type("#/workout");
+  await expect.poll(() => hash(page)).toBe("#/today");
+  await app.button(/^Start /).click();
+  await expect(app.workout.screen).toBeVisible();
+  for (const to of ["#/new", "#/edit"]) {
+    await type(to);
+    await expect.poll(() => hash(page)).toBe("#/today");
+    await expect(app.button(/^Resume/)).toBeVisible();
+  }
+});
+
 test("rapid tabs and an interrupted Back end where the last tap said", async ({
   app,
 }) => {
@@ -493,6 +574,72 @@ test("rapid tabs and an interrupted Back end where the last tap said", async ({
   await expect.poll(() => hash(page)).toBe("#/plan");
   await app.tab("History");
   expect(Math.abs((await top(page)) - 170)).toBeLessThanOrEqual(1);
+});
+
+/**
+ * iOS keeps a picture of the screen at the moment a step is added, and shows
+ * it while someone swipes back. Whatever is already there is in the picture.
+ */
+test("a step is added before what it leads to is on the screen", async ({
+  app,
+}) => {
+  const { page } = app;
+  await open(app);
+  await app.tab("Plan");
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const push = history.pushState.bind(history);
+    history.pushState = (...step) => {
+      const title =
+        document.querySelector("dialog[open] h2") ??
+        document.querySelector("main h1")!;
+      seen.push(title.textContent!);
+      push(...step);
+    };
+  });
+  const seen = () =>
+    page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  await app.button("New plan").click();
+  const question = app.sheet("Build a new plan?");
+  await expect.poll(() => layer(page)).toBe(1);
+  expect(await seen()).toEqual(["Synthetic"]);
+  await question.getByRole("button", { name: "Build a new plan" }).click();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await app.setup.next("Set muscle priorities");
+  await expect.poll(() => layer(page)).toBe(1);
+  expect(await seen()).toEqual(["Synthetic", "Choose your goal"]);
+
+  await page.goBack();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await page.goBack();
+  await expect(app.button("New plan")).toBeVisible();
+  await expect(question).toHaveCount(0);
+  expect(await hash(page)).toBe("#/plan");
+});
+
+test("a view inside a sheet has its step before it is drawn", async ({
+  app,
+}) => {
+  const { page, editor } = app;
+  await open(app);
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  const [first] = await editor.dayNames();
+  await editor.openDay(first);
+  await expect.poll(() => layer(page)).toBe(1);
+  const add = app.sheet(first).getByRole("button", { name: "Add exercise" });
+  // Nothing is painted before the microtasks of a tap are done.
+  const step = await add.evaluate(async (button: HTMLElement) => {
+    button.click();
+    await null;
+    const title = document.querySelector("dialog[open] h2")!.textContent;
+    return `${title} ${history.state.formline.layer}`;
+  });
+  expect(step).toBe("Add exercise 2");
+  await page.goBack();
+  await expect(app.sheet(first)).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(1);
 });
 
 /** Two taps on one spot, as fast as a thumb makes them. */
@@ -852,6 +999,27 @@ for (const [width, height] of [
     await check("weekdays");
     await setup.next("Equipment and effort");
     await check("equipment");
+    const past = await page.locator(".fs-link-row").evaluateAll((rows) =>
+      rows.flatMap((row) => {
+        const name = row.querySelector("b")!;
+        const range = document.createRange();
+        const broken = [...name.textContent!.matchAll(/\S+/g)].filter(
+          ({ 0: word, index }) => {
+            range.setStart(name.firstChild!, index);
+            range.setEnd(name.firstChild!, index + word.length);
+            return range.getClientRects().length > 1;
+          },
+        );
+        const end = row.lastElementChild!.getBoundingClientRect().right;
+        return [
+          ...broken.map(([word]) => `${word}: broken`),
+          ...(end > row.getBoundingClientRect().right + 0.5
+            ? [`${name.textContent}: too wide`]
+            : []),
+        ];
+      }),
+    );
+    expect(past).toEqual([]);
     await app.button(/^Exercises to avoid/).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("avoid.png") });

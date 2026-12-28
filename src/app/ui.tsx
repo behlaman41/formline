@@ -7,7 +7,9 @@ import { backName, goBack } from "./route";
 export { Sheet } from "../ui/Sheet";
 
 export function Page({
+  className = "",
   title,
+  beside,
   meta,
   back,
   action,
@@ -15,10 +17,16 @@ export function Page({
   pinned,
   children,
 }: {
+  className?: string;
   title: string;
+  /** An action on the title itself, level with it. */
+  beside?: ReactNode;
   meta?: ReactNode;
-  /** The logical parent. Back leads to where the person came from instead. */
-  back?: { page: string; label: string };
+  /**
+   * The logical parent. Back leads to where the person came from instead. With
+   * `go`, it is a step inside the same screen, and its label can change.
+   */
+  back?: { page: string; label: string } | { go: () => void; label: ReactNode };
   action?: ReactNode;
   footer?: ReactNode;
   /** A selector for the content below it. It stays in view while that scrolls. */
@@ -30,15 +38,26 @@ export function Page({
   const edge = useRef<HTMLDivElement>(null);
   usePane(scroller, heading, edge);
   // Fixed while the screen is there, although a visit can lose its origin.
-  const label = useRef(back && (backName(back.page) ?? back.label));
+  const label = useRef(
+    back && "page" in back && (backName(back.page) ?? back.label),
+  );
+  const name = (
+    <h1 className="fl-title" ref={heading} tabIndex={-1}>
+      {title}
+    </h1>
+  );
   return (
-    <main className="fl-page">
+    <main className={`fl-page ${className}`.trim()}>
       {back && (
         <header className="fl-bar">
           <div className="fl-column">
-            <button className="fl-back" onClick={() => goBack(back.page)}>
+            <button
+              type="button"
+              className="fl-back"
+              onClick={() => ("go" in back ? back.go() : goBack(back.page))}
+            >
               <ChevronLeft size={22} strokeWidth={1.8} aria-hidden />
-              {label.current}
+              {"go" in back ? back.label : label.current}
             </button>
             {action}
           </div>
@@ -46,9 +65,14 @@ export function Page({
       )}
       <div className="fl-scroll" ref={scroller} data-pane>
         <div className="fl-column" ref={fitPane}>
-          <h1 className="fl-title" ref={heading} tabIndex={-1}>
-            {title}
-          </h1>
+          {beside ? (
+            <div className="fl-title-row">
+              {name}
+              {beside}
+            </div>
+          ) : (
+            name
+          )}
           {meta && <p className="fl-meta">{meta}</p>}
           <div ref={edge} />
           {pinned && <div className="fl-pinned">{pinned}</div>}

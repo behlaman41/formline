@@ -10,6 +10,7 @@ import {
   expect,
   test as accountTest,
 } from "./support/accounts";
+import { App } from "./support/app";
 import { BuilderScreen, LOWER, UPPER, liftsOf } from "./support/builder";
 import { test } from "./support/test";
 
@@ -357,27 +358,198 @@ accountTest.describe("people with accounts", () => {
   }
   const FRESH = "Start fresh on this device instead";
 
+  /** Plan → New plan offers a new split, and the builder has none open. */
+  async function expectOwnStart(builder: BuilderScreen) {
+    const { app, page } = builder;
+    await builder.askForPlan();
+    await expect(builder.start).toBeEnabled();
+    await expect(app.button(/^Resume split/)).toHaveCount(0);
+    await app.button("Cancel").click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.evaluate(() => (location.hash = "#/build"));
+    await expect.poll(() => new URL(page.url()).hash).not.toBe("#/build");
+    await expect(builder.week).toHaveCount(0);
+  }
+
+  for (const draftFirst of [false, true])
+    accountTest(
+      `a draft from ${draftFirst ? "before" : "after"} the plan goes with its log to an account, but only after a yes`,
+      async ({ site, device }) => {
+        const shared = await device();
+        const { builder, question, before } = await draftedThenJoined(
+          site,
+          shared,
+          draftFirst,
+        );
+        await question.getByRole("button", { name: "Yes, back it up" }).click();
+        await shared.expectStatus(/^Backed up/);
+        await builder.askForPlan();
+        await builder.resume(ANNS);
+        await builder.kept();
+        const after = await drafts(shared.page);
+        const id = await accountId(shared.page);
+        expect(Object.keys(after)).toEqual([id]);
+        expect(JSON.parse(after[id]).draft.plan).toEqual(
+          JSON.parse(before.device).draft.plan,
+        );
+        expect(await site.ops("export", id)).not.toContain(MARK);
+
+        // It is still theirs after a reload, and not of whoever signs in next,
+        // even if that person takes over the log.
+        await shared.reload();
+        await builder.expectLifts([UPPER[0], MARK]);
+        await builder.back.click();
+        const words = await watchWords(shared.page, [ANNS, MARK]);
+        await bobJoins(shared);
+        const whose = shared.sheet("Whose log is this?");
+        await whose.getByRole("button", { name: "Decide later" }).click();
+        await expectOwnStart(builder);
+        await shared.reload();
+        await whose.getByRole("button", { name: /^Keep it and/ }).click();
+        await shared.expectStatus(/^Backed up/);
+        await expectOwnStart(builder);
+        expect(await words.take()).toEqual([]);
+        expect(await drafts(shared.page)).toEqual(after);
+      },
+    );
+
   accountTest(
-    "a draft goes with its log to an account, but only after a yes",
+    "whoever signs in sees no draft until they say the log is theirs",
     async ({ site, device }) => {
       const shared = await device();
       const { builder, question, before } = await draftedThenJoined(
         site,
         shared,
-        false,
+        true,
+      );
+      const words = await watchWords(shared.page, [ANNS, MARK]);
+      await question.getByRole("button", { name: "Not now" }).click();
+      await expectOwnStart(builder);
+      // Training goes on meanwhile, and so does the question.
+      await shared.tab("Today");
+      await shared.button(/^Start /).click();
+      await shared.workout.log(1, { kg: "60", reps: "10", rir: "2" });
+      await shared.reload();
+      await expect(shared.workout.set(1)).toBeVisible();
+      expect(await words.take()).toEqual([]);
+      expect(await drafts(shared.page)).toEqual(before);
+    },
+  );
+
+  accountTest(
+    "a draft without a plan stays with the device when someone joins",
+    async ({ site, device }) => {
+      const shared = await device();
+      const builder = new BuilderScreen(shared);
+      await shared.openWithoutAccounts();
+      await annsDraft(builder);
+      await builder.back.click();
+      const before = await drafts(shared.page);
+      expect(Object.keys(before)).toEqual(["device"]);
+      // From where they join, which has nothing of the last screen left.
+      await shared.page.goto(site.firstLink);
+      await expect(shared.heading("Join Formline")).toBeVisible();
+      await expect(resume(shared)).toHaveCount(0);
+      const words = await watchWords(shared.page, [ANNS, MARK]);
+      await shared.join(site.firstLink, "Owner");
+      // There is no log to ask about, so nobody said that anything is theirs.
+      await expect(shared.heading("Choose your goal")).toBeVisible();
+      await expect(builder.start).toBeEnabled();
+      await shared.reload();
+      await expect(builder.start).toBeEnabled();
+      const [day] = await shared.setup.shortPlan(1);
+      await shared.train(day);
+      await shared.expectStatus(/^Backed up/);
+      await expectOwnStart(builder);
+      expect(await words.take()).toEqual([]);
+      expect(await drafts(shared.page)).toEqual(before);
+    },
+  );
+
+  accountTest(
+    "a claim that could not be looked into blocks nothing and is found later",
+    async ({ site, device }) => {
+      const shared = await device();
+      const { builder, question } = await draftedThenJoined(site, shared, true);
+      const NOTE = "formline-builder-unclaimed";
+      const asked = await shared.page.evaluate(
+        ([key, note]) => [
+          localStorage.getItem(`${key}device`)!,
+          localStorage.getItem(note)!,
+        ],
+        [KEY, NOTE],
       );
       await question.getByRole("button", { name: "Yes, back it up" }).click();
       await shared.expectStatus(/^Backed up/);
+      const id = await accountId(shared.page);
+      await expect
+        .poll(async () => Object.keys(await drafts(shared.page)))
+        .toEqual([id]);
+
+      // As if the app had closed right after the yes, and now the copies beside
+      // the log do not open, although the log and the sync record do.
+      await shared.page.addInitScript(() => {
+        const { get } = IDBObjectStore.prototype;
+        IDBObjectStore.prototype.get = function (key) {
+          if (key === "kept" && sessionStorage.getItem("damaged"))
+            throw new Error("This record is damaged.");
+          return get.call(this, key);
+        };
+      });
+      await shared.page.evaluate(
+        ([key, note, id, draft, noted]) => {
+          localStorage.setItem(`${key}device`, draft);
+          localStorage.setItem(note, noted);
+          localStorage.removeItem(key + id);
+          sessionStorage.setItem("damaged", "yes");
+        },
+        [KEY, NOTE, id, ...asked],
+      );
+      await shared.reload();
+      await expectOwnStart(builder);
+      expect(Object.keys(await drafts(shared.page))).toEqual(["device"]);
+
+      await shared.page.evaluate(() => sessionStorage.removeItem("damaged"));
+      await shared.reload();
       await builder.askForPlan();
       await builder.resume(ANNS);
-      await builder.kept();
-      const after = await drafts(shared.page);
+      await builder.expectLifts([UPPER[0], MARK]);
+      expect(Object.keys(await drafts(shared.page))).toEqual([id]);
+    },
+  );
+
+  accountTest(
+    "a split open in another window goes on there after a yes",
+    async ({ site, device }) => {
+      const shared = await device();
+      const builder = new BuilderScreen(shared);
+      await shared.openWithoutAccounts();
+      const [day] = await shared.setup.shortPlan(1);
+      await shared.train(day);
+      await builder.askForPlan();
+      await annsDraft(builder);
+      await builder.back.click();
+      const page = await shared.page.context().newPage();
+      await page.goto(`${site.url}#/build`);
+      const other = new BuilderScreen(new App(page, site.url));
+      await other.expectLifts([UPPER[0], MARK]);
+      await shared.page.bringToFront();
+      await shared.join(site.firstLink, "Owner");
+      const question = shared.sheet("Is this training yours?");
+      await expect(question).toBeVisible();
+      await other.expectLifts([UPPER[0], MARK]);
+      await question.getByRole("button", { name: "Yes, back it up" }).click();
       const id = await accountId(shared.page);
-      expect(Object.keys(after)).toEqual([id]);
-      expect(JSON.parse(after[id]).draft.plan).toEqual(
-        JSON.parse(before.device).draft.plan,
-      );
-      expect(await site.ops("export", id)).not.toContain(MARK);
+      await expect
+        .poll(async () => Object.keys(await drafts(page)))
+        .toEqual([id]);
+      await page.bringToFront();
+      await other.tap(other.toLifts);
+      await other.find("");
+      await other.pick(UPPER.slice(1, 2));
+      await other.kept();
+      expect(Object.keys(await drafts(page))).toEqual([id]);
+      expect((await drafts(page))[id]).toContain("seated-cable-row");
     },
   );
 
@@ -397,10 +569,22 @@ accountTest.describe("people with accounts", () => {
         );
         await expect(shared.heading("Choose your goal")).toBeVisible();
         await expect(builder.start.or(resume(shared))).toBeEnabled();
-        // A known defect. A draft from before any plan has no block to tell it
-        // by, and neither has the empty log of whoever starts fresh, so they get
-        // it. Remove this line once that is fixed.
-        accountTest.fail(draftFirst, "The draft is carried to the new account");
+        expect(await words.take()).toEqual([]);
+        expect(await drafts(shared.page)).toEqual(before);
+
+        // Nor after a reload, with a plan of their own, or for whoever is next.
+        await shared.reload();
+        await expect(builder.start).toBeEnabled();
+        const [day] = await shared.setup.shortPlan(1);
+        await shared.train(day);
+        await shared.expectStatus(/^Backed up/);
+        await expectOwnStart(builder);
+        await bobJoins(shared);
+        await useOwnLog(shared, "Bob");
+        await expect(shared.heading("Choose your goal")).toBeVisible();
+        await expect(builder.start).toBeEnabled();
+        await shared.reload();
+        await expect(builder.start).toBeEnabled();
         expect(await words.take()).toEqual([]);
         expect(await drafts(shared.page)).toEqual(before);
       },
@@ -459,4 +643,44 @@ test("a profile without an account starts, resumes offline and saves only its ow
   expect(await words.take()).toEqual([]);
   // Saving used up this profile's draft, and nobody else's.
   expect(await drafts(app.page)).toEqual({ someone });
+});
+
+test("no split opens while nobody can tell whose log this is", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  const [day] = await app.setup.shortPlan(1);
+  await builder.askForPlan();
+  await builder.open(3);
+  await builder.pick(UPPER.slice(0, 1));
+  await builder.kept();
+  await builder.back.click();
+  const before = await drafts(app.page);
+  await app.page.addInitScript(() => {
+    const { get } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.get = function (key) {
+      if (key === "sync" && sessionStorage.getItem("damaged"))
+        throw new Error("This record is damaged.");
+      return get.call(this, key);
+    };
+  });
+  await app.page.evaluate(() => {
+    sessionStorage.setItem("damaged", "yes");
+    location.hash = "#/build";
+  });
+  await expect(builder.week.or(builder.save)).toBeVisible();
+  const words = await watchWords(app.page, ["1 of 3 days"]);
+  await app.reload();
+  // It leads somewhere, and training goes on.
+  await expect(app.button(`Start ${day.name}`)).toBeVisible();
+  await builder.askForPlan();
+  await expect(builder.start).toBeDisabled();
+  await app.button("Cancel").click();
+  expect(await words.take()).toEqual([]);
+  expect(await drafts(app.page)).toEqual(before);
+
+  await app.page.evaluate(() => sessionStorage.removeItem("damaged"));
+  await app.reload();
+  await builder.askForPlan();
+  await builder.resume("1 of 3 days");
 });

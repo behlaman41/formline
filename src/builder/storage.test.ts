@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NO_LINK } from "../sync/link";
+import {
+  type Account,
+  afterChanges,
+  applyWrite,
+  NO_LINK,
+  type Records,
+  type Write,
+} from "../sync/link";
 import { fresh } from "../session";
+import type { State } from "../model";
 import { addLift, addUnknown, createDraft, finalPlan, openDay } from "./model";
 import type { Draft } from "./model";
 
@@ -171,6 +179,13 @@ describe("a draft that is not as it should be", () => {
   });
 });
 
+const person = (id: string): Account => ({
+  id,
+  displayName: id,
+  isAdmin: false,
+  createdAt: "",
+});
+
 describe("when the log gets another owner", () => {
   it("knows whose draft it is", async () => {
     const { DEVICE } = await opened();
@@ -180,6 +195,20 @@ describe("when the log gets another owner", () => {
     expect(ownerOf({ accountId: "a", unclaimed: false })).toBe("a");
     // Someone signed in beside a log they have not said is theirs.
     expect(ownerOf({ accountId: "a", unclaimed: true })).toBe(DEVICE);
+  });
+
+  it("shows whoever signed in only their own, before they answer", async () => {
+    const { DEVICE } = await opened();
+    vi.stubGlobal("window", globalThis);
+    const { readerOf } = await import("./owner");
+    const link = { accountId: "a", unclaimed: false, signedIn: null };
+    expect(readerOf(NO_LINK)).toBe(DEVICE);
+    expect(readerOf(link)).toBe("a");
+    // "Is this training yours?" and "Whose log is this?"
+    expect(readerOf({ ...link, unclaimed: true, signedIn: person("a") })).toBe(
+      "a",
+    );
+    expect(readerOf({ ...link, signedIn: person("b") })).toBe("b");
   });
 
   it("goes with the same log to its account", async () => {
@@ -207,6 +236,222 @@ describe("when the log gets another owner", () => {
     m.carryDraft("a", null);
     expect(draftIn(m, "a")?.plan.days).toHaveLength(6);
     expect(draftIn(m, m.DEVICE)).not.toBeNull();
+  });
+});
+
+describe("when someone signs in beside a log nobody has claimed", () => {
+  const trained = (now: number): State => {
+    const state = fresh(plan(), now);
+    const { blockId } = state;
+    // Only what tells one log from another matters here.
+    const session = { id: `${blockId}:1`, blockId, startedAt: now };
+    return { ...state, history: [session as State["history"][number]] };
+  };
+  const mine = trained(1000);
+  let saves = 0;
+  /** The records as sync changes them, one real write after another. */
+  const device = (state: State | null) => {
+    let records: Records = {
+      log: null,
+      link: NO_LINK,
+      kept: [],
+      nextSaveId: "",
+    };
+    const store = (state: State | null) => {
+      const nextSaveId = `save-${++saves}`;
+      records = afterChanges({ ...records, nextSaveId }, { state });
+    };
+    store(state);
+    return {
+      store,
+      get records() {
+        return records;
+      },
+      write(write: Write) {
+        const nextSaveId = `save-${++saves}`;
+        const verdict = applyWrite({ ...records, nextSaveId }, write);
+        if (!verdict.ok) throw new Error(verdict.why);
+        records = afterChanges({ ...records, nextSaveId }, verdict.changes);
+      },
+      /** Up to "Is this training yours?" */
+      signIn(id: string) {
+        this.write({ type: "signedIn", account: person(id) });
+        if (records.link.unclaimed)
+          this.write({
+            type: "pause",
+            accountId: id,
+            pause: { kind: "claim", account: person(id) },
+          });
+      },
+      answer(type: "claim" | "startFresh", accountId: string) {
+        const saveId = records.log?.saveId ?? null;
+        this.write({ type, accountId, saveId, now: 1 });
+      },
+    };
+  };
+
+  it.each([
+    ["before their plan", null],
+    ["beside their log", mine],
+  ])("carries a draft from %s after a yes", async (_, at) => {
+    const m = await opened();
+    const draft = some();
+    m.putDraft(m.DEVICE, draft, m.blockMark(at));
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toEqual({ kind: "empty" });
+    expect(m.awaitsDraft("a")).toBe(true);
+    d.answer("claim", "a");
+    // The app was closed before it noticed, and more was trained since.
+    const later = await opened();
+    d.store({ ...mine, pass: 2 });
+    later.followLog(d.records);
+    expect(draftIn(later, "a")).toEqual(draft);
+    expect(later.shelfOf(later.DEVICE)).toEqual({ kind: "empty" });
+    expect(later.awaitsDraft("a")).toBe(false);
+    // Whoever has the log after that gets nothing.
+    d.write({ type: "signedIn", account: person("b") });
+    d.write({
+      type: "moveToAccount",
+      accountId: "b",
+      saveId: d.records.log!.saveId,
+    });
+    later.followLog(d.records);
+    expect(later.shelfOf("b")).toEqual({ kind: "empty" });
+  });
+
+  it.each([
+    ["before any plan", null],
+    ["beside the log", mine],
+  ])("leaves a draft from %s after a fresh start", async (_, at) => {
+    const m = await opened();
+    const draft = some();
+    m.putDraft(m.DEVICE, draft, m.blockMark(at));
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    d.answer("startFresh", "a");
+    m.followLog(d.records);
+    expect(m.awaitsDraft("a")).toBe(false);
+    // Not with a plan of their own, nor with a copy of the log they refused.
+    for (const state of [trained(2000), mine]) {
+      d.store(state);
+      m.followLog(d.records);
+      expect(m.shelfOf("a")).toEqual({ kind: "empty" });
+    }
+    expect(draftIn(await opened(), m.DEVICE)).toEqual(draft);
+  });
+
+  it("gives a refused draft to nobody who comes later", async () => {
+    // With training of their own by then, or with nothing.
+    for (const after of [trained(2000), null]) {
+      const m = await opened();
+      m.putDraft(m.DEVICE, some(), null);
+      const d = device(mine);
+      d.signIn("a");
+      m.followLog(d.records);
+      d.answer("startFresh", "a");
+      // Not even if this moment was missed.
+      if (after) d.store(after);
+      d.write({ type: "signedOut" });
+      d.write({ type: "signedIn", account: person("b") });
+      // The device's own log is history, so this is never asked again.
+      expect(d.records.link.unclaimed).toBe(false);
+      if (after)
+        d.write({
+          type: "moveToAccount",
+          accountId: "b",
+          saveId: d.records.log!.saveId,
+        });
+      expect(d.records.link.accountId).toBe("b");
+      m.followLog(d.records);
+      for (const owner of ["a", "b"]) {
+        expect(m.awaitsDraft(owner)).toBe(false);
+        expect(m.shelfOf(owner)).toEqual({ kind: "empty" });
+      }
+      expect(draftIn(m, m.DEVICE)).not.toBeNull();
+    }
+  });
+
+  it("does not take a claim of another log for one of this", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), null);
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    // Their own backup, restored over the log that was here.
+    d.store(trained(2000));
+    m.followLog(d.records);
+    d.answer("claim", "a");
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toEqual({ kind: "empty" });
+    expect(draftIn(m, m.DEVICE)).not.toBeNull();
+  });
+
+  it("carries nothing that it did not see being claimed", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), null);
+    // Nobody is asked about an empty device, or about a plan without work.
+    for (const state of [null, fresh(plan(), 1000)]) {
+      const d = device(state);
+      d.signIn("a");
+      m.followLog(d.records);
+      expect(d.records.link).toMatchObject({ accountId: "a", paused: null });
+      expect(m.awaitsDraft("a")).toBe(false);
+      expect(m.shelfOf("a")).toEqual({ kind: "empty" });
+    }
+    expect(draftIn(m, m.DEVICE)).not.toBeNull();
+  });
+
+  it("forgets who left without an answer", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), null);
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    d.write({ type: "signedOut" });
+    m.followLog(d.records);
+    expect(m.awaitsDraft("a")).toBe(false);
+    d.signIn("b");
+    m.followLog(d.records);
+    d.answer("claim", "b");
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toEqual({ kind: "empty" });
+    expect(draftIn(m, "b")).not.toBeNull();
+  });
+
+  it("keeps the draft someone made while the question was open", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), null);
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    m.putDraft("a", createDraft(6, mine), m.blockMark(mine));
+    d.answer("claim", "a");
+    m.followLog(d.records);
+    expect(draftIn(m, "a")?.plan.days).toHaveLength(6);
+    expect(draftIn(m, m.DEVICE)?.plan.days).toHaveLength(3);
+  });
+
+  it("tries again if the device was full", async () => {
+    const m = await opened();
+    const draft = some();
+    m.putDraft(m.DEVICE, draft, null);
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    d.answer("claim", "a");
+    full = true;
+    m.followLog(d.records);
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toMatchObject({ draft, saved: false });
+    full = false;
+    const later = await opened();
+    expect(draftIn(later, later.DEVICE)).toEqual(draft);
+    later.followLog(d.records);
+    expect(later.shelfOf("a")).toMatchObject({ draft, saved: true });
+    expect(later.shelfOf(later.DEVICE)).toEqual({ kind: "empty" });
   });
 });
 

@@ -3,6 +3,8 @@ import type { Day, Muscle, Slot, State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
 import { MIN_DAYS } from "../setup/schedule";
 import { validateBackup } from "../storage";
+import type { Records } from "../sync/link";
+import { idbStore } from "../sync/store";
 import { shapeOf } from "./lifts";
 import type { Draft } from "./model";
 
@@ -284,17 +286,105 @@ export function clearDraft(owner: string): boolean {
   return true;
 }
 
-/**
- * A log that belonged to nobody now belongs to an account, and so does the
- * split someone was building beside it. Only for the same log: a draft next to
- * other training is someone else's. It never replaces a draft that is there.
- */
-export function carryDraft(owner: string, state: State | null): void {
-  if (owner === DEVICE || shelfOf(owner).kind !== "empty") return;
-  const shelf = shelfOf(DEVICE);
-  if (shelf.kind !== "draft" || shelf.base !== blockMark(state)) return;
-  if (putDraft(owner, shelf.draft, shelf.base)) clearDraft(DEVICE);
+/* When someone says that a log nobody had claimed is theirs */
+
+/** A log that was here when someone signed in, until they say whose it is. */
+interface Unclaimed {
+  accountId: string;
+  /** The blocks it had then, which tell it from any other log. */
+  blocks: string[];
 }
+
+const UNCLAIMED = "formline-builder-unclaimed";
+
+function unclaimedLog(): Unclaimed | null {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(UNCLAIMED) ?? "");
+    return isFields(value) &&
+      isText(value.accountId) &&
+      Array.isArray(value.blocks) &&
+      value.blocks.every(isText)
+      ? { accountId: value.accountId, blocks: value.blocks }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const blocksOf = ({ blockId, history }: State): string[] => [
+  ...new Set([blockId, ...history.map((session) => session.blockId)]),
+];
+
+/**
+ * Gives the device's draft to the account that claimed `state`, the log it was
+ * made beside. One from before any plan has no block, so whoever calls this has
+ * to know of the claim. It never replaces a draft that is there. Returns false
+ * if it could not be stored yet.
+ */
+export function carryDraft(owner: string, state: State | null): boolean {
+  if (owner === DEVICE || state === null) return true;
+  const own = shelfOf(owner);
+  if (own.kind !== "empty") return own.kind !== "draft" || own.saved;
+  const shelf = shelfOf(DEVICE);
+  if (shelf.kind !== "draft") return true;
+  const { draft, base } = shelf;
+  // `blockMark` starts with the block.
+  const made = (block: string) =>
+    base === null || base.startsWith(`[${JSON.stringify(block)},`);
+  if (!blocksOf(state).some(made)) return true;
+  if (!putDraft(owner, draft, base)) return false;
+  clearDraft(DEVICE);
+  return true;
+}
+
+/**
+ * Notes a log that waits for "Is this training yours?", and carries the draft
+ * once that same log is in that same account. A log that made room for a fresh
+ * start is gone by then, and so is the note. Without a note nothing is carried.
+ */
+export function followLog({ log, link }: Pick<Records, "log" | "link">): void {
+  const { accountId, unclaimed } = link;
+  const noted = unclaimedLog();
+  const blocks = log ? blocksOf(log.state) : [];
+  try {
+    if (accountId !== null && unclaimed && log) {
+      // The first note counts. Another log may be restored over that one.
+      if (noted?.accountId !== accountId)
+        localStorage.setItem(UNCLAIMED, JSON.stringify({ accountId, blocks }));
+      return;
+    }
+    if (!noted) return;
+    const claimed =
+      noted.accountId === accountId &&
+      blocks.some((block) => noted.blocks.includes(block));
+    if (claimed && !carryDraft(accountId, log!.state)) return;
+    localStorage.removeItem(UNCLAIMED);
+    changed();
+  } catch {
+    // Storage is turned off, so there is no draft to carry either.
+  }
+}
+
+/** Reads what is stored, because what a window shows can be out of date. */
+export async function checkLog(): Promise<void> {
+  try {
+    if (!unclaimedLog()) {
+      if (shelfOf(DEVICE).kind !== "draft") return;
+      if (!(await idbStore.link()).unclaimed) return;
+    }
+    followLog(await idbStore.read());
+  } catch {
+    // The note stays, for the next time.
+  }
+}
+
+/**
+ * Whether `checkLog` has yet to say if this account gets the draft. Another
+ * window can be the one to carry it, so an empty shelf is not remembered here.
+ */
+export const awaitsDraft = (owner: string): boolean =>
+  unclaimedLog()?.accountId === owner &&
+  (shelves.get(owner) ?? read(owner)).kind === "empty";
 
 /** Whether leaving the app now would lose a change to a split. */
 export function draftsAtRisk(): boolean {
@@ -318,4 +408,12 @@ globalThis.addEventListener?.("storage", heard);
 export function subscribeDrafts(listener: () => void): () => void {
   listeners.add(listener);
   return () => void listeners.delete(listener);
+}
+
+// The app loads this module on every screen, and the answer can come on any.
+// Sync tells its channel about each one, which reaches this window too.
+if ("document" in globalThis) {
+  if ("BroadcastChannel" in globalThis)
+    new BroadcastChannel("formline-sync").onmessage = () => void checkLog();
+  void checkLog();
 }

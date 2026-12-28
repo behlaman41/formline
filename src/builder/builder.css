@@ -180,7 +180,10 @@
   letter-spacing: -0.015em;
   color: var(--moss);
 }
-
+/* Inside, because the list cuts off whatever is above its first line. */
+.sb-quick button:focus-visible {
+  outline-offset: -3px;
+}
 .sb-quick button[aria-pressed="true"],
 .sb-quick button[data-open] {
   background: var(--moss-wash);

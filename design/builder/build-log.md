@@ -92,3 +92,8 @@ Local verification complete. The [results and commit list](validation.md) cover 
 - fe1df65 shows the custom weight step lost on replacement. Reviewed 1.25 kg → 2.5 kg at 390 and at 320 with doubled text. Apply and Undo restore the expected values. Types, formatting, 410 related unit tests, 38 browser cases, build and PWA passed.
 - The two clipped headings were whole after scrolling. The double-tap guard briefly intercepted a 292 × 60 lift and 292 × 56 button. The flagged separator was invisible with identical pixels when removed. See round-7-review. Over 15 taps on the four-day example, median time to results was 46 ms in Chrome, 29 ms in WebKit and 67 ms in Chrome at 4× CPU slowdown. A six-day stress case with 60 distinct lifts reached 249 ms and a 217 ms frame gap in slowed Chrome.
 - In progress. Apply the same disclosure to Day swaps and suggestions for repeated movements, then run the full regression, round 8 captures, timing and inset checks.
+
+## Phase 2 review
+
+- f09a45d discloses custom steps in Swap and repeated-movement replacements. Reviewed the 320 px enlarged pending and saved values and the 390 px replacement rows. The affected specs passed 92 cases. Round 8 covered all 236 scenes with 708 stills, 204 films and 684 passing checks. See validation.md for the 8/10 review, six timing misses and device limits.
+- The first full run passed 1,014 cases and skipped 66. Two WebKit cases failed and reproduced intermittently. One read the logged set just after reload. The other found finished animations after enabling reduced motion. Some jobs overlapped and engines ran as two single-worker invocations. Investigating both failures, then running all checks sequentially with a single two-worker browser suite. No handoff yet.

@@ -141,3 +141,22 @@ ffa9563 Let a dose for one side at a time wrap in large text
 5d6f298 Record third visual review and the two legacy editor test failures
 beab18a Keep the last Undo in view before removing the next lift in tests
 ```
+
+## Phase 2 candidate at f09a45d
+
+Types, 2,284 tests in 72 files, all three sweeps, production build, eight PWA checks, diff checks and Prettier on 82 files passed. The single app script is 847.83 kB (276.04 kB gzip). The size warning and two ignored lucide-react directives remain.
+
+The first full run used separate one-worker processes for each engine. Some unit and sweep jobs overlapped, as did the two focused repeats. The requested single two-worker invocation still needs a fresh pass. Chrome passed 536 and skipped five. WebKit passed 478, skipped 61 and failed two. Neither failure retried automatically.
+
+- **Log twice within 200 ms** in `tests/v6-workout.spec.ts` counted no logged sets immediately after reload. The saved screenshot shows the logged set and active rest. Failed once more in ten WebKit repeats.
+- **A lift that moves stays in front** in `tests/builder-motion.spec.ts` found animations listed after switching to reduced motion. The rows were in place. Failed again at 320 px once in 20 WebKit repeats and once in 20 instrumented attempts.
+
+### Phase 2 review
+
+Rounds 4–7 covered templates and copies, lift descriptions, repeated movements and moves, then Find room. Round 8 exercised the entire builder at 390 × 844 and 320 × 568 in Chrome and WebKit. All 236 scenes ran with 708 stills, 204 films and 684 passing checks. The local evidence is in `round-8`, `round-8-response` and the focused `round-7-review` and `round-7-swaps` folders. I reviewed the preview and Undo sequence, the proposed move and its time limits, the narrow templates and failure screens and the enlarged custom-step rows. I would keep **8/10** for the builder.
+
+- **Intent 2/2.** Five templates name the days. Copy current plan keeps the prescriptions independent. The four-day exercise still takes 36 taps. Find room proposes the expected 42 and 60 minute option. It names every overrun under a 45-minute daily limit.
+- **Hierarchy and state 2/2.** The replacement preview names the lift, place, sets and changed weight step. The move comparison keeps the original day, weekly sets and destination times together. The fixed Apply action stays reachable. Long comparisons need scrolling, especially at doubled text.
+- **Continuity 2/2.** In `films/room-undo.png` both counts return together and Save plan stays fixed as the message clears. The simulated insets kept controls inside 47–810 px on all 14 screens. No wrong ending in 92 interrupted editor runs.
+- **Response 1/2.** No input lost. Of 106 measured series, 100 met the budget. The probe caught four deliberately blocked controls separately. At 390 px with Chrome slowed 4×, immediate pick and day-switch bursts reached 63.5 and 63.6 ms contact p95 against 50 ms. Those bursts and the interrupted editor missed frames. WebKit missed frames on held picks and editor opening at 390 and immediate repeat picks at 320. Most misses coincided with high machine load. The 320 px WebKit miss did not. The six-day, 60-lift Find room stress case took up to 249 ms on slowed Chrome.
+- **Access and recovery 1/2.** At 320 px the storage error and Retry are together above the primary action. Both saved and pending weight steps wrap legibly at 200%. WebKit's held input used a mouse. Real phones, native keyboards, screen readers, physical insets, installed offline relaunch and Safari 15 remain unchecked. The existing Plan Swap hit areas and Today contrast issues from phase 1 remain outside the builder. A lift removed from the library can require matching again. That recovery list does not preview the previous weight step.

@@ -32,7 +32,9 @@ For a phone test on a trusted Wi-Fi network, preview the built app with `npm run
 
 ## Build your own split
 
-Choose **Build my own** during setup or under **Plan → New plan**. Choose two to six days. Tap lifts in workout order, switch days with the numbers at the bottom and open **See day** to adjust sets or move a lift. **Copy day** fills an empty day with its own copy. An unfamiliar name can stay in the draft until you replace it with a library lift or remove it.
+Choose **Build my own** during setup or under **Plan → New plan**. Start with two to six blank days, use a template for day names and order, or choose **Copy current plan** to edit an independent copy of your workouts and training settings.
+
+Tap lifts in workout order and switch days with the numbers at the bottom. Search by name or describe a movement, such as “face the pad and open my arms”. A name the library doesn’t recognize can stay in the draft until you replace it or remove it. **Copy day** fills an empty day with its own copy. Open **See day** to adjust sets or compare workout times before moving a lift.
 
 Open **Week** to review time, direct sets and training settings. **Save plan** puts the first day on Today. Replacing a block requires confirmation and keeps History. Until then the draft lives only in this browser profile on this device. Return through **Build my own** to resume it. Backups and account sync omit drafts. If a draft fails to save, keep the tab open and retry before leaving.
 

@@ -29,10 +29,20 @@ class Motion {
         playing: new Set<Animation>(),
         /** Every place a modal was scrolled to, from the first frame on. */
         scrolled: [] as number[],
+        /** Whatever was animated that may not be. */
+        strange: [] as string[],
       };
+      const allowed = ["transform", "opacity"];
+      const timing = ["offset", "computedOffset", "easing", "composite"];
       Object.assign(window, { motion });
       Element.prototype.animate = function (...args) {
         const animation = animate.apply(this, args);
+        for (const frame of (animation.effect as KeyframeEffect).getKeyframes())
+          for (const name of Object.keys(frame))
+            if (![...allowed, ...timing].includes(name))
+              motion.strange.push(
+                `${name} of ${this.className || this.tagName}`,
+              );
         if (motion.held) {
           // Still "running" for the app, unlike a paused one.
           animation.playbackRate = 0;
@@ -91,6 +101,23 @@ class Motion {
       await look();
     }
     await look();
+    expect(await this.strange(), "only transform and opacity move").toEqual([]);
+  }
+  /** Barely moving, because a rate of zero can never be told to finish. */
+  release() {
+    return this.page.evaluate(() => {
+      const { playing } = (
+        window as unknown as { motion: { playing: Set<Animation> } }
+      ).motion;
+      for (const animation of playing)
+        if (animation.playState === "running") animation.playbackRate = 1e-3;
+    });
+  }
+  strange() {
+    return this.page.evaluate(
+      () =>
+        (window as unknown as { motion: { strange: string[] } }).motion.strange,
+    );
   }
   scrolled() {
     return this.page.evaluate(
@@ -173,15 +200,17 @@ const rowsNow = (page: Page, lift: string) =>
           // Near both edges, where a neighbor would cut in first.
           return [box.y + 2, box.y + box.height / 2, box.bottom - 2]
             .filter((y) => y > pane.top + 1 && y < pane.bottom - 1)
-            .map((y) => ({
-              name: nameOf(row),
-              // Well within the row that moves. Its edge can be half a pixel.
-              under: y > surface.top + 1 && y < surface.bottom - 1,
-              on: document
-                .elementFromPoint(x, y)
-                ?.closest("[data-item]")
-                ?.querySelector("b")?.textContent,
-            }));
+            .map((y) => {
+              const there = document.elementFromPoint(x, y);
+              return {
+                name: nameOf(row),
+                // Well within the row that moves. Its edge can be half a pixel.
+                under: y > surface.top + 1 && y < surface.bottom - 1,
+                on: there?.closest("[data-item]")?.querySelector("b")
+                  ?.textContent,
+                said: !!there?.closest("[data-status]"),
+              };
+            });
         },
       ),
     );
@@ -206,6 +235,8 @@ async function expectOnTop(motion: Motion, lift: string, way: 1 | -1) {
     expect(
       others.filter(({ name, on }) => on && on !== name && on !== lift),
     ).toEqual([]);
+    // A message, seen or not yet, takes no touch meant for a lift.
+    expect(words.filter(({ said }) => said)).toEqual([]);
   });
   tops.slice(1).forEach((top, i) => {
     expect((top - tops[i]) * way, `step ${i}`).toBeGreaterThanOrEqual(-1);
@@ -415,11 +446,26 @@ for (const viewport of phones)
       await builder.expectLifts([third, second, first, ...LOWER.slice(3)]);
       await expect(builder.row(third)).toBeFocused();
       await expectFlat(page);
+
+      // Someone asks for less motion on the way. It is there, and flat.
+      await place(third, 3);
+      await motion.step(60);
+      expect(await page.locator("[data-front]").count()).toBe(1);
+      await motion.release();
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(page.locator("[data-front]")).toHaveCount(0);
+      await expectFlat(page);
+      await builder.expectLifts([second, first, third, ...LOWER.slice(3)]);
     });
   });
 
 test("with less motion a lift is simply there", async ({ app }) => {
   const { builder } = await start(app);
+  expect(
+    await app.page.evaluate(
+      () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+  ).toBe(true);
   await builder.open(2);
   await builder.shape("Lower");
   await builder.pick(LOWER);

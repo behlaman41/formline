@@ -41,7 +41,14 @@
   padding: 0 12px;
   background: var(--paper);
 }
-.bd-lifts > li + li::after {
+/* While a lift passes others, messages go behind every lift. */
+.bd-lifts:has(> [data-front]) > [data-item] {
+  z-index: 2;
+}
+.bd-lifts > [data-item][data-front] {
+  z-index: 3;
+}
+.bd-lifts > li + li:not(.bd-said)::after {
   content: "";
   position: absolute;
   top: 0;
@@ -98,19 +105,23 @@
   color: var(--ink-rest);
 }
 
-/* The line starts and ends at a number, however tall that row is. */
+/* The line starts and ends at a number, however tall that row is. The last two
+   items are the last lift and its message. */
 .bd-lift::before,
-.bd-lifts > li:not(:last-child)::before {
+.bd-lifts > li:nth-last-child(n + 3)::before {
   content: "";
   position: absolute;
   left: calc(0.875rem - 0.5px);
   width: 1px;
   background: var(--hairline);
 }
-.bd-lifts > li:not(:last-child)::before {
+.bd-lifts > li:nth-last-child(n + 3)::before {
   top: 50%;
   bottom: 0;
   left: calc(12px + 0.875rem - 0.5px);
+}
+.bd-lifts > li.bd-said::before {
+  top: 0;
 }
 .bd-lift::before {
   top: 0;

@@ -1,10 +1,9 @@
 import { ChevronRight } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { muscleNames } from "../setup/edit";
 import { orderNote } from "../setup/order";
 import { useReorder } from "../setup/reorder";
 import { focusQuietly } from "../ui/focus";
-import { play } from "../ui/motion";
 import { Sheet } from "../ui/Sheet";
 import { plural } from "../planning/dose";
 import LiftEditor from "./LiftEditor";
@@ -65,28 +64,35 @@ export default function Day(props: BuilderProps) {
     return () => document.removeEventListener("keydown", cancel);
   }, [choosing]);
 
+  const passing = useRef<string>(null);
+  const lower = useRef<() => void>(null);
   /** Like `mark`, for one lift that passes others. It stays in front. */
-  const markLift = (id: string, then?: () => void) => {
-    const find = () => list.current?.querySelector<HTMLElement>(itemOf(id));
-    const was = find()?.offsetHeight;
+  const markLift = (id: string, then?: () => void) =>
     mark(() => {
       then?.();
-      const item = find();
-      if (!item || was === undefined) return;
-      // Room for its message opens below it as the others make way. All of it
-      // at once would cover the next lift. The next `mark` ends this as well.
-      const more = Math.max(0, item.offsetHeight - was);
-      play(
-        item,
-        [
-          { zIndex: 2, clipPath: `inset(0 0 ${more}px)` },
-          { zIndex: 2, clipPath: "inset(0 0 0px)" },
-        ],
-        "--t-move",
-        "--e-move",
-      );
+      passing.current = id;
     });
-  };
+  // After the effect of `useReorder`, which has just set the lift in motion.
+  // It is in front for exactly as long as that lasts, however it ends.
+  useLayoutEffect(() => {
+    const id = passing.current;
+    if (!id) return;
+    passing.current = null;
+    lower.current?.();
+    const item = list.current?.querySelector<HTMLElement>(itemOf(id));
+    const [travel] = item?.getAnimations() ?? [];
+    if (!item || !travel) return;
+    item.dataset.front = "";
+    let over = false;
+    const end = () => {
+      // The end of an earlier move must not lower the lift in a later one.
+      if (over) return;
+      over = true;
+      delete item.dataset.front;
+    };
+    lower.current = end;
+    travel.finished.then(end, end);
+  });
 
   const moving = slots.find((s) => s.id === reordering?.slotId);
   const known = counted(draft.plan).days.find((d) => d.id === day.id)!;
@@ -195,48 +201,61 @@ export default function Day(props: BuilderProps) {
             {rows.map((slot) => {
               if (typeof slot === "string")
                 return (
-                  <li className="bd-gone" key={slot} data-moves={slot}>
-                    {status(slot, true)}
-                  </li>
+                  <Fragment key={slot}>
+                    {/* The same line as below the lift, so Undo gives focus back. */}
+                    <li className="bd-gone" key="said" data-moves={slot}>
+                      {status(slot, true)}
+                    </li>
+                  </Fragment>
                 );
               const index = slots.indexOf(slot);
               const lift = liftOf(slot);
               const name = nameOf(draft, slot);
               const picked = moving?.id === slot.id;
               return (
-                <li key={slot.id} data-item={slot.id} data-moves={slot.id}>
-                  <button
-                    type="button"
-                    className="bd-lift"
-                    aria-haspopup={reordering ? undefined : "dialog"}
-                    aria-pressed={reordering ? picked : undefined}
-                    aria-label={
-                      moving && !picked
-                        ? `Position ${index + 1}, now ${name}`
-                        : undefined
-                    }
-                    onClick={() => press(slot.id, index)}
+                <Fragment key={slot.id}>
+                  <li data-item={slot.id} data-moves={slot.id}>
+                    <button
+                      type="button"
+                      className="bd-lift"
+                      aria-haspopup={reordering ? undefined : "dialog"}
+                      aria-pressed={reordering ? picked : undefined}
+                      aria-label={
+                        moving && !picked
+                          ? `Position ${index + 1}, now ${name}`
+                          : undefined
+                      }
+                      onClick={() => press(slot.id, index)}
+                    >
+                      <span className="bd-node" aria-hidden>
+                        {index + 1}
+                      </span>
+                      <b>{name}</b>{" "}
+                      {lift ? (
+                        <>
+                          <span className="bd-dose">
+                            {slot.sets} × {range(lift)}
+                          </span>{" "}
+                          <small>{muscleNames[lift.muscleGroup]}</small>
+                        </>
+                      ) : (
+                        <small className="is-uncounted">
+                          Uncounted. Choose a lift
+                        </small>
+                      )}
+                      <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+                    </button>
+                  </li>
+                  {/* Apart from the lift, so that only the lift is in front. */}
+                  <li
+                    key="said"
+                    className="bd-said"
+                    role="none"
+                    data-moves={`${slot.id}:said`}
                   >
-                    <span className="bd-node" aria-hidden>
-                      {index + 1}
-                    </span>
-                    <b>{name}</b>{" "}
-                    {lift ? (
-                      <>
-                        <span className="bd-dose">
-                          {slot.sets} × {range(lift)}
-                        </span>{" "}
-                        <small>{muscleNames[lift.muscleGroup]}</small>
-                      </>
-                    ) : (
-                      <small className="is-uncounted">
-                        Uncounted. Choose a lift
-                      </small>
-                    )}
-                    <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
-                  </button>
-                  {status(slot.id)}
-                </li>
+                    {status(slot.id)}
+                  </li>
+                </Fragment>
               );
             })}
           </ol>

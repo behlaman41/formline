@@ -64,7 +64,7 @@ async function watchWords(page: Page, words: string[]) {
   };
 }
 
-const resume = (device: Device) => device.button(/^Resume split/);
+const resume = (device: App) => device.button(/^Resume split/);
 
 const MARK = "Zercher sled";
 /** One of three days, with a lift that only this draft can have named. */
@@ -467,6 +467,41 @@ accountTest.describe("people with accounts", () => {
   );
 
   accountTest(
+    "someone who restores their own log before joining gets no draft that was here",
+    async ({ site, device }) => {
+      const bobs = await device();
+      await bobs.openWithoutAccounts();
+      const [day] = await bobs.setup.shortPlan(1);
+      await bobs.train(day);
+      const backup = await bobs.exportBackup();
+
+      const shared = await device();
+      const builder = new BuilderScreen(shared);
+      await shared.openWithoutAccounts();
+      await annsDraft(builder);
+      await builder.back.click();
+      const before = await drafts(shared.page);
+      expect(Object.keys(before)).toEqual(["device"]);
+      await shared.chooseBackup(backup.path);
+      await expect(shared.toast("Backup restored")).toBeVisible();
+      expect(await shared.workouts()).toBe(1);
+
+      await shared.join(site.firstLink, "Owner");
+      const question = shared.sheet("Is this training yours?");
+      await expect(question).toBeVisible();
+      const words = await watchWords(shared.page, [ANNS, MARK]);
+      // It is his log, so this is true. The split still is not his.
+      await question.getByRole("button", { name: "Yes, back it up" }).click();
+      await shared.expectStatus(/^Backed up/);
+      await expectOwnStart(builder);
+      await shared.reload();
+      await expectOwnStart(builder);
+      expect(await words.take()).toEqual([]);
+      expect(await drafts(shared.page)).toEqual(before);
+    },
+  );
+
+  accountTest(
     "a claim that could not be looked into blocks nothing and is found later",
     async ({ site, device }) => {
       const shared = await device();
@@ -643,6 +678,65 @@ test("a profile without an account starts, resumes offline and saves only its ow
   expect(await words.take()).toEqual([]);
   // Saving used up this profile's draft, and nobody else's.
   expect(await drafts(app.page)).toEqual({ someone });
+});
+
+test("only a first plan made here is noted with the split from before it", async ({
+  app,
+  newDevice,
+}) => {
+  const stored = async (page: Page) =>
+    JSON.parse((await drafts(page)).device) as {
+      base: unknown;
+      draft: unknown;
+    };
+  /** A split with one lift, from before any plan. */
+  const begin = async (on: App) => {
+    const builder = new BuilderScreen(on);
+    await on.open();
+    await builder.open(3);
+    await builder.pick(UPPER.slice(0, 1));
+    await builder.kept();
+    await builder.back.click();
+    await expect(resume(on)).toBeVisible();
+    return { builder, before: await stored(on.page) };
+  };
+  const { builder, before } = await begin(app);
+  expect(before.base).toBeNull();
+  await app.setup.shortPlan(1);
+  const { blockId } = await builder.saved();
+  await expect
+    .poll(() => stored(app.page))
+    .toEqual({ ...before, base: JSON.stringify([blockId, null]) });
+  await app.reload();
+  await builder.askForPlan();
+  await builder.resume("1 of 3 days");
+  await builder.back.click();
+  const backup = await app.exportBackup();
+
+  const restored = await newDevice();
+  const other = await begin(restored);
+  await restored.chooseBackup(backup.path);
+  await expect(restored.toast("Backup restored")).toBeVisible();
+  await restored.reload();
+  expect(await stored(restored.page)).toEqual(other.before);
+
+  // A device that is full by then still gets its plan, and keeps the split.
+  const full = await newDevice();
+  const last = await begin(full);
+  await full.page.addInitScript((key) => {
+    const { setItem } = Storage.prototype;
+    Storage.prototype.setItem = function (name, value) {
+      if (name.startsWith(key))
+        throw new DOMException("", "QuotaExceededError");
+      setItem.call(this, name, value);
+    };
+  }, KEY);
+  await full.reload();
+  const [day] = await full.setup.shortPlan(1);
+  await expect(full.button(`Start ${day.name}`)).toBeVisible();
+  await full.reload();
+  await expect(full.button(`Start ${day.name}`)).toBeVisible();
+  expect(await stored(full.page)).toEqual(last.before);
 });
 
 test("no split opens while nobody can tell whose log this is", async ({

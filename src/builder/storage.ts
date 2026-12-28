@@ -29,7 +29,10 @@ export type Shelf =
   | {
       kind: "draft";
       draft: Draft;
-      /** The block that was active at the start, from `blockMark`. */
+      /**
+       * The block that was active at the start, from `blockMark`. Null before
+       * any plan, until `tieDraft` names the first one that is made here.
+       */
       base: string | null;
       /** False if the newest changes are only in memory. */
       saved: boolean;
@@ -316,10 +319,40 @@ const blocksOf = ({ blockId, history }: State): string[] => [
 ];
 
 /**
+ * Ties a draft from before any plan to the first plan made on this device, if
+ * `records` show that plan here and nobody's account. A log that was restored
+ * instead can be anyone's, so it never gets here and the draft stays untied.
+ */
+export function tieDraft(
+  { log, link }: Pick<Records, "log" | "link">,
+  blockId: string,
+): void {
+  if (link.accountId !== null || link.signedIn) return;
+  if (log?.state.blockId !== blockId) return;
+  const shelf = shelfOf(DEVICE);
+  if (shelf.kind !== "draft" || shelf.base !== null) return;
+  // Never equal to a `blockMark`: the plan is still newer than the draft.
+  const base = JSON.stringify([blockId, null]);
+  const stored = store(DEVICE, shelf.draft, base);
+  // If that failed, the draft itself is as safe as it was before.
+  shelves.set(DEVICE, { ...shelf, base, saved: stored || shelf.saved });
+  changed();
+}
+
+/** Call it once Setup's first plan is saved. It never rejects. */
+export async function tieToFirstPlan({ blockId }: State): Promise<void> {
+  try {
+    tieDraft(await idbStore.read(), blockId);
+  } catch {
+    // The draft stays with the device.
+  }
+}
+
+/**
  * Gives the device's draft to the account that claimed `state`, the log it was
- * made beside. One from before any plan has no block, so whoever calls this has
- * to know of the claim. It never replaces a draft that is there. Returns false
- * if it could not be stored yet.
+ * made beside. One that is tied to no block may be anyone's, so it stays. It
+ * never replaces a draft that is there. Returns false if it could not be stored
+ * yet.
  */
 export function carryDraft(owner: string, state: State | null): boolean {
   if (owner === DEVICE || state === null) return true;
@@ -328,9 +361,9 @@ export function carryDraft(owner: string, state: State | null): boolean {
   const shelf = shelfOf(DEVICE);
   if (shelf.kind !== "draft") return true;
   const { draft, base } = shelf;
-  // `blockMark` starts with the block.
+  // Every base starts with its block.
   const made = (block: string) =>
-    base === null || base.startsWith(`[${JSON.stringify(block)},`);
+    base?.startsWith(`[${JSON.stringify(block)},`);
   if (!blocksOf(state).some(made)) return true;
   if (!putDraft(owner, draft, base)) return false;
   clearDraft(DEVICE);

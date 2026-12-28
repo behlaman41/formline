@@ -37,7 +37,7 @@ import type { Route } from "./app/route";
 import { createSaver } from "./app/saver";
 import type { SaveStatus } from "./app/saver";
 import type { Activate } from "./builder/Entry";
-import { draftsAtRisk } from "./builder/storage";
+import { draftsAtRisk, tieToFirstPlan } from "./builder/storage";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
@@ -182,7 +182,7 @@ export default function App() {
       carryDrafts(latest.current?.active ?? null, next.active);
       latest.current = next;
       setState(next);
-      void saver.save(next, replace);
+      return saver.save(next, replace);
     },
     [saver],
   );
@@ -711,7 +711,10 @@ export default function App() {
         onSave={(plan) =>
           withSession(({ fresh }) =>
             attempt(() => {
-              commit(fresh(plan, Date.now()), startingOver);
+              const next = fresh(plan, Date.now());
+              const saved = commit(next, startingOver);
+              // What could not be opened may have been someone else's log.
+              if (!startingOver) void saved.then(() => tieToFirstPlan(next));
               setLoad({ kind: "ready" });
               setStartingOver(false);
               go("today", undefined, true);

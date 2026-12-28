@@ -290,6 +290,15 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     };
   };
 
+  /** Someone makes their first plan here and trains it. */
+  const firstPlan = (m: Module) => {
+    const d = device(null);
+    d.store(fresh(plan(), 1000));
+    m.tieDraft(d.records, mine.blockId);
+    d.store(mine);
+    return d;
+  };
+
   it.each([
     ["before their plan", null],
     ["beside their log", mine],
@@ -297,7 +306,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     const m = await opened();
     const draft = some();
     m.putDraft(m.DEVICE, draft, m.blockMark(at));
-    const d = device(mine);
+    const d = firstPlan(m);
     d.signIn("a");
     m.followLog(d.records);
     expect(m.shelfOf("a")).toEqual({ kind: "empty" });
@@ -328,7 +337,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     const m = await opened();
     const draft = some();
     m.putDraft(m.DEVICE, draft, m.blockMark(at));
-    const d = device(mine);
+    const d = firstPlan(m);
     d.signIn("a");
     m.followLog(d.records);
     d.answer("startFresh", "a");
@@ -348,7 +357,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     for (const after of [trained(2000), null]) {
       const m = await opened();
       m.putDraft(m.DEVICE, some(), null);
-      const d = device(mine);
+      const d = firstPlan(m);
       d.signIn("a");
       m.followLog(d.records);
       d.answer("startFresh", "a");
@@ -377,7 +386,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
   it("does not take a claim of another log for one of this", async () => {
     const m = await opened();
     m.putDraft(m.DEVICE, some(), null);
-    const d = device(mine);
+    const d = firstPlan(m);
     d.signIn("a");
     m.followLog(d.records);
     // Their own backup, restored over the log that was here.
@@ -389,12 +398,84 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     expect(draftIn(m, m.DEVICE)).not.toBeNull();
   });
 
+  it.each([
+    ["no plan was made here", false],
+    ["a plan was made here first", true],
+  ])(
+    "keeps a draft from whoever restored their log before signing in, if %s",
+    async (_, planned) => {
+      const m = await opened();
+      const draft = some();
+      m.putDraft(m.DEVICE, draft, null);
+      const d = planned ? firstPlan(m) : device(null);
+      d.store(trained(2000));
+      d.signIn("a");
+      m.followLog(d.records);
+      expect(m.awaitsDraft("a")).toBe(true);
+      d.answer("claim", "a");
+      expect(d.records.link).toMatchObject({
+        accountId: "a",
+        unclaimed: false,
+      });
+      m.followLog(d.records);
+      expect(m.awaitsDraft("a")).toBe(false);
+      const later = await opened();
+      expect(later.shelfOf("a")).toEqual({ kind: "empty" });
+      expect(draftIn(later, later.DEVICE)).toEqual(draft);
+    },
+  );
+
+  it("ties a draft only to a plan that is stored here and nobody's", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), null);
+    const base = () => {
+      const shelf = m.shelfOf(m.DEVICE);
+      return shelf.kind === "draft" ? shelf.base : undefined;
+    };
+    const first = fresh(plan(), 1000);
+    // It was not saved, or another window's log is there.
+    m.tieDraft(device(null).records, first.blockId);
+    m.tieDraft(device(trained(2000)).records, first.blockId);
+    // Someone signed in before they had a plan, and may have left since.
+    const d = device(null);
+    d.signIn("a");
+    d.store(first);
+    m.tieDraft(d.records, first.blockId);
+    d.write({ type: "signedOut" });
+    m.tieDraft(d.records, first.blockId);
+    expect(base()).toBeNull();
+
+    m.tieDraft(device(first).records, first.blockId);
+    const tied = base();
+    expect(tied).toContain(first.blockId);
+    // The plan is still newer than the draft, and a later one changes nothing.
+    expect(tied).not.toBe(m.blockMark(first));
+    const next = fresh(plan(), 3000);
+    m.tieDraft(device(next).records, next.blockId);
+    expect(base()).toBe(tied);
+    expect((await opened()).shelfOf(m.DEVICE)).toMatchObject({ base: tied });
+  });
+
+  it("does not call a draft unsaved because it could not be tied", async () => {
+    const m = await opened();
+    const draft = some();
+    m.putDraft(m.DEVICE, draft, null);
+    full = true;
+    firstPlan(m);
+    expect(m.draftsAtRisk()).toBe(false);
+    expect(draftIn(await opened(), m.DEVICE)).toEqual(draft);
+    blocked = true;
+    const none = await opened();
+    expect(() => firstPlan(none)).not.toThrow();
+  });
+
   it("carries nothing that it did not see being claimed", async () => {
     const m = await opened();
     m.putDraft(m.DEVICE, some(), null);
     // Nobody is asked about an empty device, or about a plan without work.
     for (const state of [null, fresh(plan(), 1000)]) {
       const d = device(state);
+      if (state) m.tieDraft(d.records, state.blockId);
       d.signIn("a");
       m.followLog(d.records);
       expect(d.records.link).toMatchObject({ accountId: "a", paused: null });
@@ -407,7 +488,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
   it("forgets who left without an answer", async () => {
     const m = await opened();
     m.putDraft(m.DEVICE, some(), null);
-    const d = device(mine);
+    const d = firstPlan(m);
     d.signIn("a");
     m.followLog(d.records);
     d.write({ type: "signedOut" });
@@ -424,7 +505,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
   it("keeps the draft someone made while the question was open", async () => {
     const m = await opened();
     m.putDraft(m.DEVICE, some(), null);
-    const d = device(mine);
+    const d = firstPlan(m);
     d.signIn("a");
     m.followLog(d.records);
     m.putDraft("a", createDraft(6, mine), m.blockMark(mine));
@@ -438,7 +519,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     const m = await opened();
     const draft = some();
     m.putDraft(m.DEVICE, draft, null);
-    const d = device(mine);
+    const d = firstPlan(m);
     d.signIn("a");
     m.followLog(d.records);
     d.answer("claim", "a");

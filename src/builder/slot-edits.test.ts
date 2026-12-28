@@ -13,7 +13,6 @@ import {
 } from "./model";
 import {
   changeOf,
-  conflict,
   destinations,
   findSlot,
   liftOf,
@@ -92,18 +91,6 @@ describe("numbers", () => {
   test("a range says when it is for each side", () => {
     expect(range(exercise("romanian-deadlift"))).toBe("8–12");
     expect(range(exercise("dumbbell-row"))).toMatch(/ a side$/);
-  });
-
-  test("says why a lift does not fit the setup", () => {
-    const { profile } = start.plan;
-    const incline = exercise("incline-dumbbell-press");
-    expect(conflict(profile, incline)).toBeNull();
-    expect(conflict({ ...profile, accessories: [] }, incline)).toBe(
-      "Not in your equipment: incline bench.",
-    );
-    expect(conflict({ ...profile, excluded: [incline.id] }, incline)).toBe(
-      "On your avoid list.",
-    );
   });
 });
 

@@ -6,13 +6,10 @@ import {
   type Exercise,
   type Muscle,
   type Plan,
-  type Profile,
   type Slot,
 } from "../model";
-import { missing } from "../movements";
 import { dayMinutes, setsByMuscle } from "../planning/dose";
 import { move, parseStep, same } from "../setup/edit";
-import { accessoryNames, equipmentNames } from "../setup/equipment";
 import { suggestedOrder } from "../setup/order";
 import { counted, type Draft } from "./model";
 
@@ -88,20 +85,6 @@ export function destinations(plan: Plan, slotId: string): Destination[] {
           },
         ],
   );
-}
-
-/** What this lift needs that the setup leaves out, or null. */
-export function conflict(profile: Profile, lift: Exercise): string | null {
-  if (profile.excluded.includes(lift.id)) return "On your avoid list.";
-  const lacks = [
-    ...(profile.equipment.includes(lift.type)
-      ? []
-      : [equipmentNames[lift.type]]),
-    ...missing(profile, lift.id).map((item) => accessoryNames[item]),
-  ];
-  return lacks.length
-    ? `Not in your equipment: ${lacks.join(", ").toLowerCase()}.`
-    : null;
 }
 
 /* Edits */

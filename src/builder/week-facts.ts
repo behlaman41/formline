@@ -213,6 +213,24 @@ export function dayFor(plan: Plan, muscle: Muscle): Day {
     ).day;
 }
 
+/* What someone chose to leave as it is, for as long as the app is open. A draft
+   has no name of its own, but its days have: they are never those of another. */
+
+const kept: { days: string[]; ids: Set<string> }[] = [];
+const keptOf = ({ days }: Plan) => {
+  const mine = kept.find((one) => days.some(({ id }) => one.days.includes(id)));
+  // Days come and go. The ones that are there now lead here next time.
+  if (mine) mine.days = days.map(({ id }) => id);
+  return mine;
+};
+export const isKept = (plan: Plan, id: string): boolean =>
+  keptOf(plan)?.ids.has(id) ?? false;
+export function keepAsIs(plan: Plan, id: string) {
+  const mine = keptOf(plan);
+  if (mine) mine.ids.add(id);
+  else kept.push({ days: plan.days.map((day) => day.id), ids: new Set([id]) });
+}
+
 /* Training settings. They change the advice and never a workout. */
 
 export const goalNames: Record<Profile["goal"], string> = {

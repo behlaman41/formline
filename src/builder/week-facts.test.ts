@@ -131,6 +131,31 @@ describe("guidance", () => {
   });
 });
 
+describe("what someone keeps as it is", () => {
+  const lifts = [["back-squat"], ["cable-curl"], ["deadlift"]];
+
+  it("stays with its draft, whatever happens to the days", () => {
+    let draft = build(...lifts);
+    facts.keepAsIs(draft.plan, "gap:chest:true");
+    const before = draft;
+    // Every day it was said about goes, one after another.
+    for (const { id } of before.plan.days) {
+      draft = removeDraftDay(addDraftDay(draft)!, id);
+      expect(facts.isKept(draft.plan, "gap:chest:true")).toBe(true);
+    }
+    expect(facts.isKept(draft.plan, "gap:back:true")).toBe(false);
+  });
+
+  it("says nothing about another draft with the same lifts", () => {
+    const [one, two] = [build(...lifts), build(...lifts)];
+    facts.keepAsIs(one.plan, "gap:chest:true");
+    expect(facts.isKept(two.plan, "gap:chest:true")).toBe(false);
+    facts.keepAsIs(two.plan, "gap:back:true");
+    expect(facts.isKept(one.plan, "gap:back:true")).toBe(false);
+    expect(facts.isKept(one.plan, "gap:chest:true")).toBe(true);
+  });
+});
+
 describe("training settings", () => {
   const { plan } = build(["back-squat"], ["cable-curl"]);
   const { profile } = plan;

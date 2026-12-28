@@ -1,18 +1,37 @@
 /* The whole split on one screen (bw), and its training settings (bs). */
 
-.bw-title {
-  margin-top: 0;
+.bw .fl-title-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
-.bw-title > .fl-title {
+.bw .fl-title-row > .fl-title {
   min-width: 0;
   margin: 0;
   padding-top: 6px;
+  /* Grows with text, as everything below it does. A long word needs the cap. */
+  font-size: min(1.6875rem, 12vw);
 }
-.bw-title > .ui-icon {
+@media (max-height: 680px) {
+  .bw .fl-title-row > .fl-title {
+    font-size: min(1.5rem, 12vw);
+  }
+}
+@media (min-width: 840px) {
+  .bw .fl-title-row > .fl-title {
+    font-size: 2rem;
+  }
+}
+.bw .fl-back {
+  font-size: 1rem;
+}
+.bw .fl-back > svg {
+  flex: none;
+  width: 1.375em;
+  height: 1.375em;
+}
+.bw .fl-title-row > .ui-icon {
   margin-right: -12px;
 }
 .bw .fl-meta {
@@ -20,7 +39,7 @@
   font: var(--type-support);
   font-variant-numeric: tabular-nums;
 }
-.bw .fl-meta > strong {
+.bw .fl-meta strong {
   font-weight: 700;
   color: var(--warning);
 }
@@ -29,6 +48,27 @@
 }
 .bw > .fl-footer > .fl-column {
   padding-bottom: 0;
+}
+
+/* Facts in a row. One that wraps leaves the dot before it behind the edge. */
+.bw .bw-parts {
+  --dot: 0.85em;
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: calc(-1 * var(--dot));
+  clip-path: inset(0 0 0 var(--dot));
+}
+.bw-parts > span {
+  position: relative;
+  min-width: 0;
+  padding-left: var(--dot);
+}
+.bw-parts i {
+  position: absolute;
+  left: 0;
+  width: var(--dot);
+  text-align: center;
+  font-style: normal;
 }
 
 .bw-section {
@@ -215,14 +255,7 @@
   border-top: 1px solid var(--hairline-soft);
 }
 .bw-said > .ui-status {
-  margin: 0 8px 8px;
-}
-.bw-day.is-gone > /* Last, because each kind of row starts without an edge. */
-.bw-day + :is(.bw-day, .bw-hint, .bw-add) {
-  border-top: 1px solid var(--hairline-soft);
-}
-.bw-said > .ui-status {
-  margin-block: 6px;
+  margin: 6px 8px;
 }
 .bw
   :is(.bw-open, .bw-pick, .bw-add, .bw-row, .bw-muscle, summary):focus-visible {
@@ -416,24 +449,17 @@
   background: var(--pearl);
 }
 
-.bw-problem {
-  margin-bottom: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font: var(--type-support);
-  font-weight: 600;
-  color: var(--danger);
+/* Looks like the same news above the days. See `sb-error`. */
+.bw .bw-problem {
+  margin: 0 0 8px;
+  flex-wrap: wrap;
 }
-.bw-problem > span {
-  min-width: 0;
+.bw .bw-problem > span {
+  flex: 1 1 8rem;
   overflow-wrap: anywhere;
 }
-.bw-problem > .ui-quiet {
-  flex: none;
-  margin-right: -8px;
-  font: var(--type-segment);
+.bw .bw-problem > .ui-quiet {
+  margin-left: auto;
 }
 
 /* In sheets */

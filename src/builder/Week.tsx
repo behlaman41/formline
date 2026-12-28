@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   Fragment,
   useContext,
@@ -7,9 +7,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
-import { fitPane, Section } from "../app/ui";
+import { onLeave } from "../app/route";
+import { Page, Section } from "../app/ui";
 import { unfold } from "../app/unfold";
 import { exercise, type Day, type Muscle, type Slot } from "../model";
 import { priorityOf } from "../planning/dose";
@@ -19,7 +21,7 @@ import { MIN_DAYS, weekdays } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
 import { focusQuietly } from "../ui/focus";
 import { InlineStatus, type Message } from "../ui/InlineStatus";
-import { PaneContext, usePane } from "../ui/pane";
+import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
 import LiftEditor from "./LiftEditor";
@@ -51,6 +53,8 @@ import {
   guideFor,
   guideText,
   isComplete,
+  isKept,
+  keepAsIs,
   listed,
   lower,
   muscleFacts,
@@ -80,13 +84,109 @@ interface Said extends Message {
   index?: number;
 }
 
-/* What someone chose to leave as it is. The facts are part of each id, so a
-   later change is mentioned again. For this visit only. */
-const kept = new Set<string>();
-
 const Chevron = () => (
   <ChevronRight size={18} strokeWidth={1.8} aria-hidden="true" />
 );
+
+/** Facts in a row, with a dot between two that share a line. */
+const Parts = ({ items }: { items: ReactNode[] }) =>
+  items.map((item, i) => (
+    <span key={i}>
+      {i > 0 && <i> · </i>}
+      {item}
+    </span>
+  ));
+
+/** How long the place has to be still before it is stored. */
+const REST = 200;
+/** Text can take a moment to get its size, and the place waits for it. */
+const SETTLE = 600;
+
+/**
+ * Keeps the place in the week with the draft, as Builder does for a list.
+ * Returns how to change the draft, with the place in it, and how to store the
+ * place by itself.
+ */
+function usePlace(
+  content: RefObject<HTMLElement | null>,
+  { draft, update, error, saving }: BuilderProps,
+) {
+  const pane = useRef<HTMLElement>(null);
+  /** Stored already, or being restored right now. */
+  const known = useRef(draft.weekScroll ?? 0);
+  const restoring = useRef(false);
+  const latest = useRef({ draft, update, saving, error });
+  latest.current = { draft, update, saving, error };
+
+  const put = (next: Draft) => {
+    if (!restoring.current && pane.current)
+      known.current = Math.max(0, Math.round(pane.current.scrollTop));
+    const same = (next.weekScroll ?? 0) === known.current;
+    latest.current.update(same ? next : { ...next, weekScroll: known.current });
+  };
+  /** Writes only a place that someone moved to, and into the newest draft. */
+  const keep = (leaving = false) => {
+    const { draft, saving, error } = latest.current;
+    // Any change to the draft takes back what a failed save has to say.
+    if (saving || restoring.current || (error && !leaving)) return;
+    const top = Math.max(0, Math.round(pane.current!.scrollTop));
+    if (top !== known.current) put(draft);
+  };
+  const latestKeep = useRef(keep);
+  latestKeep.current = keep;
+
+  useLayoutEffect(() => {
+    const node = content.current!.closest<HTMLElement>("[data-pane]")!;
+    pane.current = node;
+    let resting: ReturnType<typeof setTimeout> | undefined;
+    const scrolled = () => {
+      clearTimeout(resting);
+      resting = setTimeout(() => latestKeep.current(), REST);
+    };
+
+    const place = () => (node.scrollTop = known.current);
+    const sizes = new ResizeObserver(place);
+    const touches = ["pointerdown", "wheel", "keydown"];
+    const settled = () => {
+      restoring.current = false;
+      sizes.disconnect();
+      clearTimeout(settling);
+      for (const type of touches) removeEventListener(type, settled, true);
+    };
+    const settling = setTimeout(settled, SETTLE);
+    if (known.current) {
+      restoring.current = true;
+      place();
+      sizes.observe(node.firstElementChild!);
+      for (const type of touches) addEventListener(type, settled, true);
+    }
+
+    const leave = () => latestKeep.current(true);
+    const hide = () =>
+      document.visibilityState === "hidden" && latestKeep.current();
+    node.addEventListener("scroll", scrolled, { passive: true });
+    addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", hide);
+    const stay = onLeave(leave);
+    return () => {
+      settled();
+      // A view that takes over has the place already. See `put`.
+      clearTimeout(resting);
+      node.removeEventListener("scroll", scrolled);
+      removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", hide);
+      stay();
+    };
+  }, [content]);
+
+  // What had to wait for a save, or for its error to be read.
+  const waits = !!saving || !!error;
+  useEffect(() => {
+    if (!waits) latestKeep.current();
+  }, [waits]);
+
+  return { put, keep };
+}
 
 /** Sums up one day in a place that does not move as the numbers change. */
 function DayFigures({ fact }: { fact: DayFact }) {
@@ -200,7 +300,7 @@ export default function Week({
   onBack,
   ...builder
 }: BuilderProps & { onBack: () => void }) {
-  const { draft, update, state, onSave, error, retry, saving } = builder;
+  const { draft, state, onSave, error, retry, saving } = builder;
   const [view, setView] = useState<View | null>(null);
   /** Order and removal are a mode, so a tap never both opens and moves. */
   const [editing, setEditing] = useState(false);
@@ -211,13 +311,12 @@ export default function Week({
   const [tried, setTried] = useState(false);
   const [, setKept] = useState(0);
   const { list, mark } = useReorder<HTMLDivElement>();
+  const { put: update, keep: keepPlace } = usePlace(list, builder);
   const last = useLastChange();
   /** What was said on another screen stays there. */
   const [earlier] = useState(last);
   const lift = last === earlier ? null : last;
   useLayoutEffect(dropOldChange, []);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
 
   const { plan } = draft;
   const known = useMemo(() => counted(plan), [plan]);
@@ -228,7 +327,7 @@ export default function Week({
     [plan, draft.unknown],
   );
   const complete = isComplete(plan);
-  const waiting = looks.filter(({ id, blocks }) => blocks || !kept.has(id));
+  const waiting = looks.filter(({ id, blocks }) => blocks || !isKept(plan, id));
   const lead = waiting[0] as Observation | undefined;
   const problem = saveProblem(draft);
   if (!problem && tried) setTried(false);
@@ -297,7 +396,7 @@ export default function Week({
     }
   };
   const keep = (id: string) => {
-    kept.add(id);
+    keepAsIs(plan, id);
     setKept((n) => n + 1);
   };
 
@@ -409,304 +508,48 @@ export default function Week({
 
   return (
     <PaneContext.Provider value={place}>
-      <main className="fl-page bw">
-        <header className="fl-bar">
-          <div className="fl-column">
-            <button type="button" className="fl-back" onClick={onBack}>
-              <ChevronLeft size={22} strokeWidth={1.8} aria-hidden />
-              <span>
-                <span className="fl-sr">Back to </span>
-                Day {plan.days.indexOf(currentDay(draft)) + 1}
-              </span>
-            </button>
-          </div>
-        </header>
-        <div className="fl-scroll" ref={scroller} data-pane>
-          <div className="fl-column" ref={fitPane}>
-            <div className="bw-title">
-              <h1 className="fl-title" ref={heading} tabIndex={-1}>
-                {plan.name}
-              </h1>
-              <button
-                type="button"
-                className="ui-icon"
-                aria-label="Rename split"
-                onClick={() => setView({ kind: "name" })}
-              >
-                <Pencil size={17} strokeWidth={1.8} aria-hidden="true" />
-              </button>
-            </div>
-            <p className="fl-meta">
-              {plural(lifts, "lift")} · ~{minutes} min a week
-              {uncounted > 0 && (
-                <>
-                  {" "}
-                  · <strong>{plural(uncounted, "lift")} uncounted</strong>
-                </>
-              )}
-            </p>
-
-            <div ref={list}>
-              <section className="bw-section" aria-labelledby="bw-days">
-                <div className="bw-head">
-                  <h2 id="bw-days">Days</h2>
-                  {editing && (
-                    <span className="bw-how" aria-live="polite">
-                      {source ? "Tap its new place" : "Tap a day to move it"}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    className="ui-quiet"
-                    onClick={() => (editing ? stopEditing() : setEditing(true))}
-                  >
-                    {editing ? "Done" : "Reorder or remove"}
-                  </button>
-                </div>
-                <p className="fl-sr" role="status">
-                  {moved}
-                </p>
-                <div
-                  className={`fl-card bw-days ${plan.profile.schedule ? "has-dates" : ""}`}
-                >
-                  {rows.map((day) => {
-                    if (typeof day === "string")
-                      return (
-                        <div className="bw-day is-gone" key={day}>
-                          {statusAt(day)}
-                        </div>
-                      );
-                    const i = plan.days.indexOf(day);
-                    const fact = days[i];
-                    const content = (
-                      <>
-                        <span className="bw-place">{placeOf(i)}</span>{" "}
-                        <span className="bw-day-text">
-                          <b>{day.name}</b> <DayFigures fact={fact} />
-                        </span>
-                      </>
-                    );
-                    return (
-                      <div
-                        className="bw-day"
-                        key={day.id}
-                        data-item={day.id}
-                        data-moves={day.id}
-                      >
-                        {editing ? (
-                          <div className="bw-edit">
-                            <button
-                              type="button"
-                              className="bw-pick"
-                              aria-pressed={moving === day.id}
-                              aria-label={
-                                source && source.id !== day.id
-                                  ? `Move ${source.name} to ${placeOf(i).length > 1 ? placeOf(i, true) : i + 1}, now ${day.name}`
-                                  : `${day.name}, now ${placeOf(i, true)}`
-                              }
-                              onClick={() => pickDay(day, i)}
-                            >
-                              {content}
-                            </button>
-                            <button
-                              type="button"
-                              className="ui-icon"
-                              aria-label={`Remove ${day.name}`}
-                              // Its slot stays, so no row changes width.
-                              style={
-                                source ? { visibility: "hidden" } : undefined
-                              }
-                              disabled={plan.days.length <= MIN_DAYS}
-                              onClick={() => removeDay(day, i)}
-                            >
-                              <Trash2
-                                size={18}
-                                strokeWidth={1.8}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="bw-open"
-                            onClick={() => openDay(day.id)}
-                          >
-                            {content}
-                            <Chevron />
-                          </button>
-                        )}
-                        {statusAt(day.id)}
-                      </div>
-                    );
-                  })}
-                  {editing && plan.days.length <= MIN_DAYS && (
-                    <p className="bw-hint" data-moves="hint">
-                      Two days is the fewest.
-                    </p>
-                  )}
-                  {!editing && plan.days.length < MAX_DAYS && (
-                    <button
-                      type="button"
-                      className="bw-add"
-                      data-moves="add"
-                      onClick={addDay}
-                    >
-                      <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
-                      Add day
-                    </button>
-                  )}
-                </div>
-              </section>
-
-              {lead && !editing && (
-                <section
-                  className="bw-look"
-                  aria-label="Worth a look"
-                  data-moves="look"
-                >
-                  <div className="bw-look-body" key={lead.id}>
-                    <h2>{lead.place}</h2>
-                    <ObservationText item={lead} />
-                    <div className="bw-look-actions">
-                      <button
-                        type="button"
-                        className="ui-quiet"
-                        onClick={() => follow(lead.fix)}
-                      >
-                        {lead.action}
-                      </button>
-                      {!lead.blocks && (
-                        <button
-                          type="button"
-                          className="ui-quiet is-soft"
-                          aria-label={`Keep as is: ${lead.place}`}
-                          onClick={() => keep(lead.id)}
-                        >
-                          Keep as is
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {waiting.length > 1 && (
-                    <button
-                      type="button"
-                      className="bw-row bw-more"
-                      onClick={() => setView({ kind: "all" })}
-                    >
-                      <span>{waiting.length - 1} more to check</span>
-                      <Chevron />
-                    </button>
-                  )}
-                </section>
-              )}
-
-              <section
-                className="bw-section"
-                aria-labelledby="bw-direct"
-                data-moves="direct"
-              >
-                <div className="bw-head">
-                  <h2 id="bw-direct">Direct sets per week</h2>
-                  <span className="bw-count">
-                    <b>{total}</b> total
-                  </span>
-                </div>
-                <div className="fl-card bw-muscles">
-                  <div className="bw-grid">
-                    {facts.map(({ muscle, sets }) => {
-                      const level = priorityOf(plan.profile, muscle);
-                      const off = level === "off";
-                      return (
-                        <button
-                          type="button"
-                          className={`bw-muscle ${off && !sets ? "is-off" : ""} ${complete && !sets && !off ? "is-gap" : ""}`}
-                          key={muscle}
-                          onClick={() => setView({ kind: "muscle", muscle })}
-                        >
-                          <span>
-                            {muscleNames[muscle]}
-                            {level === "emphasize" && <small> Focus</small>}
-                          </span>{" "}
-                          <b>
-                            {sets}
-                            <span className="fl-sr"> direct sets</span>
-                          </b>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </section>
-
-              {also.length > 0 && (
-                <div className="fl-card bw-also" data-moves="also">
-                  <details>
-                    <summary onClick={unfold}>
-                      <span className="ui-row-text">
-                        <b>Also trained</b>
-                        <small>Already counted for another muscle</small>
-                      </span>
-                      <Chevron />
-                    </summary>
-                    <ul>
-                      {also.map((fact) => (
-                        <li key={fact.muscle}>
-                          <span className="ui-row-text">
-                            <b>{muscleNames[fact.muscle]}</b>
-                            <small>{alsoNames(fact)}</small>
-                          </span>
-                          <span className="bw-count">
-                            <b>{fact.alsoSets}</b>{" "}
-                            {fact.alsoSets === 1 ? "set" : "sets"}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                </div>
-              )}
-
-              <div className="fl-card bw-settings" data-moves="settings">
-                <button
-                  type="button"
-                  className="bw-row"
-                  onClick={() => setView({ kind: "settings" })}
-                >
-                  <span className="ui-row-text">
-                    <b>Training settings</b>
-                    {settingsSummary(plan).map((line) => (
-                      <small key={line}>{line}</small>
-                    ))}
-                  </span>
-                  <Chevron />
-                </button>
-              </div>
-
-              {!!state?.history.length && (
-                <div className="bw-weights" data-moves="weights">
-                  <Section title="Starting weights">
-                    <Segments
-                      label="Starting weights"
-                      value={draft.reuseWeights ? "history" : "manual"}
-                      options={[
-                        { value: "manual", label: "Choose myself" },
-                        { value: "history", label: "Use past lifts" },
-                      ]}
-                      onChange={(value) =>
-                        change({ ...draft, reuseWeights: value === "history" })
-                      }
-                    />
-                  </Section>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="fl-footer">
-          <div className="fl-column">
+      <Page
+        className="bw"
+        back={{
+          go: () => {
+            keepPlace();
+            onBack();
+          },
+          label: (
+            <span>
+              <span className="fl-sr">Back to </span>
+              Day {plan.days.indexOf(currentDay(draft)) + 1}
+            </span>
+          ),
+        }}
+        title={plan.name}
+        beside={
+          <button
+            type="button"
+            className="ui-icon"
+            aria-label="Rename split"
+            onClick={() => setView({ kind: "name" })}
+          >
+            <Pencil size={17} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        }
+        meta={
+          <span className="bw-parts">
+            <Parts
+              items={[
+                plural(lifts, "lift"),
+                `~${minutes} min a week`,
+                ...(uncounted
+                  ? [<strong>{plural(uncounted, "lift")} uncounted</strong>]
+                  : []),
+              ]}
+            />
+          </span>
+        }
+        footer={
+          <>
             {error ? (
-              <div className="bw-problem" role="alert">
+              <div className="sb-error bw-problem" role="alert">
                 <span>{error}</span>
                 <button type="button" className="ui-quiet" onClick={retry}>
                   Try again
@@ -715,7 +558,7 @@ export default function Week({
             ) : (
               tried &&
               problem && (
-                <div className="bw-problem" role="alert">
+                <div className="sb-error bw-problem" role="alert">
                   <span>{problem}</span>
                   {stuck && (
                     <button
@@ -748,10 +591,265 @@ export default function Week({
               {saving && <i className="ui-spinner" aria-hidden="true" />}
               {saving ? "Saving…" : "Save plan"}
             </button>
+          </>
+        }
+      >
+        <div ref={list}>
+          <section className="bw-section" aria-labelledby="bw-days">
+            <div className="bw-head">
+              <h2 id="bw-days">Days</h2>
+              {editing && (
+                <span className="bw-how" aria-live="polite">
+                  {source ? "Tap its new place" : "Tap a day to move it"}
+                </span>
+              )}
+              <button
+                type="button"
+                className="ui-quiet"
+                onClick={() => (editing ? stopEditing() : setEditing(true))}
+              >
+                {editing ? "Done" : "Reorder or remove"}
+              </button>
+            </div>
+            <p className="fl-sr" role="status">
+              {moved}
+            </p>
+            <div
+              className={`fl-card bw-days ${plan.profile.schedule ? "has-dates" : ""}`}
+            >
+              {rows.map((day) => {
+                if (typeof day === "string")
+                  return (
+                    <div className="bw-day is-gone" key={day}>
+                      {statusAt(day)}
+                    </div>
+                  );
+                const i = plan.days.indexOf(day);
+                const fact = days[i];
+                const content = (
+                  <>
+                    <span className="bw-place">{placeOf(i)}</span>{" "}
+                    <span className="bw-day-text">
+                      <b>{day.name}</b> <DayFigures fact={fact} />
+                    </span>
+                  </>
+                );
+                return (
+                  <div
+                    className="bw-day"
+                    key={day.id}
+                    data-item={day.id}
+                    data-moves={day.id}
+                  >
+                    {editing ? (
+                      <div className="bw-edit">
+                        <button
+                          type="button"
+                          className="bw-pick"
+                          aria-pressed={moving === day.id}
+                          aria-label={
+                            source && source.id !== day.id
+                              ? `Move ${source.name} to ${placeOf(i).length > 1 ? placeOf(i, true) : i + 1}, now ${day.name}`
+                              : `${day.name}, now ${placeOf(i, true)}`
+                          }
+                          onClick={() => pickDay(day, i)}
+                        >
+                          {content}
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-icon"
+                          aria-label={`Remove ${day.name}`}
+                          // Its slot stays, so no row changes width.
+                          style={source ? { visibility: "hidden" } : undefined}
+                          disabled={plan.days.length <= MIN_DAYS}
+                          onClick={() => removeDay(day, i)}
+                        >
+                          <Trash2
+                            size={18}
+                            strokeWidth={1.8}
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="bw-open"
+                        onClick={() => openDay(day.id)}
+                      >
+                        {content}
+                        <Chevron />
+                      </button>
+                    )}
+                    {statusAt(day.id)}
+                  </div>
+                );
+              })}
+              {editing && plan.days.length <= MIN_DAYS && (
+                <p className="bw-hint" data-moves="hint">
+                  Two days is the fewest.
+                </p>
+              )}
+              {!editing && plan.days.length < MAX_DAYS && (
+                <button
+                  type="button"
+                  className="bw-add"
+                  data-moves="add"
+                  onClick={addDay}
+                >
+                  <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+                  Add day
+                </button>
+              )}
+            </div>
+          </section>
+
+          {lead && !editing && (
+            <section
+              className="bw-look"
+              aria-label="Worth a look"
+              data-moves="look"
+            >
+              <div className="bw-look-body" key={lead.id}>
+                <h2>{lead.place}</h2>
+                <ObservationText item={lead} />
+                <div className="bw-look-actions">
+                  <button
+                    type="button"
+                    className="ui-quiet"
+                    onClick={() => follow(lead.fix)}
+                  >
+                    {lead.action}
+                  </button>
+                  {!lead.blocks && (
+                    <button
+                      type="button"
+                      className="ui-quiet is-soft"
+                      aria-label={`Keep as is: ${lead.place}`}
+                      onClick={() => keep(lead.id)}
+                    >
+                      Keep as is
+                    </button>
+                  )}
+                </div>
+              </div>
+              {waiting.length > 1 && (
+                <button
+                  type="button"
+                  className="bw-row bw-more"
+                  onClick={() => setView({ kind: "all" })}
+                >
+                  <span>{waiting.length - 1} more to check</span>
+                  <Chevron />
+                </button>
+              )}
+            </section>
+          )}
+
+          <section
+            className="bw-section"
+            aria-labelledby="bw-direct"
+            data-moves="direct"
+          >
+            <div className="bw-head">
+              <h2 id="bw-direct">Direct sets per week</h2>
+              <span className="bw-count">
+                <b>{total}</b> total
+              </span>
+            </div>
+            <div className="fl-card bw-muscles">
+              <div className="bw-grid">
+                {facts.map(({ muscle, sets }) => {
+                  const level = priorityOf(plan.profile, muscle);
+                  const off = level === "off";
+                  return (
+                    <button
+                      type="button"
+                      className={`bw-muscle ${off && !sets ? "is-off" : ""} ${complete && !sets && !off ? "is-gap" : ""}`}
+                      key={muscle}
+                      onClick={() => setView({ kind: "muscle", muscle })}
+                    >
+                      <span>
+                        {muscleNames[muscle]}
+                        {level === "emphasize" && <small> Focus</small>}
+                      </span>{" "}
+                      <b>
+                        {sets}
+                        <span className="fl-sr"> direct sets</span>
+                      </b>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          {also.length > 0 && (
+            <div className="fl-card bw-also" data-moves="also">
+              <details>
+                <summary onClick={unfold}>
+                  <span className="ui-row-text">
+                    <b>Also trained</b>
+                    <small>Already counted for another muscle</small>
+                  </span>
+                  <Chevron />
+                </summary>
+                <ul>
+                  {also.map((fact) => (
+                    <li key={fact.muscle}>
+                      <span className="ui-row-text">
+                        <b>{muscleNames[fact.muscle]}</b>
+                        <small>{alsoNames(fact)}</small>
+                      </span>
+                      <span className="bw-count">
+                        <b>{fact.alsoSets}</b>{" "}
+                        {fact.alsoSets === 1 ? "set" : "sets"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            </div>
+          )}
+
+          <div className="fl-card bw-settings" data-moves="settings">
+            <button
+              type="button"
+              className="bw-row"
+              onClick={() => setView({ kind: "settings" })}
+            >
+              <span className="ui-row-text">
+                <b>Training settings</b>
+                {settingsSummary(plan).map((line) => (
+                  <small className="bw-parts" key={line}>
+                    <Parts items={line.split(" · ")} />
+                  </small>
+                ))}
+              </span>
+              <Chevron />
+            </button>
           </div>
+
+          {!!state?.history.length && (
+            <div className="bw-weights" data-moves="weights">
+              <Section title="Starting weights">
+                <Segments
+                  label="Starting weights"
+                  value={draft.reuseWeights ? "history" : "manual"}
+                  options={[
+                    { value: "manual", label: "Choose myself" },
+                    { value: "history", label: "Use past lifts" },
+                  ]}
+                  onChange={(value) =>
+                    change({ ...draft, reuseWeights: value === "history" })
+                  }
+                />
+              </Section>
+            </div>
+          )}
         </div>
-        <Restores scroller={scroller} heading={heading} />
-      </main>
+      </Page>
 
       {view?.kind === "name" && (
         <NameSheet
@@ -863,18 +961,6 @@ export default function Week({
       )}
     </PaneContext.Provider>
   );
-}
-
-/** Below the provider, so the place it restores is the week's own. */
-function Restores({
-  scroller,
-  heading,
-}: {
-  scroller: RefObject<HTMLDivElement | null>;
-  heading: RefObject<HTMLHeadingElement | null>;
-}) {
-  usePane(scroller, heading);
-  return null;
 }
 
 const alsoNames = ({ also }: MuscleFact) => {

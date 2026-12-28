@@ -8,7 +8,7 @@ export const GAPS = {
   S05: "Scheduled and unscheduled plans are not compared side by side.",
   S06: "Fit without scrolling is read from the audits and images, not from a rule about which lift must be visible.",
   S08: "A real phone keyboard.",
-  S11: "Deload and block-end summaries.",
+  S11: "A summary of a deload workout.",
   S16: "Direct and indirect sets are not compared with the editor.",
   S17: "The increment menu’s effect on the next workout.",
   S18: "Installed against browser tab: only the installed look is opened.",

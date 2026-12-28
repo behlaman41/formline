@@ -384,6 +384,13 @@ export function buildStillScenes(meta) {
       setup: [{ waitVisible: { role: "heading", level: 1 } }],
     },
     {
+      id: "still-summary-block-end",
+      title: "Workout summary (last workout of a block)",
+      fixture: "complete",
+      route: `#/summary/${meta.blockEndSessionId}`,
+      setup: [{ waitVisible: { role: "region", name: "Block complete" } }],
+    },
+    {
       id: "still-summary-partial",
       title: "Workout summary (partial finish)",
       fixture: "summaryPartial",
@@ -1690,21 +1697,20 @@ export function buildMotionScenes(meta) {
     },
     {
       id: "motion-toast-leave",
-      title: "Toast: Leaving (6s auto-dismiss)",
+      title: "Message leaving by itself (10 s after an offer was accepted)",
       fixture: "offers",
       route: "#/today",
       setup: [
         { scrollTo: { role: "button", name: /Add one set|Remove one set/i } },
+        // With Undo it stays 10 s. Filmed from 9.4 s on.
         {
           tap: { role: "button", name: /Add one set|Remove one set/i },
-          afterMs: 180,
+          afterMs: 9400,
         },
-        // Clicking Undo produces a non-undo "Undone" toast that dismisses at 6,000 ms
-        { tap: { role: "button", name: "Undo" }, afterMs: 5600 },
       ],
       action: {
         kind: "wait",
-        waitMs: 750,
+        waitMs: 1400,
       },
       settleWaitMs: 120,
     },

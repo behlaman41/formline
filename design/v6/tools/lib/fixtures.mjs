@@ -390,6 +390,7 @@ export function buildFixtures(app) {
     },
     meta: {
       latestSessionId,
+      blockEndSessionId: completeState.history.at(-1)?.id ?? "",
       partialSessionId,
       discomfortSessionId,
       firstTrendExerciseId,

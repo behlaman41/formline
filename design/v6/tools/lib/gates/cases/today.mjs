@@ -195,6 +195,31 @@ add("block-end", "The end of a block", async (t) => {
   await same.wrong("after pressing");
 });
 
+add("block-panel", "Block complete: what the block came to", async (t) => {
+  await t.seed("complete");
+  const s = await t.state();
+  // Counted here from the stored workouts, not with the app's own function.
+  const all = s.history.filter((x) => x.blockId === s.blockId);
+  const done = (x) => x.entries.reduce((n, e) => n + e.sets.filter((q) => q && (q.reps ?? 0) > 0).length, 0);
+  const want = { workouts: all.length, sets: all.reduce((n, x) => n + done(x), 0), weeks: new Set(all.filter((x) => !x.deload).map((x) => x.pass)).size, deload: all.some((x) => x.deload) };
+  const panel = t.page.locator(".td-totals");
+  const read = async () => {
+    const words = (await panel.innerText({ timeout: 800 }).catch(() => "")).replace(/\s+/g, " ");
+    return { words, workouts: Number(words.match(/(\d+) workouts?/)?.[1]), sets: Number(words.match(/(\d+) sets?/)?.[1]), weeks: Number(words.match(/(\d+) weeks?/)?.[1]), deload: /a deload/.test(words), marks: await panel.locator(".td-marks > span").count() };
+  };
+  const sums = t.probe("sums", "S07.E", "The panel counts this block's weeks, workouts and sets as they are stored, with one mark for each week and one for the deload", read, (v) => v.workouts === want.workouts && v.sets === want.sets && v.weeks === want.weeks && v.deload === want.deload && v.marks === want.weeks + (want.deload ? 1 : 0), { budget: JSON.stringify(want) });
+  await sums.sabotage("one workout more", () => t.page.evaluate(() => { const b = document.querySelector(".td-sums b"); b.dataset.was = b.textContent; b.firstChild.data = String(Number(b.textContent) + 1); }), () => t.page.evaluate(() => { const b = document.querySelector(".td-sums b"); b.firstChild.data = b.dataset.was; }));
+  await sums.now();
+  const fits = t.probe("fits", "S07.C", "Marks and words of the panel stay inside it, and the marks do not touch", () => panel.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const parts = [...el.querySelectorAll(".td-marks > span, p, b")].map((x) => x.getBoundingClientRect());
+    const marks = [...el.querySelectorAll(".td-marks > span")].map((x) => x.getBoundingClientRect());
+    return { out: parts.filter((b) => b.left < box.left - 0.5 || b.right > box.right + 0.5 || b.bottom > box.bottom + 0.5).length, touch: marks.filter((b, i) => i && b.left < marks[i - 1].right).length, narrowest: Math.round(Math.min(...marks.map((b) => b.width))) };
+  }), (v) => v.out === 0 && v.touch === 0);
+  await fits.sabotage("a mark pushed out", () => t.page.evaluate(() => (document.querySelector(".td-marks > span:last-child").style.transform = "translateX(80px)")), () => t.page.evaluate(() => document.querySelector(".td-marks > span:last-child").removeAttribute("style")));
+  await fits.now();
+}, { envs: (e) => e.kind === "plain" || e.kind === "text200" });
+
 add("return-gap", "Back after two weeks", async (t) => {
   await t.seed("month");
   const said = t.probe("said", "S07.E", "After two weeks away Today says so, and starts nothing by itself", async () => ({ words: (await t.page.locator("main").innerText()).match(/[^\n]*(\d+ days|two weeks|2 weeks|a while|Welcome back)[^\n]*/i)?.[0] ?? "", active: Boolean((await t.state()).active) }), (v) => v.words !== "" && !v.active);

@@ -104,6 +104,45 @@ add("summary", "Summary: discomfort first, next workout, Done", async (t) => {
   await leaves.now();
 });
 
+add("summary-full", "Summary: everything done, and the end of a block", async (t) => {
+  const open = async (state, pick) => {
+    await t.seed(state);
+    const s = await t.state();
+    const session = pick(s);
+    await t.seed(state, { route: `#/summary/${session.id}` });
+    return { s, session };
+  };
+  const sets = (x) => x.entries.reduce((n, e) => n + e.sets.filter((q) => q && (q.reps ?? 0) > 0).length, 0);
+  const planned = (x) => x.entries.reduce((n, e) => n + e.sets.length, 0);
+  const line = t.page.locator(".fl-facts-line");
+  let want = 0;
+  const full = t.probe("mark", "S11.E", "A workout with every set logged has the mark and the plain number of sets; one with sets missing has neither", async () => ({ mark: await line.locator(".fl-done-mark").count(), words: (await line.innerText()).replace(/\s+/g, " ") }), (v) => v.mark === 1 && v.words.startsWith(`${want} set`));
+  const { session: part } = await open("summaryPartial", (s) => s.history.find((x) => x.id === t.fx.meta.partialSessionId));
+  want = sets(part);
+  await full.wrong("a workout with sets missing");
+  const over = t.probe("block-end", "S11.E", "After the last workout of a block it says the block is complete, and names no next workout", async () => ({ over: await t.region("Block complete").count(), next: await t.region("Next workout").count() }), (v) => v.over === 1 && v.next === 0);
+  await over.wrong("in the middle of a block");
+  // Compared here from the stored sets: the same best set as in the last workout with this lift.
+  const best = (x, id) => x.entries.filter((e) => e.slot.exerciseId === id).flatMap((e) => e.sets.filter((q) => q && (q.reps ?? 0) > 0)).sort((a, b) => b.kg - a.kg || b.reps - a.reps)[0];
+  const lifts = (x) => [...new Set(x.entries.map((e) => e.slot.exerciseId))];
+  const unchanged = (st, x) => {
+    const before = st.history.slice(0, st.history.findIndex((y) => y.id === x.id)).reverse();
+    return lifts(x).filter((id) => { const now = best(x, id); const old = before.map((y) => best(y, id)).find(Boolean); return now && old && now.kg === old.kg && now.reps === old.reps; }).length;
+  };
+  // One with lifts that did not change, else the line below has nothing to say.
+  const { s, session } = await open("long", (st) => st.history.findLast((x) => !x.deload && sets(x) === planned(x) && unchanged(st, x) > 0) ?? st.history.findLast((x) => sets(x) === planned(x)));
+  want = sets(session);
+  await full.now();
+  const same = unchanged(s, session);
+  const ids = lifts(session);
+  const region = t.region("Best sets");
+  const said = t.probe("unchanged", "S11.E", "What did not change is said once above Best sets, with the right number, and not on the rows", async () => { const words = (await region.innerText()).replace(/\s+/g, " "); return { said: /Same as last time/.test(words) ? ids.length : Number(words.match(/(\d+) unchanged/)?.[1] ?? 0), rows: (await region.getByRole("listitem").allInnerTexts()).filter((x) => /unchanged|same/i.test(x)).length }; }, (v) => v.said === same && v.rows === 0, { budget: `${same} of ${ids.length}` });
+  said.judgeOnly("another number", { said: same + 1, rows: 0 });
+  await said.now();
+  await open("complete", (st) => st.history.at(-1));
+  await over.now();
+});
+
 add("trend", "Trend: measure and date agree", async (t) => {
   await t.seed("month", { route: `#/exercise/${t.fx.meta.firstTrendExerciseId}` });
   const plot = t.page.locator(".fl-plot").first();

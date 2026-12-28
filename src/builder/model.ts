@@ -33,7 +33,23 @@ export type Draft = {
   filter: "browse" | "muscle" | "search";
   query: string;
   muscle?: Muscle;
+  /** The shape whose lifts come first in Browse, whatever day is open. */
+  shortlist?: string;
+  /* Where each list was left, in pixels from its top. */
+  /** Browse. */
   scroll: number;
+  /** The lifts of `muscle`. */
+  muscleScroll?: number;
+  /** The results for `query`. */
+  searchScroll?: number;
+  /** The day in `dayId`. */
+  dayScroll?: number;
+  weekScroll?: number;
+  /* How Week was left. */
+  /** The observations someone put away. */
+  dismissed?: string[];
+  /** Whether "Also trained" is open. */
+  alsoOpen?: boolean;
   /** By day ID: the name Formline supplied, without its letter. */
   shapes: Record<string, string>;
   /**

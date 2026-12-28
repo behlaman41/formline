@@ -3,6 +3,7 @@ import type { Day, Muscle, Slot, State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
 import { MIN_DAYS } from "../setup/schedule";
 import { validateBackup } from "../storage";
+import { shapeOf } from "./lifts";
 import type { Draft } from "./model";
 
 /*
@@ -115,6 +116,15 @@ function isProfile(profile: unknown): boolean {
   }
 }
 
+const SCROLLS = [
+  "muscleScroll",
+  "searchScroll",
+  "dayScroll",
+  "weekScroll",
+] as const;
+const isPlace = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0;
+
 const unique = (ids: string[]) => new Set(ids).size === ids.length;
 
 /** Throws when it is not a draft that the builder can open. */
@@ -166,12 +176,22 @@ function readDraft(value: unknown): Draft {
         ? value.filter
         : "browse",
     query: isText(value.query) ? value.query : "",
-    scroll:
-      typeof value.scroll === "number" && value.scroll > 0 ? value.scroll : 0,
+    scroll: isPlace(value.scroll) ? value.scroll : 0,
     unknown,
     reuseWeights: value.reuseWeights === true,
   };
-  if (!muscles.includes(muscle as Muscle)) delete draft.muscle;
+  for (const key of SCROLLS) if (!isPlace(value[key])) delete draft[key];
+  // A place is only good for what was there.
+  if (draft.dayId !== value.dayId) delete draft.dayScroll;
+  if (!muscles.includes(muscle as Muscle)) {
+    delete draft.muscle;
+    if (muscle !== undefined) delete draft.muscleScroll;
+  }
+  if (!Array.isArray(value.dismissed) || !value.dismissed.every(isText))
+    delete draft.dismissed;
+  if (typeof value.alsoOpen !== "boolean") delete draft.alsoOpen;
+  if (!isText(value.shortlist) || !shapeOf(value.shortlist))
+    delete draft.shortlist;
   if (
     value.acceptedFocus !== true ||
     !Array.isArray(acceptedFor) ||

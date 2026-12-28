@@ -4,6 +4,7 @@ import { muscleNames } from "../setup/edit";
 import { orderNote } from "../setup/order";
 import { useReorder } from "../setup/reorder";
 import { focusQuietly } from "../ui/focus";
+import { play } from "../ui/motion";
 import { Sheet } from "../ui/Sheet";
 import { plural } from "../planning/dose";
 import LiftEditor from "./LiftEditor";
@@ -28,7 +29,8 @@ import "./day.css";
 /** Changing the order: first the lift, then the number it gets. */
 type Reordering = { slotId?: string } | null;
 
-const rowOf = (id: string) => `[data-item="${CSS.escape(id)}"] .bd-lift`;
+const itemOf = (id: string) => `[data-item="${CSS.escape(id)}"]`;
+const rowOf = (id: string) => `${itemOf(id)} .bd-lift`;
 
 /** The lifts of the current day in training order. The screen around it names
     the day and holds everything that leads elsewhere. */
@@ -63,6 +65,29 @@ export default function Day(props: BuilderProps) {
     return () => document.removeEventListener("keydown", cancel);
   }, [choosing]);
 
+  /** Like `mark`, for one lift that passes others. It stays in front. */
+  const markLift = (id: string, then?: () => void) => {
+    const find = () => list.current?.querySelector<HTMLElement>(itemOf(id));
+    const was = find()?.offsetHeight;
+    mark(() => {
+      then?.();
+      const item = find();
+      if (!item || was === undefined) return;
+      // Room for its message opens below it as the others make way. All of it
+      // at once would cover the next lift. The next `mark` ends this as well.
+      const more = Math.max(0, item.offsetHeight - was);
+      play(
+        item,
+        [
+          { zIndex: 2, clipPath: `inset(0 0 ${more}px)` },
+          { zIndex: 2, clipPath: "inset(0 0 0px)" },
+        ],
+        "--t-move",
+        "--e-move",
+      );
+    });
+  };
+
   const moving = slots.find((s) => s.id === reordering?.slotId);
   const known = counted(draft.plan).days.find((d) => d.id === day.id)!;
   const note = orderNote(known);
@@ -86,7 +111,7 @@ export default function Day(props: BuilderProps) {
       at={at}
       vacated={vacated}
       returnTo={returnTo}
-      onUndo={() => mark()}
+      onUndo={() => markLift(at)}
       className="bd-status"
     />
   );
@@ -104,7 +129,7 @@ export default function Day(props: BuilderProps) {
         dayId: day.id,
       }),
     );
-    mark(() => {
+    markLift(moving.id, () => {
       const row = list.current?.querySelector<HTMLElement>(rowOf(moving.id));
       if (!row) return;
       focusQuietly(row);

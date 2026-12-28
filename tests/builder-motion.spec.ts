@@ -156,6 +156,74 @@ function planInUse() {
   return exportData(fresh(plan, 1000));
 }
 
+/** A dot in the middle of each word of each row, and what is painted there. */
+const rowsNow = (page: Page, lift: string) =>
+  page.evaluate((lift) => {
+    const list = document.querySelector(".bd-lifts")!;
+    const pane = list.closest("[data-pane]")!.getBoundingClientRect();
+    const rows = [...list.querySelectorAll<HTMLElement>("[data-item]")];
+    const nameOf = (row: Element) => row.querySelector("b")!.textContent!;
+    const moved = rows.find((row) => nameOf(row) === lift)!;
+    const surface = moved.querySelector(".bd-lift")!.getBoundingClientRect();
+    const words = rows.flatMap((row) =>
+      [...row.querySelectorAll(".bd-lift > b, .bd-dose, .bd-node")].flatMap(
+        (word) => {
+          const box = word.getBoundingClientRect();
+          const x = box.x + Math.min(box.width / 2, 20);
+          // Near both edges, where a neighbor would cut in first.
+          return [box.y + 2, box.y + box.height / 2, box.bottom - 2]
+            .filter((y) => y > pane.top + 1 && y < pane.bottom - 1)
+            .map((y) => ({
+              name: nameOf(row),
+              // Well within the row that moves. Its edge can be half a pixel.
+              under: y > surface.top + 1 && y < surface.bottom - 1,
+              on: document
+                .elementFromPoint(x, y)
+                ?.closest("[data-item]")
+                ?.querySelector("b")?.textContent,
+            }));
+        },
+      ),
+    );
+    return { top: surface.top, words };
+  }, lift);
+
+/** The lift is whole and in front until it rests, and moves only one way. */
+async function expectOnTop(motion: Motion, lift: string, way: 1 | -1) {
+  const tops: number[] = [];
+  let crossed = 0;
+  await motion.play(async () => {
+    const { top, words } = await rowsNow(motion.page, lift);
+    tops.push(top);
+    const own = words.filter(({ name }) => name === lift);
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.filter(({ on }) => on !== lift)).toEqual([]);
+    const others = words.filter(({ name }) => name !== lift);
+    crossed += others.filter(({ under }) => under).length;
+    // No two rows show their words on the same spot.
+    expect(others.filter(({ under, on }) => under && on !== lift)).toEqual([]);
+    // Only the row that moves may be in front of another one.
+    expect(
+      others.filter(({ name, on }) => on && on !== name && on !== lift),
+    ).toEqual([]);
+  });
+  tops.slice(1).forEach((top, i) => {
+    expect((top - tops[i]) * way, `step ${i}`).toBeGreaterThanOrEqual(-1);
+  });
+  expect(crossed, "it passed another row").toBeGreaterThan(0);
+}
+
+/** Nothing of the motion is left on any row. */
+async function expectFlat(page: Page) {
+  const left = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".bd-lifts > li")].map((row) => {
+      const { zIndex, clipPath, transform } = getComputedStyle(row);
+      return [row.getAnimations().length, zIndex, clipPath, transform];
+    }),
+  );
+  expect(left).toEqual(left.map(() => [0, "auto", "none", "none"]));
+}
+
 for (const viewport of phones)
   test.describe(`at ${viewport.width} px`, () => {
     test.use({
@@ -285,4 +353,81 @@ for (const viewport of phones)
       await expect(app.button("Undo")).toBeVisible();
       expect(await motion.scrolled()).toEqual([]);
     });
+
+    test("a lift that moves stays in front, and so does its way back", async ({
+      app,
+    }) => {
+      const { page } = app;
+      const { motion, builder } = await start(app);
+      await builder.open(2);
+      await builder.shape("Lower");
+      await builder.pick(LOWER);
+      await builder.tap(builder.toDay);
+      const place = async (name: string, to: number) => {
+        await app.button("Reorder").tap();
+        await builder.row(name).tap();
+        await app.button(new RegExp(`^Position ${to}, now `)).tap();
+        await expect(builder.row(name)).toBeFocused();
+      };
+      const [first, second, third] = LOWER;
+      await motion.hold();
+
+      await place(second, 1);
+      await expectOnTop(motion, second, -1);
+      await builder.expectLifts([second, first, ...LOWER.slice(2)]);
+      await expectFlat(page);
+      await app.button("Undo").tap();
+      await expect(builder.row(second)).toBeFocused();
+      await expectOnTop(motion, second, 1);
+      await builder.expectLifts(LOWER);
+      await expectFlat(page);
+
+      // Down past two, and back up.
+      await place(first, 3);
+      await expectOnTop(motion, first, 1);
+      await expectFlat(page);
+      await app.button("Undo").tap();
+      await expect(builder.row(first)).toBeFocused();
+      await expectOnTop(motion, first, -1);
+      await builder.expectLifts(LOWER);
+      await expectFlat(page);
+
+      // Undo halfway turns it around where it is.
+      await place(third, 1);
+      await motion.step(60);
+      const halfway = (await rowsNow(page, third)).top;
+      await app.button("Undo").evaluate((undo: HTMLElement) => undo.click());
+      const turned = (await rowsNow(page, third)).top;
+      expect(Math.abs(turned - halfway)).toBeLessThanOrEqual(1);
+      await expectOnTop(motion, third, 1);
+      await builder.expectLifts(LOWER);
+      await expectFlat(page);
+
+      // Another lift moves before the first has arrived, and is the one on top.
+      await place(second, 1);
+      await motion.step(60);
+      await app.button("Reorder").evaluate((b: HTMLElement) => b.click());
+      await builder.row(third).evaluate((b: HTMLElement) => b.click());
+      await app
+        .button(/^Position 1, now /)
+        .evaluate((b: HTMLElement) => b.click());
+      await expectOnTop(motion, third, -1);
+      await builder.expectLifts([third, second, first, ...LOWER.slice(3)]);
+      await expect(builder.row(third)).toBeFocused();
+      await expectFlat(page);
+    });
   });
+
+test("with less motion a lift is simply there", async ({ app }) => {
+  const { builder } = await start(app);
+  await builder.open(2);
+  await builder.shape("Lower");
+  await builder.pick(LOWER);
+  await builder.tap(builder.toDay);
+  await builder.moveTo(LOWER[1], 1);
+  await expectFlat(app.page);
+  await app.button("Undo").tap();
+  await expectFlat(app.page);
+  await expect(builder.row(LOWER[1])).toBeFocused();
+  await builder.expectLifts(LOWER);
+});

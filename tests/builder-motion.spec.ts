@@ -431,3 +431,67 @@ test("with less motion a lift is simply there", async ({ app }) => {
   await expect(builder.row(LOWER[1])).toBeFocused();
   await builder.expectLifts(LOWER);
 });
+
+/** The longest name there is. */
+const LONG = "Dumbbell Overhead Triceps Extension";
+
+for (const viewport of phones)
+  test(`a title grows with the text and leaves room at ${viewport.width} px`, async ({
+    app,
+  }, info) => {
+    const { page } = app;
+    await page.setViewportSize(viewport);
+    const { builder } = await start(app);
+    await builder.open(2);
+    await builder.find(LONG);
+    await builder.pick([LONG]);
+    await builder.search.press("Enter");
+    await builder.tap(builder.toDay);
+    const sizeOf = (sheet: Locator) =>
+      titleOf(sheet).evaluate((node) => {
+        const { fontSize, lineHeight } = getComputedStyle(node);
+        return [parseFloat(fontSize), parseFloat(lineHeight)];
+      });
+    let sheet = await builder.edit(LONG);
+    expect(await sizeOf(sheet)).toEqual([21, 26]);
+    await sheet.getByRole("button", { name: "Close", exact: true }).tap();
+    await expect(sheet).toBeHidden();
+
+    await page.evaluate(
+      () => (document.documentElement.style.fontSize = "200%"),
+    );
+    sheet = await builder.edit(LONG);
+    const expectRoom = async (sheet: Locator) => {
+      const [size, line] = await sizeOf(sheet);
+      expect(size).toBeGreaterThanOrEqual(24);
+      expect(size).toBeLessThanOrEqual(28);
+      expect(line).toBeGreaterThan(size);
+      expect(
+        await titleOf(sheet).evaluate(
+          (node) => node.scrollWidth - node.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+      await expect(titleOf(sheet)).toBeInViewport({ ratio: 1 });
+      const body = sheet.locator(".ui-panel-body");
+      expect((await body.boundingBox())!.height).toBeGreaterThanOrEqual(96);
+      const last = body.locator("button:enabled").last();
+      await last.scrollIntoViewIfNeeded();
+      // Scrolled there, it can be a fraction of a pixel short.
+      await expect(last).toBeInViewport({ ratio: 0.99 });
+      await expect(
+        sheet.getByRole("button", { name: "Close", exact: true }),
+      ).toBeInViewport({ ratio: 1 });
+    };
+    await page.screenshot({ path: info.outputPath("editor.png") });
+    await expectRoom(sheet);
+    await expect(
+      sheet.getByRole("button", { name: "Done", exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    await sheet.getByRole("button", { name: "Swap", exact: true }).tap();
+    const swap = app.sheet(`Swap ${LONG}`);
+    await expect(titleOf(swap)).toBeFocused();
+    await page.screenshot({ path: info.outputPath("swap.png") });
+    await expectRoom(swap);
+    await swap.getByRole("button", { name: "Back" }).tap();
+    await expect(titleOf(sheet)).toBeFocused();
+  });

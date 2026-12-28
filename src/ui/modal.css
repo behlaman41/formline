@@ -77,9 +77,11 @@
   margin: 0;
   padding: 9px 0;
   font-family: var(--font-display);
-  font-size: 21px;
+  /* 21 on 26. Larger text takes it along part of the way, and less on a narrow
+     phone, where a long name would leave no room for what is below it. */
+  font-size: clamp(21px, 8px + 0.8125rem, min(28px, 7.5vw));
   font-weight: 700;
-  line-height: 26px;
+  line-height: calc(1em + 5px);
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }

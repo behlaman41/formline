@@ -154,6 +154,43 @@ const MIGRATIONS = [
   -- it. Null for ordinary uploads, which carry on from the one before.
   ALTER TABLE sync_lineage ADD COLUMN replaced_at INTEGER;
   `,
+  `
+  -- A browser that gets notifications. It goes with its session, so signing
+  -- out, here or from another device, also ends them.
+  CREATE TABLE push_devices (
+    session_id TEXT PRIMARY KEY REFERENCES sessions (id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    endpoint TEXT NOT NULL UNIQUE,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    rest INTEGER NOT NULL CHECK (rest IN (0, 1)),
+    reminder INTEGER NOT NULL CHECK (reminder IN (0, 1)),
+    updated_at INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX push_devices_by_account ON push_devices (account_id);
+
+  -- What to send and when, as the app worked it out.
+  CREATE TABLE push_items (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts (id) ON DELETE CASCADE,
+    -- Null for what goes to every device that wants reminders.
+    session_id TEXT REFERENCES push_devices (session_id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    due_at INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    -- The screen that a tap leads to, such as #/workout.
+    open TEXT NOT NULL
+  ) STRICT;
+  CREATE INDEX push_items_by_account ON push_items (account_id);
+  CREATE INDEX push_items_by_session ON push_items (session_id);
+
+  -- Minutes after midnight, wherever the person is. The same on all devices.
+  CREATE TABLE push_settings (
+    account_id TEXT PRIMARY KEY REFERENCES accounts (id) ON DELETE CASCADE,
+    reminder_minute INTEGER NOT NULL
+  ) STRICT;
+  `,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

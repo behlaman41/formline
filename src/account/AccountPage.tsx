@@ -1,4 +1,4 @@
-import { Check, KeyRound, LogOut, Trash2 } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { downloadJson } from "../app/Backup";
 import type { Question } from "../app/context";
@@ -10,54 +10,76 @@ import "./account.css";
 import type { Passkey, Revision } from "./client";
 import { useAccounts, useFetched, useTask } from "./context";
 import { AccountError } from "./errors";
-import { Item, NameSheet, Problem } from "./parts";
+import {
+  isSettled,
+  Item,
+  Loaded,
+  NameSheet,
+  Problem,
+  ShortList,
+  TaskButton,
+  useInOrder,
+} from "./parts";
 import { downloadFirst } from "./SyncPrompt";
 import { eventText, logSummary, moment } from "./words";
 
 const day = (iso: string) => dateText(Date.parse(iso));
+type Fetch<T> = ReturnType<typeof useFetched<T>>;
 
 /** Settings → Account. Everything here needs the server. */
 export function AccountPage() {
-  const { accounts, view } = useAccounts();
+  const { view } = useAccounts();
   const { signedIn } = view.sync.link;
   const id = signedIn?.id;
   useEffect(() => {
     // Signed out here or in another window: there is nothing left to manage.
-    if (!view.ready) return;
-    if (!id) go("settings", undefined, true);
-    else void accounts.refresh().catch(() => {});
-  }, [accounts, id, view.ready]);
-  if (!signedIn) return null;
+    if (view.ready && !id) go("settings", undefined, true);
+  }, [id, view.ready]);
+  return signedIn ? <Manage key={id} /> : null;
+}
+
+function Manage() {
+  const { accounts, view } = useAccounts();
+  const { link } = view.sync;
+  const blocked = link.paused !== null;
+  const passkeys = useFetched(() => accounts.passkeys(), "passkeys");
+  const devices = useFetched(() => accounts.devices(), "devices");
+  const copies = useFetched(
+    () => (blocked ? Promise.resolve([]) : accounts.revisions()),
+    `${blocked}-${link.baseRevision}`,
+  );
+  const events = useFetched(async () => {
+    await accounts.refresh();
+    return true;
+  }, "events");
+  const shown = useInOrder([passkeys, devices, copies, events].map(isSettled));
   return (
     <Page title="Account" back={{ page: "settings", label: "Settings" }}>
-      <Who key={`who-${id}`} name={signedIn.displayName} />
-      <Passkeys key={`passkeys-${id}`} />
-      <Devices key={`devices-${id}`} />
-      <Copies key={`copies-${id}`} />
-      <Events />
-      <Leave />
+      <Who />
+      <Passkeys from={passkeys} show={shown > 0} />
+      <Devices from={devices} show={shown > 1} />
+      <Copies from={copies} show={shown > 2} blocked={blocked} />
+      <Events from={events} show={shown > 3} />
+      {/* Not before everything above has its place, so no tap goes astray. */}
+      {shown > 3 && <Leaving />}
     </Page>
   );
 }
 
-function Who({ name }: { name: string }) {
+function Who() {
   const { accounts, view } = useAccounts();
   const [renaming, setRenaming] = useState(false);
-  const created = view.sync.link.signedIn?.createdAt;
+  const { displayName, createdAt } = view.sync.link.signedIn!;
   return (
-    <Section title="You">
-      <div className="fl-card ac-profile-row">
-        <div className="ac-profile-info">
-          <p className="ac-profile-name">{name}</p>
-          {created && <p className="ac-item-detail">Joined {day(created)}</p>}
+    <div className="fl-card ac-who">
+      <div className="ac-item">
+        <div className="ac-item-text">
+          <p className="ac-who-name">{displayName}</p>
+          {createdAt && (
+            <p className="ac-item-detail">Joined {day(createdAt)}</p>
+          )}
         </div>
-        <button
-          className="fl-link"
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            setRenaming(true);
-          }}
-        >
+        <button className="ui-quiet" onClick={() => setRenaming(true)}>
           Change name
         </button>
       </div>
@@ -65,25 +87,22 @@ function Who({ name }: { name: string }) {
         <NameSheet
           title="Change name"
           label="Your name"
-          name={name}
+          name={displayName}
           onSave={(next) => accounts.rename(next)}
           onClose={() => setRenaming(false)}
         />
       )}
-    </Section>
+    </div>
   );
 }
 
-function Passkeys() {
+function Passkeys({ from, show }: { from: Fetch<Passkey[]>; show: boolean }) {
   const { accounts, ask } = useAccounts();
-  const { data, error, reload } = useFetched(
-    () => accounts.passkeys(),
-    "passkeys",
-  );
+  const { data, reload } = from;
   const task = useTask();
-  const [renaming, setRenaming] = useState<Passkey | null>(null);
+  const [open, setOpen] = useState<Passkey | null>(null);
   const change = (work: () => Promise<void>) =>
-    task.run(async () => {
+    void task.run(async () => {
       try {
         await work();
       } finally {
@@ -93,166 +112,184 @@ function Passkeys() {
   return (
     <Section title="Passkeys">
       <div className="fl-card">
-        {data && (
-          <ul className="fl-list" aria-label="Passkeys">
-            {data.map((passkey) => (
-              <Item
-                key={passkey.id}
-                title={passkey.name}
-                detail={`Added ${day(passkey.createdAt)}${passkey.lastUsedAt ? `, last used ${day(passkey.lastUsedAt)}` : ""}.`}
-                meta={
-                  passkey.backedUp
-                    ? "Synced by your passkey provider."
-                    : "Only on one device."
-                }
+        <Loaded from={from} show={show}>
+          {(keys) => (
+            <>
+              <ul className="fl-list" aria-label="Passkeys">
+                {keys.map((passkey) => (
+                  <li key={passkey.id}>
+                    <button className="ac-row" onClick={() => setOpen(passkey)}>
+                      <span className="ac-row-text">
+                        <b>{passkey.name}</b>
+                        <small>
+                          {passkey.lastUsedAt
+                            ? `Last used ${day(passkey.lastUsedAt)}`
+                            : `Added ${day(passkey.createdAt)}`}
+                          {!passkey.backedUp && ". Only on one device"}
+                        </small>
+                      </span>
+                      <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <TaskButton
+                className="ac-row is-action"
+                busy={task.busy}
+                doing="One moment…"
+                onClick={() => change(() => accounts.addPasskey())}
               >
-                <button
-                  className="fl-link"
-                  aria-label={`Rename ${passkey.name}`}
-                  onClick={(event) => {
-                    event.currentTarget.focus({ preventScroll: true });
-                    setRenaming(passkey);
-                  }}
-                >
-                  Rename
-                </button>
-                {data.length > 1 && (
-                  <button
-                    className="fl-link ac-link-danger"
-                    aria-label={`Remove ${passkey.name}`}
-                    disabled={task.busy}
-                    onClick={(event) => {
-                      event.currentTarget.focus({ preventScroll: true });
-                      ask({
-                        title: `Remove “${passkey.name}”?`,
-                        body: "It can’t be used to sign in any more. Devices that are signed in stay signed in. For a lost phone, sign it out below too.",
-                        action: "Remove passkey",
-                        onConfirm: () =>
-                          void change(() => accounts.removePasskey(passkey.id)),
-                      });
-                    }}
-                  >
-                    Remove
-                  </button>
-                )}
-              </Item>
-            ))}
-          </ul>
-        )}
-        <div className="ac-card-foot">
-          <Problem text={task.error || error} />
-          {data?.length === 1 && (
-            <p className="fl-hint">
-              With a second passkey, on another device or a security key, you
-              can’t get locked out.
-            </p>
+                Add a passkey
+              </TaskButton>
+            </>
           )}
-          <button
-            className="fl-secondary"
-            disabled={task.busy || !data}
-            onClick={() => change(() => accounts.addPasskey())}
-          >
-            <KeyRound size={16} strokeWidth={2} aria-hidden />
-            Add a passkey
-          </button>
-        </div>
+        </Loaded>
+        <Problem text={task.error} />
       </div>
-      {renaming && (
+      {data?.length === 1 && show && (
+        <p className="ac-under">
+          With a second one, on another device or a security key, you can’t get
+          locked out.
+        </p>
+      )}
+      {open && (
         <NameSheet
-          title="Rename passkey"
+          title="Passkey"
           label="Passkey name"
-          name={renaming.name}
+          name={open.name}
           onSave={async (name) => {
-            await accounts.renamePasskey(renaming.id, name);
+            await accounts.renamePasskey(open.id, name);
             await reload();
           }}
-          onClose={() => setRenaming(null)}
-        />
+          onClose={() => setOpen(null)}
+        >
+          <p className="ac-hint">
+            Added {day(open.createdAt)}.{" "}
+            {open.backedUp
+              ? "Synced by your passkey provider."
+              : "Only on one device."}
+            {data?.length === 1 &&
+              " It’s your only passkey. Add another before you remove it."}
+          </p>
+          {data && data.length > 1 && (
+            <button
+              type="button"
+              className="ui-quiet ac-danger"
+              disabled={task.busy}
+              onClick={() => {
+                setOpen(null);
+                ask({
+                  title: `Remove “${open.name}”?`,
+                  body: "It can’t be used to sign in any more. Devices that are signed in stay signed in. For a lost phone, sign it out too.",
+                  action: "Remove passkey",
+                  danger: true,
+                  onConfirm: () =>
+                    change(() => accounts.removePasskey(open.id)),
+                });
+              }}
+            >
+              Remove passkey
+            </button>
+          )}
+        </NameSheet>
       )}
     </Section>
   );
 }
 
-function Devices() {
+function Devices({
+  from,
+  show,
+}: {
+  from: Fetch<Awaited<ReturnType<Client["devices"]>>>;
+  show: boolean;
+}) {
   const { accounts, ask } = useAccounts();
-  const { data, error, reload } = useFetched(
-    () => accounts.devices(),
-    "devices",
-  );
-  const task = useTask();
+  const one = useTask();
+  const all = useTask();
+  const [leaving, setLeaving] = useState("");
   return (
     <Section title="Signed-in devices">
       <div className="fl-card">
-        {data && (
-          <ul className="fl-list" aria-label="Signed-in devices">
-            {data.map((device) => (
-              <Item
-                key={device.id}
-                title={device.deviceLabel}
-                badge={device.current ? "This device" : undefined}
-                detail={
-                  device.current
-                    ? undefined
-                    : `Signed in ${day(device.createdAt)}, last used ${day(device.lastUsedAt)}`
-                }
-              >
-                {!device.current && (
-                  <button
-                    className="fl-link ac-link-danger"
-                    aria-label={`Sign out ${device.deviceLabel}`}
-                    disabled={task.busy}
-                    onClick={() =>
-                      task.run(async () => {
-                        try {
-                          await accounts.signOutDevice(device.id);
-                        } finally {
-                          await reload();
-                        }
-                      })
-                    }
-                  >
-                    Sign out
-                  </button>
-                )}
-              </Item>
-            ))}
-          </ul>
-        )}
-        <div className="ac-danger-foot">
-          <Problem text={task.error || error} />
-          <button
-            className="ac-danger-btn"
-            disabled={task.busy}
-            onClick={(event) => {
-              event.currentTarget.focus({ preventScroll: true });
+        <Loaded from={from} show={show}>
+          {(devices) => (
+            <ul className="fl-list" aria-label="Signed-in devices">
+              {devices.map((device) => (
+                <Item
+                  key={device.id}
+                  title={device.deviceLabel}
+                  detail={
+                    device.current
+                      ? "This device"
+                      : `Last used ${day(device.lastUsedAt)}`
+                  }
+                >
+                  {!device.current && (
+                    <TaskButton
+                      className="ui-quiet"
+                      label={`Sign out ${device.deviceLabel}`}
+                      busy={one.busy && leaving === device.id}
+                      doing="Signing out…"
+                      disabled={one.busy || all.busy}
+                      onClick={() => {
+                        setLeaving(device.id);
+                        void one.run(async () => {
+                          try {
+                            await accounts.signOutDevice(device.id);
+                          } finally {
+                            await from.reload();
+                          }
+                        });
+                      }}
+                    >
+                      Sign out
+                    </TaskButton>
+                  )}
+                </Item>
+              ))}
+            </ul>
+          )}
+        </Loaded>
+        {show && (
+          <TaskButton
+            className="ac-row is-action"
+            busy={all.busy}
+            doing="Signing out…"
+            disabled={one.busy}
+            onClick={() =>
               ask({
                 title: "Sign out everywhere?",
                 body: "Every device is signed out, this one too. Training logs stay on the devices. Changes that weren’t backed up wait there until you sign in again.",
                 action: "Sign out everywhere",
                 onConfirm: () =>
-                  void task.run(() => accounts.signOutEverywhere()),
-              });
-            }}
+                  void all.run(() => accounts.signOutEverywhere()),
+              })
+            }
           >
-            <LogOut size={16} strokeWidth={2} aria-hidden />
             Sign out everywhere
-          </button>
-        </div>
+          </TaskButton>
+        )}
+        <Problem text={one.error || all.error} />
       </div>
     </Section>
   );
 }
+type Client = ReturnType<typeof useAccounts>["accounts"];
 
-function Copies() {
-  const { accounts, view, ask } = useAccounts();
-  const { link } = view.sync;
-  const blocked = link.paused !== null;
-  const { data, error, reload } = useFetched(
-    () => (blocked ? Promise.resolve([]) : accounts.revisions()),
-    `${blocked}-${link.baseRevision}`,
-  );
+function Copies({
+  from,
+  show,
+  blocked,
+}: {
+  from: Fetch<Revision[]>;
+  show: boolean;
+  /** Which log to keep is still an open question. */
+  blocked: boolean;
+}) {
+  const { accounts, ask } = useAccounts();
   const task = useTask();
   const [done, setDone] = useState(false);
+  const [busyWith, setBusyWith] = useState("");
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const [pending, setPending] = useState<Question | null>(null);
 
@@ -266,6 +303,7 @@ function Copies() {
 
   const choose = (copy: Revision, trigger: HTMLButtonElement) => {
     openerRef.current = trigger;
+    setBusyWith(copy.revision);
     void task.run(async () => {
       setDone(false);
       const [state, shown] = [
@@ -281,6 +319,7 @@ function Copies() {
         title: "Go back to this copy?",
         body: `It has ${logSummary(state)}. It replaces the log on this device (${logSummary(shown.state)}) and then the one in your account. We download a backup of this device’s log first.`,
         action: "Go back to this copy",
+        danger: true,
         onConfirm: () =>
           void task.run(async () => {
             downloadFirst(shown);
@@ -299,53 +338,52 @@ function Copies() {
     <Section title="Earlier copies">
       <div className="fl-card">
         {blocked ? (
-          <p className="fl-panel">
-            Choose which log to keep first. Go to Settings.
+          <p className="ac-empty">
+            Choose which log to keep first, in Settings.
           </p>
         ) : (
-          data && (
-            <ul className="fl-list" aria-label="Earlier copies">
-              {data.map((copy) => (
-                <Item
-                  key={copy.revision}
-                  title={moment(Date.parse(copy.updatedAt))}
-                  numericTitle
-                  detail={`From ${copy.deviceLabel}${copy.current ? ". The latest" : ""}`}
-                >
-                  {!copy.current && (
-                    <button
-                      className="fl-link"
-                      aria-label={`Go back to ${moment(Date.parse(copy.updatedAt))}`}
-                      disabled={task.busy}
-                      onClick={(event) => choose(copy, event.currentTarget)}
+          <Loaded from={from} show={show}>
+            {(copies) => (
+              <ShortList
+                label="Earlier copies"
+                many="copies"
+                all={copies}
+                empty="Nothing is backed up yet."
+              >
+                {(copy) => {
+                  const when = moment(Date.parse(copy.updatedAt));
+                  return (
+                    <Item
+                      key={copy.revision}
+                      title={when}
+                      detail={`${copy.current ? "Latest, from" : "From"} ${copy.deviceLabel}`}
                     >
-                      Go back to this
-                    </button>
-                  )}
-                </Item>
-              ))}
-              {!data.length && (
-                <li className="ac-empty-item">Nothing is backed up yet.</li>
-              )}
-            </ul>
-          )
-        )}
-        {(done || task.error || error) && (
-          <div className="ac-card-foot">
-            {done && (
-              <p className="ac-callout is-safe" role="status">
-                <Check size={16} strokeWidth={2.4} aria-hidden />
-                <span>Your log is back to that copy.</span>
-              </p>
+                      {!copy.current && (
+                        <TaskButton
+                          className="ui-quiet"
+                          label={`Go back to ${when}`}
+                          busy={task.busy && busyWith === copy.revision}
+                          doing="Opening…"
+                          disabled={task.busy}
+                          onClick={(trigger) => choose(copy, trigger)}
+                        >
+                          Go back
+                        </TaskButton>
+                      )}
+                    </Item>
+                  );
+                }}
+              </ShortList>
             )}
-            <Problem text={task.error || error} />
-            {error && (
-              <button className="fl-text" onClick={reload}>
-                Try again
-              </button>
-            )}
-          </div>
+          </Loaded>
         )}
+        {done && (
+          <p className="ac-done" role="status">
+            <Check size={16} strokeWidth={2.25} aria-hidden />
+            Your log is back to that copy.
+          </p>
+        )}
+        <Problem text={task.error} />
       </div>
     </Section>
   );
@@ -362,134 +400,144 @@ export function KeptCopies() {
     () => accounts.kept(),
     `${accountId} ${cleanSaveId} ${baseRevision}`,
   );
+  const failed = useTask();
   if (!data?.length) return null;
   return (
     <Section title="Kept on this device">
+      <p className="ac-over">
+        Logs that were replaced. Anyone who uses this device can open them. To
+        go back to one, download it and restore it as a backup.
+      </p>
       <div className="fl-card">
-        <p className="ac-card-intro">
-          Logs that were replaced. They’re only on this device, and anyone who
-          uses it can open them. To go back to one, download it and restore it
-          as a backup.
-        </p>
         <ul className="fl-list" aria-label="Kept on this device">
           {[...data].reverse().map((copy) => (
-            <Item
-              key={copy.keptAt}
-              title={moment(copy.keptAt)}
-              numericTitle
-              detail={`${copy.from === "account" ? "From your account: " : ""}${logSummary(copy.state)}`}
-            >
-              <button
-                className="fl-link"
-                onClick={() =>
-                  downloadJson(exportData(copy.state), "formline-kept")
-                }
-              >
-                Download
-              </button>
-              <button
-                className="fl-link ac-link-danger"
-                onClick={(event) => {
-                  event.currentTarget.focus({ preventScroll: true });
-                  ask({
-                    title: "Remove this copy?",
-                    body: "It’s deleted from this device. If you never downloaded it, it can’t be brought back.",
-                    action: "Remove copy",
-                    onConfirm: () =>
-                      void accounts.engine
-                        .removeKept(copy.keptAt)
-                        .then(reload)
-                        .catch(() => {}),
-                  });
-                }}
-              >
-                Remove
-              </button>
-            </Item>
+            <li key={copy.keptAt} className="ac-item is-tall">
+              <div className="ac-item-text">
+                <p className="ac-item-title">{moment(copy.keptAt)}</p>
+                <p className="ac-item-detail">
+                  {copy.from === "account" && "From your account: "}
+                  {logSummary(copy.state)}
+                </p>
+              </div>
+              <div className="ac-item-actions">
+                <button
+                  className="ui-quiet"
+                  onClick={() =>
+                    downloadJson(exportData(copy.state), "formline-kept")
+                  }
+                >
+                  Download
+                </button>
+                <button
+                  className="ui-quiet ac-danger"
+                  onClick={() =>
+                    ask({
+                      title: "Remove this copy?",
+                      body: "It’s deleted from this device. If you never downloaded it, it can’t be brought back.",
+                      action: "Remove copy",
+                      danger: true,
+                      onConfirm: () =>
+                        void failed.run(async () => {
+                          await accounts.engine.removeKept(copy.keptAt);
+                          await reload();
+                        }),
+                    })
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            </li>
           ))}
         </ul>
+        <Problem text={failed.error} />
       </div>
     </Section>
   );
 }
 
-function Events() {
+function Events({ from, show }: { from: Fetch<boolean>; show: boolean }) {
   const { view } = useAccounts();
   const events = (view.me?.security ?? []).flatMap((event) => {
     const text = eventText(event);
     return text ? [{ at: event.at, text }] : [];
   });
-  if (!view.me) return null;
   return (
     <Section title="Security">
       <div className="fl-card">
-        <ul className="fl-list" aria-label="Security events">
-          {events.map(({ at, text }) => (
-            <Item
-              key={at + text}
-              title={text}
-              detail={moment(Date.parse(at))}
-            />
-          ))}
-          {!events.length && (
-            <li className="ac-empty-item">
-              Nothing in the last 90 days. New passkeys and recovery links show
-              up here.
-            </li>
+        <Loaded from={from} show={show}>
+          {() => (
+            <ShortList
+              label="Security events"
+              many="events"
+              all={events}
+              empty="No new passkeys or recovery links in the last 90 days."
+            >
+              {({ at, text }) => (
+                <Item
+                  key={at + text}
+                  title={text}
+                  detail={moment(Date.parse(at))}
+                />
+              )}
+            </ShortList>
           )}
-        </ul>
+        </Loaded>
       </div>
     </Section>
   );
 }
 
-function Leave() {
+function Leaving() {
   const { accounts, view, ask } = useAccounts();
-  const { busy, error, run } = useTask();
+  const out = useTask();
+  const gone = useTask();
   const { dirty, empty } = view.sync;
   return (
-    <Section title="Leave">
-      <div className="fl-card ac-leave-card">
-        <p>
-          Signing out keeps your training on this device. To open Formline
-          again, you sign in.
-        </p>
-        <button
-          className="fl-secondary"
-          disabled={busy}
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            ask({
-              title: "Sign out?",
-              body: `Your training stays on this device, and you’ll need to sign in to open it.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
-              action: "Sign out",
-              onConfirm: () => void run(() => accounts.signOut()),
-            });
-          }}
-        >
-          <LogOut size={16} strokeWidth={2} aria-hidden />
-          Sign out
-        </button>
-      </div>
-      <div className="fl-card ac-danger-zone">
-        <button
-          className="ac-danger-btn"
-          disabled={busy}
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            ask({
-              title: "Delete your account?",
-              body: "This deletes your account, its passkeys and every backed-up copy, and signs out all your devices. It can’t be undone. The training on your devices stays, but you’ll need an account to open Formline here. You’ll confirm with your passkey.",
-              action: "Delete account",
-              onConfirm: () => void run(() => accounts.deleteAccount()),
-            });
-          }}
-        >
-          <Trash2 size={16} strokeWidth={2} aria-hidden />
-          Delete account
-        </button>
-        <Problem text={error} />
-      </div>
-    </Section>
+    <>
+      <section className="ac-leave ac-loaded" aria-label="Sign out">
+        <div className="fl-card">
+          <TaskButton
+            className="ac-row is-action"
+            busy={out.busy}
+            doing="Signing out…"
+            disabled={gone.busy}
+            onClick={() =>
+              ask({
+                title: "Sign out?",
+                body: `Your training stays on this device, and you’ll need to sign in to open it.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
+                action: "Sign out",
+                onConfirm: () => void out.run(() => accounts.signOut()),
+              })
+            }
+          >
+            Sign out
+          </TaskButton>
+          <Problem text={out.error} />
+        </div>
+      </section>
+      <section className="ac-leave ac-loaded" aria-label="Delete account">
+        <div className="fl-card">
+          <TaskButton
+            className="ac-row is-action ac-danger"
+            busy={gone.busy}
+            doing="Deleting account…"
+            disabled={out.busy}
+            onClick={() =>
+              ask({
+                title: "Delete your account?",
+                body: "This deletes your account, its passkeys and every backed-up copy, and signs out all your devices. It can’t be undone. The training on your devices stays, but you’ll need an account to open Formline here. You’ll confirm with your passkey.",
+                action: "Delete account",
+                danger: true,
+                onConfirm: () => void gone.run(() => accounts.deleteAccount()),
+              })
+            }
+          >
+            Delete account
+          </TaskButton>
+          <Problem text={gone.error} />
+        </div>
+      </section>
+    </>
   );
 }

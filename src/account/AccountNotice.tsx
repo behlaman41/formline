@@ -5,12 +5,12 @@ import { useAccounts } from "./context";
 import { NoticeBar } from "./parts";
 import { eventText } from "./words";
 
-const ASK = "Ask the person who runs this Formline for an invite link.";
+const ASK = "Ask the admin for an invite link.";
 const BARRED = {
   browser:
-    "Your training isn’t being backed up, because this browser can’t use passkeys. Open Formline in Safari or Chrome to sign in.",
-  closed: `Your training isn’t being backed up, and new accounts are closed. ${ASK}`,
-  full: `Your training isn’t being backed up, and this Formline is full. ${ASK}`,
+    "Your training isn’t being backed up. This browser can’t use passkeys, so open Formline in Safari or Chrome.",
+  closed: `Your training isn’t being backed up. New accounts are closed. ${ASK}`,
+  full: `Your training isn’t being backed up. This Formline is full. ${ASK}`,
 };
 const barredBy = ({ passkeys, signUp }: AccountsView) =>
   !passkeys ? "browser" : signUp === "full" ? "full" : "closed";
@@ -26,18 +26,11 @@ export function AccountNotice() {
         tone="attention"
         text={
           paused === "claim"
-            ? "The training on this device isn’t being backed up yet."
-            : "Backing up is on hold until you choose which log to keep."
+            ? "This training isn’t being backed up yet."
+            : "Backup is on hold. Choose which log to keep."
         }
       >
-        <button
-          onClick={(event) => {
-            event.currentTarget.focus({ preventScroll: true });
-            decide();
-          }}
-        >
-          Choose
-        </button>
+        <button onClick={decide}>Choose</button>
       </NoticeBar>
     );
   // On every launch until they sign in. The app stays open meanwhile.
@@ -45,7 +38,7 @@ export function AccountNotice() {
     return (
       <NoticeBar
         tone="attention"
-        text="You’ve been signed out, so your training isn’t being backed up."
+        text="You’ve been signed out. Your training isn’t being backed up."
       >
         <button onClick={() => go("signin")}>Sign in</button>
       </NoticeBar>
@@ -64,11 +57,10 @@ export function AccountNotice() {
   const event = accounts.unseenEvents().find((item) => eventText(item));
   if (link.signedIn && event)
     return (
-      <NoticeBar
-        tone="problem"
-        text={`${eventText(event)}. If this wasn’t you, check your account.`}
-      >
-        <button onClick={() => go("account")}>Check account</button>
+      <NoticeBar tone="problem" text={`${eventText(event)}. Wasn’t you?`}>
+        <button aria-label="Check account" onClick={() => go("account")}>
+          Check
+        </button>
         <button onClick={() => void accounts.sawEvents().catch(() => {})}>
           OK
         </button>
@@ -80,7 +72,7 @@ export function AccountNotice() {
     : paused === "too_large"
       ? "Your log is too big to back up. Export a backup in Settings."
       : paused === "update_needed"
-        ? "Backing up is on hold until Formline updates. Close all its windows and open it again."
+        ? "Backup is on hold until Formline updates. Close all its windows and open it again."
         : outcome?.kind === "broken"
           ? "Backing up failed. Close Formline and open it again."
           : null;

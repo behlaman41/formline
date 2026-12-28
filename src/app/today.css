@@ -1,0 +1,485 @@
+/* Today: one line of context, the queue, the lineup, one action. Its sheets and
+   the offers, which the summary shows as well. */
+
+.fl-today .fl-eyebrow {
+  margin-top: 14px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+
+.fl-today .fl-title,
+.fl-today .fl-column > .fl-title:first-child {
+  margin-top: 0;
+  font: var(--type-subject);
+  letter-spacing: var(--track-subject);
+}
+
+.fl-today .fl-column > .fl-title:first-child {
+  margin-top: 24px;
+}
+
+.fl-today .fl-footer {
+  border-top: 0;
+  padding-block: 6px;
+}
+
+/* Figures at reading size, their units beside them. */
+.td-facts {
+  margin: 4px 0 8px;
+  font: var(--type-support);
+  line-height: 1.5rem;
+  color: var(--ink-secondary);
+}
+
+.td-facts > span {
+  display: inline-block;
+  white-space: pre;
+}
+
+.td-facts i {
+  padding: 0 2px;
+  font-style: normal;
+  color: var(--ink-muted);
+}
+
+.td-facts b {
+  font: var(--type-target);
+  line-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.td-say {
+  margin: 0 0 12px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+
+/* A line that leads somewhere: the block, the week, the last workout. */
+.td-line {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  background: var(--ground, var(--pearl));
+  font: var(--type-support);
+  text-align: left;
+  color: var(--ink-secondary);
+}
+
+.td-line strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.td-line > svg {
+  flex: none;
+  color: var(--ink-rest);
+}
+
+/* Hairlines are drawn inside, so a line is 44px and not 45. */
+.fl-today .fl-column > .td-line,
+.td-after > .td-line {
+  box-shadow: inset 0 1px var(--hairline);
+}
+
+.td-after {
+  margin-top: 8px;
+}
+
+.td-after > .td-line {
+  min-height: 52px;
+}
+
+.td-after strong {
+  font: var(--type-row);
+}
+
+/* In progress */
+
+.td-status {
+  min-height: 44px;
+  margin-top: -8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+
+.td-status .ui-quiet {
+  margin-right: -8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.td-status .is-failed {
+  font-weight: 600;
+  color: var(--danger);
+}
+
+/* The queue */
+
+.td-week {
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  list-style: none;
+}
+
+.td-week > li {
+  min-width: 0;
+  display: grid;
+}
+
+.td-tile {
+  position: relative;
+  min-width: 0;
+  min-height: 76px;
+  padding: 10px 6px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  text-align: left;
+}
+
+.td-tile.is-next {
+  background: var(--moss-wash);
+  box-shadow: inset 0 0 0 2px var(--moss);
+}
+
+.td-tile.is-done {
+  background: none;
+}
+
+.td-day {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font: 600 1.0625rem/1.1765 var(--font-num);
+  color: var(--ink-secondary);
+}
+
+.td-day > svg,
+.td-done {
+  flex: none;
+  color: var(--moss);
+}
+
+.is-next > .td-day {
+  color: var(--moss-ink);
+}
+
+.td-day-name {
+  font: var(--type-unit);
+  line-height: 1rem;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+
+.is-done > .td-day-name {
+  color: var(--ink-muted);
+}
+
+/* The whole week in a sheet */
+
+.td-days {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.td-days button {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.td-days > li + li {
+  box-shadow: inset 0 1px var(--hairline-soft);
+}
+
+.td-days .td-day {
+  width: 2.75rem;
+  flex: none;
+}
+
+.td-days svg {
+  flex: none;
+  color: var(--ink-rest);
+}
+
+.td-days .td-done {
+  color: var(--moss);
+}
+
+.td-next {
+  padding: 4px 10px;
+  border-radius: var(--radius-inner);
+  background: var(--moss-wash);
+  font: var(--type-unit);
+  color: var(--moss-ink);
+}
+
+/* A preview is as tall as a sheet gets, so opening a row never lifts it away
+   from the thumb. */
+.ui-panel-body:has(.td-preview) {
+  --ground: var(--paper);
+  height: 760px;
+}
+
+/* The lineup: one fine line through its numbers. */
+
+.td-targets {
+  margin-top: 12px;
+}
+
+.td-line + .td-targets {
+  margin-top: 0;
+  padding-top: 8px;
+  box-shadow: inset 0 1px var(--hairline);
+}
+
+.td-lineup {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A row covers what opens above it, so each has a ground and its own piece of
+   the line. */
+.td-lineup > li {
+  position: relative;
+  background: var(--ground, var(--pearl));
+}
+
+.td-lineup > li:not(:last-child)::before,
+.td-lineup > li:first-child > details > summary::before,
+.td-lineup > li:last-child > details > summary::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: calc(0.75rem - 0.5px);
+  width: 1px;
+  background: var(--hairline);
+}
+
+.td-lineup > li:not(:last-child)::before {
+  bottom: 0;
+}
+
+/* It starts and ends at a number, however tall that row is. */
+.td-lineup > li:first-child > details > summary::before,
+.td-lineup > li:last-child > details > summary::before {
+  bottom: 50%;
+}
+
+.td-lineup > li:first-child > details > summary::before {
+  background: var(--ground, var(--pearl));
+}
+
+.td-lineup summary {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  min-height: 50px;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+/* A short lineup breathes where the screen has the height for it. */
+@media (min-height: 720px) {
+  .td-lineup.is-short summary {
+    min-height: 56px;
+  }
+}
+
+.td-lineup summary::-webkit-details-marker,
+.td-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.td-node {
+  position: relative;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ground, var(--pearl));
+  box-shadow: inset 0 0 0 1.5px var(--hairline);
+  font: 600 0.9375rem/1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
+
+.td-node.is-now {
+  box-shadow: inset 0 0 0 2px var(--moss);
+  color: var(--moss);
+}
+
+.td-node.is-done {
+  background: var(--moss);
+  box-shadow: none;
+  color: #fff;
+}
+
+.td-lift {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.td-lift > strong {
+  display: block;
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+
+.td-lift > small {
+  display: block;
+  font: var(--type-unit);
+  color: var(--moss);
+}
+
+.td-lineup .fl-figure {
+  /* Its digits sit low in their line, next to a name. */
+  margin-top: -1px;
+  font: var(--type-target);
+}
+
+.td-lineup .fl-figures small {
+  font: var(--type-unit);
+  font-weight: 500;
+}
+
+.td-turn {
+  flex: none;
+  color: var(--ink-rest);
+  transition: transform var(--t-select) var(--e-out);
+}
+
+details[open] > summary > .td-turn {
+  transform: rotate(90deg);
+}
+
+/* What opens starts level with the name of its row. */
+.td-lineup .nt-body {
+  padding: 2px 0 8px calc(1.5rem + 12px);
+  gap: 8px;
+}
+
+:is(.td-lineup details, .td-fold)[open] > .nt-body {
+  animation: td-open var(--t-peer) var(--e-out);
+}
+
+/* The rows below uncover it, so it needs no fade. */
+@keyframes td-open {
+  from {
+    transform: translateY(-4px);
+  }
+}
+
+.td-swap {
+  justify-self: start;
+  margin-left: -8px;
+}
+
+/* Offers and held changes, after the lineup */
+
+.td-offer {
+  padding: 16px;
+}
+
+.td-offer + .td-offer {
+  border-top: 1px solid var(--hairline);
+}
+
+.td-offer h3 {
+  margin: 0;
+  font: var(--type-row);
+}
+
+.td-offer p {
+  margin: 4px 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+
+.td-pair {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(136px, 1fr));
+  gap: 8px;
+}
+
+.td-pair > .ui-secondary {
+  padding-inline: 8px;
+  font-size: 0.875rem;
+}
+
+.td-fold {
+  margin-top: 8px;
+  background: var(--pearl);
+}
+
+.td-fold > summary {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  min-height: 56px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.td-fold > .nt-body {
+  padding-bottom: 12px;
+}
+
+.td-notes {
+  margin: 16px 0 8px;
+}
+
+@media (max-height: 680px) {
+  .fl-today .fl-eyebrow {
+    margin-top: 6px;
+  }
+
+  .fl-today .fl-column > .fl-title:first-child {
+    margin-top: 14px;
+  }
+
+  .td-facts {
+    margin: 0 0 4px;
+  }
+}

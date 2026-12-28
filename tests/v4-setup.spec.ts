@@ -51,8 +51,10 @@ test("the quick grid sets focus and the detail sheet keeps every level", async (
     "aria-pressed",
     "true",
   );
-  await expect(page.getByText("Focus · Side delts and Calves")).toBeVisible();
-  await expect(page.getByText("2 chosen")).toBeVisible();
+  await expect(
+    page.getByRole("status").getByText("2 selected: Side delts and Calves."),
+  ).toBeAttached();
+  await expect(page.getByText("2 selected", { exact: true })).toBeVisible();
   await expect(detail).toContainText("2 focus, 6 grow, 6 off");
 
   // The grid and the detail describe the same choice.
@@ -81,7 +83,7 @@ test("the quick grid sets focus and the detail sheet keeps every level", async (
     if ((await tile.getAttribute("aria-pressed")) === "false")
       await tile.click();
   }
-  await expect(page.getByText("14 chosen")).toBeVisible();
+  await expect(page.getByText("14 selected", { exact: true })).toBeVisible();
   await expect(app.button("Continue")).toBeEnabled();
 });
 
@@ -97,9 +99,7 @@ test("reordering is separate from opening a day and keeps weekday limits", async
   await page.getByLabel("Wednesday time limit").selectOption("90");
   await setup.next("Equipment and effort");
   await setup.build();
-  await expect(
-    page.getByText("3 days a week, 60–90 min available"),
-  ).toBeVisible();
+  await expect(page.getByText("3 days · 60–90 min limit")).toBeVisible();
   const [one, two, three] = await editor.dayNames();
   const rows = page.locator(".fs-session");
   await expect(app.button(/^Move /)).toHaveCount(0);
@@ -139,13 +139,13 @@ test("reordering is separate from opening a day and keeps weekday limits", async
     .getByRole("button", { name: "Done" })
     .click();
   await expect(app.button(/^6-week block, 5 building/)).toBeVisible();
-  await app.button("Change days and time").click();
+  await app.button("Edit time").click();
   await expect(app.heading("Plan your time")).toBeVisible();
   await app.button("Back to plan").click();
   expect(await editor.dayNames()).toEqual([two, three, one]);
 });
 
-test("tight days are marked and explained in the plan notes", async ({
+test("days close to the limit say so, and the notes match the Plan tab", async ({
   app,
 }) => {
   const { page, setup, editor } = app;
@@ -159,14 +159,25 @@ test("tight days are marked and explained in the plan notes", async ({
   await setup.next("Equipment and effort");
   await setup.build();
   const rows = page.locator(".fs-session");
-  const tight: string[] = [];
-  for (const [i, name] of (await editor.dayNames()).entries())
-    if ((await rows.nth(i).innerText()).includes("Tight")) tight.push(name);
-  expect(tight).toContain("Push");
+  const names = await editor.dayNames();
+  await expect(rows.nth(names.indexOf("Push"))).toContainText(
+    /At limit|\d min left/,
+  );
   await app.button("Plan notes").click();
-  const notes = app.sheet("Plan notes");
-  for (const name of tight)
-    await expect(notes.getByText(`${name} is tight.`)).toBeVisible();
+  const sheet = app.sheet("Plan notes");
+  await expect(sheet.getByText(/ is tight\./)).toHaveCount(0);
+  const notes = await sheet
+    .getByRole("list")
+    .first()
+    .getByRole("listitem")
+    .allInnerTexts();
+  await sheet.getByRole("button", { name: "Done" }).click();
+  await app.button("Accept plan").click();
+  await app.tab("Plan");
+  const fold = page.getByRole("group").filter({ hasText: /^Plan notes/ });
+  await expect(fold).toContainText(`Plan notes · ${notes.length}`);
+  await fold.locator("summary").click();
+  expect(await fold.getByRole("listitem").allInnerTexts()).toEqual(notes);
 });
 
 for (const [width, height] of [

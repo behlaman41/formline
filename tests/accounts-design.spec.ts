@@ -90,7 +90,7 @@ withAccounts(
       answer("open");
       await page.goto(`${site.url}#/create`);
       await expect(app.welcome).toBeVisible();
-      await expect(app.button("Create account")).toBeDisabled();
+      await expect(app.button("Create account")).toBeEnabled();
       await checkGeometry(page, `welcome-empty@${width}`);
       await expect(app.button("Create account")).toBeInViewport({ ratio: 1 });
 
@@ -109,8 +109,8 @@ withAccounts(
       await checkGeometry(page, `welcome-keyboard@${width}`);
       await page.setViewportSize({ width, height });
 
-      // Sign-in view + failed passkey hint ("Create an account instead.").
-      await app.button("I already have an account").click();
+      // Sign-in view + failed passkey hint.
+      await app.button("Sign in").click();
       await expect(app.heading("Sign in")).toBeVisible();
       await checkGeometry(page, `welcome-signin@${width}`);
       site.fault = ({ url }) =>
@@ -127,7 +127,7 @@ withAccounts(
       await expect(
         page.getByText("No passkey for Formline on this device?"),
       ).toBeVisible();
-      await expect(app.button("Create an account instead.")).toBeVisible();
+      await expect(app.button("Create account")).toBeVisible();
       await checkGeometry(page, `welcome-signin-failed@${width}`);
     }
 
@@ -142,7 +142,7 @@ withAccounts(
         await page.reload();
         await expect(app.welcome).toBeVisible();
         await expect(page.getByRole("textbox")).toHaveCount(0);
-        await expect(app.button("I already have an account")).toBeVisible();
+        await expect(app.button("Sign in")).toBeVisible();
         await checkGeometry(page, `${state}@${width}`);
       }
 
@@ -190,9 +190,9 @@ withAccounts(
 
       for (const [hash, title] of [
         ["join/abc", "Join Formline"],
-        ["recover/abc", "Get back into your account"],
+        ["recover/abc", "Recover account"],
         ["signin", "Sign in"],
-        ["create", "Welcome to Formline"],
+        ["create", "Plan and log your workouts"],
       ]) {
         await page.goto(`${site.url}#/${hash}`);
         await expect(app.heading(title)).toBeVisible();
@@ -301,9 +301,9 @@ withAccounts(
 
     const renameKey = ann
       .region("Passkeys")
-      .getByRole("button", { name: /^Rename/ });
+      .getByRole("button", { name: /Added|Last used/ });
     await renameKey.click();
-    await expect(ann.sheet("Rename passkey")).toBeVisible();
+    await expect(ann.sheet("Passkey")).toBeVisible();
     await ann.page.keyboard.press("Escape");
     await expect(renameKey).toBeFocused();
 
@@ -329,7 +329,7 @@ withAccounts(
     await expect(goBack).toBeFocused();
 
     const signOut = ann
-      .region("Leave")
+      .region("Sign out")
       .getByRole("button", { name: "Sign out" });
     await signOut.click();
     await expect(ann.sheet("Sign out?")).toBeVisible();
@@ -349,17 +349,17 @@ withAccounts(
       .click();
     await expect(delAccount).toBeFocused();
 
-    // Focus returns on People page sheets (Create invite link, Create recovery link).
+    // Focus returns on People page sheets (Create invite, Recovery link).
     await ann.button("Settings").click();
     await ann.button("Invites and people").click();
-    const createInvite = ann.button("Create invite link");
+    const createInvite = ann.button("Create invite");
     await createInvite.click();
     await expect(ann.sheet("Invite link")).toBeVisible();
     await checkGeometry(ann.page, "sheet-invite-link");
     await ann.page.keyboard.press("Escape");
     await expect(createInvite).toBeFocused();
 
-    const createRecovery = ann.button("Create recovery link for Owner");
+    const createRecovery = ann.button("Recovery link for Owner");
     await createRecovery.click();
     await expect(ann.sheet("Let Owner back in?")).toBeVisible();
     await ann
@@ -383,7 +383,7 @@ withAccounts(
 
     await laptop.tab("Settings");
     await laptop.reload();
-    const conflict = laptop.sheet("Both logs have changed");
+    const conflict = laptop.sheet("Choose what to keep");
     await expect(conflict).toBeVisible();
 
     for (const width of [320, 390]) {
@@ -473,7 +473,6 @@ withAccounts(
       await fresh.page.goto(`${site.url}#/create`);
       await fresh.page.reload();
       await expect(fresh.welcome).toBeVisible();
-      await expect(fresh.button("Create account")).toBeDisabled();
       await fresh.page.screenshot({
         path: `${dir}/welcome-empty-${width}.png`,
       });
@@ -484,7 +483,7 @@ withAccounts(
         path: `${dir}/welcome-filled-${width}.png`,
       });
 
-      await fresh.button("I already have an account").click();
+      await fresh.button("Sign in").click();
       await expect(fresh.heading("Sign in")).toBeVisible();
       await fresh.page.screenshot({
         path: `${dir}/welcome-signin-${width}.png`,
@@ -501,7 +500,7 @@ withAccounts(
             : undefined;
       await fresh.button("Sign in with a passkey").click();
       await expect(fresh.page.getByRole("alert")).toBeVisible();
-      await expect(fresh.button("Create an account instead.")).toBeVisible();
+      await expect(fresh.button("Create account")).toBeVisible();
       await fresh.page.screenshot({
         path: `${dir}/welcome-signin-failed-${width}.png`,
       });
@@ -588,7 +587,7 @@ withAccounts(
     await second.forgetNoAccounts();
     await second.page.reload();
     await second.signIn();
-    const prompt = second.sheet("Which log do you want to keep?");
+    const prompt = second.sheet("Choose what to keep");
     await expect(prompt).toBeVisible();
     await second.downloading(() =>
       prompt.getByRole("button", { name: "Use the account’s log" }).click(),

@@ -19,12 +19,12 @@ withoutAccounts(
     });
     await app.open();
     await expect(app.heading("Choose your goal")).toBeVisible();
-    await expect(app.heading("Welcome to Formline")).toHaveCount(0);
+    await expect(app.heading("Plan and log your workouts")).toHaveCount(0);
     await expect.poll(() => asked).toEqual(["/healthz"]);
     await app.setup.shortPlan(1);
     await app.tab("Settings");
     await expect(app.region("Your data")).toContainText(
-      "live only on this device",
+      "Only on this device. Clearing data deletes this log.",
     );
     await expect(app.region("Account")).toHaveCount(0);
     await expect(app.page.getByText(/sign in|passkey|account/i)).toHaveCount(0);
@@ -63,6 +63,8 @@ withAccounts(
     });
     // Setup must not show up first.
     await page.addInitScript(() => {
+      PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable =
+        async () => true;
       const seen: string[] = [];
       Object.assign(window, { seenHeadings: seen });
       new MutationObserver(() => {
@@ -73,33 +75,40 @@ withAccounts(
     takes(site, "open");
     const app = new App(page, site.url);
     await app.open();
-    await expect(app.heading("Welcome to Formline")).toBeVisible();
+    await expect(app.heading("Plan and log your workouts")).toBeVisible();
     expect(
       await page.evaluate(() => Reflect.get(window, "seenHeadings")),
-    ).toEqual(["Welcome to Formline"]);
-    await expect(page.getByText("There is no password.")).toBeVisible();
+    ).toEqual(["Plan and log your workouts"]);
+    await expect(
+      page.getByText("Use your face, fingerprint or screen lock to sign in."),
+    ).toBeVisible();
     await expect(page.getByRole("button")).toHaveText([
       "Create account",
-      "I already have an account",
+      "Sign in",
     ]);
-    await expect(app.button("Create account")).toBeDisabled();
-    await page.getByRole("textbox", { name: "Your name" }).fill("Zoë");
-    await expect(app.button("Create account")).toBeEnabled();
+    // Without a name it says what is missing, and asks nobody.
+    const name = page.getByRole("textbox", { name: "Your name" });
+    await app.button("Create account").click();
+    await expect(page.getByRole("alert")).toHaveText("Enter your name first.");
+    await expect(name).toBeFocused();
+    expect(site.seen).toEqual([]);
+    await name.fill("Zoë");
+    await expect(page.getByRole("alert")).toHaveCount(0);
 
-    await app.button("I already have an account").click();
+    await app.button("Sign in").click();
     await expect(app.heading("Sign in")).toBeVisible();
     await expect(
-      page.getByText("For people who already made a Formline account"),
+      page.getByText("Bring your training to this device."),
     ).toBeVisible();
     await page.goBack();
-    await expect(app.heading("Welcome to Formline")).toBeVisible();
+    await expect(app.heading("Plan and log your workouts")).toBeVisible();
 
     // No address leads past it.
     for (const hash of ["settings", "history", "account", "workout"]) {
       await page.goto(`${site.url}#/${hash}`);
-      await expect(app.heading("Welcome to Formline")).toBeVisible();
+      await expect(app.heading("Plan and log your workouts")).toBeVisible();
       await page.reload();
-      await expect(app.heading("Welcome to Formline")).toBeVisible();
+      await expect(app.heading("Plan and log your workouts")).toBeVisible();
       await expect(page.getByRole("navigation")).toHaveCount(0);
     }
     expect(site.seen).toEqual([]);
@@ -112,10 +121,10 @@ withAccounts(
   async ({ site, page }) => {
     const app = new App(page, site.url);
     await app.open();
-    await expect(app.heading("Welcome to Formline")).toBeVisible();
+    await expect(app.heading("Plan and log your workouts")).toBeVisible();
     await expect(page.getByText("New accounts are closed.")).toBeVisible();
     await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(app.button("I already have an account")).toBeVisible();
+    await expect(app.button("Sign in")).toBeVisible();
   },
 );
 
@@ -192,7 +201,7 @@ withAccounts(
     const app = new App(page, site.url);
     for (const [hash, title] of [
       ["join/abc", "Join Formline"],
-      ["recover/abc", "Get back into your account"],
+      ["recover/abc", "Recover account"],
       ["signin", "Sign in"],
     ]) {
       await page.goto(`${site.url}#/${hash}`);
@@ -227,7 +236,7 @@ withAccounts(
         name: "Account notice",
       });
       await expect(notice).toContainText(
-        "Your training isn’t being backed up, because this browser can’t use passkeys. Open Formline in Safari or Chrome to sign in.",
+        "Your training isn’t being backed up. This browser can’t use passkeys, so open Formline in Safari or Chrome.",
       );
       await device.reload();
       await expect(page.getByRole("navigation")).toBeVisible();

@@ -45,7 +45,7 @@ test("people join by invite, and everyone's training lands in their own account"
   expect((await site.stored(ann.page)).map(history)).toEqual([1]);
 
   await ann.button("Invites and people").click();
-  await ann.button("Create invite link").click();
+  await ann.button("Create invite").click();
   const link = await ann.page.getByTestId("secret-link").innerText();
   expect(link).toContain("/#/join/");
   await ann.page.keyboard.press("Escape");
@@ -109,7 +109,7 @@ test("signing out keeps the training here, and signing in is one tap", async ({
   expect(site.seen).toEqual([]);
 
   // Someone who closes the passkey prompt is told what to do instead.
-  await ann.button("I already have an account").click();
+  await ann.button("Sign in").click();
   await ann.passkeys.verified(false);
   await ann.button("Sign in with a passkey").click();
   await expect(ann.page.getByRole("alert")).toContainText("wasn’t confirmed", {
@@ -118,12 +118,12 @@ test("signing out keeps the training here, and signing in is one tap", async ({
   await expect(
     ann.page.getByText("No passkey for Formline on this device?"),
   ).toBeVisible();
-  await ann.button("Create an account instead.").click();
+  await ann.button("Create account").click();
   await expect(ann.welcome).toBeVisible();
   await ann.passkeys.verified(true);
   await ann.signIn();
   expect(await ann.workouts()).toBe(1);
-  await expect(ann.region("Account")).toContainText("Signed in as Owner");
+  await expect(ann.region("Account")).toContainText("Owner");
   await ann.expectStatus(/^Backed up/);
   expect(await site.stored(ann.page)).toHaveLength(1);
 });
@@ -179,8 +179,8 @@ test("two devices used offline: keeping this device's log", async ({
 
   await laptop.tab("Today");
   await laptop.reload();
-  const question = laptop.sheet("Both logs have changed");
-  await expect(question).toBeVisible();
+  const question = laptop.sheet("Choose what to keep");
+  await expect(question).toContainText("both used before they could sync");
   await expect(
     question.getByRole("region", { name: "This device" }),
   ).toContainText("2 workouts");
@@ -243,7 +243,7 @@ test("two devices used offline: using the account's log", async ({
   await apart(site, phone, laptop, days[1]);
 
   await laptop.reload();
-  const question = laptop.sheet("Both logs have changed");
+  const question = laptop.sheet("Choose what to keep");
   const saved = await laptop.downloading(() =>
     question.getByRole("button", { name: "Use the account’s log" }).click(),
   );
@@ -289,7 +289,8 @@ test("a restored server never silently replaces newer training", async ({
   ).toContainText("You’ve been signed out");
   await ann.tab("Settings");
   await ann.button("Sign in with a passkey").click();
-  const question = ann.sheet("Your account has an older copy");
+  const question = ann.sheet("Choose what to keep");
+  await expect(question).toContainText("restored from an older copy");
   await expect(question).toContainText("The log on this device looks newer");
   expect(await site.stored(ann.page)).toHaveLength(1);
   await question
@@ -305,7 +306,7 @@ async function bobOnAnnsDevice(site: AccountServer, ann: Device) {
   const days = await owner(site, ann);
   const annsPasskeys = await ann.passkeys.list();
   await ann.button("Invites and people").click();
-  await ann.button("Create invite link").click();
+  await ann.button("Create invite").click();
   const link = await ann.page.getByTestId("secret-link").innerText();
   await ann.page.goto(link);
   await ann.page.getByRole("textbox", { name: "Your name" }).fill("Bob");
@@ -348,7 +349,7 @@ test("another person can take the log over, or start with their own", async ({
   await question.getByRole("button", { name: "Use Bob’s log instead" }).click();
   const replace = shared.sheet("Replace this device’s log?");
   await expect(replace).toContainText("Nothing backed up yet");
-  await replace.getByRole("button", { name: "Back" }).click();
+  await replace.getByRole("button", { name: "Cancel" }).click();
   await question
     .getByRole("button", { name: "Keep it and back it up to Bob’s account" })
     .click();
@@ -373,7 +374,7 @@ test("another person can take the log over, or start with their own", async ({
   await expect(replace).toContainText("were never backed up");
   await expect(
     replace.getByRole("region", { name: "Owner’s account" }),
-  ).toContainText("1 workout,");
+  ).toContainText("1 workout");
   const saved = await shared.downloading(() =>
     replace.getByRole("button", { name: "Replace this device’s log" }).click(),
   );
@@ -491,7 +492,7 @@ test("going back to an earlier copy", async ({ site, device }) => {
   const copies = ann.region("Earlier copies");
   await expect(copies.getByRole("listitem")).toHaveCount(2);
   await expect(copies.getByRole("listitem").first()).toContainText(
-    /From .+ on \w+\. The latest/,
+    /Latest, from .+ on \w+/,
   );
   await copies.getByRole("button", { name: /^Go back to/ }).click();
   const confirm = ann.sheet("Go back to this copy?");
@@ -513,11 +514,11 @@ test("passkeys, devices and security events", async ({ site, device }) => {
   await phone.manage();
   const passkeys = phone.region("Passkeys");
   await expect(passkeys.getByRole("listitem")).toHaveCount(1);
-  // The last one cannot be removed.
-  await expect(passkeys.getByRole("button", { name: /^Remove/ })).toHaveCount(
-    0,
-  );
-  await passkeys.getByRole("button", { name: /^Rename/ }).click();
+  await passkeys.getByRole("listitem").getByRole("button").click();
+  // The last one cannot be removed, and it says why.
+  const passkey = phone.sheet("Passkey");
+  await expect(passkey).toContainText("It’s your only passkey");
+  await expect(passkey.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
   await phone.page.getByRole("textbox", { name: "Passkey name" }).fill("Phone");
   await phone.button("Save").click();
   await expect(passkeys).toContainText("Phone");
@@ -548,7 +549,7 @@ test("a recovery link gets someone back in, and they see that it was made", asyn
   const phone = await device();
   await owner(site, phone);
   await phone.button("Invites and people").click();
-  await phone.button("Create recovery link for Owner").click();
+  await phone.button("Recovery link for Owner").click();
   await phone.confirm("Let Owner back in?", "Create recovery link");
   const link = await phone.page.getByTestId("secret-link").innerText();
   await phone.page.keyboard.press("Escape");
@@ -556,7 +557,7 @@ test("a recovery link gets someone back in, and they see that it was made", asyn
   // A new device without the old passkey.
   const laptop = await device();
   await laptop.page.goto(link);
-  await laptop.button("Create a new passkey").click();
+  await laptop.button("Create new passkey").click();
   await expect(laptop.heading("Account")).toBeVisible({ timeout: 20_000 });
   expect(new URL(laptop.page.url()).hash).toBe("#/account");
   await expect(laptop.region("Passkeys").getByRole("listitem")).toHaveCount(2);
@@ -589,10 +590,10 @@ test("deleting the account leaves the training on the device", async ({
   await ann.button("Delete account").click();
   await ann.confirm("Delete your account?", "Delete account");
   // Without an admin nobody can sign up, so this device keeps its log open.
-  await expect(notice(ann)).toContainText("new accounts are closed");
+  await expect(notice(ann)).toContainText("New accounts are closed");
   await expect(site.ops("export", id)).rejects.toThrow(/There is no account/);
   await ann.reload();
-  await expect(notice(ann)).toContainText("new accounts are closed");
+  await expect(notice(ann)).toContainText("New accounts are closed");
   expect(await ann.workouts()).toBe(1);
 });
 
@@ -607,7 +608,7 @@ test("two windows: a sign-out in one stops the other", async ({
   await expect(page.getByTestId("sync-status")).toHaveText(/^Backed up/);
   await ann.signOut();
   await expect(
-    page.getByRole("heading", { name: "Welcome to Formline" }),
+    page.getByRole("heading", { name: "Plan and log your workouts" }),
   ).toBeVisible();
 });
 
@@ -746,13 +747,13 @@ test("another person on a device with only a plan is asked too", async ({
   await ann.setup.shortPlan(1);
   await ann.tab("Settings");
   await ann.button("Invites and people").click();
-  await ann.button("Create invite link").click();
+  await ann.button("Create invite").click();
   const link = await ann.page.getByTestId("secret-link").innerText();
   await ann.page.goto(link);
   await ann.page.getByRole("textbox", { name: "Your name" }).fill("Bob");
   await ann.button("Create passkey and join").click();
   const question = ann.sheet("Whose log is this?");
-  await expect(question).toContainText("No finished workouts");
+  await expect(question).toContainText("No workouts yet");
   expect(await site.stored(ann.page)).toEqual([]);
 });
 
@@ -770,12 +771,12 @@ test("restoring a backup file says what it does to the account, and can be undon
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(data)),
   });
-  const question = ann.sheet("Replace what’s on this device?");
+  const question = ann.sheet("Replace this device’s log?");
   await expect(question).toContainText(
-    "It also replaces the log in your account",
+    "This also replaces the log in your account",
   );
   await expect(question).toContainText("stays under Earlier copies");
-  await ann.confirm("Replace what’s on this device?", "Replace with backup");
+  await ann.confirm("Replace this device’s log?", "Replace log");
   await ann.tab("Settings");
   await ann.button("Back up now").click();
   await expect
@@ -855,7 +856,7 @@ test("anyone can create an account from the welcome screen", async ({
   const [day] = await zoe.setup.shortPlan(1);
   await zoe.train(day, "40");
   await zoe.expectStatus(/^Backed up/);
-  await expect(zoe.region("Account")).toContainText("Signed in as Zoë");
+  await expect(zoe.region("Account")).toContainText("Zoë");
   await expect(zoe.button("Invites and people")).toHaveCount(0);
   expect((await site.stored(zoe.page)).map(history)).toEqual([1]);
 
@@ -917,7 +918,7 @@ test("the admin sees how many accounts there are, and closes sign-ups", async ({
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
-  await expect(section).toContainText("Only people with an invite link");
+  await expect(section).toContainText("Only invites work");
   expect(await site.ops("sign-ups")).toContain("Sign-ups are off. 1 of 50");
   await ann.page.reload();
   await expect(toggle).not.toBeChecked();
@@ -926,16 +927,16 @@ test("the admin sees how many accounts there are, and closes sign-ups", async ({
   await early.page.getByRole("textbox", { name: "Your name" }).fill("Eve");
   await early.button("Create account").click();
   const closed = early.page.getByText(
-    "New accounts are closed. Ask the person who runs this Formline for an invite link.",
+    "New accounts are closed. Ask the admin for an invite link.",
   );
   await expect(closed).toBeVisible();
   await expect(early.page.getByRole("textbox")).toHaveCount(0);
   await early.reload();
   await expect(closed).toBeVisible();
-  await expect(early.button("I already have an account")).toBeVisible();
+  await expect(early.button("Sign in")).toBeVisible();
 
   // An invite still works.
-  await ann.button("Create invite link").click();
+  await ann.button("Create invite").click();
   await early.join(
     await ann.page.getByTestId("secret-link").innerText(),
     "Eve",
@@ -954,14 +955,14 @@ test("a full site says so, and an invite goes past the cap", async ({
   const eve = await device();
   await eve.open();
   await expect(
-    eve.page.getByText("This Formline is full. Ask the person who runs it"),
+    eve.page.getByText("This Formline is full. Ask the admin"),
   ).toBeVisible();
   await expect(eve.page.getByRole("textbox")).toHaveCount(0);
   await ann.button("Invites and people").click();
   await expect(ann.region("New accounts")).toContainText(
     "1 of 1 account. It’s full",
   );
-  await ann.button("Create invite link").click();
+  await ann.button("Create invite").click();
   await eve.join(await ann.page.getByTestId("secret-link").innerText(), "Eve");
   await expect(eve.heading("Choose your goal")).toBeVisible();
 });
@@ -1166,11 +1167,11 @@ test("a device with training opens where nobody new can get in, and says why", a
   await site.ops("sign-ups", "off");
   await bob.reload();
   await expect(notice(bob)).toContainText(
-    "Your training isn’t being backed up, and new accounts are closed. Ask the person who runs this Formline for an invite link.",
+    "Your training isn’t being backed up. New accounts are closed. Ask the admin for an invite link.",
   );
   await bob.train(days[0]);
   await bob.reload();
-  await expect(notice(bob)).toContainText("new accounts are closed");
+  await expect(notice(bob)).toContainText("New accounts are closed");
   await notice(bob).getByRole("button", { name: "Sign in" }).click();
   await expect(bob.heading("Sign in")).toBeVisible();
   await bob.button("Not now").click();
@@ -1186,12 +1187,12 @@ test("a device with training opens where nobody new can get in, and says why", a
   site.env = { MAX_ACCOUNTS: "1" };
   await site.restart();
   await bob.reload();
-  await expect(notice(bob)).toContainText("this Formline is full");
+  await expect(notice(bob)).toContainText("This Formline is full");
 
   // The invite is the way in, and takes the training along.
   await ann.tab("Settings");
   await ann.button("Invites and people").click();
-  await ann.button("Create invite link").click();
+  await ann.button("Create invite").click();
   await bob.join(await ann.page.getByTestId("secret-link").innerText(), "Bob");
   await bob
     .sheet("Is this training yours?")
@@ -1243,7 +1244,7 @@ test("the admin can tell two people with the same name apart", async ({
     /Owner.*Signed up without an invite .+, last seen/s,
   ]);
   await people
-    .getByRole("button", { name: "Create recovery link for Owner" })
+    .getByRole("button", { name: "Recovery link for Owner" })
     .nth(1)
     .click();
   await expect(ann.sheet("Let Owner back in?")).toContainText(

@@ -104,6 +104,9 @@ for (const reuse of [false, true]) {
     if (reuse) await expect(target).toContainText("60 kg");
     else await expect(target).not.toContainText("kg");
     await app.tab("History");
-    await expect(page.getByText("1 workout logged")).toBeVisible();
+    await expect(page.getByText("1 workout", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: new RegExp(first.name) }),
+    ).toBeVisible();
   });
 }

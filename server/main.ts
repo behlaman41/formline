@@ -10,6 +10,7 @@ import {
   storageProblem,
 } from "./db.ts";
 import { checkFile } from "./integrity.ts";
+import { Push } from "./push.ts";
 
 /** Shorter than kill_timeout in fly.toml, so Fly never has to force it. */
 const SHUTDOWN_MS = 5_000;
@@ -57,9 +58,25 @@ try {
   );
 }
 
+let push: Push | null = null;
+if (config.vapidPrivateKey && db)
+  try {
+    push = new Push(config, db, console.log);
+    if (!config.pushTickToken)
+      console.log(
+        "PUSH_TICK_TOKEN is not set, so nothing wakes this server for workout reminders. See docs/DEPLOY.md.",
+      );
+  } catch (error) {
+    // The key was wrong from the start, and training does not need it.
+    console.error(
+      `*** NO NOTIFICATIONS: VAPID_PRIVATE_KEY is ${(error as Error).message}. See docs/DEPLOY.md. ***`,
+    );
+  }
+
 let damaged = false;
 const server = createApp(config, db, console.log, {
   isDamaged: () => damaged,
+  push,
 });
 
 server.listen(config.port, config.host, () => {
@@ -67,6 +84,8 @@ server.listen(config.port, config.host, () => {
   console.log(
     `Formline ${config.commit ?? "(local build)"} listening on http://${config.host}:${port}`,
   );
+  // Only now, because staying awake takes a request to this server itself.
+  void push?.deliver();
 });
 // The last request has been answered. Closing also folds the write-ahead log
 // back into the database file.
@@ -102,6 +121,7 @@ function shutdown(signal: string): void {
   if (stopping) return;
   stopping = true;
   console.log(`${signal}: finishing open requests`);
+  push?.stop();
   // Stops new connections and closes idle ones. The process then exits by
   // itself once the remaining requests are answered.
   server.close();

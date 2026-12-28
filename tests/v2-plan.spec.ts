@@ -98,7 +98,7 @@ for (const version of ["V1", "V2", "V3"]) {
       );
       await expect(updated.heading("Cable Curl")).toBeVisible();
       await expect(updated.workout.set(1)).toHaveAccessibleName(/15 kg × 10/);
-      await updated.button(/^Home/).click();
+      await updated.button(/^Today, workout/).click();
       expect((await updated.exportBackup()).data.state).toEqual(old);
     });
 }
@@ -112,7 +112,7 @@ test("an earlier backup keeps the lifter’s own curl-first order mid-workout", 
   await expect(app.heading("Cable Curl")).toBeVisible();
   await app.reload();
   await expect(app.workout.set(1)).toHaveAccessibleName(/15 kg × 10/);
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   const copy = await app.exportBackup();
   expect(copy.data.state).toEqual(old);
 });
@@ -130,15 +130,14 @@ test("weekday limits and indirect sets stay separate from direct work and the qu
   }
   await app.open();
   await app.chooseBackup({ name: "week.json", content: exportData(state) });
-  await expect(app.page.getByText(/Planned for Tuesday/)).toBeVisible();
+  await expect(
+    app.page.getByText("Tuesday", { exact: true }).first(),
+  ).toBeVisible();
   await app.reload();
   await app.tab("Plan");
-  await expect(app.region("Workouts")).toContainText(
-    "Tuesday · 35 min available",
-  );
-  await expect(app.region("Workouts")).toContainText(
-    "Sunday · 60 min available",
-  );
+  const days = app.region("Workouts").locator("h3");
+  await expect(days.nth(0)).toContainText(/Tuesday.* 35 min/s);
+  await expect(days.nth(1)).toContainText(/Sunday.* 60 min/s);
   const direct = app
     .region("Direct sets per week")
     .getByRole("listitem")

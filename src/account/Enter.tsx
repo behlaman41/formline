@@ -1,15 +1,15 @@
-import { Info, KeyRound, RefreshCw, ShieldAlert, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { go } from "../app/route";
 import "./account.css";
-import { useAccounts, useTask } from "./context";
-import { Alone, Problem } from "./parts";
+import { useAccounts, useOnline, useTask } from "./context";
+import { Alone, Opening, Problem, TaskButton } from "./parts";
+import { NO_SCREEN_LOCK } from "./passkeys";
 import {
   CreateForm,
   DeviceLogs,
   NotNow,
-  ScreenLockWarning,
   SignIn,
+  useNoScreenLock,
   Welcome,
 } from "./Welcome";
 
@@ -48,36 +48,15 @@ export function Enter({
   };
 
   if (view.available !== true) {
-    if (!asked)
-      return (
-        <Alone
-          icon={<RefreshCw size={20} strokeWidth={2} className="ac-spin" />}
-          title="One moment…"
-        />
-      );
+    if (!asked) return <Opening />;
+    if (view.available === null) return <NoAnswer onOpen={onDone} />;
     return (
       <Alone
-        icon={
-          view.available === null ? (
-            <WifiOff size={20} strokeWidth={2} />
-          ) : (
-            <Info size={20} strokeWidth={2} />
-          )
-        }
-        iconTone={view.available === null ? "attention" : "default"}
-        title={
-          view.available === null
-            ? "You’re offline"
-            : "There are no accounts here"
-        }
-        text={
-          view.available === null
-            ? "Connect to the internet and open the link again."
-            : "This Formline has no accounts. You can use it without one."
-        }
+        title="There are no accounts here"
+        text="You can use this Formline without one."
       >
-        <div className="fl-card ac-enter-card">
-          <button className="fl-primary" onClick={onDone}>
+        <div className="ac-actions">
+          <button className="ui-primary" onClick={onDone}>
             Open Formline
           </button>
         </div>
@@ -87,18 +66,17 @@ export function Enter({
   if (!view.passkeys)
     return (
       <Alone
-        icon={<ShieldAlert size={20} strokeWidth={2} />}
-        iconTone="attention"
         title="This browser can’t use passkeys"
-        text="Accounts use a passkey instead of a password. Open this page in Safari or Chrome, not inside another app."
-        footer={
-          onSkip ? (
+        text="Accounts need one. Open this page in Safari or Chrome, not inside another app."
+      >
+        {onSkip ? (
+          <div className="ac-actions">
             <NotNow onSkip={onSkip} />
-          ) : (
-            <DeviceLogs onBackup={onBackup} />
-          )
-        }
-      />
+          </div>
+        ) : (
+          <DeviceLogs onBackup={onBackup} />
+        )}
+      </Alone>
     );
   const screen = { onDone: arrive, onSkip, onBackup };
   if (page === "signin") return <SignIn {...screen} />;
@@ -106,6 +84,37 @@ export function Enter({
   if (page === "recover")
     return <Recover code={code} onDone={arrive} onSkip={onSkip} />;
   return <Join code={code} onDone={arrive} onSkip={onSkip} />;
+}
+
+/** Whether this site has accounts is not known, so the link has to wait. */
+function NoAnswer({ onOpen }: { onOpen: () => void }) {
+  const { accounts } = useAccounts();
+  const { busy, run } = useTask();
+  const online = useOnline();
+  return (
+    <Alone
+      title={online ? "Formline didn’t answer" : "You’re offline"}
+      text={
+        online
+          ? "It may still be waking up. Try again in a moment."
+          : "Connect to the internet, then try again."
+      }
+    >
+      <div className="ac-actions">
+        <TaskButton
+          className="ui-primary"
+          busy={busy}
+          doing="Trying again…"
+          onClick={() => void run(() => accounts.find(true))}
+        >
+          Try again
+        </TaskButton>
+        <button className="ui-secondary" onClick={onOpen}>
+          Open Formline
+        </button>
+      </div>
+    </Alone>
+  );
 }
 
 function Join({
@@ -117,33 +126,20 @@ function Join({
   onDone: () => Promise<void>;
   onSkip?: () => void;
 }) {
-  const { accounts, view } = useAccounts();
+  const { accounts } = useAccounts();
   return (
     <Alone
       title="Join Formline"
-      text="An account backs up your training and brings it to your other devices."
-      footer={
-        !view.entering &&
-        (onSkip ? (
-          <NotNow onSkip={onSkip} />
-        ) : (
-          <button
-            className="fl-text ac-enter-switch"
-            onClick={() => go("signin")}
-          >
-            I already have an account
-          </button>
-        ))
-      }
+      text="Use this invite to create your account."
+      glimpse
     >
-      <div className="fl-card ac-enter-card">
-        <CreateForm
-          action="Create passkey and join"
-          doing="Joining…"
-          create={(name) => accounts.join(code, name)}
-          onDone={onDone}
-        />
-      </div>
+      <CreateForm
+        action="Create passkey and join"
+        doing="Joining…"
+        create={(name) => accounts.join(code, name)}
+        onDone={onDone}
+        onSkip={onSkip}
+      />
     </Alone>
   );
 }
@@ -159,55 +155,49 @@ function Recover({
 }) {
   const { accounts } = useAccounts();
   const { busy, error, run } = useTask();
+  const [opening, setOpening] = useState(false);
+  const noScreenLock = useNoScreenLock();
   return (
-    <Alone
-      title="Get back into your account"
-      text="Make a new passkey on this device."
-      footer={
-        !busy &&
-        (onSkip ? (
-          <NotNow onSkip={onSkip} />
-        ) : (
-          <button
-            className="fl-text ac-enter-switch"
-            onClick={() => go("signin")}
-          >
-            Sign in instead
-          </button>
-        ))
-      }
-    >
-      <div className="fl-card ac-enter-card">
-        <p className="ac-callout is-neutral">
-          <Info size={16} strokeWidth={2.1} aria-hidden />
-          <span>
-            Your earlier passkeys and devices keep working until you remove
-            them, so check both lists afterwards.
-          </span>
+    <Alone title="Recover account" text="Create a new passkey on this device.">
+      <div className="ac-form">
+        <p className="ac-note" data-tone={noScreenLock ? "warning" : undefined}>
+          {noScreenLock
+            ? NO_SCREEN_LOCK
+            : "Existing passkeys and devices still work. Review them after recovery."}
         </p>
-        <ScreenLockWarning />
-        <button
-          className="fl-primary"
-          disabled={busy}
-          onClick={() =>
-            run(async () => {
-              await accounts.recover(code);
-              await onDone();
-            })
-          }
-        >
-          {busy ? (
-            <RefreshCw
-              size={17}
-              strokeWidth={2.1}
-              className="ac-spin"
-              aria-hidden
-            />
+        <div className="ac-actions">
+          <TaskButton
+            className="ui-primary"
+            busy={busy}
+            doing={opening ? "Opening your account…" : "Creating passkey…"}
+            onClick={() =>
+              void run(async () => {
+                try {
+                  await accounts.recover(code);
+                  setOpening(true);
+                  await onDone();
+                } finally {
+                  setOpening(false);
+                }
+              })
+            }
+          >
+            Create new passkey
+          </TaskButton>
+          {onSkip ? (
+            <NotNow onSkip={onSkip} disabled={busy} />
           ) : (
-            <KeyRound size={17} strokeWidth={2} aria-hidden />
+            <button
+              className="ui-secondary"
+              disabled={busy}
+              onClick={() => go("signin")}
+            >
+              Sign in instead
+            </button>
           )}
-          {busy ? "One moment…" : "Create a new passkey"}
-        </button>
+        </div>
+      </div>
+      <div className="ac-messages">
         <Problem text={error} />
       </div>
     </Alone>

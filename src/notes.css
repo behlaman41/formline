@@ -8,7 +8,7 @@
 }
 
 details[open] > .nt-body {
-  animation: nt-in 200ms var(--ease);
+  animation: nt-in var(--t-peer) var(--e-out);
 }
 
 @keyframes nt-in {
@@ -150,7 +150,7 @@ ul.nt-list.is-caution {
 .nt-chevron {
   flex-shrink: 0;
   color: var(--ink-rest);
-  transition: transform 180ms var(--ease);
+  transition: transform var(--t-select) var(--e-out);
 }
 
 .nt-more[open] > summary > .nt-chevron {

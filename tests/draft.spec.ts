@@ -20,8 +20,8 @@ test("a typed set survives leaving and reloading without being logged", async ({
   await app.start(day.name);
   await workout.fill(typed);
 
-  await app.button(/^Home/).click();
-  await expect(page.getByText(/\b0 of \d+ sets? logged\./)).toBeVisible();
+  await app.button(/^Today, workout/).click();
+  await expect(page.getByText(/^0 of \d+ sets? · Started /)).toBeVisible();
   await app.button("Resume workout").click();
   await expectTyped(app, 1);
   await app.reload();
@@ -55,7 +55,7 @@ test("a discarded workout takes its typed entries with it", async ({ app }) => {
   const [day] = await app.setup.shortPlan(1);
   await app.start(day.name);
   await app.workout.fill(typed);
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   await app.button("Discard workout").click();
   await app
     .sheet("Discard this workout?")

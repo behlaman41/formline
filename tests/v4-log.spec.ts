@@ -18,16 +18,14 @@ for (const viewport of [
       const set1 = workout.set(1);
       await expect(set1).toHaveAttribute("aria-current", "true");
       await expect(set1).toHaveAttribute("data-state", "open");
-      await expect(set1).toContainText("Editing");
       await expect(set1).toContainText(/– kg × \d+/);
 
       // Pending row shows dashed waiting state without duplicating "Target ".
       const set2 = workout.set(2);
       await expect(set2).toHaveAttribute("data-state", "open");
-      await expect(set2).toContainText("Pending");
-      await expect(set2).not.toContainText(/^Target /);
+      await expect(set2).toContainText(/^2\d+ reps$/);
 
-      // Live draft updates appear immediately in the tinted Editing row.
+      // Live draft updates appear immediately in the current row.
       await workout.fill({ kg: "62.5", reps: "9", rir: "2" });
       await expect(set1).toContainText("62.5 kg × 9");
       await expect(set1).toContainText("2 RIR");
@@ -40,7 +38,6 @@ for (const viewport of [
       await expect(set1.locator(".wk-log-tick")).toBeVisible();
 
       await expect(set2).toHaveAttribute("aria-current", "true");
-      await expect(set2).toContainText("Editing");
       await expect(set2).toContainText(/62\.5 kg × \d+/);
 
       // Both saved set 1 and active set 2 remain fully visible alongside the editor.
@@ -79,11 +76,10 @@ test("supports unilateral details, skipped sets, and selecting rows", async ({
   await app.tab("Today");
   await app.start(day.name);
 
-  // Tapping a pending row switches the Editing row to it.
+  // Tapping a pending row makes it the current one.
   await workout.set(2).click();
   await expect(workout.set(2)).toHaveAttribute("aria-current", "true");
   await expect(workout.set(1)).toHaveAccessibleName(/^Set 1, planned\./);
-  await expect(workout.set(1)).toContainText("Pending");
 
   // Live unilateral draft detail appears while editing, then persists on save.
   await workout.fill({ kg: "40" });

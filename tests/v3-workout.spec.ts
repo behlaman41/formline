@@ -60,10 +60,10 @@ for (const viewport of [
 
       for (let n = 2; n <= lift.sets; n++) await workout.log(n, { rir: "2" });
       await returnToFirstDay(app, days);
-      await expect(workout.set(1)).toContainText(/Last 102\.5 kg × \d+/);
+      await expect(page.getByText(/^Last time 102\.5 kg×\d+/)).toBeVisible();
       await expect(workout.set(1)).toBeInViewport({ ratio: 1 });
       await workout.fill({ kg: "105" });
-      await expect(page.getByText("+2.5 kg vs last")).toBeVisible();
+      await expect(page.getByText("+2.5 kg", { exact: true })).toBeVisible();
       await details.click();
       await expect(
         sheet.getByRole("list", { name: "Last time" }).getByRole("listitem"),
@@ -135,7 +135,7 @@ test("unequal and one-sided sets keep their detail in the list", async ({
     .click();
   await app.button("Continue").click();
   await expect(workout.set(1)).toContainText(/L \d+, R 4, Discomfort/);
-  await app.button("One side only").click();
+  await app.button("One side").click();
   await app.button("Log set 2").click();
   await app
     .sheet("What ended set 2?")

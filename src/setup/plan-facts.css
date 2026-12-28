@@ -1,0 +1,64 @@
+/* What the Plan tab and the plan editor show alike. Used inside .fl and .fs. */
+
+.pf-place {
+  font: 600 1.125rem/1.2222 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--moss);
+}
+
+.pf-time {
+  text-align: right;
+  white-space: nowrap;
+}
+.pf-minutes {
+  display: block;
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.pf-minutes > span {
+  font: var(--type-unit);
+  color: var(--ink-secondary);
+}
+.pf-time > small {
+  display: block;
+  font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+.pf-time > small.is-over {
+  font-weight: 700;
+  color: var(--warning);
+}
+
+.pf-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The block: one bar for each week, the lighter one paler. */
+.pf-weeks {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px 4px;
+  list-style: none;
+}
+.pf-weeks > * {
+  padding-top: 6px;
+  border-top: 6px solid var(--moss);
+  font: var(--type-unit);
+  color: var(--ink-muted);
+}
+.pf-weeks > .is-light {
+  border-top-color: var(--moss-soft);
+}
+.pf-weeks > [aria-current] {
+  font-weight: 700;
+  color: var(--moss-press);
+}

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
+import { guardBack } from "./app/route";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
 import { defaultProfile, targetSets } from "./planning/dose";
@@ -112,6 +113,17 @@ export default function Setup({
     addEventListener("beforeunload", warn);
     return () => removeEventListener("beforeunload", warn);
   }, [unsaved]);
+
+  // The goals are part of editing the plan. Back returns to it, edits and all.
+  const inGoals = unsaved && !editing && !!onCancel;
+  useEffect(() => {
+    if (!inGoals) return;
+    return guardBack(() => {
+      buildReqRef.current += 1;
+      setBuilding(false);
+      setEditing(true);
+    });
+  }, [inGoals]);
 
   const change = (next: Plan, _exact = false) => {
     if (!plan) return;
@@ -408,7 +420,7 @@ export default function Setup({
             <>
               <button
                 type="button"
-                className="fs-secondary"
+                className="fs-primary"
                 onClick={() => {
                   setGap(null);
                   setEntry({ step: 0 });

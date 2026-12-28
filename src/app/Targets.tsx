@@ -1,23 +1,18 @@
-import { Check, Repeat2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Check, ChevronRight, Repeat2 } from "lucide-react";
+import { useMemo } from "react";
 import { exercise } from "../model";
 import type { Day, Entry, State } from "../model";
-import { Notes, Reason } from "../notes";
+import { Notes, Prose, Reason } from "../notes";
 import { prescribe } from "../progression";
-import {
-  at,
-  dateText,
-  effortText,
-  isLogged,
-  lastTrendPoint,
-  setText,
-} from "./data";
-import { loadable } from "./loadable";
-import { Chevron, TargetFigures } from "./Screen";
+import { at, dateText, isLogged, lastTrendPoint } from "./data";
+import { guide, setsText } from "./lineup";
+import { TargetFigures } from "./Screen";
+import { unfold } from "./unfold";
+import "./today.css";
 
-const SwapSheet = loadable(
-  () => import("./SwapSheet").then((m) => ({ default: m.SwapSheet })),
-  { inline: true },
+/** Points right while closed and down while open. */
+export const Turn = () => (
+  <ChevronRight className="td-turn" size={18} strokeWidth={1.8} aria-hidden />
 );
 
 /** The lineup in training order. Each exercise opens to show why its target was
@@ -27,14 +22,18 @@ export function Targets({
   state,
   entries,
   current,
+  opened,
+  onSwap,
 }: {
   day: Day;
   state: State;
   entries?: Entry[];
   /** Index of the exercise that is open in the workout. */
   current?: number;
+  /** Remembers which rows are open, for a sheet that comes back. */
+  opened?: Set<string>;
+  onSwap: (slotId: string) => void;
 }) {
-  const [swapping, setSwapping] = useState<string | null>(null);
   const items = useMemo(() => {
     const rows: { slot: Entry["slot"]; entry?: Entry }[] =
       entries?.map((entry) => ({ slot: entry.slot, entry })) ??
@@ -48,74 +47,87 @@ export function Targets({
       return { slot, entry, id, target, last, done, logged };
     });
   }, [day, state, entries]);
+  /** Its date is on the line below the lineup already. */
+  const lastOfDay = state.history.findLast(
+    (s) => s.blockId === state.blockId && s.dayId === day.id,
+  );
   return (
-    <>
-      <ol className="fl-lineup">
-        {items.map(({ slot, entry, id, target, last, done, logged }, index) => (
-          <li key={slot.id}>
-            <details className="fl-target">
-              <summary>
+    <ol className={`td-lineup ${items.length > 5 ? "" : "is-short"}`}>
+      {items.map(({ slot, entry, id, target, last, done, logged }, index) => {
+        const { name } = exercise(id);
+        const { lead, why } = guide(target);
+        const now = !!entry && index === current;
+        const note =
+          entry && logged > 0
+            ? `${logged} of ${entry.sets.length} logged`
+            : entry && done
+              ? "Skipped"
+              : target.tryExtra && `Set 1 · ${target.reps + 1} optional`;
+        return (
+          <li key={slot.id} data-item={slot.id}>
+            <details
+              ref={(node) => {
+                if (node && opened?.has(slot.id)) node.open = true;
+              }}
+            >
+              <summary
+                onClick={(event) => {
+                  if (unfold(event)) opened?.add(slot.id);
+                  else opened?.delete(slot.id);
+                }}
+              >
                 <span
-                  className={`fl-node ${done && logged ? "is-done" : entry && index === current ? "is-now" : ""}`}
+                  className={`td-node ${done && logged ? "is-done" : now ? "is-now" : ""}`}
                   aria-hidden
                 >
                   {done && logged ? (
-                    <Check size={16} strokeWidth={2.5} />
+                    <Check size={14} strokeWidth={2.75} />
                   ) : (
                     index + 1
                   )}
                 </span>
-                <span className="fl-lift">
-                  <strong>{exercise(id).name}</strong>
-                  {entry && logged > 0 ? (
-                    <small>
-                      {logged} of {entry.sets.length} logged
-                    </small>
-                  ) : entry && done ? (
-                    <small>Skipped</small>
-                  ) : (
-                    target.tryExtra && (
-                      <small className="fl-try">Try {target.reps + 1}</small>
-                    )
-                  )}
+                <span className="td-lift">
+                  <strong>{name}</strong>
+                  {note && <small>{note}</small>}
                 </span>
                 <TargetFigures target={target} id={id} />
-                <Chevron />
+                <Turn />
               </summary>
               <div className="nt-body">
-                <p className="nt-lead">{effortText(target)}</p>
-                <Reason text={target.reason} />
-                <Notes
-                  items={[
-                    last
-                      ? `Last time, ${dateText(at(last.session))}${last.session.deload ? " (deload)" : ""}: ${last.sets
-                          .map((set) => setText(set, id))
-                          .join(", ")}.`
-                      : "Not logged yet. Pick a weight you can control and adjust from there.",
-                  ]}
-                />
+                <p className="nt-lead">
+                  <Prose text={lead} />
+                </p>
+                <Reason text={why} />
+                {last && (
+                  <Notes
+                    items={[
+                      [
+                        "Last time",
+                        setsText(last, id),
+                        last.session.id !== lastOfDay?.id &&
+                          dateText(at(last.session)),
+                        last.session.deload && "Deload",
+                      ]
+                        .filter(Boolean)
+                        .join(" · "),
+                    ]}
+                  />
+                )}
                 <button
                   type="button"
-                  className="fl-link fl-swap"
+                  className="ui-quiet td-swap"
                   aria-haspopup="dialog"
-                  aria-label={`Swap ${exercise(id).name}`}
-                  onClick={(event) => {
-                    // WebKit does not focus a tapped button, so the sheet could not return focus.
-                    event.currentTarget.focus({ preventScroll: true });
-                    setSwapping(slot.id);
-                  }}
+                  aria-label={`Swap ${name}`}
+                  onClick={() => onSwap(slot.id)}
                 >
-                  <Repeat2 size={17} aria-hidden />
-                  Swap exercise
+                  <Repeat2 size={18} strokeWidth={1.8} aria-hidden />
+                  Swap
                 </button>
               </div>
             </details>
           </li>
-        ))}
-      </ol>
-      {swapping && (
-        <SwapSheet slotId={swapping} onClose={() => setSwapping(null)} />
-      )}
-    </>
+        );
+      })}
+    </ol>
   );
 }

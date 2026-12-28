@@ -1,11 +1,19 @@
-import { Check, ChevronRight, TriangleAlert } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { ChevronRight, TriangleAlert } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { volumeLevels, type Profile, type VolumeLevel } from "../model";
 import { Notes } from "../notes";
 import { defaultVolume } from "../planning/levels";
 import type { RecentTraining } from "../planning/recent";
 import type { VolumeOption } from "../planning/volume";
 import { Mark } from "../ui/marks";
+import { muscleNames } from "./edit";
 import {
   bestFittingLevel,
   cautionNotes,
@@ -22,56 +30,54 @@ import {
 } from "./volume";
 import { requestVolumeOption, requestVolumeOptions } from "./worker-client";
 
+function shortSummary(option: VolumeOption): string {
+  if (option.short.length === 1) {
+    const [s] = option.short;
+    return `${muscleNames[s.muscle]} · ${s.planned} of ${s.target} sets`;
+  }
+  if (option.short.length === 2) {
+    const [a, b] = option.short;
+    return `${muscleNames[a.muscle]} ${a.planned}/${a.target}, ${muscleNames[b.muscle]} ${b.planned}/${b.target}`;
+  }
+  if (option.short.length > 2) {
+    const [a] = option.short;
+    return `${muscleNames[a.muscle]} · ${a.planned} of ${a.target} and ${option.short.length - 1} more`;
+  }
+  return option.extraMinutes !== null
+    ? `Add ${option.extraMinutes} min per workout`
+    : "Needs more training days";
+}
+
 function OptionMetrics({ option }: { option: VolumeOption | null }) {
   if (!option) {
     return (
       <span className="fs-vol-metrics is-pending" aria-hidden="true">
-        <span className="fs-vol-stat">
-          <strong>—</strong>
-          <span>sets/wk</span>
-        </span>
-        <span className="fs-vol-stat">
-          <strong>—</strong>
-          <span>min</span>
-        </span>
+        <strong>—</strong> sets · <strong>—</strong> min
       </span>
     );
   }
   return (
-    <span className="fs-vol-metrics" aria-hidden="true">
-      <span className="fs-vol-stat">
+    <>
+      <span className="fs-vol-metrics" aria-hidden="true">
         {option.fits ? (
           <>
-            <strong>{option.sets}</strong>
-            <span>sets/wk</span>
+            <strong>{option.sets}</strong> sets ·{" "}
+            <strong>{minutesRange(option)}</strong> min
           </>
         ) : (
           <>
-            <strong>{option.planned}</strong>
-            <span>of {option.sets} sets fit</span>
+            <strong>{option.planned}</strong> of <strong>{option.sets}</strong>{" "}
+            sets fit · <strong>{minutesRange(option)}</strong> min
           </>
         )}
       </span>
-      <span className="fs-vol-stat">
-        <strong>{minutesRange(option)}</strong>
-        <span>min</span>
-      </span>
-      <span className={`fs-vol-fit ${option.fits ? "is-fits" : "is-short"}`}>
-        {option.fits ? (
-          <>
-            <Check size={14} strokeWidth={2.6} />
-            Fits
-          </>
-        ) : (
-          <>
-            <TriangleAlert size={14} strokeWidth={2.2} />
-            {option.extraMinutes !== null
-              ? `Needs +${option.extraMinutes} min`
-              : "Needs more days"}
-          </>
-        )}
-      </span>
-    </span>
+      {!option.fits && (
+        <span className="fs-vol-short" aria-hidden="true">
+          <TriangleAlert size={14} strokeWidth={2.2} />
+          <span>{shortSummary(option)}</span>
+        </span>
+      )}
+    </>
   );
 }
 
@@ -92,6 +98,8 @@ export default function VolumePicker({
   manualRecent,
   logged,
   usingLogged,
+  scrollContainer,
+  onShortfallChange,
   onSelectLevel,
   onSelectLogged,
   onApplyMinutes,
@@ -101,6 +109,8 @@ export default function VolumePicker({
   manualRecent: Profile["recent"];
   logged: RecentTraining | null;
   usingLogged: boolean;
+  scrollContainer?: RefObject<HTMLDivElement | null>;
+  onShortfallChange?: (summary: string | null) => void;
   onSelectLevel: (level: VolumeLevel) => void;
   onSelectLogged: () => void;
   onApplyMinutes: (extraMinutes: number) => void;
@@ -108,6 +118,8 @@ export default function VolumePicker({
 }) {
   const groupName = useId();
   const groupRef = useRef<HTMLDivElement>(null);
+  const selectedCardRef = useRef<HTMLLabelElement | null>(null);
+  const cautionRef = useRef<HTMLDivElement | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
   const activeLevel = profile.volume ?? defaultVolume(profile.experience);
@@ -135,10 +147,17 @@ export default function VolumePicker({
   );
 
   // Instant cache hit avoids any calculating flash or main-thread work.
-  const cachedOptions = peekVolumeOptions(baseProfile);
-  const cachedLogged = loggedProfile
-    ? peekVolumeOption(loggedProfile, activeLevel)
-    : undefined;
+  const cachedOptions = useMemo(
+    () => peekVolumeOptions(baseProfile),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [optionsKey],
+  );
+  const cachedLogged = useMemo(
+    () =>
+      loggedProfile ? peekVolumeOption(loggedProfile, activeLevel) : undefined,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [loggedKey],
+  );
 
   const [asyncOptions, setAsyncOptions] = useState<OptionsState | null>(null);
   const [asyncLogged, setAsyncLogged] = useState<LoggedState | null>(null);
@@ -229,6 +248,72 @@ export default function VolumePicker({
 
   const calculating = (!options && !optionsFailed) || loggedPending;
 
+  const selectedOption =
+    usingLogged && loggedOption
+      ? loggedOption
+      : options
+        ? (options.find((o) => o.level === activeLevel) ?? options[1])
+        : null;
+  const selectedName =
+    usingLogged && loggedOption
+      ? "Logged training"
+      : volumeMeta[activeLevel].name;
+  const selectedLabel =
+    usingLogged && loggedOption
+      ? "Your logged training"
+      : `${volumeMeta[activeLevel].name} volume`;
+
+  const shortfallSummary = useMemo(() => {
+    if (!selectedOption || selectedOption.fits) return null;
+    if (selectedOption.short.length === 1) {
+      const [s] = selectedOption.short;
+      return `${selectedName} · ${selectedOption.planned} of ${selectedOption.sets} sets fit · ${muscleNames[s.muscle]} ${s.planned}/${s.target}`;
+    }
+    return `${selectedName} · ${selectedOption.planned} of ${selectedOption.sets} sets fit`;
+  }, [selectedOption, selectedName]);
+
+  // Report compact shortfall for the footer only while the source card and
+  // caution panel are scrolled offscreen. Never auto-scroll on selection.
+  useEffect(() => {
+    if (!onShortfallChange) return;
+    if (!shortfallSummary || typeof IntersectionObserver === "undefined") {
+      onShortfallChange(null);
+      return;
+    }
+    const targets: HTMLElement[] = [];
+    if (selectedCardRef.current) targets.push(selectedCardRef.current);
+    if (cautionRef.current) targets.push(cautionRef.current);
+    if (!targets.length) {
+      onShortfallChange(null);
+      return;
+    }
+    const visible = new Set<Element>(targets);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) visible.add(entry.target);
+          else visible.delete(entry.target);
+        }
+        onShortfallChange(visible.size === 0 ? shortfallSummary : null);
+      },
+      {
+        root: scrollContainer?.current ?? null,
+        threshold: 0.15,
+      },
+    );
+    for (const target of targets) observer.observe(target);
+    return () => {
+      observer.disconnect();
+      onShortfallChange(null);
+    };
+  }, [
+    shortfallSummary,
+    activeLevel,
+    usingLogged,
+    scrollContainer,
+    onShortfallChange,
+  ]);
+
   if (optionsFailed) {
     return (
       <p className="fs-note">
@@ -237,16 +322,6 @@ export default function VolumePicker({
     );
   }
 
-  const selectedOption =
-    usingLogged && loggedOption
-      ? loggedOption
-      : options
-        ? (options.find((o) => o.level === activeLevel) ?? options[1])
-        : null;
-  const selectedLabel =
-    usingLogged && loggedOption
-      ? "Your logged training"
-      : `${volumeMeta[activeLevel].name} volume`;
   const bestFit = options ? bestFittingLevel(options) : null;
   const showBestFit =
     !!bestFit &&
@@ -285,9 +360,13 @@ export default function VolumePicker({
                 isDefault
                   ? `, suggested for ${experienceNames[profile.experience]}`
                   : ""
-              }. Calculating sets. ${meta.summary}`;
+              }. Calculating sets.`;
           return (
-            <label className="ui-option fs-vol-option" key={level}>
+            <label
+              className="ui-option fs-vol-option"
+              key={level}
+              ref={checked ? selectedCardRef : undefined}
+            >
               <input
                 type="radio"
                 name={groupName}
@@ -309,23 +388,23 @@ export default function VolumePicker({
                     <b>{meta.name}</b>
                     {isDefault && (
                       <span className="fs-vol-tag" aria-hidden="true">
-                        Suggested for {experienceNames[profile.experience]}
+                        · Suggested
                       </span>
                     )}
                   </span>
                   <Mark shape="circle" />
                 </span>
                 <OptionMetrics option={option} />
-                <small className="fs-vol-desc" aria-hidden="true">
-                  {meta.summary}
-                </small>
               </span>
             </label>
           );
         })}
 
         {showLogged && logged && (
-          <label className="ui-option fs-vol-option is-logged">
+          <label
+            className="ui-option fs-vol-option is-logged"
+            ref={usingLogged ? selectedCardRef : undefined}
+          >
             <input
               type="radio"
               name={groupName}
@@ -346,15 +425,12 @@ export default function VolumePicker({
                 <span className="fs-vol-head">
                   <b>Start from my logged training</b>
                   <span className="fs-vol-tag" aria-hidden="true">
-                    Based on {logged.weeks} weeks
+                    · {logged.weeks} weeks
                   </span>
                 </span>
                 <Mark shape="circle" />
               </span>
               <OptionMetrics option={loggedOption} />
-              <small className="fs-vol-desc" aria-hidden="true">
-                Starts each muscle from the weekly sets you’ve been logging.
-              </small>
             </span>
           </label>
         )}
@@ -362,6 +438,7 @@ export default function VolumePicker({
 
       {selectedOption && !selectedOption.fits && (
         <div
+          ref={cautionRef}
           className="fs-vol-caution"
           role="region"
           aria-label="Volume time warning"
@@ -399,7 +476,7 @@ export default function VolumePicker({
                 }}
               >
                 <span>
-                  Use {volumeMeta[bestFit.level].name} ({bestFit.sets} sets/wk)
+                  Use {volumeMeta[bestFit.level].name} ({bestFit.sets} sets)
                 </span>
                 <ChevronRight size={18} aria-hidden="true" />
               </button>
@@ -413,6 +490,29 @@ export default function VolumePicker({
           </div>
         </div>
       )}
+
+      <details className="fs-vol-how">
+        <summary>
+          <span>How volume works</span>
+          <ChevronRight size={18} aria-hidden="true" />
+        </summary>
+        <dl className="fs-vol-guide">
+          {volumeLevels.map((level) => (
+            <div key={level}>
+              <dt>{volumeMeta[level].name}</dt>
+              <dd>{volumeMeta[level].summary}</dd>
+            </div>
+          ))}
+          {showLogged && (
+            <div>
+              <dt>Logged training</dt>
+              <dd>
+                Starts each muscle from the weekly sets you’ve been logging.
+              </dd>
+            </div>
+          )}
+        </dl>
+      </details>
 
       {announcement && (
         <p className="fs-sr" role="status" aria-live="polite">

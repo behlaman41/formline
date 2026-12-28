@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { createApp } from "../app.ts";
 import { type Config, readConfig } from "../config.ts";
 import { type Db, openDatabase } from "../db.ts";
+import { Push, type PushOptions } from "../push.ts";
 import { codeIn, Device } from "./device.ts";
 
 export const ORIGIN = "https://formline.test";
@@ -25,6 +26,10 @@ export class Harness {
   transferMs: number | undefined;
   dir = mkdtempSync(join(tmpdir(), "formline-api-"));
   config: Config;
+  /** Only with VAPID_PRIVATE_KEY. Tests call its `deliver` themselves. */
+  push: Push | null = null;
+  /** Stands in for the push services. Set it before `start`. */
+  send: PushOptions["send"];
   db!: Db;
   server!: Server;
   url = "";
@@ -48,12 +53,20 @@ export class Harness {
 
   async start(): Promise<this> {
     this.db = openDatabase(this.config.databasePath);
+    if (this.config.vapidPrivateKey)
+      this.push = new Push(
+        this.config,
+        this.db,
+        (line) => this.lines.push(line),
+        { now: () => this.time, send: this.send, timers: false },
+      );
     this.server = createApp(
       this.config,
       this.db,
       (line) => this.lines.push(line),
       {
         now: () => this.time,
+        push: this.push,
         freeBytes: () => this.free,
         ...(this.transferMs && { transferMs: this.transferMs }),
       },
@@ -65,6 +78,7 @@ export class Harness {
   }
 
   async stop(): Promise<void> {
+    this.push?.stop();
     this.server.closeAllConnections();
     await new Promise((done) => this.server.close(done));
     this.db.close();

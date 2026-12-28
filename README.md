@@ -59,6 +59,10 @@ Accounts only exist when the site is served by Formline's own server, and there 
 
 The admin creates invites and recovery links under **Settings → Invites and people**, and decides there whether anyone can create an account. The first admin joins with the bootstrap link described in [Deploying Formline](docs/DEPLOY.md). The person who runs the server can read what is backed up. The code is in `src/sync` (rules and storage) and `src/account` (requests and screens).
 
+## Notifications
+
+With an account, **Settings → Notifications** has two switches, both off at first. **Rest timer** tells you when rest is over and which set is next, if Formline isn’t on screen. **Workout reminder** names the next workout and its length at a time you choose. It comes on your weekdays if the plan has them, otherwise a set number of days after your last workout, and it stops after three until you open the app again. On iPhone and iPad they only work in the installed app, from iOS 16.4. The server has to be [set up for them](docs/DEPLOY.md#notifications). [How they work](docs/NOTIFICATIONS.md) covers what happens late or offline.
+
 ## Hosting
 
 `npm start` serves the built app from `dist` with the production server in `server/`, on port 8080. It is a small Node server that adds caching, compression and security headers, and offers accounts and sync ([the contract](docs/ACCOUNTS.md)). It has its own packages, which `npm ci --prefix server` installs. The same server runs on Fly.io, and pushes to `main` on GitHub deploy it once the checks pass. See [Deploying Formline](docs/DEPLOY.md) for setup, rollback and logs.

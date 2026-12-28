@@ -63,8 +63,8 @@ test("a workout can be left, resumed, and discarded only on purpose", async ({
   await app.start(day.name);
   await workout.log(1, { kg: "40", rir: "2" });
 
-  await app.button(/^Home/).click();
-  await expect(page.getByText(/1 of \d+ sets? logged\./)).toBeVisible();
+  await app.button(/^Today, workout/).click();
+  await expect(page.getByText(/^1 of \d+ sets? · Started /)).toBeVisible();
   // The plan is locked while a workout depends on it.
   await app.tab("Plan");
   await expect(app.button("Edit plan and goals")).toBeDisabled();
@@ -72,7 +72,7 @@ test("a workout can be left, resumed, and discarded only on purpose", async ({
   await app.button("Resume workout").click();
   await expect(workout.set(1)).toHaveAccessibleName(/^Set 1, logged\. 40 kg/);
 
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   await app.button("Discard workout").click();
   const confirm = app.sheet("Discard this workout?");
   await confirm.getByRole("button", { name: "Cancel" }).click();
@@ -83,7 +83,7 @@ test("a workout can be left, resumed, and discarded only on purpose", async ({
   await app.reload();
   await expect(app.button(`Start ${day.name}`)).toBeVisible();
   await app.tab("History");
-  await expect(app.button("Go to today’s workout")).toBeVisible();
+  await expect(app.button("Go to Today")).toBeVisible();
 });
 
 test("feedback and an early finish are recorded honestly", async ({ app }) => {
@@ -113,24 +113,23 @@ test("feedback and an early finish are recorded honestly", async ({ app }) => {
   await app.button("Finish").click();
   const early = app.sheet("Finish early?");
   await expect(early).toContainText(
-    `${first.sets + 1} of ${planned} sets logged. ${planned - first.sets - 1} open sets will be marked skipped.`,
+    `${first.sets + 1} of ${planned} logged · ${planned - first.sets - 1} will be skipped`,
   );
+  await early.getByText(/^\d+ remaining sets$/).click();
   await expect(early.getByRole("listitem")).toHaveText([
-    `${second.name}${second.sets - 1} open`,
-    `${third.name}${third.sets} open`,
+    `${second.name}${second.sets - 1} sets`,
+    `${third.name}${third.sets} sets`,
   ]);
   await early.getByRole("button", { name: "Keep training" }).click();
   await expect(workout.set(2)).toHaveAccessibleName(/^Set 2, current\./);
   await app.button("Finish").click();
-  await early.getByRole("button", { name: "Finish and skip the rest" }).click();
+  await early.getByRole("button", { name: /^Finish and skip/ }).click();
 
   await expect(app.workout.summary(day.name)).toBeVisible();
-  await expect(
-    page.getByText(`${nextDay.name} is next, whenever you’re ready.`),
-  ).toBeVisible();
+  await expect(app.region("Next workout")).toContainText(nextDay.name);
   const change = (name: string) =>
     app
-      .region(`Next time you do ${day.name}`)
+      .region(`Next ${day.name}`)
       .locator(".fl-change")
       .filter({ has: page.getByText(name, { exact: true }) });
   // Missing work keeps its target and its sets. AC-010.

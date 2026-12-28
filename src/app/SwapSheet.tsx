@@ -1,4 +1,11 @@
-import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Exercise, Session } from "../model";
 import { exercise } from "../model";
 import { needs, pattern } from "../movements";
@@ -9,19 +16,21 @@ import {
   swapFromNowOn,
   undoPlanSwap,
 } from "../plan-swap";
+import { planWarnings } from "../planning/explain";
 import {
   accessoryNames,
   equipmentNames,
   hiddenBySetup,
 } from "../setup/equipment";
+import { whenIdle } from "../setup/plan-facts";
 import { SwitchRow } from "../ui/marks";
-import { Choice } from "../ui/Segmented";
+import { play } from "../ui/motion";
+import { Segments } from "../ui/Segmented";
 import { swapChoices, swapToday } from "../workout/swap";
 import "../workout/swap.css";
 import { useApp } from "./context";
 import { isLogged, muscleName, plural } from "./data";
 import { go } from "./route";
-import { Chevron } from "./Screen";
 import { Sheet } from "./ui";
 
 type Length = "today" | "always";
@@ -38,49 +47,28 @@ const equipmentOf = (item: Exercise) =>
     ...needs(item.id).map((need) => accessoryNames[need].toLowerCase()),
   ].join(", ");
 
+/** No row stands out: nothing is chosen until one is tapped. */
 function Choices({
   title,
   items,
   action,
-  tone = "quiet",
   onPick,
 }: {
   title?: string;
   items: Exercise[];
+  /** Says what the tap does, on every row. */
   action: string;
-  tone?: "featured" | "restore" | "quiet";
   onPick: (id: string) => void;
 }) {
   if (!items.length) return null;
   return (
     <>
-      {title && (
-        <h3
-          className={
-            tone === "featured" ? "swap-label is-featured" : "swap-label"
-          }
-        >
-          {title}
-        </h3>
-      )}
-      <div
-        className={
-          tone === "quiet" ? "swap-choices" : `swap-choices is-${tone}`
-        }
-      >
-        {items.map((item, index) => (
-          <button
-            type="button"
-            key={item.id}
-            className={
-              tone === "featured" && index === 0 ? "is-best" : undefined
-            }
-            onClick={() => onPick(item.id)}
-          >
-            <span className="swap-choice-text">
-              <span className="swap-choice-name">{item.name}</span>{" "}
-              <small>{equipmentOf(item)}</small>
-            </span>{" "}
+      {title && <h3 className="swap-label">{title}</h3>}
+      <div className="swap-choices">
+        {items.map((item) => (
+          <button type="button" key={item.id} onClick={() => onPick(item.id)}>
+            <span className="swap-choice-name">{item.name}</span>{" "}
+            <small>{equipmentOf(item)}</small>{" "}
             <span className="swap-choice-action">{action}</span>
           </button>
         ))}
@@ -89,11 +77,17 @@ function Choices({
   );
 }
 
+/** How tall the sheet is that this one takes over from, if there is one. */
+const openHeight = () =>
+  document.querySelector<HTMLElement>(".ui-modal[open] > .ui-panel")
+    ?.offsetHeight ?? 0;
+
 /** Swaps one planned exercise, for the open workout or from now on. */
 export function SwapSheet({
   slotId,
   prefer = "today",
   onToday,
+  onLasting,
   onClose,
   onBack,
 }: {
@@ -102,12 +96,14 @@ export function SwapSheet({
   prefer?: Length;
   /** The workout screen saves its own changes, without a message. */
   onToday?: (session: Session) => void;
+  /** Lets the screen behind show the result where the change happened. */
+  onLasting?: (from: string, to: string) => void;
   onClose: () => void;
   /** Leads back to the sheet it was opened from, if there was one. */
   onBack?: () => void;
 }) {
   const { state, act } = useApp();
-  const { plan, active } = state;
+  const { plan, baseline, active } = state;
   const planned = slotIn(plan, slotId);
   const index = active?.entries.findIndex((e) => e.slot.id === slotId) ?? -1;
   const entry = active?.entries[index];
@@ -115,12 +111,66 @@ export function SwapSheet({
   const both = !!entry && !logged;
   const [chosen, setChosen] = useState<Length>(prefer);
   const [avoid, setAvoid] = useState(true);
-  if (!planned) return null;
-
-  const from = planned.exerciseId;
-  const { name, muscleGroup, type } = exercise(from);
+  const from = planned?.exerciseId;
   const length = both ? chosen : "always";
   const always = length === "always";
+
+  // Taking over from a shorter sheet, the panel grows from where that ended.
+  const root = useRef<HTMLDivElement>(null);
+  const [before] = useState(openHeight);
+  useLayoutEffect(() => {
+    const panel = root.current?.closest<HTMLElement>(".ui-panel");
+    const grown = before && panel ? panel.offsetHeight - before : 0;
+    if (grown <= 0) return;
+    const motion = play(
+      panel,
+      [{ transform: `translateY(${grown}px)` }, { transform: "none" }],
+      "--t-move",
+      "--e-move",
+    );
+    return () => motion?.cancel();
+  }, [before]);
+
+  // Leaving an exercise out means a new look at the whole week. It is the same
+  // for every replacement, so it is ready before one is chosen.
+  useEffect(() => {
+    if (!always || !avoid || !from) return;
+    const stops = [plan, baseline].map((p) =>
+      whenIdle(() => {
+        const { excluded } = p.profile;
+        if (!excluded.includes(from))
+          planWarnings({
+            ...p,
+            profile: { ...p.profile, excluded: [...excluded, from] },
+          });
+      }),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [always, avoid, from, plan, baseline]);
+
+  /** What the sheet showed when a replacement was chosen. */
+  const picked = useRef<ReactNode>(null);
+  const shown = useRef<ReactNode>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
+  // The change is made and saved at once. The sheet goes a frame later, as it
+  // was, because doing both in one frame is more than a phone can draw.
+  const leave = () => {
+    picked.current = shown.current;
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        if (here.current) onClose();
+      }),
+    );
+  };
+
+  if (picked.current) return picked.current;
+  if (!planned || !from) return null;
+
+  const { name, muscleGroup } = exercise(from);
   const { swaps, avoided, elsewhere } = planChoices(state, from, slotId);
   const today = both ? swapChoices(state, index) : [];
   const options = always
@@ -134,7 +184,6 @@ export function SwapSheet({
     !active &&
     !state.blockComplete &&
     next?.slots.some((slot) => slot.id === slotId);
-  const owned = type !== "bodyweight" || needs(from).length > 0;
 
   const pickToday = (id: string) => {
     onClose();
@@ -153,71 +202,70 @@ export function SwapSheet({
       );
   };
   const pickAlways = (id: string, exclude: boolean) => {
-    onClose();
+    if (picked.current) return;
+    leave();
+    onLasting?.(from, id);
     act(
-      `${exercise(id).name} replaces ${name} from now on`,
+      exclude
+        ? `${exercise(id).name} added · ${name} excluded`
+        : `${exercise(id).name} replaces ${name}`,
       (s) => swapFromNowOn(s, from, id, { avoid: exclude, opened: slotId }),
       undoPlanSwap,
     );
   };
   const pick = (id: string) => (always ? pickAlways(id, avoid) : pickToday(id));
-  const action = always ? "Use" : "Use today";
+  const action = !always
+    ? "Use today"
+    : avoid
+      ? "Update + exclude"
+      : "Update plan";
 
-  return (
+  return (shown.current = (
     <Sheet
       title={`Swap ${name}`}
       onClose={onClose}
       onBack={onBack}
       footer={
         always ? (
-          <div className="swap-avoid-foot">
-            <div className="fl-card swap-avoid-card">
-              <SwitchRow
-                title={
-                  owned
-                    ? `My gym doesn’t have ${name}`
-                    : `Don’t suggest ${name} again`
-                }
-                note="Leaves it out of new plans and swaps. You can allow it again in Plan."
-                checked={avoid}
-                onChange={setAvoid}
-              />
-            </div>
+          <div className="swap-exclude">
+            <SwitchRow
+              title={`Exclude ${name} from future suggestions`}
+              note="You can allow it again in Plan."
+              checked={avoid}
+              onChange={setAvoid}
+            />
           </div>
         ) : undefined
       }
     >
-      <div className="swap-root">
-        {both && (
-          <div className="swap-duration">
-            <Choice<Length>
+      <div className={both ? "swap-root is-scoped" : "swap-root"} ref={root}>
+        <div className="swap-scope">
+          {both && (
+            <Segments<Length>
               label="How long"
               options={[
-                ["today", "Just today"],
-                ["always", "From now on"],
+                { value: "today", label: "Just today" },
+                { value: "always", label: "From now on" },
               ]}
               value={length}
-              onChange={(value) => value && setChosen(value)}
+              onChange={setChosen}
             />
-          </div>
-        )}
-        <p className="fl-sheet-note swap-note">
-          {always
-            ? `Changes ${listed(daysWith(plan, from).map((day) => day.name))} from now on. Your block and history carry on as they are.`
-            : "Changes this workout only. Your plan stays the same."}
-          {always &&
-            logged &&
-            " You’ve logged sets in the open workout, so that one stays as it is."}
-          {always &&
-            waiting &&
-            ` Only need it once? Start ${next!.name}, then swap it there.`}
-        </p>
+          )}
+          <p>
+            {always
+              ? `Updates ${listed(daysWith(plan, from).map((day) => day.name))}.`
+              : "Clears unlogged inputs for this lift. Your plan stays the same."}
+            {always && logged && " This workout stays unchanged."}
+            {always &&
+              waiting &&
+              ` To swap it once, start ${next!.name} first.`}
+          </p>
+        </div>
         {!always && entry!.slot.exerciseId !== from && (
           <Choices
             title="In your plan"
             items={[exercise(from)]}
-            action="Restore"
-            tone="restore"
+            action="Restore planned lift"
             onPick={pick}
           />
         )}
@@ -225,15 +273,8 @@ export function SwapSheet({
           title={close.length === 1 ? "Closest match" : "Closest matches"}
           items={close}
           action={action}
-          tone="featured"
           onPick={pick}
         />
-        {!close.length && other.length > 0 && (
-          <p className="fl-hint swap-callout">
-            Nothing available does the same movement. These train the same
-            muscle.
-          </p>
-        )}
         <Choices
           title="Same muscle, different movement"
           items={other}
@@ -241,14 +282,14 @@ export function SwapSheet({
           onPick={pick}
         />
         {!options.length && (
-          <p className="fl-hint swap-callout">
+          <p className="swap-meta">
             Nothing else you can do trains your{" "}
             {muscleName(muscleGroup).toLowerCase()} directly.
           </p>
         )}
         {always && elsewhere.length > 0 && (
-          <p className="fl-hint swap-meta">
-            Not listed because another workout already has it:{" "}
+          <p className="swap-meta">
+            Already in another workout:{" "}
             {listed(
               elsewhere.map(
                 ({ exercise: x, day }) => `${x.name} (${day.name})`,
@@ -258,7 +299,7 @@ export function SwapSheet({
           </p>
         )}
         {hidden > 0 && (
-          <p className="fl-hint swap-equipment">
+          <p className="swap-meta">
             {plural(hidden, "close match", "close matches")} hidden by your
             equipment setup.{" "}
             {active ? (
@@ -266,7 +307,7 @@ export function SwapSheet({
             ) : (
               <button
                 type="button"
-                className="fl-link swap-equipment-link"
+                className="ui-quiet"
                 onClick={() => {
                   onClose();
                   go("edit", "equipment");
@@ -278,25 +319,23 @@ export function SwapSheet({
           </p>
         )}
         {always && avoided.length > 0 && (
-          <details className="fl-target swap-avoided">
+          <details className="swap-avoided">
             <summary>
-              <span className="fl-row-text">
-                <strong>Exercises you avoid</strong>
-                <span>Choosing one allows it again</span>
-              </span>
-              <Chevron />
+              <span>Exercises you avoid · {avoided.length}</span>
+              <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
             </summary>
-            <div className="swap-avoided-body">
-              <Choices
-                items={avoided}
-                action="Use"
-                // Going back to an exercise says nothing against the one it replaces.
-                onPick={(id) => pickAlways(id, false)}
-              />
-            </div>
+            {/* Going back to an exercise says nothing against the one it replaces. */}
+            <p className="swap-meta">
+              Using one allows it again. {name} stays allowed too.
+            </p>
+            <Choices
+              items={avoided}
+              action="Use + allow again"
+              onPick={(id) => pickAlways(id, false)}
+            />
           </details>
         )}
       </div>
     </Sheet>
-  );
+  ));
 }

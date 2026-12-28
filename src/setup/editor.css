@@ -1,0 +1,367 @@
+/* The plan editor. What it shares with the Plan tab is in plan-facts.css. */
+
+.fs-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fs-title-row > .fs-icon-btn {
+  margin: -5px -13px 0 0;
+}
+.fs-title-row + .fs-meta {
+  margin-top: 2px;
+}
+.fs-meta {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.fs :is(.fs-meta, .fs-schedule-head) > .fs-text-btn {
+  flex: none;
+  min-width: 44px;
+  margin-right: -8px;
+  padding: 0 8px;
+  font: var(--type-segment);
+  --press-inset: 0;
+}
+
+.fs .fs-block {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px 0;
+  display: block;
+  border-block: 1px solid var(--hairline);
+}
+.fs-block-cap {
+  margin-bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+}
+.fs-block-cap > b {
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.fs-block-cap > span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.fs-block-cap svg {
+  color: var(--ink-rest);
+}
+
+/* Workouts */
+
+.fs-schedule {
+  margin-top: 12px;
+}
+.fs-schedule-head {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.fs-schedule-head > h2 {
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.fs-schedule-head > span {
+  flex: 1;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.fs .fs-session {
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--hairline);
+}
+.fs .fs-session.is-reordering {
+  padding: 0;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+.fs-session > svg {
+  color: var(--ink-rest);
+}
+.fs-session-info > b {
+  display: block;
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+.fs-session-info > small {
+  display: block;
+  margin-top: 1px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+.fs-session-info em {
+  font-weight: 700;
+  color: var(--warning);
+}
+.fs .fs-session-pick {
+  align-self: stretch;
+  min-height: 56px;
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: var(--radius-inner);
+}
+.fs .fs-session-pick[aria-pressed="true"] {
+  background: var(--moss-wash);
+  box-shadow: inset 0 0 0 1.5px var(--moss);
+}
+.fs-move {
+  display: flex;
+  gap: 4px;
+}
+.fs .fs-move > button {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-inner);
+  background: var(--paper);
+  color: var(--moss);
+}
+.fs .fs-move > button:disabled {
+  border-color: var(--hairline);
+}
+
+.fs :is(.fs-add, .fs-notes) {
+  width: 100%;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--type-row);
+}
+.fs .fs-add {
+  border-bottom: 1px solid var(--hairline);
+  color: var(--moss);
+}
+.fs .fs-reorder-hint {
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.fs-notes > svg {
+  margin-left: auto;
+  color: var(--ink-rest);
+}
+.fs-schedule > .fs-note {
+  margin-top: 10px;
+}
+
+/* One step back. It lies over the end of the content, so nothing moves. */
+
+.fs-foot > .fs-column,
+.ui-panel-foot:has(> .fs-undo-place) {
+  position: relative;
+}
+.fs-undo-place {
+  position: absolute;
+  z-index: 3;
+  right: 0;
+  bottom: calc(100% + 20px);
+  left: 0;
+}
+.ui-panel-foot > .fs-undo-place {
+  right: var(--gutter);
+  bottom: calc(100% + 4px);
+  left: var(--gutter);
+}
+.fs-undo {
+  min-height: 48px;
+  padding: 2px 6px 2px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  box-shadow: var(--shadow-toast);
+  font: var(--type-support);
+  color: #fff;
+}
+.fs-undo > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fs .fs-undo > button {
+  min-width: 60px;
+  min-height: 44px;
+  flex: none;
+  border-radius: var(--radius-inner);
+  font-weight: 700;
+  text-align: center;
+  color: #cfe3d8;
+}
+/* Room to scroll the last control out from under it. */
+.fs-undo-room {
+  height: 60px;
+}
+
+/* One workout */
+
+/* Two lines, always, and in view while sets below it change. */
+.fs-time {
+  position: sticky;
+  z-index: 2;
+  top: -4px;
+  margin: -4px calc(-1 * var(--gutter)) 8px;
+  padding: 4px var(--gutter) 8px;
+  border-bottom: 1px solid var(--hairline-soft);
+  background: var(--paper);
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.fs-time > span {
+  display: block;
+}
+.fs-time > span:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.fs-time b {
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.fs-time.is-over > span:last-child {
+  font-weight: 600;
+  color: var(--warning);
+}
+
+.ui-panel .fs-lifts {
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+.fs-lift {
+  background: var(--paper);
+}
+.fs-lift + .fs-lift {
+  border-top: 1px solid var(--hairline-soft);
+}
+.fs-lift-main {
+  margin-right: -10px;
+  display: flex;
+  align-items: center;
+}
+.fs .fs-lift-name {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 4px 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fs-lift-name > span {
+  flex: 1;
+  min-width: 0;
+}
+.fs-lift-name b {
+  display: block;
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+.fs-lift-name small > span {
+  white-space: nowrap;
+}
+.fs-lift-name small {
+  display: block;
+  margin-top: 2px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+/* Room for "10 sets" while they can change, so the line never wraps anew and
+   moves the stepper under it. */
+.is-open .fs-lift-sets {
+  min-width: 3.4em;
+  display: inline-block;
+}
+.fs-turn {
+  color: var(--ink-rest);
+  transition: transform var(--t-select) var(--e-out);
+}
+[aria-expanded="true"] > .fs-turn {
+  transform: rotate(90deg);
+}
+.fs .fs-lift-name {
+  --press-inset: 0 0 0 -8px;
+  --press-radius: var(--radius-inner);
+}
+.fs .fs-pick:focus-visible,
+.fs .fs-lift-name:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius-control);
+}
+.fs-tune {
+  padding: 0 0 12px;
+  animation: nt-in var(--t-peer) var(--e-out);
+}
+.fs-tune > .fs-tune-row {
+  font: var(--type-support);
+  font-weight: 600;
+}
+.fs-tune-actions {
+  margin-top: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.fs .fs-tune-actions > button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font: var(--type-segment);
+}
+.fs-order-note {
+  margin-top: 12px;
+}
+.fs-order {
+  margin-top: 12px;
+  padding: 10px 14px 0;
+  border-radius: var(--radius-control);
+  background: var(--moss-tint);
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.fs-order > span {
+  display: block;
+}
+.fs .fs-order > button {
+  min-height: 44px;
+  font: var(--type-segment);
+  color: var(--moss);
+}
+
+@media (max-width: 340px) {
+  .fs .fs-session {
+    grid-template-columns: 38px minmax(0, 1fr) auto 18px;
+  }
+  .fs .fs-session.is-reordering {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+  }
+}

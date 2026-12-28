@@ -19,7 +19,8 @@ type WorkerPayload =
   | { kind: "volumeOption"; profile: Profile; level: VolumeLevel }
   | { kind: "volumeCost"; profile: Profile }
   | { kind: "generatePlan"; profile: Profile }
-  | { kind: "keepWorkouts"; plan: Plan; profile: Profile };
+  | { kind: "keepWorkouts"; plan: Plan; profile: Profile }
+  | { kind: "planWarnings"; plan: Plan };
 
 export interface WorkerLike {
   postMessage(message: WorkerRequest): void;
@@ -81,6 +82,10 @@ async function runFallback(req: WorkerRequest): Promise<unknown> {
         import("./refresh"),
       ]);
       return refresh(req.plan, keepWorkouts(req.plan, req.profile));
+    }
+    case "planWarnings": {
+      const { planWarnings } = await import("../planning/explain");
+      return planWarnings(req.plan);
     }
   }
 }
@@ -216,6 +221,10 @@ export function requestKeepWorkouts(
     profile,
   });
 }
+
+/** The notes for a plan as it stands, worked out away from the screen. */
+export const requestPlanWarnings = (plan: Plan): Promise<string[]> =>
+  dispatch<string[]>({ kind: "planWarnings", plan });
 
 /** Test-only hook to inject a fake/failing worker and reset state. */
 export function resetPlannerWorkerForTest(

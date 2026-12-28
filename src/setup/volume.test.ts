@@ -56,7 +56,7 @@ describe("setup volume helpers", () => {
     expect(raised.minutes).toBe(60 + high.extraMinutes!);
     expect(volumeOption(raised, "high").fits).toBe(true);
     expect(raiseMinutesLabel(plain, high.extraMinutes!)).toBe(
-      `Raise session time to ${raised.minutes} min`,
+      `Add ${high.extraMinutes} min per workout`,
     );
 
     const scheduled = makeProfile(["side_delts", "biceps"], {
@@ -92,8 +92,8 @@ describe("setup volume helpers", () => {
 
     const high = opts.find((o) => o.level === "high")!;
     const notes = cautionNotes(high, "High volume");
-    expect(notes[0]).toContain(`Needs about ${high.extraMinutes} more minutes`);
-    expect(notes[1]).toContain("Would fall short:");
+    expect(notes[0]).toContain(`${high.planned} of ${high.sets} sets fit`);
+    expect(notes[0]).toContain("Short:");
 
     const twoDays = volumeOption(
       makeProfile(["side_delts", "biceps"], { days: 2, minutes: 45 }),
@@ -107,7 +107,7 @@ describe("setup volume helpers", () => {
 
   it("formats readable labels and omits volume summary on legacy or maintenance plans", () => {
     const std = generatePlan(makeProfile());
-    expect(volumeSummary(std)).toMatch(/^Standard volume, \d+ sets a week$/);
+    expect(volumeSummary(std)).toMatch(/^Standard · \d+ sets\/week$/);
 
     const legacy = structuredClone(std);
     delete legacy.profile.volume;
@@ -131,7 +131,7 @@ describe("setup volume helpers", () => {
       }),
     );
     expect(volumeSummary(recentAll)).toMatch(
-      /^Recent training volume, \d+ sets a week$/,
+      /^Recent volume · \d+ sets\/week$/,
     );
 
     const opts = cachedVolumeOptions(makeProfile());
@@ -139,7 +139,9 @@ describe("setup volume helpers", () => {
     expect(volumeAriaLabel(opts[1], "intermediate")).toContain(
       "suggested for intermediate",
     );
-    expect(volumeAriaLabel(opts[1], "intermediate")).toContain("sets a week");
+    expect(volumeAriaLabel(opts[1], "intermediate")).toMatch(
+      /sets a week|sets fit/,
+    );
   });
 
   it("detects whether logged sets match active muscles", () => {

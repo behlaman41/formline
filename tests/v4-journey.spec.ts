@@ -54,10 +54,7 @@ test("a focused week survives an offline substitution and returns to the planned
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   const sheet = app.sheet(`Swap ${second}`);
-  await expect(app.button("Just today")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(sheet.getByRole("radio", { name: "Just today" })).toBeChecked();
   const replacement = sheet.getByRole("button", { name: /Use today/ }).first();
   const name = (await replacement
     .locator("span")
@@ -111,7 +108,7 @@ test("a bodyweight substitution keeps added kilos separate from the planned lift
   await setup.build();
   await app.button("Accept plan").click();
   await app.start("Push");
-  await expect(page.getByText("kg per hand", { exact: true })).toBeVisible();
+  await expect(page.getByText("kg each", { exact: true })).toBeVisible();
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   await app
@@ -130,7 +127,7 @@ test("a bodyweight substitution keeps added kilos separate from the planned lift
   await app.reload();
   await expect(workout.set(1)).toHaveAccessibleName(/logged\. BW × 8/);
   await expect(workout.set(2)).toHaveAccessibleName(/logged\. BW\+2.5 kg × 10/);
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   await expect(app.region("Targets")).toContainText("Push-Up");
   const { data } = await app.exportBackup();
   expect(data.state.active).toMatchObject({

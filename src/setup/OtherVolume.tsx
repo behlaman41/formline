@@ -72,7 +72,7 @@ export default function OtherVolume({
     <div className="fs-surface">
       <SwitchRow
         title="Keep other muscles at full volume"
-        note="Off by default. Your focus plan gives other growing muscles fewer sets to make room."
+        note="Other growing muscles take fewer sets by default."
         checked={!!profile.keepOtherVolume}
         onChange={onChange}
       />

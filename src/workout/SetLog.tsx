@@ -1,5 +1,5 @@
 import { Check, Minus } from "lucide-react";
-import type { Ref } from "react";
+import { useLayoutEffect, useRef, type Ref } from "react";
 import type { Entry } from "../model";
 import {
   draftReps,
@@ -20,44 +20,40 @@ import "./set-log.css";
 export interface SetLogProps {
   entry: Entry;
   previousEntry?: Entry;
+  /** Below zero when every set is accounted for. */
   selected: number;
-  draft: Draft | null | undefined;
+  /** What an open set holds: typed values, or what it starts from. */
+  draftAt: (i: number) => Draft;
   select: (i: number) => void;
   rowRef: Ref<HTMLButtonElement>;
 }
 
 function LoadReps({
-  entry,
+  bodyweight,
   kg,
   reps,
 }: {
-  entry: Entry;
+  bodyweight: boolean;
   kg: number | null;
   reps: number | null;
 }) {
-  const bw = isBodyweight(entry);
   return (
     <span className="wk-log-load">
       {kg === null ? (
         <>
-          <span className="wk-log-missing">–</span>
-          <span className="wk-log-unit"> kg</span>
+          –<small> kg</small>
         </>
-      ) : bw && kg === 0 ? (
-        <span className="wk-log-bw">BW</span>
+      ) : bodyweight && kg === 0 ? (
+        "BW"
       ) : (
         <>
-          {bw && <span className="wk-log-bw">BW+</span>}
-          <span className="wk-log-num">{formatNumber(kg)}</span>
-          <span className="wk-log-unit"> kg</span>
+          {bodyweight && "BW+"}
+          {formatNumber(kg)}
+          <small> kg</small>
         </>
       )}
-      <span className="wk-log-x"> × </span>
-      {reps === null ? (
-        <span className="wk-log-missing">–</span>
-      ) : (
-        <span className="wk-log-num">{reps}</span>
-      )}
+      <i> × </i>
+      {reps ?? "–"}
     </span>
   );
 }
@@ -66,145 +62,129 @@ export default function SetLog({
   entry,
   previousEntry,
   selected,
-  draft,
+  draftAt,
   select,
   rowRef,
 }: SetLogProps) {
   const bodyweight = isBodyweight(entry);
-  const targetText =
-    `${entry.target.kg === null ? "" : `${formatLoad(entry, entry.target.kg)} × `}${entry.target.reps}${entry.target.kg === null ? " reps" : ""}`.trim();
+  const list = useRef<HTMLOListElement>(null);
+  const plate = useRef<HTMLElement>(null);
+
+  // One marker travels between the rows. Only its transform is animated.
+  useLayoutEffect(() => {
+    const place = () => {
+      const row = list.current?.children[selected] as HTMLElement | undefined;
+      if (!row || !plate.current) return;
+      plate.current.style.height = `${row.offsetHeight}px`;
+      plate.current.style.transform = `translateY(${row.offsetTop}px)`;
+    };
+    place();
+    // Larger text can wrap a row.
+    const watch = new ResizeObserver(place);
+    watch.observe(list.current!);
+    return () => watch.disconnect();
+  }, [selected]);
 
   return (
-    <ol className="wk-log-list" aria-label="Working sets">
-      {entry.sets.map((set, i) => {
-        const active = i === selected;
-        const logged = isLogged(set);
-        const skipped = set === "skip";
-        const before = previousEntry?.sets[i];
-        const hasBefore = isLogged(before);
-        const live = active && set === null && !!draft;
-        const liveKg = live ? parseKg(draft.kg) : null;
-        const liveReps = live ? draftReps(draft) : null;
+    <div className="wk-log">
+      <i ref={plate} className="wk-log-plate" hidden={selected < 0} />
+      <ol
+        ref={list}
+        className="wk-log-list"
+        role="list"
+        aria-label="Working sets"
+      >
+        {entry.sets.map((set, i) => {
+          const active = i === selected;
+          const logged = isLogged(set);
+          const skipped = set === "skip";
+          const draft = set === null ? draftAt(i) : null;
+          const value = logged
+            ? { kg: set.kg, reps: set.reps }
+            : draft && { kg: parseKg(draft.kg), reps: draftReps(draft) };
+          // A weight nobody has chosen yet is only missing where it is asked.
+          const bare = !active && value?.kg === null;
 
-        const loggedDetail = logged
-          ? [
-              formatSides(set),
-              set.partial && "One side",
-              set.stop && STOP_SHORT[set.stop],
-            ]
-              .filter(Boolean)
-              .join(", ")
-          : "";
+          const detail = (
+            logged
+              ? [
+                  formatSides(set),
+                  set.partial && "One side",
+                  set.stop && STOP_SHORT[set.stop],
+                ]
+              : draft
+                ? [
+                    draft.side === "unequal" &&
+                      `L ${draft.left.trim() || "–"}, R ${draft.right.trim() || "–"}`,
+                    draft.side === "one" && "One side",
+                  ]
+                : []
+          )
+            .filter(Boolean)
+            .join(", ");
 
-        const liveDetail = live
-          ? [
-              draft.side === "unequal" &&
-                `L ${draft.left.trim() || "–"}, R ${draft.right.trim() || "–"}`,
-              draft.side === "one" && "One side",
-            ]
-              .filter(Boolean)
-              .join(", ")
-          : "";
-
-        const lastNote = hasBefore
-          ? `Last ${formatSet(entry, before)}${before.sides ? ` · ${formatSides(before)}` : ""}`
-          : "";
-
-        const subText = logged
-          ? loggedDetail
-          : live
-            ? [liveDetail, lastNote].filter(Boolean).join(" · ")
-            : active && set === null
-              ? lastNote
-              : "";
-
-        const pendingDisplay = hasBefore
-          ? `Last ${formatSet(entry, before)}`
-          : entry.target.kg !== null
-            ? `${formatLoad(entry, entry.target.kg)} × ${entry.target.reps}`
-            : bodyweight
-              ? `BW × ${entry.target.reps}`
-              : `${entry.target.reps} reps`;
-
-        const rir = logged ? set.rir : live ? draft.rir : null;
-        const todayText = logged
-          ? formatSet(entry, set)
-          : live
-            ? `${liveKg === null ? "– kg" : formatLoad(entry, liveKg)} × ${liveReps ?? "–"}`
+          const rir = logged ? set.rir : draft?.rir;
+          const text = !value
+            ? "Skipped"
+            : bare
+              ? `${value.reps ?? "–"} reps`
+              : `${value.kg === null ? "– kg" : formatLoad(entry, value.kg)} × ${value.reps ?? "–"}`;
+          const status = logged
+            ? "logged"
             : skipped
-              ? "Skipped"
-              : targetText;
+              ? "skipped"
+              : active
+                ? "current"
+                : "planned";
+          const before = previousEntry?.sets[i];
+          const last = isLogged(before)
+            ? [formatSet(entry, before, false), speakSides(before)]
+                .filter(Boolean)
+                .join(", ")
+            : "not logged";
 
-        const status = logged
-          ? "logged"
-          : skipped
-            ? "skipped"
-            : active
-              ? "current"
-              : "planned";
-
-        const ariaDetail = logged ? loggedDetail : liveDetail;
-        const lastAria = hasBefore
-          ? [formatSet(entry, before, false), speakSides(before)]
-              .filter(Boolean)
-              .join(", ")
-          : "not logged";
-
-        const ariaLabel = `Set ${i + 1}, ${status}. ${todayText}${typeof rir === "number" ? `, ${formatRir(rir)} in reserve` : ""}${ariaDetail ? `, ${ariaDetail}` : ""}. Last time ${lastAria}`;
-
-        return (
-          <li key={i} className="wk-log-item">
-            <button
-              ref={active ? rowRef : undefined}
-              type="button"
-              className="wk-log-row"
-              data-state={logged ? "logged" : (set ?? "open")}
-              aria-current={active || undefined}
-              aria-label={ariaLabel}
-              onClick={() => !active && select(i)}
-            >
-              <span className="wk-log-left">
+          return (
+            <li key={i}>
+              <button
+                ref={active ? rowRef : undefined}
+                type="button"
+                className="wk-log-row"
+                data-state={logged ? "logged" : (set ?? "open")}
+                aria-current={active || undefined}
+                aria-label={`Set ${i + 1}, ${status}. ${text}${typeof rir === "number" ? `, ${formatRir(rir)} in reserve` : ""}${detail ? `, ${detail}` : ""}. Last time ${last}`}
+                onClick={() => !active && select(i)}
+              >
                 <span className="wk-log-idx" aria-hidden>
                   {i + 1}
                 </span>
                 <span className="wk-log-main">
-                  {logged ? (
-                    <LoadReps entry={entry} kg={set.kg} reps={set.reps} />
-                  ) : live ? (
-                    <LoadReps entry={entry} kg={liveKg} reps={liveReps} />
-                  ) : skipped ? (
-                    <span className="wk-log-skip-val">Skipped</span>
+                  {value && !bare ? (
+                    <LoadReps bodyweight={bodyweight} {...value} />
                   ) : (
-                    <span className="wk-log-pending-val">{pendingDisplay}</span>
+                    <span className="wk-log-text">{text}</span>
                   )}
-                  {subText && <span className="wk-log-sub">{subText}</span>}
+                  {detail && <span className="wk-log-sub">{detail}</span>}
                 </span>
-              </span>
-
-              <span className="wk-log-right">
                 {typeof rir === "number" && (
-                  <span className="wk-log-rir">
-                    <span className="wk-log-rir-num">{formatRir(rir)}</span> RIR
-                  </span>
+                  <span className="wk-log-rir">{formatRir(rir)} RIR</span>
                 )}
-                {active ? (
-                  <span className="wk-log-pill">Editing</span>
-                ) : logged ? (
-                  <span className="wk-log-tick" aria-hidden>
-                    <Check size={12} strokeWidth={2.6} />
-                  </span>
-                ) : skipped ? (
-                  <span className="wk-log-skip-mark" aria-hidden>
-                    <Minus size={12} strokeWidth={2.4} />
-                  </span>
-                ) : (
-                  <span className="wk-log-pending-tag">Pending</span>
-                )}
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ol>
+                {/* Always there, so a check never moves the row. */}
+                <span className="wk-log-mark" aria-hidden>
+                  {skipped ? (
+                    <Minus size={16} strokeWidth={2.25} />
+                  ) : (
+                    <Check
+                      className="wk-log-tick"
+                      size={20}
+                      strokeWidth={2.5}
+                    />
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

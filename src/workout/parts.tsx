@@ -5,9 +5,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ReactNode,
   type Ref,
 } from "react";
 import type { Feedback, Muscle, Session } from "../model";
+import { still } from "../ui/motion";
 import { Choice } from "../ui/Segmented";
 import {
   exerciseOf,
@@ -133,8 +135,9 @@ export function FeedbackCard({
   const name = muscleName(muscle);
   return (
     <section className="wk-card wk-feedback" aria-label={`${name} feedback`}>
-      <h2>How was your {name} work today?</h2>
-      <p className="wk-note">Optional</p>
+      <h2>
+        How was your {name} work? <small>Optional</small>
+      </h2>
       <div className="wk-question">
         <span>Workload</span>
         <Choice
@@ -186,31 +189,66 @@ const STALE_MS = 10 * 60_000;
 
 /**
  * Counts to a stored deadline, so a locked phone or reload stays accurate.
- * It owns its clock to keep ticks from re-rendering the set editor.
+ * It owns its clock to keep ticks from re-rendering the set editor. Its row is
+ * always there: what is shown without a timer is `idle`.
  */
 export function RestBar({
   until,
   onChange,
+  idle,
 }: {
   until: number | null;
   onChange: (until: number | null) => void;
+  idle: ReactNode;
 }) {
   const [now, setNow] = useState(Date.now);
-  const total = useRef(REST_MS);
+  const fill = useRef<HTMLElement>(null);
   const left = until === null ? 0 : until - now;
   const running = left > 0;
 
   // Before paint, so a new deadline never shows against an old clock.
   useLayoutEffect(() => {
     if (until === null) return;
-    total.current = Math.max(REST_MS, until - Date.now());
-    const tick = () => setNow(Date.now());
-    tick();
-    const timer = setInterval(tick, 250);
-    document.addEventListener("visibilitychange", tick);
+    const total = Math.max(REST_MS, until - Date.now());
+    let timer: ReturnType<typeof setTimeout>;
+    let drain: Animation | undefined;
+    const tick = () => {
+      clearTimeout(timer);
+      const time = Date.now();
+      const rest = until - time;
+      setNow(time);
+      const node = fill.current;
+      if (node && rest > 0) {
+        node.style.transform = `scaleX(${rest / total})`;
+        if (still()) drain?.cancel();
+      }
+      // Exactly when the shown second changes, then once more to clear away.
+      const wait = rest > 0 ? rest % 1000 || 1000 : rest + STALE_MS;
+      if (wait > 0) timer = setTimeout(tick, wait + 5);
+    };
+    /** The bar follows real time by itself, without a frame of script. */
+    const start = () => {
+      drain?.cancel();
+      const rest = until - Date.now();
+      if (rest > 0 && !still())
+        drain = fill.current?.animate(
+          [
+            { transform: `scaleX(${rest / total})` },
+            { transform: "scaleX(0)" },
+          ],
+          { duration: rest, fill: "forwards" },
+        );
+    };
+    const resume = () => {
+      tick();
+      start();
+    };
+    resume();
+    document.addEventListener("visibilitychange", resume);
     return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", tick);
+      clearTimeout(timer);
+      drain?.cancel();
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [until]);
 
@@ -222,47 +260,49 @@ export function RestBar({
     wasRunning.current = running;
   }, [running, until, left]);
 
-  if (until === null || left < -STALE_MS) return null;
+  const shown = until !== null && left >= -STALE_MS;
+  if (!shown && !idle) return null;
   return (
-    <div className="wk-rest" data-done={!running || undefined}>
-      <span className="wk-rest-info">
-        <span role="status">{running ? "Rest" : "Rest done"}</span>
-        {running && (
-          <span className="wk-rest-time wk-figure" role="timer">
-            {formatClock(left)}
+    <div className="wk-slot">
+      {/* Always present, so that the first frame of a rest can move it. */}
+      <span className="wk-drain" hidden={!running} aria-hidden>
+        <i ref={fill} />
+      </span>
+      {shown ? (
+        <>
+          <span className="wk-rest-info">
+            <span role="status">{running ? "Rest" : "Rest done"}</span>
+            {running && (
+              <span className="wk-rest-time" role="timer">
+                {formatClock(left)}
+              </span>
+            )}
           </span>
-        )}
-      </span>
-      <span className="wk-rest-actions">
-        {running && (
-          <button
-            type="button"
-            aria-label="Shorten rest by 15 seconds"
-            disabled={left <= 15_000}
-            onClick={() => onChange(until - 15_000)}
-          >
-            <span className="wk-figure">−15</span> s
-          </button>
-        )}
-        <button
-          type="button"
-          aria-label="Extend rest by 15 seconds"
-          onClick={() => onChange(Math.max(until, Date.now()) + 15_000)}
-        >
-          <span className="wk-figure">+15</span> s
-        </button>
-        <button type="button" onClick={() => onChange(null)}>
-          {running ? "Skip" : "Dismiss"}
-        </button>
-      </span>
-      {running && (
-        <span className="wk-rest-progress" aria-hidden>
-          <i
-            style={{
-              transform: `scaleX(${Math.min(1, left / total.current)})`,
-            }}
-          />
-        </span>
+          {/* Each keeps its column when the time is up. */}
+          <span className="wk-rest-actions">
+            <button
+              type="button"
+              aria-label="Shorten rest by 15 seconds"
+              disabled={left <= 15_000}
+              style={running ? undefined : { visibility: "hidden" }}
+              onClick={() => onChange(until - 15_000)}
+            >
+              <span className="wk-figure">−15</span>
+            </button>
+            <button
+              type="button"
+              aria-label="Extend rest by 15 seconds"
+              onClick={() => onChange(Math.max(until, Date.now()) + 15_000)}
+            >
+              <span className="wk-figure">+15</span>
+            </button>
+            <button type="button" onClick={() => onChange(null)}>
+              {running ? "Skip" : "Dismiss"}
+            </button>
+          </span>
+        </>
+      ) : (
+        <p className="wk-context wk-num">{idle}</p>
       )}
     </div>
   );

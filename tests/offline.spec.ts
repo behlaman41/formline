@@ -15,7 +15,7 @@ test("a workout survives losing the network, reloads and a closed app", async ({
   await expect(fetch(server.url)).rejects.toThrow();
   await app.reload();
   await app.tab("Settings");
-  await expect(app.page.getByText(/Offline mode is active/)).toBeVisible();
+  await expect(app.page.getByText("Offline ready")).toBeVisible();
   await app.tab("Today");
   await app.start(day.name);
   const target = app.page.getByText(/^Target /);
@@ -52,11 +52,10 @@ test("a workout survives losing the network, reloads and a closed app", async ({
   await server.start();
   await later.reload();
   await later.tab("History");
-  await expect(
-    later.button(
-      new RegExp(`${day.name} Week 1, ${lift.sets} of ${lift.sets} sets`),
-    ),
-  ).toBeVisible();
+  const logged = later.region("This block").getByRole("listitem");
+  await expect(logged).toHaveCount(1);
+  await expect(logged).toContainText(day.name);
+  await expect(logged).toContainText(`Week 1 · ${lift.sets} sets`);
 });
 
 test.describe("when service workers are disabled", () => {
@@ -66,7 +65,8 @@ test.describe("when service workers are disabled", () => {
   }) => {
     await app.setup.shortPlan(1);
     await app.tab("Settings");
-    await expect(app.page.getByText(/Offline mode isn’t ready/)).toBeVisible();
     await expect(app.button("Export backup")).toBeVisible();
+    await expect(app.region("Install")).toBeVisible();
+    await expect(app.page.getByText("Offline ready")).toHaveCount(0);
   });
 });

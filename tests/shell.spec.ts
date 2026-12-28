@@ -141,7 +141,7 @@ test("the system's Back closes a sheet and nothing below it", async ({
 }) => {
   const { page } = app;
   await open(app);
-  const opener = app.button(/^Deload/);
+  const opener = app.button(/Deload after/);
   await opener.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect.poll(() => layer(page)).toBe(1);
@@ -182,7 +182,7 @@ test.describe("with motion", () => {
   }) => {
     const { page } = app;
     await open(app);
-    const opener = app.button(/^Deload/);
+    const opener = app.button(/Deload after/);
     for (let i = 0; i < 4; i++) {
       await opener.evaluate((node: HTMLElement) => node.click());
       await app.button("Close").evaluate((node: HTMLElement) => node.click());
@@ -208,7 +208,7 @@ for (const [width, height] of [
     const { page } = app;
     await page.setViewportSize({ width, height });
     await open(app);
-    const row = app.button(/^Deload/);
+    const row = app.button(/Deload after/);
     await row.scrollIntoViewIfNeeded();
     const travel = () =>
       scroller(page).evaluate((node) => node.scrollHeight - node.clientHeight);

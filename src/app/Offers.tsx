@@ -4,8 +4,9 @@ import { reviewVolume } from "../progression";
 import { decide } from "../session";
 import { useApp } from "./context";
 import { muscleName } from "./data";
-import { Chevron } from "./Screen";
+import { Turn } from "./Targets";
 import { Section } from "./ui";
+import { unfold } from "./unfold";
 
 /** Set changes never happen without an answer here. */
 export function Offers() {
@@ -19,7 +20,7 @@ export function Offers() {
   return (
     <>
       {offers.length > 0 && (
-        <Section title="Your call" hint="Nothing changes until you choose">
+        <Section title="Your call">
           <div className="fl-card">
             {offers.map((offer) => {
               const muscle = muscleName(offer.muscle);
@@ -27,7 +28,7 @@ export function Offers() {
               // by definition of canApply(state, offer).
               return (
                 <div
-                  className="fl-offer"
+                  className="td-offer"
                   key={offer.id}
                   role="group"
                   aria-label={muscle}
@@ -39,9 +40,9 @@ export function Offers() {
                       : "try one fewer set"}
                   </h3>
                   <p>{offer.reason}</p>
-                  <div className="fl-pair">
+                  <div className="td-pair">
                     <button
-                      className="fl-primary"
+                      className="ui-secondary"
                       onClick={() =>
                         act(
                           offer.delta > 0
@@ -54,7 +55,7 @@ export function Offers() {
                       {offer.delta > 0 ? "Add one set" : "Remove one set"}
                     </button>
                     <button
-                      className="fl-secondary"
+                      className="ui-secondary"
                       onClick={() =>
                         act(
                           `Kept ${muscle.toLowerCase()} sets as they are`,
@@ -72,13 +73,15 @@ export function Offers() {
         </Section>
       )}
       {holds.length > 0 && (
-        <details className="fl-card fl-target">
-          <summary>
-            <span className="fl-row-text">
-              <strong>Why some sets stayed the same</strong>
-              <span>{holds.map((h) => muscleName(h.muscle)).join(" · ")}</span>
+        <details className="td-fold">
+          <summary onClick={unfold}>
+            <span className="ui-row-text">
+              <b>Why some sets stayed the same</b>
+              <small>
+                {holds.map((h) => muscleName(h.muscle)).join(" · ")}
+              </small>
             </span>
-            <Chevron />
+            <Turn />
           </summary>
           <div className="nt-body">
             <Notes items={holds.map((h) => h.reason)} />

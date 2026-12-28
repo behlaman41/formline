@@ -1,5 +1,5 @@
 import { ChevronRight, Repeat2 } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   dayLimit,
   exercise,
@@ -9,10 +9,17 @@ import {
 } from "../model";
 import { overlaps } from "../movements";
 import { allowAgain } from "../plan-swap";
-import { More, Notes, Rows } from "../notes";
-import { dayMinutes } from "../planning/dose";
-import { currentSchedule, planWarnings } from "../planning/explain";
-import { DeloadSheet } from "./Deload";
+import { Notes, Rows } from "../notes";
+import { isGeneratedName } from "../planning/explain";
+import { EDITED_REASON } from "../setup/edit";
+import {
+  DayTime,
+  placeOf,
+  Reasons,
+  timeFacts,
+  usePlanWarnings,
+} from "../setup/plan-facts";
+import { volumeSummary } from "../setup/volume-meta";
 import { useKept } from "../ui/pane";
 import { useApp } from "./context";
 import {
@@ -21,14 +28,13 @@ import {
   setsPerMuscle,
   totalPasses,
   usualMinutes,
-  weekdayName,
 } from "./data";
+import { DeloadSheet } from "./Deload";
 import { go } from "./route";
-import { EDITED_REASON } from "../setup/edit";
-import { volumeSummary } from "../setup/volume-meta";
-import { Chevron, Screen } from "./Screen";
+import { Screen } from "./Screen";
 import { SwapSheet } from "./SwapSheet";
 import { Section } from "./ui";
+import "./plan.css";
 
 const goals = {
   balanced: "Balanced growth",
@@ -36,15 +42,18 @@ const goals = {
   maintain: "Maintenance",
 };
 
-const cachedPlanWarnings = new WeakMap<State["plan"], string[]>();
-function getPlanWarnings(plan: State["plan"]): string[] {
-  let found = cachedPlanWarnings.get(plan);
-  if (!found) {
-    found = planWarnings(plan);
-    cachedPlanWarnings.set(plan, found);
-  }
-  return found;
+/** The goal, unless the name of the plan already says it. */
+function goalLine({ name, profile }: State["plan"]): string | null {
+  if (isGeneratedName(profile, name)) return null;
+  const goal = goals[profile.goal];
+  const said = name.toLowerCase().includes(goal.toLowerCase());
+  if (profile.cutting) return said ? "While cutting" : `${goal}, while cutting`;
+  return said ? null : goal;
 }
+
+const Turn = () => (
+  <ChevronRight className="pl-turn" size={18} strokeWidth={1.8} aria-hidden />
+);
 
 function ContributingWork({ days }: { days: Day[] }) {
   const sources = new Map<Muscle, Map<string, number>>();
@@ -67,10 +76,7 @@ function ContributingWork({ days }: { days: Day[] }) {
   })).sort((a, b) => b.count - a.count);
   return (
     <Section title="Also trained">
-      <p className="fl-hint">
-        These sets already count toward another muscle. How much they help
-        varies by lift.
-      </p>
+      <p className="fl-hint">These sets already count toward another muscle.</p>
       <div className="fl-card">
         {totals.map(({ muscle, lifts, count }) => (
           <details className="fl-target" key={muscle}>
@@ -79,7 +85,7 @@ function ContributingWork({ days }: { days: Day[] }) {
                 <strong>{muscleName(muscle)}</strong>
               </span>
               <span className="fl-num">{plural(count, "set")}</span>
-              <Chevron />
+              <Turn />
             </summary>
             <div className="nt-body">
               <Rows
@@ -107,13 +113,10 @@ function Avoided({ ids }: { ids: string[] }) {
   const { act } = useApp();
   if (!ids.length) return null;
   return (
-    <details className="fl-target fl-fold fl-avoided-fold">
+    <details className="fl-target pl-fold">
       <summary>
-        <strong>
-          Exercises you avoid{" "}
-          <span className="fl-count fl-count-quiet">{ids.length}</span>
-        </strong>
-        <Chevron />
+        <strong>Exercises you avoid · {ids.length}</strong>
+        <Turn />
       </summary>
       <ul className="nt-body fl-list" aria-label="Exercises you avoid">
         {ids.map((id) => (
@@ -121,7 +124,7 @@ function Avoided({ ids }: { ids: string[] }) {
             <span>{exercise(id).name}</span>
             <button
               type="button"
-              className="fl-link"
+              className="ui-quiet"
               aria-label={`Allow ${exercise(id).name} again`}
               onClick={() =>
                 act(`${exercise(id).name} can be suggested again`, (s) =>
@@ -138,15 +141,6 @@ function Avoided({ ids }: { ids: string[] }) {
   );
 }
 
-/** "60 min available each", or the range when days differ. */
-function availability(limits: number[]) {
-  const low = Math.min(...limits);
-  const high = Math.max(...limits);
-  return low === high
-    ? `${low} min available${limits.length > 1 ? " each" : ""}`
-    : `${low} to ${high} min available`;
-}
-
 /** Every week of the block, the lighter one softer. Opens deload timing. */
 function BlockWeeks({ state }: { state: State }) {
   const [timing, setTiming] = useState(false);
@@ -155,14 +149,14 @@ function BlockWeeks({ state }: { state: State }) {
     ? "No lighter week"
     : `${state.buildingPasses} building, then 1 lighter`;
   return (
-    <section className="fl-weeks" aria-label="Block">
-      <div className="fl-section-head">
+    <section className="pl-block" aria-label="Block">
+      <div className="pl-block-head">
         <h2>{count}-week block</h2>
         {state.blockComplete ? (
           <span>Complete</span>
         ) : (
           <button
-            className="fl-link"
+            className="ui-quiet"
             onClick={(event) => {
               // WebKit does not focus a tapped button, so the sheet could not return focus.
               event.currentTarget.focus({ preventScroll: true });
@@ -171,11 +165,12 @@ function BlockWeeks({ state }: { state: State }) {
           >
             <span className="fl-sr">Deload timing: </span>
             {shape}
-            <ChevronRight size={16} aria-hidden />
+            <ChevronRight size={16} strokeWidth={1.8} aria-hidden />
           </button>
         )}
       </div>
       <ol
+        className="pf-weeks"
         style={{
           gridTemplateColumns: `repeat(${Math.min(count, 8)}, minmax(0, 1fr))`,
         }}
@@ -191,7 +186,7 @@ function BlockWeeks({ state }: { state: State }) {
             >
               <span className="fl-sr">Week </span>
               {pass}
-              {now && <span className="fl-now"> Now</span>}
+              {now && " Now"}
             </li>
           );
         })}
@@ -201,77 +196,83 @@ function BlockWeeks({ state }: { state: State }) {
   );
 }
 
-function DayTime({ minutes, limit }: { minutes: number; limit: number }) {
-  const spare = limit - minutes;
+/** What this day took lately, which can differ from the estimate. */
+function Usual({
+  time,
+  limit,
+}: {
+  time: ReturnType<typeof usualMinutes>;
+  limit: number;
+}) {
+  if (!time) return null;
   return (
-    <span className="fl-day-time">
-      <span className="fl-figure">
-        {minutes} <span className="fl-unit">min</span>
-      </span>
-      {spare < 0 ? (
-        <small className="is-tight">{-spare} min over</small>
-      ) : spare <= 5 ? (
-        <small className="is-tight">Tight, {spare} min spare</small>
-      ) : (
-        <small>of {limit}</small>
-      )}
-    </span>
+    <p className="pl-usual">
+      Usually {time.minutes} min over {plural(time.samples, "workout")}.
+      {time.minutes >= limit + 5 &&
+        " That is over your limit. Move an exercise or edit your plan."}
+    </p>
   );
 }
 
 export function PlanView() {
   const { state, ask } = useApp();
   const { plan, baseline, active } = state;
-  const { schedule } = plan.profile;
-  const warnings = useMemo(() => getPlanWarnings(plan), [plan]);
+  const warnings = usePlanWarnings(plan);
   const [swapping, setSwapping] = useState<string | null>(null);
+  /** The last change made from here, shown on the rows it changed. */
+  const [swapped, setSwapped] = useState<{ from: string; to: string }>();
   const [expanded, setExpanded] = useKept(
     "days",
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
   );
+  // The first time, what is below the workouts comes a moment after them.
+  const [whole, setWhole] = useKept("whole", false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWhole(true), 60);
+    return () => clearTimeout(timer);
+  }, [setWhole]);
   const edited = useMemo(
     () =>
       plan.reasons.includes(EDITED_REASON) ||
       JSON.stringify(plan.days) !== JSON.stringify(baseline.days),
     [plan, baseline],
   );
-  const { start, sets, most, limits, volumeLine, usualByDay } = useMemo(() => {
-    const s = setsPerMuscle(baseline.days);
+  const { start, sets, most, usual } = useMemo(() => {
     const list = [...setsPerMuscle(plan.days)].sort((a, b) => b[1] - a[1]);
     return {
-      start: s,
+      start: setsPerMuscle(baseline.days),
       sets: list,
       most: Math.max(...list.map(([, n]) => n)),
-      limits: plan.days.map((day) => dayLimit(plan, day)),
-      volumeLine: volumeSummary(plan),
-      usualByDay: plan.days.map((day) => usualMinutes(day, state.history)),
+      usual: plan.days.map((day) => usualMinutes(day, state.history)),
     };
   }, [plan, baseline, state.history]);
+  const facts = [timeFacts(plan), volumeSummary(plan), goalLine(plan)].filter(
+    (line) => line !== null,
+  );
+  const toggle = (id: string) => {
+    const next = new Set(expanded);
+    if (!next.delete(id)) next.add(id);
+    setExpanded(next);
+  };
 
   return (
     <Screen title={plan.name} className="fl-plan">
-      <p className="fl-meta">
-        {plural(plan.days.length, "day")} a week, {availability(limits)}
-        <br />
-        {goals[plan.profile.goal]}
-        {plan.profile.cutting && ", while cutting"}
-        {volumeLine && (
-          <>
-            <br />
-            {volumeLine}
-          </>
-        )}
-      </p>
-      <div className="fl-pair">
+      <div className="pl-facts">
+        {facts.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+      </div>
+      <div className="pl-actions">
         <button
-          className="fl-secondary"
+          className="ui-secondary"
+          aria-label="Edit plan and goals"
           disabled={!!active}
           onClick={() => go("edit")}
         >
-          Edit plan and goals
+          Edit plan
         </button>
         <button
-          className="fl-secondary"
+          className="ui-quiet"
           disabled={!!active}
           onClick={() =>
             ask({
@@ -286,101 +287,56 @@ export function PlanView() {
         </button>
       </div>
       {active && (
-        <p className="fl-hint">
-          Finish {active.name} before editing the plan. You can still swap an
-          exercise below.
-        </p>
+        <p className="pl-locked">Finish this workout to edit your plan.</p>
       )}
 
       <BlockWeeks state={state} />
 
-      <section className="fl-section" aria-label="Workouts">
-        <div className="fl-section-head">
-          <h2>Each week</h2>
-        </div>
-        {schedule && (
-          <div className="fl-rhythm" aria-hidden>
-            {[..."MTWTFSS"].map((letter, weekday) => (
-              <span
-                key={weekday}
-                className={
-                  schedule.some((d) => d.weekday === weekday)
-                    ? "is-on"
-                    : undefined
-                }
-              >
-                {letter}
-              </span>
-            ))}
-          </div>
-        )}
+      <section className="pl-days" aria-label="Workouts">
+        <h2>Workouts</h2>
         {plan.days.map((day, index) => {
           const open = expanded.has(day.id);
-          const time = usualByDay[index];
-          const limit = limits[index];
-          const weekday = schedule?.[index]?.weekday;
-          const following = schedule?.[index + 1]?.weekday;
-          // Rest days only between workouts, and only where the week runs on.
-          const rests =
-            weekday !== undefined && following !== undefined
-              ? Array.from(
-                  { length: Math.max(0, following - weekday - 1) },
-                  (_, i) => weekday + 1 + i,
-                )
-              : [];
           return (
-            <Fragment key={day.id}>
-              <div className="fl-day">
-                <h3>
-                  <button
-                    className="fl-day-head"
-                    aria-expanded={open}
-                    onClick={() => {
-                      const updated = new Set(expanded);
-                      if (open) updated.delete(day.id);
-                      else updated.add(day.id);
-                      setExpanded(updated);
-                    }}
-                  >
-                    <span className="fl-dow" aria-hidden>
-                      {weekday === undefined
-                        ? index + 1
-                        : weekdayName(weekday).slice(0, 3)}
-                    </span>
-                    <span className="fl-day-text">
-                      {weekday !== undefined && (
-                        <span className="fl-sr">
-                          {weekdayName(weekday)} · {limit} min available{" "}
-                        </span>
-                      )}
-                      <span className="fl-day-name">{day.name}</span>
-                      <small>{plural(day.slots.length, "exercise")}</small>
-                    </span>
-                    <DayTime
-                      minutes={Math.round(dayMinutes(day))}
-                      limit={limit}
-                    />
-                    <ChevronRight
-                      className="fl-chevron"
-                      size={19}
-                      aria-hidden
-                    />
-                  </button>
-                </h3>
-                {open && (
-                  <div className="fl-day-body">
-                    <ul>
-                      {day.slots.map((slot) => (
+            <div className="fl-day" key={day.id} data-item={day.id}>
+              <h3>
+                <button
+                  className="pl-day"
+                  aria-expanded={open}
+                  onClick={() => toggle(day.id)}
+                >
+                  <span className="pf-place">
+                    <span aria-hidden>{placeOf(plan, index)}</span>
+                    <span className="fl-sr">{placeOf(plan, index, true)}</span>
+                  </span>{" "}
+                  <span className="pl-day-text">
+                    <span className="fl-day-name">{day.name}</span>{" "}
+                    <small>{plural(day.slots.length, "exercise")}</small>
+                  </span>{" "}
+                  <DayTime plan={plan} day={day} />
+                  <Turn />
+                </button>
+              </h3>
+              {open && (
+                <div className="pl-day-body">
+                  <ul role="list">
+                    {day.slots.map((slot) => {
+                      const { name } = exercise(slot.exerciseId);
+                      return (
                         <li key={slot.id}>
-                          <span>{exercise(slot.exerciseId).name}</span>
+                          <span>{name}</span>
                           <span className="fl-num">
                             {plural(slot.sets, "set")}
                           </span>
+                          {swapped?.to === slot.exerciseId && (
+                            <small>
+                              Replaces {exercise(swapped.from).name}
+                            </small>
+                          )}
                           <button
                             type="button"
                             className="fl-icon"
                             aria-haspopup="dialog"
-                            aria-label={`Swap ${exercise(slot.exerciseId).name}`}
+                            aria-label={`Swap ${name}`}
                             onClick={(event) => {
                               event.currentTarget.focus({
                                 preventScroll: true,
@@ -388,32 +344,16 @@ export function PlanView() {
                               setSwapping(slot.id);
                             }}
                           >
-                            <Repeat2 size={18} aria-hidden />
+                            <Repeat2 size={18} strokeWidth={1.8} aria-hidden />
                           </button>
                         </li>
-                      ))}
-                    </ul>
-                    {time && (
-                      <p className="fl-hint">
-                        Typically {time.minutes} min across {time.samples}{" "}
-                        matching workouts.
-                        {time.minutes >= limit + 5 &&
-                          " This runs over your time limit. You can move an exercise or adjust your plan."}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </div>
-              {rests.map((rest) => (
-                <p className="fl-rest" key={rest}>
-                  <span>
-                    <span aria-hidden>{weekdayName(rest).slice(0, 3)}</span>
-                    <span className="fl-sr">{weekdayName(rest)}</span>
-                  </span>{" "}
-                  Rest
-                </p>
-              ))}
-            </Fragment>
+                      );
+                    })}
+                  </ul>
+                  <Usual time={usual[index]} limit={dayLimit(plan, day)} />
+                </div>
+              )}
+            </div>
           );
         })}
       </section>
@@ -422,71 +362,66 @@ export function PlanView() {
         <SwapSheet
           slotId={swapping}
           prefer="always"
+          onLasting={(from, to) => setSwapped({ from, to })}
           onClose={() => setSwapping(null)}
         />
       )}
 
-      {warnings.length > 0 && (
-        <details className="fl-target fl-fold">
-          <summary>
-            <strong>
-              Plan notes <span className="fl-count">{warnings.length}</span>
-            </strong>
-            <Chevron />
-          </summary>
-          <div className="nt-body">
-            <Notes items={warnings} caution />
-          </div>
-        </details>
+      {whole && (
+        <>
+          {warnings.length > 0 && (
+            <details className="fl-target pl-fold">
+              <summary>
+                <strong>Plan notes · {warnings.length}</strong>
+                <Turn />
+              </summary>
+              <div className="nt-body">
+                <Notes items={warnings} caution />
+              </div>
+            </details>
+          )}
+          {plan.reasons.length > 0 && (
+            <details className="fl-target pl-fold">
+              <summary>
+                <strong>Why this split?</strong>
+                <Turn />
+              </summary>
+              <div className="nt-body">
+                <Reasons plan={plan} edited={edited} />
+              </div>
+            </details>
+          )}
+
+          <Avoided ids={plan.profile.excluded} />
+
+          <Section title="Direct sets per week">
+            <ul className="fl-card pl-muscles">
+              {sets.map(([muscle, count]) => {
+                const delta = count - (start.get(muscle) ?? 0);
+                return (
+                  <li key={muscle}>
+                    <span>{muscleName(muscle)}</span>
+                    <span className="pl-meter" aria-hidden>
+                      <span style={{ width: `${(count / most) * 100}%` }} />
+                    </span>
+                    <span className="fl-num">
+                      {count}
+                      {delta !== 0 && (
+                        <small>
+                          {" "}
+                          {delta > 0 ? "up" : "down"} {Math.abs(delta)}
+                        </small>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </Section>
+
+          <ContributingWork days={plan.days} />
+        </>
       )}
-      {plan.reasons.length > 0 && (
-        <details className="fl-target fl-fold">
-          <summary>
-            <strong>Why this split?</strong>
-            <Chevron />
-          </summary>
-          <div className="nt-body">
-            <Notes items={edited ? currentSchedule(plan) : plan.reasons} />
-            {edited &&
-              plan.reasons.some((reason) => reason !== EDITED_REASON) && (
-                <More title="Original suggestion before your edits">
-                  <Notes
-                    items={plan.reasons.filter((r) => r !== EDITED_REASON)}
-                  />
-                </More>
-              )}
-          </div>
-        </details>
-      )}
-
-      <Avoided ids={plan.profile.excluded} />
-
-      <Section title="Direct sets per week">
-        <ul className="fl-card fl-muscles">
-          {sets.map(([muscle, count]) => {
-            const delta = count - (start.get(muscle) ?? 0);
-            return (
-              <li key={muscle}>
-                <span>{muscleName(muscle)}</span>
-                <span className="fl-meter" aria-hidden>
-                  <span style={{ width: `${(count / most) * 100}%` }} />
-                </span>
-                <span className="fl-num">
-                  {count}
-                  {delta !== 0 && (
-                    <small>
-                      {" "}
-                      {delta > 0 ? "up" : "down"} {Math.abs(delta)}
-                    </small>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </Section>
-
-      <ContributingWork days={plan.days} />
     </Screen>
   );
 }

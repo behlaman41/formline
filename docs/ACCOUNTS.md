@@ -341,6 +341,10 @@ Making an invite or a recovery link and changing the sign-up setting need a [fre
 
 No admin endpoint returns training data.
 
+## Notifications
+
+The requests under `/api/push` are described in [NOTIFICATIONS.md](NOTIFICATIONS.md#requests). A device's subscription belongs to its session and goes with it.
+
 ## Sync
 
 The server stores one document per account: the app's backup, with the content that `exportData` produces. Send it without indentation, to stay far below the limit. The server checks that it is a JSON object and small enough, and otherwise does not look inside. It returns the same text it was given. The top-level `version`, if it is a whole number, is reported as `formatVersion`.

@@ -65,7 +65,7 @@ test("a stale workout is never described as saved on Today", async ({
   await app.saved();
   await stale.workout.log(1, { kg: "50", reps: "8", rir: "2" });
   await expect(stale.page.getByRole("alert")).toContainText("another window");
-  await stale.button(/^Home/).click();
+  await stale.button(/^Today, workout/).click();
   await expect(stale.button("Resume workout")).toBeVisible();
   await expect(stale.page.getByText(/Your workout is saved/)).toHaveCount(0);
   await expect(stale.page.getByRole("alert")).toContainText("Not saved");

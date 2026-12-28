@@ -1,11 +1,15 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { State } from "../model";
 import type { SaveStatus } from "./saver";
 
 export interface Question {
   title: string;
   body: string;
+  /** Facts to weigh, above the body. */
+  detail?: ReactNode;
   action: string;
+  /** It destroys or replaces something, so its button is red. */
+  danger?: boolean;
   onConfirm: () => void;
 }
 

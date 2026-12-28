@@ -183,7 +183,7 @@ test("skipped sets can be brought back, undone and finished", async ({
   await app.button(/^Skip this exercise/).click();
   await expect(app.heading(`${lift.name} skipped`)).toBeVisible();
   await app.reload();
-  await app.button("Edit sets").click();
+  await workout.set(1).click();
   await app.button("Set options").click();
   await app.button("Bring this set back").click();
   await expect(workout.set(1)).toHaveAccessibleName(/^Set 1, current\./);
@@ -265,11 +265,11 @@ for (const viewport of phones) {
 
       await app.start(one.name);
       const recovery = page.getByRole("group", { name: "back recovery" });
-      await recovery
-        .getByRole("button", { name: "Ready", exact: true })
-        .click();
-      await workout.log(1, { rir: "2" });
+      // Folded, so it never pushes the set or Log away by itself.
       await expect(recovery).toBeHidden();
+      await expectFits(page);
+      await workout.answer("back recovery", "Ready");
+      await workout.log(1, { rir: "2" });
       await expectFits(page);
     });
 

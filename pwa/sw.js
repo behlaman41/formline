@@ -192,3 +192,74 @@ self.addEventListener("fetch", (event) => {
     );
   else event.respondWith(respondToFile(request, home ? scope : url.href));
 });
+
+// Notifications. server/push.ts sends them, and src/push listens for the tap.
+
+/** Apple may withdraw the permission after a push that shows nothing. */
+const mustShow = async () => {
+  const subscription = await self.registration.pushManager.getSubscription();
+  return /\.push\.apple\.com\//.test(subscription?.endpoint ?? "");
+};
+
+async function windows() {
+  const all = await self.clients.matchAll({
+    type: "window",
+    includeUncontrolled: true,
+  });
+  return all.filter(({ url }) => url.startsWith(scope));
+}
+
+async function notify(data) {
+  const {
+    kind = "other",
+    title = "Formline",
+    body = "Open the app to see what’s next.",
+    open = "#/today",
+  } = data;
+  // The app tells the server when it is on screen as a rest ends. That can come
+  // too late, and then they have just seen it end.
+  const seen =
+    kind === "rest" &&
+    (await windows()).some((client) => client.visibilityState === "visible");
+  if (seen && !(await mustShow())) return;
+  await self.registration.showNotification(title, {
+    body,
+    // The next one of its kind takes its place, and is heard all the same.
+    tag: kind,
+    renotify: !seen,
+    silent: seen,
+    icon: new URL("icons/icon-192.png", scope).href,
+    badge: new URL("icons/badge-96.png", scope).href,
+    data: { open },
+  });
+  if (!seen) return;
+  for (const shown of await self.registration.getNotifications({ tag: kind }))
+    shown.close();
+}
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data?.json() ?? {};
+  } catch {
+    // Something has to be shown even so.
+  }
+  event.waitUntil(notify(data));
+});
+
+async function follow(open) {
+  // Only ever a screen of this app.
+  const hash = /^#\/[a-z]+$/.test(open) ? open : "#/today";
+  const all = await windows();
+  const client =
+    all.find(({ visibilityState }) => visibilityState === "visible") ?? all[0];
+  if (!client) return self.clients.openWindow(scope + hash);
+  // The page goes there itself, so nothing reloads and nothing typed is lost.
+  client.postMessage({ formlineOpen: hash });
+  await client.focus();
+}
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(follow(event.notification.data?.open));
+});

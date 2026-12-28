@@ -1,337 +1,149 @@
-/* Swap sheet, swap entry points and avoided list. */
-
-/* ── Swap sheet ─────────────────────────────────────────── */
+/* The swap sheet. */
 
 .swap-root {
   display: flex;
   flex-direction: column;
 }
 
-/* ── Sticky duration control (Just today / From now on) ─────────────────── */
-
-.swap-duration {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 0 -6px;
-  padding: 6px 6px 10px;
-  background: var(--paper);
+/* The two scopes list different exercises. The panel keeps one height, so the
+   selector stays under the finger when the list and the footer change. */
+.ui-panel:has(.swap-root.is-scoped) {
+  height: 760px;
+}
+.ui-panel:has(.swap-root.is-scoped) > .ui-panel-body {
+  flex: 1 1 auto;
 }
 
-/* ── Explanatory note ───────────────────────────────────────────────────── */
-
-.swap-note {
-  margin: 8px 0 0;
-  font-size: 14px;
-  line-height: 1.45;
+/* Which change this is, and what it touches, stay in view over the list. */
+.swap-scope {
+  position: sticky;
+  z-index: 2;
+  top: -4px;
+  margin: -4px calc(-1 * var(--gutter)) 0;
+  padding: 4px var(--gutter) 8px;
+  border-bottom: 1px solid var(--hairline-soft);
+  background: var(--paper);
+}
+.swap-scope .ui-rail {
+  --rail: 52px;
+}
+.swap-scope > p {
+  margin: 0;
+  font: var(--type-support);
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
-
-.swap-duration + .swap-note {
-  margin-top: 4px;
+/* Two lines for either scope, so choosing one never moves the list. */
+.swap-scope > [role="radiogroup"] + p {
+  min-height: 38px;
+  margin-top: 8px;
 }
-
-/* ── Choice groups & rows ───────────────────────────────────────────────── */
 
 .swap-label {
-  margin: 18px 0 8px;
-  font-family: var(--font-display);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.005em;
+  margin: 14px 0 2px;
+  font: var(--type-unit);
   color: var(--ink-muted);
-}
-
-.swap-label.is-featured {
-  color: var(--moss-ink);
-  font-weight: 700;
 }
 
 .swap-choices {
   display: flex;
   flex-direction: column;
 }
-
-.swap-choices button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+.swap-choices > button {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
   width: 100%;
-  min-height: 58px;
-  padding: 10px 4px;
+  min-height: 60px;
+  padding: 9px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  align-items: baseline;
+  gap: 1px 12px;
+  border: 0;
+  border-radius: 0;
+  background: none;
   text-align: left;
   color: var(--ink);
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--hairline-soft);
-  border-radius: 0;
-  font-weight: 600;
-  font-size: 15.5px;
-  line-height: 1.28;
 }
-
-.swap-choices button:last-child {
-  border-bottom: 0;
+.swap-choices > button + button {
+  border-top: 1px solid var(--hairline-soft);
 }
-
-.swap-choices button:focus-visible {
+.swap-choices > button:focus-visible {
   outline-offset: -2px;
-  border-radius: 10px;
+  border-radius: var(--radius-inner);
 }
-
-.swap-choice-text {
-  flex: 1;
-  min-width: 0;
-}
-
 .swap-choice-name {
-  display: block;
+  grid-column: 1 / -1;
+  font: var(--type-row);
   overflow-wrap: anywhere;
-  text-wrap: pretty;
 }
-
 .swap-choices small {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.32;
+  font: var(--type-support);
   color: var(--ink-muted);
 }
-
 .swap-choice-action {
-  flex-shrink: 0;
-  white-space: nowrap;
+  font: var(--type-segment);
+  font-weight: 700;
   color: var(--moss);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-/* Closest match(es): framed moss card, with the top match as the clear default. */
-.swap-choices.is-featured {
-  border: 1px solid var(--moss-soft);
-  border-radius: 16px;
-  background: var(--paper);
-  overflow: hidden;
-}
-
-.swap-choices.is-featured button {
-  min-height: 62px;
-  padding: 12px 14px;
-  border-bottom-color: var(--hairline-soft);
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.swap-choices.is-featured button:focus-visible {
-  outline-offset: -3px;
-  border-radius: 15px;
-}
-
-.swap-choices.is-featured .swap-choice-action {
-  padding: 6px 12px;
-  border-radius: 10px;
-  background: var(--moss-wash);
-  color: var(--moss-ink);
-  font-size: 13.5px;
-  font-weight: 700;
-}
-
-.swap-choices.is-featured button.is-best {
-  background: var(--moss-tint);
-}
-
-.swap-choices.is-featured button.is-best small {
-  color: var(--ink-secondary);
-}
-
-.swap-choices.is-featured button.is-best .swap-choice-action {
-  background: var(--moss);
-  color: #fff;
-}
-
-/* Restore planned exercise (when already swapped for today). */
-.swap-choices.is-restore {
-  border: 1px solid var(--hairline);
-  border-radius: 16px;
-  background: var(--stone-soft);
-  overflow: hidden;
-}
-
-.swap-choices.is-restore button {
-  min-height: 60px;
-  padding: 11px 14px;
-  border-bottom: 0;
-}
-
-.swap-choices.is-restore button:focus-visible {
-  outline-offset: -3px;
-  border-radius: 15px;
-}
-
-.swap-choices.is-restore .swap-choice-action {
-  padding: 6px 12px;
-  border: 1px solid var(--hairline);
-  border-radius: 10px;
-  background: var(--paper);
-  color: var(--moss);
-  font-size: 13.5px;
-  font-weight: 700;
-}
-
-/* ── Callouts, equipment hint & avoided disclosure ──────────────────────── */
-
-.swap-callout {
-  margin: 14px 0 0;
-  padding: 10px 12px;
-  border: 1px solid var(--hairline-soft);
-  border-radius: 12px;
-  background: var(--stone-soft);
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-secondary);
-  text-wrap: pretty;
 }
 
 .swap-meta {
   margin: 14px 0 0;
-  font-size: 13.5px;
-  line-height: 1.45;
+  font: var(--type-support);
   color: var(--ink-muted);
+  text-wrap: pretty;
 }
-
-.swap-equipment {
-  margin: 14px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--hairline-soft);
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-muted);
-}
-
-.swap-equipment-link {
-  display: inline-flex;
-  align-items: center;
-  margin: -6px 0 -10px;
-  padding: 0 2px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1.5px;
+.swap-meta > .ui-quiet {
+  margin: -13px 0 -13px -4px;
+  padding: 0 4px;
+  font: var(--type-segment);
 }
 
 .swap-avoided {
   margin-top: 16px;
-  border-top: 1px solid var(--hairline);
-}
-
-.swap-avoided > summary {
-  min-height: 54px;
-  padding: 6px 0;
-}
-
-.swap-avoided-body {
-  padding-bottom: 4px;
-}
-
-/* ── Pinned avoid-switch footer ─────────────────────────────────────────── */
-
-.swap-avoid-foot {
-  padding-top: 10px;
   border-top: 1px solid var(--hairline-soft);
 }
-
-.swap-avoid-card {
-  border-radius: 14px;
-  border-color: var(--hairline);
-  background: var(--stone-soft);
-}
-
-.swap-avoid-card:has(input:checked) {
-  border-color: var(--moss-soft);
-  background: var(--moss-tint);
-}
-
-/* ── Plan & Today swap controls and avoided section ─────────────────────── */
-
-/* Informational count pill (distinct from amber warning counts). */
-.fl-count.fl-count-quiet {
-  background: var(--stone);
-  color: var(--ink-secondary);
-}
-
-/* The row's own swap button, without making rows taller than its target. */
-.fl-day li > .fl-icon {
-  margin: -5px -12px -5px -4px;
-  color: var(--ink-muted);
-}
-
-.fl-day li:has(> .fl-icon) {
-  align-items: center;
-}
-
-.fl-day li:has(> .fl-icon) > span:first-child {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* Tactile swap action inside an expanded Today lineup row. */
-.fl-swap {
-  justify-self: start;
-  margin-top: 4px;
-  padding: 0 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--edge);
-  border-radius: var(--radius-inner);
-  background: var(--paper);
-  color: var(--moss);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-/* Exercises you avoid list in Plan. */
-.fl-avoided {
-  min-height: 48px;
-  padding: 4px 0;
+.swap-avoided > summary {
+  min-height: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  font-size: 15px;
+  font: var(--type-row);
+  cursor: pointer;
+  list-style: none;
+}
+.swap-avoided > summary::-webkit-details-marker {
+  display: none;
+}
+.swap-avoided > summary > svg {
+  flex: none;
+  color: var(--ink-rest);
+  transition: transform var(--t-select) var(--e-out);
+}
+.swap-avoided[open] > summary > svg {
+  transform: rotate(90deg);
+}
+.swap-avoided > .swap-meta {
+  margin: 0 0 4px;
+}
+
+/* The exclusion, on unless someone turns it off, always in sight. */
+.swap-exclude {
+  margin: -8px calc(-1 * var(--gutter)) 0;
+  padding: 0 calc(var(--gutter) - 12px);
+  border-top: 1px solid var(--hairline);
+}
+.swap-exclude .ui-switch-row {
+  min-height: 64px;
+  padding-block: 10px 2px;
+}
+.swap-exclude .ui-row-text > b {
+  font: var(--type-segment);
+}
+.swap-exclude .ui-row-text > small {
+  margin-top: 1px;
+  font: var(--type-unit);
   font-weight: 500;
-  line-height: 1.35;
-  color: var(--ink);
-}
-
-.fl-avoided > span {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.fl-avoided .fl-link {
-  flex-shrink: 0;
-  white-space: nowrap;
-  padding: 0 4px;
-  margin-right: -4px;
-}
-
-/* ── Hover, narrow phones, desktop & reduced motion ─────────────────────── */
-
-@media (max-width: 370px) {
-  .swap-choices.is-featured button,
-  .swap-choices.is-restore button {
-    padding: 11px 12px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body:has(.workout) .wk-top {
-    transition: none;
-  }
 }

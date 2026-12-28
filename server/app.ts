@@ -7,6 +7,7 @@ import { Limits } from "./limits.ts";
 import { SECURITY_HEADERS } from "./security.ts";
 import { signUpState } from "./sign-ups.ts";
 import { serveStatic } from "./static.ts";
+import type { Push } from "./push.ts";
 import { MIN_FREE_BYTES } from "./sync.ts";
 
 const isApi = (path: string) => path === "/api" || path.startsWith("/api/");
@@ -29,6 +30,8 @@ export interface AppOptions {
   transferMs?: number;
   /** Whether a check of the whole database file found damage. */
   isDamaged?: () => boolean;
+  /** The caller starts and stops it. */
+  push?: Push | null;
 }
 
 /**
@@ -105,6 +108,7 @@ export function createApp(
     freeBytes: () => freeBytes(config.databasePath),
     transferMs: TRANSFER_MS,
     isDamaged: () => false,
+    push: null,
     ...options,
   };
   const { now, transferMs } = all;
@@ -118,6 +122,7 @@ export function createApp(
           limits: new Limits(now),
           freeBytes: all.freeBytes,
           transferMs,
+          push: all.push,
         },
         log,
       )

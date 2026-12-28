@@ -1,0 +1,24 @@
+/* Notifications in Settings. The switches and the field are shared, see
+   ui/controls.css. */
+
+.pu-card > .ui-switch-row {
+  padding-inline: var(--space-16);
+}
+.pu-why {
+  padding: var(--space-16);
+}
+/* Belongs to the switch above it, so there is no line between them. */
+.pu-time {
+  padding: 0 var(--space-16) var(--space-16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-16);
+  font: var(--type-segment);
+  color: var(--ink-secondary);
+}
+.pu-time > .ui-input {
+  width: auto;
+  min-width: 120px;
+  font-variant-numeric: tabular-nums;
+}

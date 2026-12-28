@@ -68,12 +68,12 @@ export function volumeSummary(plan: Plan): string | null {
   const { volume, goal, priorities, recent } = plan.profile;
   if (!volume || goal === "maintain") return null;
   const total = weeklySets(plan);
-  const setsText = `${total} ${total === 1 ? "set" : "sets"} a week`;
+  const setsText = `${total} ${total === 1 ? "set" : "sets"}/week`;
   const active = muscles.filter((m) => priorities[m] !== "off");
   const fromRecent = active.filter((m) => recent[m] !== undefined).length;
   if (fromRecent > 0 && fromRecent === active.length)
-    return `Recent training volume, ${setsText}`;
+    return `Recent volume · ${setsText}`;
   if (fromRecent > 0)
-    return `${volumeNames[volume]} volume + recent sets, ${setsText}`;
-  return `${volumeNames[volume]} volume, ${setsText}`;
+    return `${volumeNames[volume]} + recent volume · ${setsText}`;
+  return `${volumeNames[volume]} · ${setsText}`;
 }

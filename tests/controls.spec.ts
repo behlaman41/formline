@@ -71,7 +71,7 @@ test("one plate travels to the last answer, even when tapped mid-move", async ({
   await app.open();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
-  const group = page.getByRole("radiogroup", { name: "Training days a week" });
+  const group = page.getByRole("radiogroup", { name: "Days per week" });
   const plate = group.locator(".ui-plate");
   await expect(plate).toHaveCount(1);
   const cells = group.locator("label");

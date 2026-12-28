@@ -33,13 +33,15 @@ test("the queue, targets and history follow what was logged", async ({
   await train(app, one, { kg: "60", workload: "Easy" });
   await app.button("Done").click();
   await expect(app.heading(two.name)).toBeVisible();
-  await expect(page.getByText("1 of 2 done", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("list", { name: "Workouts, 1 of 2 done" }),
+  ).toBeVisible();
 
   await train(app, two, { kg: "80", workload: "Easy" });
   await app.button("Done").click();
   // Both days are done, so the next week opens on the first day.
   await expect(app.heading(one.name)).toBeVisible();
-  await expect(page.getByText(/^Week 2 of 5\./)).toBeVisible();
+  await expect(app.button(/^Week 2 of 5 · Deload after week 4/)).toBeVisible();
   await expect(target(app, lift.name)).toContainText("60 kg");
   await target(app, lift.name).locator("summary").click();
   await expect(target(app, lift.name)).toContainText(/ at 60 kg once\./);
@@ -55,14 +57,14 @@ test("the queue, targets and history follow what was logged", async ({
 
   // The recovery answer belongs to the workout it was about, not this one.
   await app.tab("History");
-  await expect(page.getByText("3 workouts logged")).toBeVisible();
+  await expect(app.region("This block")).toContainText("3 workouts");
   const logged = app.region("This block").getByRole("listitem");
   // Names such as Lower + arms are text here, not a pattern.
   const [first, second] = [one, two].map((d) => d.name.replace(/[+]/g, "\\+"));
   await expect(logged).toHaveText([
-    new RegExp(`${first}Week 2, `),
-    new RegExp(`${second}Week 1, `),
-    new RegExp(`${first}Week 1, `),
+    new RegExp(`${first}Week 2 · `),
+    new RegExp(`${second}Week 1 · `),
+    new RegExp(`${first}Week 1 · `),
   ]);
   await logged.nth(2).getByRole("button").click();
   await expect(app.region("How it felt")).toContainText("Recovered early");
@@ -97,8 +99,8 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
   await app.button("Done").click();
 
   // Two matching sessions earn a try at one more rep, never a forced one.
-  await expect(page.getByText(/^Week 3 of 5\./)).toBeVisible();
-  await expect(target(app, lift.name)).toContainText(/Try \d+/);
+  await expect(app.button(/^Week 3 of 5/)).toBeVisible();
+  await expect(target(app, lift.name)).toContainText(/Set 1 · \d+ optional/);
   await train(app, one, easy);
 
   // Easy work and early recovery earn an offer. The plan waits for an answer.
@@ -123,15 +125,20 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
   await app.button("Done").click();
 
   // The lighter week has fewer sets and offers nothing.
-  await expect(page.getByText(/^Deload\. /)).toBeVisible();
+  await expect(
+    app.button(/^Deload week · Leave reps in reserve/),
+  ).toBeVisible();
   await expect(app.region("Your call")).toHaveCount(0);
   const light = Math.ceil((lift.sets + 1) / 2);
   await expect(target(app, lift.name)).toContainText(
     new RegExp(`${light} × \\d+, 60 kg`),
   );
   await expect(
-    app.region("This deload").getByRole("button").filter({ hasText: one.name }),
-  ).toContainText(`Next, ${light} ${light === 1 ? "set" : "sets"},`);
+    page
+      .getByRole("paragraph")
+      .filter({ hasText: / min · 1 exercise · / })
+      .first(),
+  ).toContainText(`${light} ${light === 1 ? "set" : "sets"}`);
   await train(app, { ...one, lifts: [{ ...lift, sets: light }] }, {});
   await app.button("Done").click();
   await train(
@@ -142,16 +149,16 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
   await app.button("Done").click();
 
   await expect(app.heading("Block complete")).toBeVisible();
-  await expect(page.getByText(/^10 workouts and /)).toBeVisible();
+  await expect(page.getByText(/^10 workouts/)).toBeVisible();
   await app.button("Start next block").click();
-  await expect(page.getByText(/^Week 1 of 5\./)).toBeVisible();
+  await expect(app.button(/^Week 1 of 5/)).toBeVisible();
   // Accepted sets were for that block. Weights come from normal work. AC-012.
   await expect(target(app, lift.name)).toContainText(
     new RegExp(`${lift.sets} × \\d+, 60 kg`),
   );
   await app.reload();
   await app.tab("History");
-  await expect(page.getByText("10 workouts logged")).toBeVisible();
+  await expect(app.region(/^Block from /)).toContainText("10 workouts");
 });
 
 test("returning after ten days keeps the next session without a backlog", async ({
@@ -167,8 +174,10 @@ test("returning after ten days keeps the next session without a backlog", async 
   await app.reload();
   await expect(app.heading(two.name)).toBeVisible();
   await expect(
-    app.page.getByText(/10 days since your last workout/),
-  ).toContainText("Nothing is overdue");
+    app.page.getByText(
+      "After 10 days, check your first set and go lighter if needed.",
+    ),
+  ).toBeVisible();
   await expect(app.button(`Start ${two.name}`)).toBeVisible();
 });
 
@@ -178,17 +187,10 @@ test("extended blocks keep every week legible on a small phone", async ({
   await app.page.setViewportSize({ width: 320, height: 568 });
   await app.setup.shortPlan(1);
   for (let i = 0; i < 10; i++) {
-    await app.button(/^Deload After week/).click();
+    await app.button(/Deload after week/).click();
     await app.button(/^Build for one more week/).click();
   }
-  const weeks = app.page.getByRole("list", { name: "Weeks in this block" });
-  await expect(weeks.getByRole("listitem")).toHaveCount(15);
-  expect(
-    await weeks.evaluate((list) =>
-      Array.from(list.children).every(
-        (cell) =>
-          cell.scrollWidth <= cell.clientWidth && cell.clientWidth >= 24,
-      ),
-    ),
-  ).toBe(true);
+  const week = app.button(/^Week 1 of 15 · Deload after week 14/);
+  await expect(week).toBeInViewport({ ratio: 1 });
+  expect((await week.boundingBox())!.height).toBe(44);
 });

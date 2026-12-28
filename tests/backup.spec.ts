@@ -11,7 +11,7 @@ async function trainSome(app: App) {
   await app.button("Done").click();
   await app.start(two.name);
   await app.workout.log(1, { kg: "85", rir: "1" });
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   return { one, two };
 }
 
@@ -53,7 +53,7 @@ test("a backup restores everything on a new device", async ({
   await phone.reload();
   await expect(phone.workout.set(1)).toHaveAccessibleName(logged);
 
-  await phone.button(/^Home/).click();
+  await phone.button(/^Today, workout/).click();
   expect(await phone.savedPlan()).toEqual(plan);
   await phone.tab("History");
   await phone.button(new RegExp(`${one.name} Week 1`)).click();
@@ -104,20 +104,20 @@ test("existing data is replaced only after confirmation", async ({ app }) => {
       await app.chooseBackup({ name, content });
       await expect(app.toast(reason)).toBeVisible();
     });
-  const question = app.sheet("Replace what’s on this device?");
+  const question = app.sheet("Replace this device’s log?");
   await expect(question).toBeHidden();
   await app.chooseBackup(older.path);
-  await expect(question).toContainText("1 workout");
-  await expect(question).toContainText("2 logged workouts");
+  await expect(question).toContainText(/Current log.*2 workouts, latest/s);
+  await expect(question).toContainText(/Backup file.*1 workout, latest/s);
   await question.getByRole("button", { name: "Cancel" }).click();
   await app.reload();
   expect((await app.exportBackup()).data).toEqual(current.data);
 
   await app.chooseBackup(older.path);
-  await question.getByRole("button", { name: "Replace with backup" }).click();
+  await question.getByRole("button", { name: "Replace log" }).click();
   await expect(app.workout.screen).toBeVisible();
   await app.reload();
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   expect((await app.exportBackup()).data).toEqual(older.data);
 });
 
@@ -157,7 +157,7 @@ test("a damaged log can be downloaded before and after restoring a good backup",
   };
   await download();
   await app.chooseBackup(good.path);
-  await app.button("Replace with backup").click();
+  await app.button("Replace log").click();
   await expect(app.toast("Backup restored")).toBeVisible();
   await app.reload();
   expect((await app.exportBackup()).data).toEqual(good.data);

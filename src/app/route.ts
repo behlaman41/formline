@@ -304,6 +304,8 @@ interface Overlay {
   layers: number;
   /** Closes the top layer. */
   dismiss: () => void;
+  /** Only catches Back. Nothing is on top of the screen. */
+  guard?: boolean;
 }
 const overlays: Overlay[] = [];
 const wanted = () => overlays.reduce((sum, { layers }) => sum + layers, 0);
@@ -347,8 +349,24 @@ export function openOverlay(dismiss: () => void, layers = 1) {
   };
 }
 
+/**
+ * Asks before the system's Back leaves a screen with unsaved work. It sits
+ * below every sheet, so Back still closes those first. Returns how to stop.
+ */
+export function guardBack(ask: () => void) {
+  start();
+  const overlay: Overlay = { layers: 1, dismiss: ask, guard: true };
+  overlays.unshift(overlay);
+  balance();
+  return () => {
+    const at = overlays.indexOf(overlay);
+    if (at >= 0) overlays.splice(at, 1);
+    balance();
+  };
+}
+
 /** Whether a sheet or a dialog waits for an answer. One that leaves does not. */
-export const overlayOpen = () => overlays.length > 0;
+export const overlayOpen = () => overlays.some(({ guard }) => !guard);
 const watchers = new Set<() => void>();
 export const watchOverlays = (watcher: () => void) => {
   watchers.add(watcher);

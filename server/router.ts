@@ -19,6 +19,7 @@ import {
 } from "./http.ts";
 import { type Limits, type Rule, Transfers } from "./limits.ts";
 import { tidyUp } from "./memory.ts";
+import type { Push } from "./push.ts";
 import { authenticate, requireFresh, type Session } from "./sessions.ts";
 
 /** What every API module needs. */
@@ -31,6 +32,8 @@ export interface Services {
   freeBytes: () => number;
   /** How long one upload or download of training data may take. */
   transferMs: number;
+  /** Null if this site has no key for notifications. */
+  push: Push | null;
 }
 
 export interface Reply {

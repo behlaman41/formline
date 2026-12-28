@@ -3,6 +3,7 @@ import "./base.css";
 // Eager stylesheet order matches the single-bundle cascade so lazy JS chunks
 // can never flip equal-specificity rules across screens.
 import "./account/account.css";
+import "./push/push.css";
 import "./app.css";
 import "./notes.css";
 import "./workout/swap.css";

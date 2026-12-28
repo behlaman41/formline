@@ -2,207 +2,215 @@ import {
   Check,
   ChevronRight,
   Clock,
-  KeyRound,
   RefreshCw,
-  ShieldCheck,
   TriangleAlert,
-  UserPlus,
 } from "lucide-react";
+import { useId, useState } from "react";
 import { go } from "../app/route";
 import { Section } from "../app/ui";
 import "./account.css";
 import { useAccounts, useNow, useOnline, useTask } from "./context";
-import { Problem } from "./parts";
+import { Problem, TaskButton } from "./parts";
 import { syncStatus } from "./words";
 
 /** The Account part of Settings. Nothing at all where there are no accounts. */
 export function AccountSection() {
-  const { accounts, view, decide } = useAccounts();
-  const now = useNow();
-  const online = useOnline();
+  const { view } = useAccounts();
   if (!view.available) return null;
-  const { sync } = view;
-  const { link } = sync;
-
-  if (!link.signedIn)
+  const { signedIn, accountId } = view.sync.link;
+  if (signedIn)
     return (
       <Section title="Account">
-        <div className="fl-card ac-account-top">
-          <p>
-            {link.accountId
-              ? "You’re signed out. Your training stays on this device, but it isn’t being backed up."
-              : "Your training is only on this device. Sign in or create an account to back it up."}
-          </p>
-          {view.passkeys ? (
-            <div className="ac-account-action">
-              <SignInButton />
-            </div>
-          ) : (
-            <p className="ac-callout is-attention">
-              <TriangleAlert size={16} strokeWidth={2.1} aria-hidden />
-              <span>
-                This browser can’t use passkeys, which accounts need. Open this
-                page in Safari or Chrome, not inside another app.
-              </span>
-            </p>
-          )}
-          {!link.accountId && view.passkeys && (
-            <button className="fl-link" onClick={() => go("create")}>
-              Create an account
-            </button>
-          )}
+        <div className="fl-card">
+          <Way
+            to="account"
+            title={signedIn.displayName}
+            detail="Manage account"
+            named="detail"
+          />
+          {signedIn.isAdmin && <Way to="people" title="Invites and people" />}
         </div>
       </Section>
     );
-
-  const status = syncStatus(sync, online, now);
-  const { paused } = link;
   return (
     <Section title="Account">
-      <div className="fl-card">
-        <div className="ac-account-top">
-          <div className="ac-account-head">
-            <p className="ac-identity">
-              Signed in as <b>{link.signedIn.displayName}</b>
+      <div className="fl-card ac-pad">
+        {view.passkeys ? (
+          <>
+            <p className="ac-hint">
+              {accountId
+                ? "Your training isn’t being backed up while you’re signed out."
+                : "Sign in to back up your training."}
             </p>
-            <div className="ac-status" data-tone={status.tone}>
-              {status.tone === "good" ? (
-                <Check size={16} strokeWidth={2.5} aria-hidden />
-              ) : status.tone === "attention" ? (
-                <TriangleAlert size={16} strokeWidth={2.2} aria-hidden />
-              ) : sync.running ? (
-                <RefreshCw
-                  size={15}
-                  strokeWidth={2.2}
-                  className="ac-spin"
-                  aria-hidden
-                />
-              ) : (
-                <Clock size={15} strokeWidth={2.1} aria-hidden />
-              )}
-              <span
-                role="status"
-                data-testid="sync-status"
-                data-tone={status.tone}
-              >
-                {status.text}
-              </span>
-            </div>
-          </div>
-
-          <div className="ac-account-action">
-            {paused?.kind === "ask" ||
-            paused?.kind === "account" ||
-            paused?.kind === "claim" ? (
-              <button
-                className="fl-primary"
-                onClick={(event) => {
-                  event.currentTarget.focus({ preventScroll: true });
-                  decide();
-                }}
-              >
-                Choose what to keep
-              </button>
-            ) : paused?.kind === "update_needed" ? (
-              <p className="ac-callout is-attention">
-                <TriangleAlert size={16} strokeWidth={2.1} aria-hidden />
-                <span>
-                  Your account has a log this version can’t read. Close all
-                  Formline windows and open it again to update. Nothing on this
-                  device has changed.
-                </span>
-              </p>
-            ) : paused?.kind === "too_large" ? (
-              <p className="ac-callout is-attention">
-                <TriangleAlert size={16} strokeWidth={2.1} aria-hidden />
-                <span>
-                  Your training is safe on this device. Export a backup below to
-                  keep a copy somewhere else.
-                </span>
-              </p>
-            ) : (
-              <button
-                className="fl-secondary"
-                disabled={sync.running || sync.outcome?.kind === "broken"}
-                onClick={() => accounts.engine.ask("now")}
-              >
-                <RefreshCw
-                  size={16}
-                  strokeWidth={2}
-                  className={sync.running ? "ac-spin" : undefined}
-                  aria-hidden
-                />
-                Back up now
+            <SignInButton />
+            {!accountId && (
+              <button className="ui-quiet" onClick={() => go("create")}>
+                Create account
               </button>
             )}
-          </div>
-        </div>
-
-        <div className="ac-nav-list">
-          <button className="fl-row ac-nav-row" onClick={() => go("account")}>
-            <span className="ac-nav-row-label">
-              <ShieldCheck size={17} strokeWidth={1.9} aria-hidden />
-              <span>Manage account</span>
+          </>
+        ) : (
+          <p className="ac-warning">
+            <TriangleAlert size={16} strokeWidth={1.8} aria-hidden />
+            <span>
+              This browser can’t use passkeys, which accounts need. Open this
+              page in Safari or Chrome, not inside another app.
             </span>
-            <ChevronRight size={17} aria-hidden />
-          </button>
-          {link.signedIn.isAdmin && (
-            <button className="fl-row ac-nav-row" onClick={() => go("people")}>
-              <span className="ac-nav-row-label">
-                <UserPlus size={17} strokeWidth={1.9} aria-hidden />
-                <span>Invites and people</span>
-              </span>
-              <ChevronRight size={17} aria-hidden />
-            </button>
-          )}
-        </div>
+          </p>
+        )}
       </div>
     </Section>
   );
 }
 
-export function SignInButton({
-  primary = false,
-  hint = true,
-  onDone,
+/** A row that leads to a screen of its own. */
+function Way({
+  to,
+  title,
+  detail,
+  named = "title",
 }: {
-  primary?: boolean;
-  /** Whether a failure points to creating an account. */
-  hint?: boolean;
-  /** For the screens in front of the app, which stay until this is over. */
-  onDone?: () => Promise<void>;
+  to: string;
+  title: string;
+  detail?: string;
+  /** Which of the two lines says where it leads. */
+  named?: "title" | "detail";
 }) {
+  const id = useId();
+  return (
+    <button
+      className="ac-row"
+      onClick={() => go(to)}
+      aria-labelledby={`${id}-${named}`}
+      aria-describedby={named === "detail" ? `${id}-title` : undefined}
+    >
+      <span className="ac-row-text">
+        <b id={`${id}-title`}>{title}</b>
+        {detail && <small id={`${id}-detail`}>{detail}</small>}
+      </span>
+      <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+    </button>
+  );
+}
+
+/** Where the backup stands, for the list of facts about someone's data. */
+export function SyncFact() {
+  const { accounts, view } = useAccounts();
+  const now = useNow();
+  const online = useOnline();
+  const { sync } = view;
+  const { signedIn, paused } = sync.link;
+  const status = syncStatus(sync, online, now);
+  const Icon =
+    status.tone === "good"
+      ? Check
+      : status.tone === "attention"
+        ? TriangleAlert
+        : sync.running
+          ? RefreshCw
+          : Clock;
+  return (
+    <li className="ac-fact" data-tone={status.tone}>
+      <Icon
+        size={16}
+        strokeWidth={status.tone === "good" ? 2.25 : 1.8}
+        className={sync.running && Icon === RefreshCw ? "ac-spin" : undefined}
+        aria-hidden
+      />
+      <span role="status" data-testid="sync-status" data-tone={status.tone}>
+        {status.text}
+      </span>
+      {signedIn && !paused && (
+        <button
+          className="ui-quiet"
+          disabled={sync.running || sync.outcome?.kind === "broken"}
+          onClick={() => accounts.engine.ask("now")}
+        >
+          Back up now
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** What stands in the way of a backup that waiting does not solve. */
+export function SyncHelp() {
+  const { paused } = useAccounts().view.sync.link;
+  if (paused?.kind === "update_needed")
+    return (
+      <p className="ac-hint">
+        Your account has a log this version can’t read. Close all Formline
+        windows and open it again to update. Nothing on this device has changed.
+      </p>
+    );
+  if (paused?.kind === "too_large")
+    return (
+      <p className="ac-hint">
+        Your training is safe on this device. Export a backup to keep a copy
+        somewhere else.
+      </p>
+    );
+  return null;
+}
+
+/** Signing in, with the words for its button while it lasts. */
+export function useSignIn(onDone?: () => Promise<void>) {
   const { accounts } = useAccounts();
+  const [opening, setOpening] = useState(false);
   const { busy, error, code, run } = useTask();
+  const start = () =>
+    void run(() =>
+      onDone
+        ? // The screens in front of the app stay until this is over.
+          accounts.hold(async () => {
+            try {
+              await accounts.signIn();
+              setOpening(true);
+              await onDone();
+            } finally {
+              setOpening(false);
+            }
+          })
+        : accounts.signIn(),
+    );
+  return {
+    busy,
+    error,
+    start,
+    doing: opening ? "Opening your log…" : "Signing in…",
+    /** It may have failed because this device has no passkey for the site. */
+    noPasskey: !!error && code !== "unreachable",
+  };
+}
+
+/** A phone without a passkey offers a QR code for "another device". */
+export const CreateInstead = ({ link }: { link: boolean }) => (
+  <p className="ac-hint">
+    No passkey for Formline on this device?{" "}
+    {link ? (
+      <button className="ac-inline" onClick={() => go("create")}>
+        Create an account instead.
+      </button>
+    ) : (
+      "Create an account instead."
+    )}
+  </p>
+);
+
+function SignInButton() {
+  const { busy, doing, error, noPasskey, start } = useSignIn();
   return (
     <>
-      <button
-        className={primary ? "fl-primary" : "fl-secondary"}
-        disabled={busy}
-        onClick={() =>
-          run(() =>
-            onDone
-              ? accounts.hold(async () => {
-                  await accounts.signIn();
-                  await onDone();
-                })
-              : accounts.signIn(),
-          )
-        }
+      <TaskButton
+        className="ui-secondary"
+        busy={busy}
+        doing={doing}
+        onClick={start}
       >
-        <KeyRound size={17} strokeWidth={2} aria-hidden />
-        {busy ? "Signing in…" : "Sign in with a passkey"}
-      </button>
+        Sign in with a passkey
+      </TaskButton>
       <Problem text={error} />
-      {/* A phone without a passkey offers a QR code for "another device". */}
-      {hint && error && code !== "unreachable" && (
-        <p className="fl-hint">
-          No passkey for Formline on this device?{" "}
-          <button className="fl-link" onClick={() => go("create")}>
-            Create an account instead.
-          </button>
-        </p>
-      )}
+      {noPasskey && <CreateInstead link />}
     </>
   );
 }

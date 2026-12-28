@@ -29,6 +29,11 @@ const RULES = {
    * minutes between uploads, so two devices in use at once stay below this.
    */
   sync: { max: 60, windowMs: 60 * MINUTE },
+  /**
+   * Changes to notifications per account. Each rest between sets takes two or
+   * three, so an hour of quick sets on two devices stays below this.
+   */
+  push: { max: 400, windowMs: 60 * MINUTE },
 } as const satisfies Record<
   string,
   { max: number; windowMs: number; error?: string }

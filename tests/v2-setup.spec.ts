@@ -40,10 +40,10 @@ test("real weekdays carry their own limits into the editor and survive a reload"
   await expect(days.getByRole("checkbox", { checked: true })).toHaveCount(4);
 
   // A new day count says what happened to the weekdays.
-  await setup.choose("Training days a week", "3");
+  await setup.choose("Days per week", "3");
   await expect(weekdaySwitch(page)).not.toBeChecked();
   await expect(
-    page.getByText(/changed to 3 days, so your weekdays .* were cleared/),
+    page.getByText("Weekdays cleared. Choose them again for 3 days."),
   ).toBeVisible();
 
   await weekdaySwitch(page).check();
@@ -51,7 +51,7 @@ test("real weekdays carry their own limits into the editor and survive a reload"
   await days.getByRole("checkbox", { name: "Friday" }).uncheck();
   await expect(
     page
-      .getByRole("radiogroup", { name: "Training days a week" })
+      .getByRole("radiogroup", { name: "Days per week" })
       .getByRole("radio", { name: "3 days" }),
   ).toBeChecked();
   await page.getByLabel("Wednesday time limit").selectOption("35");
@@ -67,7 +67,7 @@ test("real weekdays carry their own limits into the editor and survive a reload"
   ]);
   await expect(rows.nth(1)).toContainText("of 35 min");
   let day = await editor.openDay(names[1]);
-  await expect(day.dialog.getByRole("status")).toContainText("of your 35");
+  await expect(day.dialog.getByRole("status")).toContainText("35 min limit");
 
   // A free weekday moves the workout with its limit.
   await day.dialog.getByRole("radio", { name: "Sunday", exact: true }).check();
@@ -118,10 +118,10 @@ test("a gym is a visible assumption and dumbbells alone claim nothing", async ({
   await toTime(app);
   await setup.next("Equipment and effort");
   const row = app.button(/^Benches, racks and stations/);
-  await expect(row).toContainText("Assumed for a full gym: flat bench");
+  await expect(row).toContainText(/\d+ assumed/);
   for (const name of ["Barbell", "Machines", "Cables"])
     await setup.toggleEquipment(name, false);
-  await expect(row).toContainText("None included");
+  await expect(row).toContainText("None");
   await expect(page.getByText(/^Back: add .*sturdy support/)).toBeVisible();
 
   await row.click();
@@ -129,7 +129,7 @@ test("a gym is a visible assumption and dumbbells alone claim nothing", async ({
   await expect(sheet.getByRole("checkbox", { checked: true })).toHaveCount(0);
   await sheet.getByRole("checkbox", { name: "Sturdy support" }).check();
   await sheet.getByRole("button", { name: "This is what I have" }).click();
-  await expect(row).toContainText("Included: sturdy support to lean on.");
+  await expect(row).toContainText("1 confirmed");
   await expect(row).toBeFocused();
   await expect(page.getByText(/^Back: add/)).toBeHidden();
   await setup.build();
@@ -161,7 +161,7 @@ test("a focus the equipment cannot train needs an explicit yes", async ({
   for (const name of ["Barbell", "Dumbbells", "Machines", "Bodyweight"])
     await setup.toggleEquipment(name, false);
   const row = app.button(/^Benches, racks and stations/);
-  await expect(row).toContainText("None included");
+  await expect(row).toContainText("None");
   await expect(
     page.getByText("Chest: add a second cable pulley"),
   ).toBeVisible();
@@ -351,14 +351,13 @@ test("a plan from before the new questions opens unchanged", async ({
   await old.setup.next("Plan your time");
   await old.setup.next("Equipment and effort");
   const row = old.button(/^Benches, racks and stations/);
-  await expect(row).toContainText("nothing is ruled out");
+  await expect(row).toContainText("Not set");
   await row.click();
-  await old
-    .sheet("Benches, racks and stations")
-    .getByRole("button", { name: "Close" })
-    .click();
+  const stationsSheet = old.sheet("Benches, racks and stations");
+  await expect(stationsSheet).toContainText("nothing is ruled out");
+  await stationsSheet.getByRole("button", { name: "Close" }).click();
   // Looking is not answering.
-  await expect(row).toContainText("nothing is ruled out");
+  await expect(row).toContainText("Not set");
   await old.page.getByRole("button", { name: "Back to plan" }).first().click();
   await old.button("Cancel").click();
   expect(planIn((await old.exportBackup()).data)).toEqual(data.state.plan);

@@ -20,6 +20,14 @@ import {
 } from "./accounts.ts";
 import { createInvite, listInvites, revokeInvite } from "./codes.ts";
 import type { Handler } from "./http.ts";
+import {
+  deleteDevice,
+  getPush,
+  putDevice,
+  putItems,
+  stayAwake,
+  tick,
+} from "./push.ts";
 import { account, admin, anyone, serveApi, type Services } from "./router.ts";
 import { getSignUps, putSignUps, signUp, signUpOptions } from "./sign-ups.ts";
 import {
@@ -83,6 +91,14 @@ export function createApi(
       account("GET", "/api/sync/revisions/:revision", getRevision, {
         sync: "read",
       }),
+
+      account("GET", "/api/push", getPush),
+      account("PUT", "/api/push/device", putDevice),
+      account("DELETE", "/api/push/device", deleteDevice),
+      account("PUT", "/api/push/items/:kind", putItems),
+      // Each of these two asks for a token of its own instead of a session.
+      anyone("GET", "/api/push/tick", tick),
+      anyone("GET", "/api/push/awake", stayAwake),
 
       admin("GET", "/api/invites", listInvites),
       admin("POST", "/api/invites", createInvite, fresh),

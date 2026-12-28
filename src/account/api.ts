@@ -18,13 +18,15 @@ interface Options {
   account?: string;
   headers?: Record<string, string>;
   timeout?: number;
+  /** Carries on when the page is closed. For bodies below 64 kB. */
+  keepalive?: boolean;
 }
 
 /** Never throws. No answer is status 0. */
 export async function send(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
-  { body, account, headers, timeout = TIMEOUT }: Options = {},
+  { body, account, headers, timeout = TIMEOUT, keepalive }: Options = {},
 ): Promise<Answer> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeout);
@@ -32,6 +34,7 @@ export async function send(
     const response = await fetch(path, {
       method,
       body,
+      keepalive,
       cache: "no-store",
       credentials: "same-origin",
       redirect: "error",

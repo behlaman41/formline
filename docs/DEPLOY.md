@@ -69,7 +69,7 @@ Do this once, in this order. Steps 1 to 3 come **before** the push. They do not 
    BOOTSTRAP_TOKEN=$(openssl rand -hex 32)
    ```
 
-3. Store it for the next deploy. `--stage` leaves the running machine alone. There are no other secrets.
+3. Store it for the next deploy. `--stage` leaves the running machine alone. The only other secrets are those for [notifications](#notifications), which can wait.
 
    ```sh
    printf %s "$BOOTSTRAP_TOKEN" | fly secrets set --app formline --stage BOOTSTRAP_TOKEN=-
@@ -143,6 +143,58 @@ They cannot fill the volume or see anyone's training. What they can do is take t
 While sign-ups are off or the site is full, a device that already holds training opens without an account and says that nothing is backed up.
 
 A restore brings the switch back as it was in the backup, and a backup from before the switch existed has it on. `restore` tells you if you had turned it off since.
+
+## Notifications
+
+The end of a rest and workout reminders, both off until someone turns them on. [NOTIFICATIONS.md](NOTIFICATIONS.md) says how they work. Without the first secret below the app does not mention them.
+
+> **Take a [backup](#backups) before the first deploy that has them.** It changes the database from schema 3 to 4 by adding three tables. That is quick and touches nothing that is there, but an older build refuses to open the database afterwards. So you [cannot roll back](#roll-back) past it without that backup.
+
+### Turn them on
+
+1. Make the signing key and store it on Fly. `--stage` waits for the next deploy. Keep a copy in your password manager: with a new key, every device has to open the app once before it gets anything again.
+
+   ```sh
+   VAPID_PRIVATE_KEY=$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=')
+   printf %s "$VAPID_PRIVATE_KEY" | fly secrets set --app formline --stage VAPID_PRIVATE_KEY=-
+   ```
+
+   There is no public key to set. The server works it out and hands it to the browsers.
+
+2. Make the token for the hourly visit and store the **same** value on Fly and on GitHub.
+
+   ```sh
+   PUSH_TICK_TOKEN=$(openssl rand -hex 32)
+   printf %s "$PUSH_TICK_TOKEN" | fly secrets set --app formline --stage PUSH_TICK_TOKEN=-
+   printf %s "$PUSH_TICK_TOKEN" | GH_TOKEN=$(gh auth token --user behlaman41) gh secret set PUSH_TICK_TOKEN
+   unset VAPID_PRIVATE_KEY PUSH_TICK_TOKEN
+   ```
+
+3. Push to `main`. If this version is running already, `fly secrets deploy --app formline` is enough.
+
+4. Start the visit by hand once. It should print `{"waiting":0}`. GitHub only runs the schedule from `main`.
+
+   ```sh
+   GH_TOKEN=$(gh auth token --user behlaman41) gh workflow run reminders.yml
+   GH_TOKEN=$(gh auth token --user behlaman41) gh run list --workflow reminders.yml --limit 1
+   ```
+
+### Check them on the live machine
+
+Tests cannot show that Fly leaves the machine running. Do this once, with `fly logs --app formline` open:
+
+1. Turn on **Rest timer** on your phone, log a set, extend the rest to at least 6 minutes with **+15** and lock the phone. Close every other window with the app.
+2. The log should show `GET /api/push/awake 204` about every 20 seconds, then `Notification (rest) to …: sent 201`, and the phone should ring within a few seconds. A machine that stops before that means that Fly does not count these visits.
+3. There should be no line with `*** The machine may stop before a notification is due`. If there is, the machine cannot reach its own public address, and the line says why.
+4. Turn on **Workout reminder** for a time about two hours from now on a day that gets one, and leave the app closed. The machine should keep running until it is sent.
+5. Turn the reminder off again, or make sure that none is due within 150 minutes, and close the app. The machine should stop after a few minutes, as it did before.
+
+### What it costs
+
+- **GitHub:** the hourly visit is about 720 runs a month. If each is billed as one minute, that takes 720 of the 2,000 free minutes, which the checks before each deploy share. To halve it, use `17 */2 * * *` in `reminders.yml` and set `LOOK_AHEAD` in `server/push.ts` to 270 minutes. Another way is to leave out the hours of the night, if nobody has a reminder in the early morning.
+- **Fly:** each visit wakes the machine for the few minutes until the proxy stops it, and a reminder can keep it up for as long as two and a half hours. That is two to five hours a day. Fly bills by the second, and lists this machine at $2.19 for a whole month in its cheapest regions, so expect well under a dollar a month, and look at the first invoice. It is not nothing, unless your plan covers small amounts.
+
+To stop both, disable the workflow with `gh workflow disable reminders.yml`. The end of a rest still works then. To switch notifications off altogether, also run `fly secrets unset --app formline VAPID_PRIVATE_KEY`.
 
 ## How automatic deploys work
 
@@ -426,6 +478,8 @@ This serves `dist` on port 8080 and keeps a database in `server/.data`. Open it 
 | `TRUST_FLY_PROXY`      | `1` only behind Fly's proxy: takes visitor addresses for rate limits from `Fly-Client-IP`.          |
 | `MAX_ACCOUNTS`         | Nobody can sign up beyond this many accounts. 50 by default. Invites still work.                    |
 | `MAX_SYNC_BYTES`       | The largest synced document. 6291456 by default. A larger one needs more memory.                    |
+| `VAPID_PRIVATE_KEY`    | Signs [notifications](#notifications). 32 bytes as base64url. Without it there are none.            |
+| `PUSH_TICK_TOKEN`      | 32 to 200 letters, digits, `-` or `_`. Lets the hourly workflow wake the server for reminders.      |
 
 To use it from the Vite development server, proxy `/api` to it and set `APP_ORIGIN=http://localhost:5173`.
 

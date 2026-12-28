@@ -1,6 +1,7 @@
 import {
   Component,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -18,10 +19,10 @@ import { AccountLayer, AccountNotices } from "./account/AccountLayer";
 import { Accounts } from "./account/client";
 import type { EnterPage } from "./account/Enter";
 import "./app.css";
-import { DamageDownload, downloadJson } from "./app/Backup";
+import { DamageDownload, downloadJson, Replacing } from "./app/Backup";
 import { Context, StatusContext } from "./app/context";
 import type { AppContext, Question } from "./app/context";
-import { at, dateText, message, plural } from "./app/data";
+import { message } from "./app/data";
 import { loadable } from "./app/loadable";
 import {
   go,
@@ -49,6 +50,7 @@ import {
   replaceState,
   saveState,
 } from "./storage";
+import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
 import { PaneContext } from "./ui/pane";
 import { Shell } from "./ui/Shell";
@@ -452,16 +454,16 @@ export default function App() {
         go(backup.active ? "workout" : "today", undefined, true);
         setNotice({ text: "Backup restored", afterSave: true });
       };
-      const last = backup.history.at(-1);
-      const contents = `This backup has “${backup.plan.name}” and ${plural(backup.history.length, "workout")}${last ? `, the latest on ${dateText(at(last))}` : ""}.`;
       if (!current && load.kind === "ready") replace();
       else
         setQuestion({
-          title: "Replace what’s on this device?",
+          title: "Replace this device’s log?",
+          detail: <Replacing current={current} backup={backup} />,
           body: current
-            ? `${contents} It replaces your current plan and ${plural(current.history.length, "logged workout")}${current.active ? ", including the workout in progress" : ""}. Export a backup first if you might want them back.${uploads ? " It also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
-            : `${contents} It replaces the data that couldn’t be opened.`,
-          action: "Replace with backup",
+            ? `${current.active ? "The workout in progress is replaced too. " : ""}Export a backup first if you might want your current log back.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
+            : "The backup replaces the data that couldn’t be opened.",
+          action: "Replace log",
+          danger: true,
           onConfirm: replace,
         });
     } catch (error) {
@@ -687,6 +689,7 @@ export default function App() {
 
   return (
     <AccountLayer accounts={accounts} ask={setQuestion} quiet={quiet}>
+      <PushKeeper state={state} />
       <Shell
         screen={screen}
         notices={
@@ -750,11 +753,12 @@ export default function App() {
         <Dialog
           title={question.title}
           body={question.body}
+          detail={question.detail}
           onClose={() => setQuestion(null)}
           actions={
             <>
               <button
-                className="fl-primary"
+                className={question.danger ? "ui-danger" : "ui-primary"}
                 onClick={() => {
                   setQuestion(null);
                   question.onConfirm();
@@ -763,7 +767,7 @@ export default function App() {
                 {question.action}
               </button>
               <button
-                className="fl-secondary"
+                className="ui-secondary"
                 onClick={() => setQuestion(null)}
               >
                 Cancel
@@ -797,7 +801,10 @@ function Routed({
   onNew: (plan: State["plan"], reuseWeights?: boolean) => void;
   onEdit: (plan: State["plan"]) => void;
 }) {
-  if (page === "workout" && state.active)
+  // Leaving a workout draws Today between frames instead of holding one up.
+  const drawn = useDeferredValue(page);
+  const leaving = drawn === "workout" && page === "today";
+  if ((page === "workout" || leaving) && state.active)
     return (
       <ActiveWorkout
         state={state}

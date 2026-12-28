@@ -138,7 +138,7 @@ test("a workout is never reloaded, and resumes after Update now", async ({
   await expect(notice(app)).toBeVisible();
 
   // The same goes for a workout left open behind another screen.
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   await expectNoReload(app, () => comeBack(app.page));
   await app.button("Resume workout").click();
 
@@ -240,7 +240,9 @@ test("setup is not reloaded, and Update now says what it clears", async ({
   await press(app, "Update now");
   const question = app.sheet("Update now?");
   await question.getByRole("button", { name: "Cancel" }).click();
-  await expect(app.heading(/^(Set muscle|Specialize)/)).toBeVisible();
+  await expect(
+    app.heading(/^(Muscle priorities|Choose your focus)/),
+  ).toBeVisible();
   await press(app, "Update now");
   await question.getByRole("button", { name: "Update now" }).click();
   await expectRelease(app, "second");

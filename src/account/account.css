@@ -1,1133 +1,731 @@
-/* Account screens, notices, and sync prompts. Uses shared tokens from base.css & app.css. */
+/* Everything about accounts and data: entry, Settings, Account, People, the
+   sync sheets and the notice row. Buttons, fields and switches are shared, see
+   ui/controls.css. This only places them. */
 
-:root {
-  --ac-danger: #7c2a19;
-  --ac-danger-wash: #fbeeea;
-  --ac-danger-border: #ecc9bf;
-  --ac-amber-border: rgba(132, 84, 12, 0.24);
-}
+/* ── Notice row ─────────────────────────────────────────── */
 
 .ac-notice {
-  padding: 6px max(16px, env(safe-area-inset-right)) 6px
-    max(16px, env(safe-area-inset-left));
   border-bottom: 1px solid var(--hairline);
-  font-size: 14px;
-  line-height: 19px;
+  background: var(--stone);
+  color: var(--ink);
 }
-
-.ac-notice-inner {
-  width: 100%;
-  max-width: 600px;
-  margin: 0 auto;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px 12px;
-}
-
-.ac-notice-copy {
-  min-width: 0;
-  flex: 1 1 200px;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 6px 0;
-}
-
-.ac-notice-copy > svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.ac-notice-copy > p {
-  margin: 0;
-  max-width: 56ch;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-
-.ac-notice-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
-}
-
-.ac-notice button,
-.ac-notice a {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.ac-notice button:focus-visible,
-.ac-notice a:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
-
-/* Attention notice: warm amber caution (sync paused, signed out). */
 .ac-notice.is-attention {
-  background: var(--amber-wash);
-  border-bottom-color: var(--ac-amber-border);
-  color: var(--amber);
+  border-color: color-mix(in srgb, var(--warning) 22%, transparent);
+  background: var(--warning-wash);
 }
-
-.ac-notice.is-attention button {
-  color: var(--amber);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* Problem / security notice: muted terracotta, distinct from routine info. */
 .ac-notice.is-problem {
-  background: var(--ac-danger-wash);
-  border-bottom-color: var(--ac-danger-border);
-  color: var(--ac-danger);
-}
-
-.ac-notice.is-problem button {
-  color: var(--ac-danger);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* An app update: nothing is wrong. */
-.ac-notice.is-update {
-  background: var(--moss-wash);
-  color: var(--moss-ink);
-}
-
-.ac-notice.is-update .ac-notice-copy {
-  flex-basis: 140px;
-}
-
-.ac-notice.is-update button {
-  color: var(--moss-ink);
-}
-
-/* Focus styles for account inputs, links, and standalone screens. */
-.ac-choice:focus-visible,
-.fl-alone a:focus-visible,
-.ui-panel a:focus-visible {
-  outline: 2px solid var(--moss);
-  outline-offset: 2px;
-}
-
-/* Inline callouts & error alerts */
-.ac-error {
-  margin: 0;
-  padding: 11px 13px;
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  border: 1px solid var(--ac-danger-border);
-  border-radius: 12px;
-  background: var(--ac-danger-wash);
-  color: var(--ac-danger);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
-
-.ac-error > svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.ac-callout {
-  margin: 0;
-  padding: 11px 13px;
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
-  text-wrap: pretty;
-}
-
-.ac-callout > svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-}
-
-.ac-callout.is-safe {
-  border: 1px solid var(--moss-soft);
-  background: var(--moss-tint);
-  color: var(--moss-ink);
-}
-
-.ac-callout.is-safe > svg {
-  color: var(--moss);
-}
-
-.ac-callout.is-attention {
-  border: 1px solid var(--ac-amber-border);
-  background: var(--amber-wash);
-  color: var(--amber);
-}
-
-.ac-callout.is-neutral {
-  border: 1px solid var(--hairline-soft);
-  background: var(--stone-soft);
-  color: var(--ink-secondary);
-}
-
-/* Form fields */
-.ac-field {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.ac-sheet-form {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-/* Settings -> Account card */
-.ac-account-top,
-.fl-card.ac-account-top {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ac-account-top > p {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--ink-secondary);
-}
-
-.ac-account-top > .fl-hint {
-  margin: 0;
-}
-
-.ac-identity {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.35;
-  color: var(--ink-secondary);
-}
-
-.ac-identity b {
-  font-family: var(--font-display);
-  font-weight: 700;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.ac-status {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.35;
-  font-variant-numeric: tabular-nums;
-}
-
-.ac-status > svg {
-  flex-shrink: 0;
-}
-
-.ac-status[data-tone="good"] {
-  color: var(--ink-secondary);
-}
-
-.ac-status[data-tone="good"] > svg {
-  color: var(--moss);
-}
-
-.ac-status[data-tone="waiting"] {
-  color: var(--ink-muted);
-}
-
-.ac-status[data-tone="attention"] {
-  padding: 9px 12px;
-  border-radius: 11px;
-  background: var(--amber-wash);
-  color: var(--amber);
-}
-
-.ac-account-head {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.ac-account-action {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ac-nav-list {
-  border-top: 1px solid var(--hairline-soft);
-}
-
-.ac-nav-row {
-  min-height: 54px;
-  padding: 10px 14px 10px 16px;
-  justify-content: space-between;
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink);
-}
-
-.ac-nav-row + .ac-nav-row {
-  border-top: 1px solid var(--hairline-soft);
-}
-
-.ac-nav-row-label {
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ac-nav-row-label > svg {
-  flex-shrink: 0;
-  color: var(--ink-muted);
-}
-
-/* Standalone entry screens (Welcome, Join, Recover, Sign in, Offline, No passkeys) */
-.ac-enter {
-  padding-top: 28px;
-  padding-bottom: max(28px, env(safe-area-inset-bottom));
-}
-
-.ac-enter-head {
-  margin-bottom: 18px;
-}
-
-.ac-enter-head:last-child {
-  margin-bottom: 0;
-}
-
-.ac-enter-head .fl-title {
-  margin-top: 0;
-}
-
-.ac-enter-head .fl-lead {
-  margin-top: 10px;
-}
-
-.ac-brand {
-  margin: 0 0 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--moss);
-}
-
-.ac-brand-mark {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--moss);
-}
-
-.ac-enter-icon {
-  width: 44px;
-  height: 44px;
-  margin-bottom: 14px;
-  border-radius: 13px;
-  display: grid;
-  place-items: center;
-  background: var(--moss-wash);
-  color: var(--moss);
-}
-
-.ac-enter-icon.is-attention {
-  background: var(--amber-wash);
-  color: var(--amber);
-}
-
-.ac-enter-card,
-.fl-card.ac-enter-card {
-  padding: 18px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-/* Keep disabled primary CTAs legible and grounded against the paper card. */
-
-.ac-enter-card > .fl-hint,
-.ac-account-action > .fl-hint {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--ink-secondary);
-  text-wrap: pretty;
-}
-
-.ac-enter-card > .fl-hint .fl-link,
-.ac-account-action > .fl-hint .fl-link {
-  appearance: none;
-  display: inline;
-  min-height: 0;
-  padding: 12px 0;
-  margin: -12px 0;
-  border-radius: 4px;
-  font: inherit;
-  font-weight: 600;
-  color: var(--moss);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-thickness: 1.5px;
-}
-
-.ac-enter-card > .fl-hint .fl-link:focus-visible,
-.ac-account-action > .fl-hint .fl-link:focus-visible {
-  outline-offset: -8px;
-}
-
-.ac-enter-status {
-  margin: 0;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 14.5px;
-  line-height: 1.5;
-  color: var(--ink-secondary);
-  text-wrap: pretty;
-}
-
-.ac-enter-status > svg {
-  flex-shrink: 0;
-  margin-top: 3px;
-  color: var(--ink-muted);
-}
-
-.ac-form {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.ac-form .fl-primary {
-  scroll-margin-block: 16px;
-}
-
-.ac-passkey-note {
-  margin: 0;
-  padding: 11px 13px;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  border: 1px solid var(--moss-soft);
-  border-radius: 12px;
-  background: var(--moss-tint);
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-secondary);
-  text-wrap: pretty;
-}
-
-.ac-passkey-note > svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--moss);
-}
-
-.ac-enter-recover {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 12px;
-  border-top: 1px solid var(--hairline-soft);
-}
-
-.ac-enter-recover > .fl-hint {
-  margin: 0;
-}
-
-.ac-enter-success {
-  padding: 8px 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 10px;
-}
-
-.ac-success-badge {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--moss);
-  color: #fff;
-}
-
-.ac-enter-success strong {
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: var(--ink);
-}
-
-.ac-enter-success p {
-  margin: 0;
-  font-size: 14.5px;
-  color: var(--ink-secondary);
-}
-
-.ac-enter-foot {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-}
-
-.ac-enter-foot:empty {
-  display: none;
-}
-
-.ac-enter-foot .fl-text {
-  width: 100%;
-  margin-top: 0;
-  padding: 8px 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border-radius: 12px;
-  text-align: center;
-  color: var(--ink-secondary);
-}
-
-.ac-enter-foot .ac-enter-switch {
-  color: var(--moss);
-  font-weight: 600;
-}
-
-.ac-device-logs {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.ac-enter-foot > :not(.ac-device-logs) + .ac-device-logs {
-  margin-top: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--hairline-soft);
-}
-
-.ac-device-logs .ac-log-link {
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.38;
-  color: var(--ink-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.ac-device-logs .ac-log-link > svg {
-  flex-shrink: 0;
-  color: var(--ink-muted);
-}
-
-.ac-device-logs.is-list {
-  margin-top: 10px;
-  padding-top: 0;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--stone-soft);
-  overflow: hidden;
-}
-
-.ac-enter-foot > :not(.ac-device-logs) + .ac-device-logs.is-list {
-  margin-top: 12px;
-  padding-top: 0;
-  border-top: 1px solid var(--hairline);
-}
-
-.ac-device-logs.is-list .ac-log-link {
-  min-height: 44px;
-  padding: 9px 13px;
-  justify-content: flex-start;
-  text-align: left;
-  border-radius: 0;
-}
-
-.ac-device-logs.is-list .ac-log-link + .ac-log-link {
-  border-top: 1px solid var(--hairline-soft);
-}
-
-.ac-device-logs.is-list .ac-log-link:focus-visible {
-  outline-offset: -3px;
-  border-radius: 12px;
-}
-
-/* Admin sign-up switch row (matches V4 Setup switch geometry & tokens) */
-
-/* Account & People list items */
-.ac-profile-row,
-.fl-card.ac-profile-row {
-  padding: 14px 16px;
+  border-color: color-mix(in srgb, var(--danger) 22%, transparent);
+  background: var(--danger-wash);
+}
+.ac-notice-inner {
+  max-width: calc(560px + 2 * var(--gutter));
+  min-height: 52px;
+  margin: 0 auto;
+  padding: 4px max(8px, env(safe-area-inset-right)) 4px
+    max(var(--gutter), env(safe-area-inset-left));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 var(--space-8);
 }
-
-.ac-profile-info {
+.ac-notice-copy {
+  flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  gap: var(--space-8);
 }
-
-.ac-profile-name {
+.ac-notice-copy > svg {
+  flex: none;
+  margin-top: 1.5px;
+  color: var(--moss);
+}
+.is-attention .ac-notice-copy > svg {
+  color: var(--warning);
+}
+.is-problem .ac-notice-copy > svg {
+  color: var(--danger);
+}
+.ac-notice-copy p {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  color: var(--ink);
+  font: var(--type-support);
   overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
-
-.ac-profile-row .fl-link {
-  flex-shrink: 0;
-  padding: 0 8px;
-  margin-right: -8px;
-}
-
-.ac-item {
-  padding: 13px 16px;
+.ac-notice-actions {
+  flex: none;
   display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
-
-.ac-item-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 10px;
-}
-
-.ac-item-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 15.5px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.ac-item-title.is-num {
-  font-family: var(--font-num);
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.15;
-  letter-spacing: 0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.ac-item-detail {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.45;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.ac-item-meta {
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--ink-secondary);
-}
-
-.ac-empty-item {
-  padding: 16px;
-  font-size: 14.5px;
-  line-height: 1.45;
-  color: var(--ink-muted);
-}
-
-.ac-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border: 1px solid var(--moss-soft);
-  border-radius: 999px;
-  background: var(--moss-tint);
-  font-family: var(--font-display);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--moss-ink);
-  white-space: nowrap;
-}
-
-.ac-role-tag {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--moss-ink);
-}
-
-.ac-actions {
-  margin: 2px -8px -8px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 12px;
-}
-
-.ac-actions .fl-link {
+.ac-notice-actions button {
   min-width: 44px;
   min-height: 44px;
-  padding: 0 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.ac-actions .ac-link-danger {
-  margin-left: auto;
-  color: var(--ac-danger);
-}
-
-.ac-card-foot {
-  padding: 14px 16px 16px;
-  border-top: 1px solid var(--hairline-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ac-card-foot.is-top {
-  border-top: 0;
-  border-bottom: 1px solid var(--hairline-soft);
-}
-
-.ac-card-foot > .fl-hint {
-  margin: 0;
-}
-
-.ac-card-intro {
-  margin: 0;
-  padding: 13px 16px;
-  border-bottom: 1px solid var(--hairline-soft);
-  background: var(--stone-soft);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink-secondary);
-}
-
-/* Destructive actions: clearly separated and restrained */
-.ac-danger-foot {
-  padding: 16px;
-  border-top: 1px solid var(--hairline);
-  background: var(--stone-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ac-danger-zone,
-.fl-card.ac-danger-zone {
-  margin-top: 20px;
-  padding: 16px;
-  border-color: var(--ac-danger-border);
-  background: var(--paper);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.ac-danger-zone > p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink-secondary);
-}
-
-.ac-leave-card,
-.fl-card.ac-leave-card {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.ac-leave-card > p {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--ink-secondary);
-}
-
-/* Secret one-time link box (People -> LinkSheet) */
-.ac-link-box {
-  padding: 12px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  background: var(--stone-soft);
-}
-
-.ac-link {
-  margin: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-/* Sync conflict & account-switch prompts */
-.ac-compare {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-
-.ac-side {
-  padding: 13px 14px;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--stone-soft);
-}
-
-.ac-side.is-highlighted {
-  border-color: var(--moss-soft);
-  background: var(--moss-tint);
-}
-
-.ac-side-head {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 5px;
-}
-
-.ac-side-head > svg {
-  flex-shrink: 0;
-  color: var(--moss);
-}
-
-.ac-side h3 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 14.5px;
-  font-weight: 700;
-  letter-spacing: -0.005em;
-  color: var(--ink);
-}
-
-.ac-side-summary {
-  margin: 0;
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 1.38;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-
-.ac-side-time {
-  margin: 2px 0 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--ink-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.ac-choices {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.ac-choice {
-  width: 100%;
-  min-height: 60px;
-  padding: 14px 15px;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 5px;
-  border: 1px solid var(--hairline);
-  border-radius: 15px;
-  background: var(--paper);
-  color: var(--ink);
-  text-align: left;
-}
-
-.ac-choice.is-recommended {
-  border-color: var(--moss);
-  background: var(--moss-tint);
-}
-
-.ac-choice:disabled {
-  border-color: var(--hairline-soft);
-  background: var(--stone-soft);
-  color: var(--ink-muted);
-  cursor: default;
-}
-
-.ac-choice-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.ac-choice-title {
-  min-width: 0;
-  font-family: var(--font-display);
-  font-size: 15.5px;
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.ac-choice.is-recommended .ac-choice-title {
-  color: var(--moss-ink);
-}
-
-.ac-choice:disabled .ac-choice-title {
-  color: var(--ink-muted);
-}
-
-.ac-choice-head > svg {
-  flex-shrink: 0;
-  color: var(--moss);
-}
-
-.ac-choice:disabled .ac-choice-head > svg {
-  color: var(--ink-muted);
-}
-
-.ac-choice-desc {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.42;
-  color: var(--ink-secondary);
-  text-wrap: pretty;
-}
-
-.ac-choice-safety {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.38;
-  color: var(--moss-ink);
-}
-
-.ac-choice-safety > svg {
-  flex-shrink: 0;
-  margin-top: 2px;
-  color: var(--moss);
-}
-
-.ac-prompt-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-bottom: 10px;
-}
-
-.ac-prompt-body > .fl-sheet-note {
-  margin: 4px 0 0;
-}
-
-.ac-prompt-foot {
-  padding-top: 8px;
-  border-top: 1px solid var(--hairline-soft);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ac-later {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  padding: 0 var(--space-12);
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-inner);
   background: none;
-  color: var(--ink-secondary);
-  font-family: var(--font-display);
-  font-size: 15px;
-  font-weight: 600;
+  font: var(--type-support);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--moss-ink);
 }
-
-/* Spinning refresh indicator */
-.ac-spin {
-  animation: ac-spin 1s linear infinite;
-}
-
-@keyframes ac-spin {
-  to {
-    transform: rotate(360deg);
+@media (max-width: 359px) {
+  .ac-notice-inner {
+    padding-right: 4px;
   }
-}
-
-@media (max-width: 370px) {
-  .ac-notice {
-    padding-left: max(12px, env(safe-area-inset-left));
-    padding-right: max(12px, env(safe-area-inset-right));
+  .ac-notice-actions button {
+    padding-inline: var(--space-8);
   }
-
-  /* One row, so a workout keeps its sets in view. */
-  .ac-notice.is-update .ac-notice-copy {
-    flex-basis: 120px;
-  }
-
   .ac-notice.is-update .ac-notice-copy > svg {
     display: none;
   }
-
-  .ac-notice.is-update button {
-    padding: 0 8px;
-  }
-
-  .fl-alone.ac-enter {
-    padding-left: max(14px, env(safe-area-inset-left));
-    padding-right: max(14px, env(safe-area-inset-right));
-  }
-
-  .ac-account-top,
-  .fl-card.ac-account-top,
-  .ac-item,
-  .ac-card-foot,
-  .ac-danger-foot,
-  .ac-danger-zone,
-  .fl-card.ac-danger-zone,
-  .ac-leave-card,
-  .fl-card.ac-leave-card,
-  .ac-profile-row,
-  .fl-card.ac-profile-row,
-  .ac-enter-card,
-  .fl-card.ac-enter-card {
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
-  .ac-nav-row {
-    padding-left: 14px;
-    padding-right: 12px;
-  }
-
-  .ac-choice {
-    padding: 12px 13px;
-  }
 }
 
-@media (max-height: 640px) {
-  .ac-enter {
-    padding-top: 18px;
-    padding-bottom: max(18px, env(safe-area-inset-bottom));
-  }
+/* ── Entry: hangs from the top, so nothing moves above a message ── */
 
-  .ac-brand {
-    margin-bottom: 10px;
-  }
+.ui-stage > .fl-alone.ac-enter {
+  width: 100%;
+  padding-top: var(--space-24);
+  padding-bottom: max(var(--space-24), env(safe-area-inset-bottom));
+}
+.ui-stage > .fl-alone.ac-enter::before,
+.ui-stage > .fl-alone.ac-enter::after {
+  display: none;
+}
+.ac-brand {
+  margin: 0 0 var(--space-16);
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+  color: var(--moss);
+}
+.ac-brand rect {
+  fill: var(--moss);
+}
+.ac-brand path {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 44;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ac-enter-title {
+  margin: 0;
+  font: var(--type-subject);
+  letter-spacing: var(--track-subject);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ac-enter-title:focus {
+  outline: none;
+}
+.ac-enter-text {
+  margin: var(--space-8) 0 0;
+  font: var(--type-body);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.ac-form {
+  margin-top: var(--space-24);
+}
+.ac-field {
+  display: grid;
+  gap: var(--space-8);
+  font: var(--type-segment);
+  color: var(--ink);
+}
+.ac-field input {
+  width: 100%;
+}
+/* Two lines are kept, so help, a warning and an error take the same room. */
+.ac-note {
+  min-height: 38px;
+  margin: var(--space-8) 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+/* Recover has no field, so its note belongs to the line above. */
+.ac-form:has(> .ac-note:first-child) {
+  margin-top: var(--space-8);
+}
+.ac-form > .ac-note:first-child {
+  margin-top: 0;
+}
+.ac-form > .ac-note:first-child + .ac-actions {
+  margin-top: var(--space-24);
+}
+.ac-note[data-tone="warning"] {
+  color: var(--warning);
+}
+.ac-note[data-tone="error"] {
+  color: var(--danger);
+}
+.ac-actions {
+  margin-top: var(--space-24);
+  display: grid;
+  gap: var(--space-8);
+}
+.ac-form > .ac-actions {
+  margin-top: var(--space-12);
+}
+.ac-messages {
+  margin-top: var(--space-12);
+  display: grid;
+  gap: var(--space-8);
+}
+.ac-messages:empty {
+  display: none;
+}
+.ac-closed,
+.ac-warning {
+  margin: 0;
+  padding: var(--space-12);
+  display: flex;
+  gap: var(--space-8);
+  border-radius: var(--radius-inner);
+  background: var(--stone);
+  font: var(--type-support);
+  color: var(--ink);
+}
+.ac-closed {
+  margin-bottom: var(--space-8);
+}
+.ac-form > .ac-warning {
+  margin-bottom: var(--space-16);
+}
+.ac-warning {
+  background: var(--warning-wash);
+}
+:is(.ac-closed, .ac-warning) > svg {
+  flex: none;
+  margin-top: 1.5px;
+  color: var(--ink-secondary);
+}
+.ac-warning > svg {
+  color: var(--warning);
+}
+.ac-asking {
+  min-height: 19px;
+  margin: 0;
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+.ac-device-logs {
+  margin-top: var(--space-24);
+  border-block: 1px solid var(--hairline);
+}
+.ac-device-logs .ac-row {
+  --press-inset: 0 -8px;
+  padding-inline: 0;
+}
+.ac-device-logs .ac-row > svg {
+  color: var(--moss);
+}
 
-  .ac-enter-head {
-    margin-bottom: 14px;
+/* A look inside. It gives way first, and never makes the screen scroll. */
+.ui-stage > .fl-alone > .ac-glimpse {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-bottom: calc(-1 * max(var(--space-24), env(safe-area-inset-bottom)));
+  container-type: size;
+  overflow: hidden;
+}
+.ac-glimpse-card {
+  display: none;
+}
+@container (min-height: 200px) {
+  .ac-glimpse-card {
+    height: 100%;
+    max-height: 232px;
+    margin-top: max(var(--space-32), calc(100cqh - 232px));
+    padding: var(--space-16);
+    display: block;
+    border: 1px solid var(--hairline);
+    border-bottom: 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    background: var(--paper);
   }
+}
+.ac-glimpse-card > p {
+  margin: 0 0 var(--space-8);
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.ac-glimpse-card ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ac-glimpse-card li {
+  height: 52px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  border-top: 1px solid var(--hairline-soft);
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.ac-glimpse-card i {
+  width: 20px;
+  font: var(--type-segment);
+  color: var(--ink-muted);
+}
+.ac-glimpse-card span {
+  flex: 1;
+}
+.ac-glimpse-card b {
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ac-glimpse-card s {
+  text-decoration: none;
+}
+.ac-glimpse-card svg {
+  color: var(--moss);
+}
 
-  .ac-enter-head .fl-lead {
-    margin-top: 8px;
+/* ── Work in progress and messages ──────────────────────── */
+
+/* The label stays centred. What turns beside it is laid over the button. */
+.ac-task[aria-busy] {
+  cursor: progress;
+}
+.ac-task > .ui-spinner {
+  flex: none;
+}
+.ac-late {
+  animation: ac-late 300ms step-end;
+}
+@keyframes ac-late {
+  from {
+    opacity: 0;
   }
+}
+.ac-spin {
+  animation: ui-spin 1.2s linear infinite;
+}
+.ac-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-8);
+}
+.ac-problem > p {
+  flex: 1 1 140px;
+  margin: 0;
+  display: flex;
+  gap: var(--space-8);
+  font: var(--type-support);
+  color: var(--danger);
+}
+/* Something that did not load is no fault of the person's, and it is not lost. */
+.ac-problem.is-quiet > p {
+  color: var(--ink-secondary);
+}
+.ac-problem svg {
+  flex: none;
+  margin-top: 1.5px;
+}
+.fl-card > .ac-problem,
+.fl-card > .ac-loaded > .ac-problem {
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+  border-top: 1px solid var(--hairline-soft);
+}
+.fl-card > .ac-problem:first-child {
+  min-height: 60px;
+  border-top: 0;
+}
+.ac-hint {
+  margin: 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+/* A 44px target in running text, without spreading its lines. */
+.ac-inline {
+  margin: -12px 0;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: var(--moss);
+}
+.ac-done {
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+  display: flex;
+  gap: var(--space-8);
+  border-top: 1px solid var(--hairline-soft);
+  font: var(--type-support);
+  color: var(--moss-ink);
+}
+.ac-done svg {
+  flex: none;
+  margin-top: 1.5px;
+}
 
-  .ac-enter-card,
-  .fl-card.ac-enter-card {
-    padding-top: 15px;
-    padding-bottom: 15px;
-    gap: 12px;
+/* ── Rows ───────────────────────────────────────────────── */
+
+.ac-pad,
+.fl-card.ac-pad {
+  padding: var(--space-16);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+.ac-row {
+  --press-radius: 0;
+  width: 100%;
+  min-height: 56px;
+  padding: var(--space-8) var(--space-12) var(--space-8) var(--space-16);
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  border: 0;
+  background: none;
+  font: var(--type-row);
+  text-align: left;
+  color: var(--ink);
+}
+.ac-row > svg {
+  flex: none;
+  color: var(--ink-rest);
+}
+.ac-row:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius-control);
+}
+.fl-card > .ac-row + .ac-row,
+.ac-loaded > .fl-list + .ac-row,
+.fl-card > .ac-loaded + .ac-row,
+.fl-card > .ac-reserved + .ac-row,
+.fl-card > .ac-problem + .ac-row,
+.ac-device-logs > .ac-row + .ac-row {
+  border-top: 1px solid var(--hairline-soft);
+}
+.ac-row.is-action {
+  min-height: 52px;
+  color: var(--moss);
+}
+.ac-row:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+.ac-row-text {
+  flex: 1;
+  min-width: 0;
+}
+.ac-row-text > :is(b, small) {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ac-row-text > b {
+  font: var(--type-row);
+}
+.ac-row-text > small {
+  margin-top: 2px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+.ac-item {
+  min-height: 60px;
+  padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16);
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+.ac-item-text {
+  flex: 1;
+  min-width: 0;
+}
+.ac-item p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ac-item-title {
+  font: var(--type-row);
+}
+.ac-item .ac-item-detail {
+  margin-top: 2px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+.ac-item-detail > span {
+  white-space: nowrap;
+}
+.ac-item > .ui-quiet,
+.ac-item-actions > .ui-quiet {
+  flex: none;
+  font: var(--type-support);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.ac-item.is-tall {
+  padding-block: var(--space-12) var(--space-4);
+  display: block;
+}
+.ac-item-actions {
+  margin-left: calc(-1 * var(--space-8));
+  display: flex;
+  gap: var(--space-8);
+}
+.ac-danger.ac-danger:not(:disabled) {
+  color: var(--danger);
+}
+.ac-empty,
+.ac-reserved {
+  min-height: 60px;
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+  display: flex;
+  align-items: center;
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+.ac-loaded {
+  animation: ac-loaded var(--t-peer) var(--e-out);
+}
+@keyframes ac-loaded {
+  from {
+    opacity: 0;
   }
+}
+.ac-ruled,
+.ac-pad + .ac-reserved {
+  border-top: 1px solid var(--hairline-soft);
+}
+.ac-under,
+.ac-over {
+  margin: var(--space-8) 0 0;
+  font: var(--type-support);
+  color: var(--ink-muted);
+  text-wrap: pretty;
+}
+.ac-over {
+  margin: 0 0 var(--space-8);
+}
 
-  .ac-form {
-    gap: 12px;
+/* ── Settings ───────────────────────────────────────────── */
+
+.ac-count {
+  margin: 0;
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.ac-facts {
+  margin: calc(-1 * var(--space-4)) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-8);
+  list-style: none;
+}
+.ac-fact {
+  display: flex;
+  gap: var(--space-8);
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.ac-fact > svg {
+  flex: none;
+  margin-top: 1.5px;
+  color: var(--ink-muted);
+}
+.ac-fact[data-tone="good"] > svg {
+  color: var(--moss);
+}
+.ac-fact[data-tone="attention"],
+.ac-fact[data-tone="attention"] > svg {
+  color: var(--warning);
+}
+.ac-fact > span {
+  flex: 1;
+  min-width: 0;
+  text-wrap: pretty;
+}
+/* 44px to touch, and no taller than its line. */
+.ac-fact > .ui-quiet {
+  flex: none;
+  margin: -12.5px -8px;
+  font: var(--type-support);
+  font-weight: 700;
+}
+.ac-pair {
+  margin-top: var(--space-4);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+.ac-pair > button {
+  padding-inline: var(--space-8);
+}
+@media (max-width: 359px) {
+  .ac-pair {
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+.ac-install :is(p, ol) {
+  margin: 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.ac-install ol {
+  padding-left: 20px;
+  display: grid;
+  gap: var(--space-4);
+}
 
-  .ac-enter-foot {
-    margin-top: 12px;
-  }
+/* ── Account and People ─────────────────────────────────── */
 
+.fl-card.ac-who {
+  margin-top: var(--space-16);
+}
+.ac-item .ac-who-name {
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.ac-leave {
+  margin-top: var(--space-24);
+}
+.ac-leave + .ac-leave {
+  margin-top: var(--space-32);
+  padding-bottom: var(--space-24);
+}
+.ac-sheet-form {
+  padding-bottom: var(--space-8);
+  display: grid;
+  gap: var(--space-12);
+}
+.ac-link-stack {
+  margin-top: var(--space-16);
+  padding-bottom: var(--space-8);
+  display: grid;
+  gap: var(--space-8);
+}
+.ac-link {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-12);
+  border-radius: var(--radius-inner);
+  background: var(--stone);
+  font: var(--type-support);
+  overflow-wrap: anywhere;
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+/* ── Which log to keep ──────────────────────────────────── */
+
+.ac-prompt-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+}
+.ac-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-8);
+}
+.ac-side {
+  min-height: 116px;
+  padding: var(--space-12);
+  border-radius: var(--radius-control);
+  background: var(--stone);
+}
+.ac-prompt-body > .ac-side {
+  min-height: 0;
+}
+.ac-side > * {
+  margin: 0;
+  font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+.ac-side > p + p {
+  margin-top: 2px;
+}
+.ac-side > h3 {
+  font-weight: 600;
+}
+.ac-side > .ac-side-count {
+  margin: 2px 0 var(--space-4);
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+  color: var(--ink);
+}
+.ac-choices {
+  display: grid;
+  gap: var(--space-8);
+}
+.ac-choice {
+  width: 100%;
+  min-height: 52px;
+  padding: var(--space-12);
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  text-align: left;
+  color: var(--ink);
+}
+.ac-choice > svg {
+  flex: none;
+  color: var(--ink-rest);
+}
+.ac-choice small {
+  color: var(--ink-secondary);
+}
+.ac-choice:disabled {
+  border-color: transparent;
+  background: var(--stone);
+  color: var(--ink-secondary);
+  cursor: default;
+}
+
+/* On a small phone both answers have to show without scrolling. */
+@media (max-height: 680px) {
   .ac-prompt-body {
-    gap: 10px;
+    gap: var(--space-12);
   }
-
   .ac-side {
-    padding: 10px 12px;
+    min-height: 0;
+    padding: var(--space-8) var(--space-12);
   }
-
   .ac-choice {
-    padding: 11px 13px;
+    padding-block: var(--space-8);
   }
 }
 
-/* Keep the form anchored near the top when an on-screen keyboard shrinks the viewport. */
-@media (max-height: 500px) {
-  .fl-alone.ac-enter {
-    justify-content: flex-start;
-  }
+/* Restoring a file: both logs, one above the other. */
+.ac-logs {
+  margin: 0 0 var(--space-12);
+  padding: 0 var(--space-12);
+  border-radius: var(--radius-control);
+  background: var(--stone);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .ac-spin {
-    animation: none;
-  }
-
-  .ac-choice,
-  .ac-enter-foot .fl-text {
-    transition: none;
-  }
+.ac-logs > div {
+  padding: var(--space-12) 0;
+}
+.ac-logs > div + div {
+  border-top: 1px solid var(--hairline);
+}
+.ac-logs :is(dt, dd) {
+  margin: 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+.ac-logs dt {
+  font: var(--type-unit);
+}
+.ac-logs dt + dd {
+  font: var(--type-row);
+  color: var(--ink);
 }

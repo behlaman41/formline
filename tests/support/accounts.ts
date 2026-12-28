@@ -283,7 +283,7 @@ export class Device extends App {
     await expect(this.status).toHaveText(text, { timeout: 15_000 });
   }
   get welcome() {
-    return this.heading("Welcome to Formline");
+    return this.heading("Plan and log your workouts");
   }
   /** Creates an account from the screen that a new device starts with. */
   async signUp(name: string) {
@@ -294,7 +294,7 @@ export class Device extends App {
   }
   /** Signs in from there. */
   async signIn() {
-    await this.button("I already have an account").click();
+    await this.button("Sign in").click();
     await expect(this.heading("Sign in")).toBeVisible();
     await this.button("Sign in with a passkey").click();
     await expect(this.heading("Sign in")).toBeHidden({ timeout: 20_000 });

@@ -1137,6 +1137,10 @@ describe("access", () => {
     ["PUT", "/api/sync"],
     ["GET", "/api/sync/revisions"],
     ["GET", "/api/sync/revisions/ID"],
+    ["GET", "/api/push"],
+    ["PUT", "/api/push/device"],
+    ["DELETE", "/api/push/device"],
+    ["PUT", "/api/push/items/ID"],
   ];
   const body = (method: string) => (method === "GET" ? undefined : {});
 
@@ -1179,6 +1183,7 @@ describe("access", () => {
       rows.map((row) => row.join(" ")).sort();
     expect(routes("admin")).toEqual(listed(ADMIN));
     expect(routes("account")).toEqual(listed(ACCOUNT));
-    expect(routes("anyone")).toHaveLength(9);
+    // Two of them, for notifications, ask for a token instead.
+    expect(routes("anyone")).toHaveLength(11);
   });
 });

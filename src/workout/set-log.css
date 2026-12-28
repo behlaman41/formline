@@ -1,408 +1,150 @@
-/* Upper live workout set log — Neon-clean rows with V4 combined typography. */
+/* The sets of one exercise. Rows are the same height in every state, so
+   logging, choosing or skipping one never moves another. */
+
+.wk-log {
+  position: relative;
+  margin-top: 4px;
+}
 
 ol.wk-log-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-family: var(
-    --font-body,
-    "Manrope Variable",
-    -apple-system,
-    BlinkMacSystemFont,
-    sans-serif
-  );
+  display: grid;
+  gap: 4px;
 }
 
-.wk-log-item {
+/* Under the text and over the rows' own ground. */
+.wk-log-plate {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  border-radius: var(--radius-inner);
+  background: var(--moss-wash);
+  box-shadow: inset 0 0 0 2px var(--moss);
+  pointer-events: none;
+  transition: transform var(--t-select) var(--e-out);
+}
+
+.wk-log-plate[hidden] {
+  display: none;
+}
+
+.wk-log-list > li {
   min-width: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-inner);
+  background: var(--paper);
 }
 
-/* Higher specificity than .workout :where(button) regardless of import order. */
-.wk-log-list .wk-log-row {
-  position: relative;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 12px;
+.wk-log-list > li:has(> [data-state="open"]) {
+  border: 1px dashed var(--edge);
+  background: none;
+}
+
+.wk-log-list > li:has(> [data-state="skip"]) {
+  border-color: transparent;
+  background: var(--stone);
+}
+
+.wk-log-list > li:has(> [aria-current]) {
+  border-color: transparent;
+}
+
+.workout .wk-log-row {
+  z-index: 2;
+  width: calc(100% + 2px);
+  min-height: 44px;
+  margin: -1px;
+  padding: 3px 12px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  border-radius: 14px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ink, #18201b);
+  gap: 8px;
+  border-radius: var(--radius-inner);
   text-align: left;
-  cursor: pointer;
 }
 
-.wk-log-list .wk-log-row:focus-visible {
-  outline: 2px solid var(--moss, #3a5444);
-  outline-offset: 2px;
-}
-
-/* Saved row */
-.wk-log-list .wk-log-row[data-state="logged"] {
-  background: var(--paper, #fbfbf8);
-  border-color: var(--hairline, #d8dbd3);
-}
-
-/* Pending row — compact dashed card, still >= 44px touch target */
-.wk-log-list .wk-log-row[data-state="open"]:not([aria-current]) {
-  min-height: 44px;
-  padding: 7px 12px;
-  background: transparent;
-  border: 1px dashed
-    color-mix(in srgb, var(--ink-muted, #5b665f) 42%, transparent);
-}
-
-/* Skipped row */
-.wk-log-list .wk-log-row[data-state="skip"]:not([aria-current]) {
-  min-height: 44px;
-  padding: 7px 12px;
-  background: var(--stone-soft, #f6f7f2);
-  border-color: var(--hairline-soft, #e6e8e1);
-}
-
-/* Current / Editing row — wins over logged, open, and skip states */
-.wk-log-list .wk-log-row[aria-current] {
-  min-height: 50px;
-  padding: 8px 12px;
-  background: var(--moss-wash, #e0e8de);
-  border: 1.5px solid var(--moss, #3a5444);
-  box-shadow: none;
-  color: var(--moss-ink, #243c31);
-}
-
-.wk-log-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  flex: 1;
+.workout .wk-log-row:focus-visible {
+  outline-offset: -3px;
 }
 
 .wk-log-idx {
-  width: 24px;
-  height: 24px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(
-    --font-num,
-    "Barlow Condensed",
-    var(--font-display, sans-serif)
-  );
-  font-size: 14px;
-  font-weight: 600;
+  flex: 0 0 24px;
+  font: 600 1.0625rem/1.1765 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.wk-log-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.wk-log-load {
+  font: var(--type-target);
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
 
-.wk-log-row[data-state="logged"] .wk-log-idx {
-  background: var(--stone, #eceee8);
-  color: var(--ink-secondary, #49544d);
+.wk-log-load small {
+  font: var(--type-unit);
+  line-height: 1;
+  color: var(--ink-secondary);
 }
 
-.wk-log-row[data-state="open"]:not([aria-current]) .wk-log-idx {
-  border: 1px solid
-    color-mix(in srgb, var(--ink-muted, #5b665f) 45%, transparent);
-  color: var(--ink-muted, #5b665f);
-}
-
-.wk-log-row[data-state="skip"]:not([aria-current]) .wk-log-idx {
-  background: var(--stone, #eceee8);
-  color: var(--ink-muted, #5b665f);
-}
-
-.wk-log-row[aria-current] .wk-log-idx {
-  background: var(--moss, #3a5444);
-  border-color: var(--moss, #3a5444);
-  color: #ffffff;
-}
-
-.wk-log-main {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-  gap: 1px;
-}
-
-.wk-log-load {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.15;
-}
-
-.wk-log-num {
-  font-family: var(
-    --font-num,
-    "Barlow Condensed",
-    var(--font-display, sans-serif)
-  );
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  font-variant-numeric: tabular-nums;
-}
-
-.wk-log-row[aria-current] .wk-log-num {
-  font-size: 22px;
-  color: var(--moss-ink, #243c31);
-}
-
-.wk-log-bw {
-  font-family: var(
-    --font-num,
-    "Barlow Condensed",
-    var(--font-display, sans-serif)
-  );
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--ink-secondary, #49544d);
-}
-
-.wk-log-row[aria-current] .wk-log-bw {
-  color: var(--moss-ink, #243c31);
-}
-
-.wk-log-missing {
-  font-family: var(
-    --font-num,
-    "Barlow Condensed",
-    var(--font-display, sans-serif)
-  );
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--ink-muted, #5b665f);
-  opacity: 0.7;
-}
-
-.wk-log-unit {
-  margin-left: 0.1em;
-  font-family: var(
-    --font-body,
-    "Manrope Variable",
-    -apple-system,
-    BlinkMacSystemFont,
-    sans-serif
-  );
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-secondary, #49544d);
-}
-
-.wk-log-row[aria-current] .wk-log-unit {
-  color: var(--moss-ink, #243c31);
-  opacity: 0.82;
-}
-
-.wk-log-x {
-  margin-inline: 0.24em;
-  font-size: 15px;
+.wk-log-load i {
+  font-style: normal;
   font-weight: 500;
-  color: var(--ink-muted, #5b665f);
-  opacity: 0.72;
+  color: var(--ink-muted);
 }
 
-.wk-log-pending-val {
-  font-size: 13.5px;
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--ink-muted, #5b665f);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.wk-log-text {
+  font: var(--type-support);
+  color: var(--ink-secondary);
 }
 
-.wk-log-skip-val {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.25;
-  color: var(--ink-muted, #5b665f);
-}
-
-.wk-log-row[aria-current] .wk-log-skip-val {
-  color: var(--moss-ink, #243c31);
-  font-weight: 600;
+.wk-log-row[data-state="open"]:not([aria-current]) .wk-log-load {
+  color: var(--ink-secondary);
 }
 
 .wk-log-sub {
-  font-size: 12px;
+  font: var(--type-unit);
+  line-height: 1.15;
   font-weight: 500;
-  line-height: 1.25;
-  color: var(--ink-secondary, #49544d);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.wk-log-row[aria-current] .wk-log-sub {
-  color: var(--moss-ink, #243c31);
-  opacity: 0.85;
-}
-
-.wk-log-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
+  color: var(--ink-secondary);
 }
 
 .wk-log-rir {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--ink-muted, #5b665f);
-  white-space: nowrap;
+  flex-shrink: 0;
+  font: var(--type-unit);
   font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
 }
 
-.wk-log-rir-num {
-  font-family: var(
-    --font-num,
-    "Barlow Condensed",
-    var(--font-display, sans-serif)
-  );
-  font-size: 15px;
-  font-weight: 600;
+.wk-log-row[aria-current] :is(.wk-log-idx, .wk-log-text) {
+  color: var(--moss-ink);
 }
 
-.wk-log-row[aria-current] .wk-log-rir {
-  color: var(--moss-ink, #243c31);
-}
-
-.wk-log-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--paper, #fbfbf8);
-  border: 1px solid var(--moss-ring, rgba(56, 86, 72, 0.42));
-  color: var(--moss, #3a5444);
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
+.wk-log-mark {
+  flex: 0 0 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--ink-secondary);
 }
 
 .wk-log-tick {
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--moss, #3a5444);
-  color: #ffffff;
-  animation: wk-log-pop 240ms var(--ease, cubic-bezier(0.22, 1, 0.36, 1));
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--moss);
+  color: #fff;
+  opacity: 0;
+  transform: scale(0.88);
+  transition: opacity 80ms var(--e-out);
 }
 
-.wk-log-skip-mark {
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--stone-press, #e1e5de);
-  color: var(--ink-secondary, #49544d);
-}
-
-.wk-log-pending-tag {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink-muted, #5b665f);
-  white-space: nowrap;
-}
-
-@keyframes wk-log-pop {
-  from {
-    transform: scale(0.55);
-  }
-}
-
-/* Narrow phones (e.g. 320px width) */
-@media (max-width: 370px) {
-  .wk-log-list .wk-log-row {
-    padding: 6px 10px;
-    gap: 8px;
-    border-radius: 12px;
-  }
-
-  .wk-log-left {
-    gap: 8px;
-  }
-
-  .wk-log-idx {
-    width: 22px;
-    height: 22px;
-    font-size: 13px;
-  }
-
-  .wk-log-num,
-  .wk-log-missing {
-    font-size: 18px;
-  }
-
-  .wk-log-row[aria-current] .wk-log-num {
-    font-size: 20px;
-  }
-
-  .wk-log-bw {
-    font-size: 16px;
-  }
-
-  .wk-log-right {
-    gap: 6px;
-  }
-
-  .wk-log-pill {
-    padding: 2px 7px;
-    font-size: 11px;
-  }
-
-  .wk-log-tick,
-  .wk-log-skip-mark {
-    width: 20px;
-    height: 20px;
-  }
-}
-
-/* Compact height phones (e.g. 320x568): stay compact while preserving 44px targets */
-@media (max-height: 700px) and (max-width: 839px) {
-  ol.wk-log-list {
-    gap: 4px;
-  }
-
-  .wk-log-list .wk-log-row {
-    min-height: 44px;
-    padding-block: 5px;
-  }
-
-  .wk-log-list .wk-log-row[aria-current] {
-    min-height: 46px;
-    padding-block: 5px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wk-log-list *,
-  .wk-log-list *::before,
-  .wk-log-list *::after {
-    animation: none !important;
-    transition: none !important;
-  }
+.wk-log-row[data-state="logged"] .wk-log-tick {
+  opacity: 1;
+  transform: none;
+  transition:
+    opacity var(--t-mark) var(--e-out),
+    transform var(--t-mark) var(--e-out);
 }

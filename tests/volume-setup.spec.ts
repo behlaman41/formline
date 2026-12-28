@@ -76,7 +76,7 @@ test("default volume follows experience until the user makes a deliberate pick",
     /suggested for intermediate/i,
   );
   await expect(volumeRadio(page, "Standard")).toHaveAccessibleName(
-    /\d+ sets a week.*\d+.*minutes per workout/i,
+    /\d+ (of \d+ )?sets (a week|fit).*\d+.*minutes per workout/i,
   );
 
   // Advanced also starts at Standard. High is only ever a deliberate choice.
@@ -133,19 +133,19 @@ test("chosen volume persists across review change, save, reload, backup restore 
   await setup.build();
 
   // Review screen shows the chosen level and weekly sets.
-  const highLine = page.getByText(/^High volume, \d+ sets a week$/);
+  const highLine = page.getByText(/^High · \d+ sets\/week$/);
   await expect(highLine).toBeVisible();
   const highSets = Number((await highLine.innerText()).match(/(\d+) sets/)![1]);
 
   // Changing volume from Review jumps straight to Step 4 without redoing the wizard.
-  await app.button("Change training volume").click();
+  await app.button(/Edit volume|Change training volume/).click();
   await expect(
     page.getByRole("heading", { name: "Training volume", level: 2 }),
   ).toBeFocused();
   await setup.choose("Training volume", "Lean");
   await app.button("Update plan").click();
 
-  const leanLine = page.getByText(/^Lean volume, \d+ sets a week$/);
+  const leanLine = page.getByText(/^Lean · \d+ sets\/week$/);
   await expect(leanLine).toBeVisible();
   const leanSets = Number((await leanLine.innerText()).match(/(\d+) sets/)![1]);
   expect(leanSets).toBeLessThan(highSets);
@@ -153,15 +153,11 @@ test("chosen volume persists across review change, save, reload, backup restore 
   // Accept, verify on Plan tab, reload, and round-trip through backup restore.
   await app.button("Accept plan").click();
   await app.tab("Plan");
-  await expect(
-    page.getByText(`Lean volume, ${leanSets} sets a week`),
-  ).toBeVisible();
+  await expect(page.getByText(`Lean · ${leanSets} sets/week`)).toBeVisible();
 
   await app.reload();
   await app.tab("Plan");
-  await expect(
-    page.getByText(`Lean volume, ${leanSets} sets a week`),
-  ).toBeVisible();
+  await expect(page.getByText(`Lean · ${leanSets} sets/week`)).toBeVisible();
 
   const backup = await app.exportBackup();
   expect(planIn(backup.data).profile.volume).toBe("lean");
@@ -171,7 +167,7 @@ test("chosen volume persists across review change, save, reload, backup restore 
   await restored.chooseBackup(backup.path);
   await restored.tab("Plan");
   await expect(
-    restored.page.getByText(`Lean volume, ${leanSets} sets a week`),
+    restored.page.getByText(`Lean · ${leanSets} sets/week`),
   ).toBeVisible();
 
   // An older plan without profile.volume must not display a misleading level.
@@ -186,11 +182,11 @@ test("chosen volume persists across review change, save, reload, backup restore 
   });
   await legacyDevice.tab("Plan");
   await expect(
-    legacyDevice.page.getByText(/(Lean|Standard|High) volume/i),
+    legacyDevice.page.getByText(/(Lean|Standard|High) · \d+ sets\/week/i),
   ).toHaveCount(0);
-  await legacyDevice.button("Edit plan and goals").click();
+  await legacyDevice.button(/Edit plan/).click();
   await expect(
-    legacyDevice.page.getByText(/(Lean|Standard|High) volume/i),
+    legacyDevice.page.getByText(/(Lean|Standard|High) · \d+ sets\/week/i),
   ).toHaveCount(0);
   await legacyDevice.button("Goals").click();
   await legacyDevice.setup.next("Set muscle priorities");
@@ -221,11 +217,9 @@ test("does-not-fit warning names shortfalls and each one-tap fix works cleanly",
   await setup.choose("Training volume", "High");
   const warning = page.getByRole("region", { name: "Volume time warning" });
   await expect(warning).toBeVisible();
-  await expect(warning).toContainText(
-    /Needs about \d+ more minutes per workout/,
-  );
-  await expect(warning).toContainText(/Would fall short:/);
-  await expect(warning).toContainText(/chest \d+ of \d+/);
+  await expect(warning).toContainText(/\d+ of \d+ sets fit right now/);
+  await expect(warning).toContainText(/Short:/);
+  await expect(warning).toContainText(/Chest ·\s*\d+\s+of\s+\d+\s+sets/);
 
   // One-tap fix 1: switch to the highest level that fits.
   const switchFix = warning.getByRole("button", { name: /^Use Standard/ });
@@ -239,11 +233,12 @@ test("does-not-fit warning names shortfalls and each one-tap fix works cleanly",
   await setup.choose("Training volume", "High");
   await expect(warning).toBeVisible();
   const raiseFix = warning.getByRole("button", {
-    name: /^Raise session time to (\d+) min$/,
+    name: /^Add (\d+) min per workout$/,
   });
-  const targetMinutes = Number(
-    (await raiseFix.innerText()).match(/(\d+) min/)![1],
+  const extraMin = Number(
+    (await raiseFix.innerText()).match(/Add (\d+) min/)![1],
   );
+  const targetMinutes = 60 + extraMin;
   await raiseFix.click();
   await expect(warning).toBeHidden();
   await expect(volumeRadio(page, "High")).toBeChecked();
@@ -355,9 +350,7 @@ test("start from logged training appears only with at least two completed weeks 
 
   await setup.build();
   await expect(
-    page.getByText(
-      /(Recent training volume|volume \+ recent sets), \d+ sets a week/,
-    ),
+    page.getByText(/(Recent volume|\+ recent volume) · \d+ sets\/week/),
   ).toBeVisible();
   await app.button("Accept plan").click();
   const { data } = await app.exportBackup();
@@ -434,11 +427,11 @@ for (const [width, height] of [
       expect(box.width).toBeGreaterThanOrEqual(44);
     }
 
-    // Review screen with volume summary + Change button
+    // Review screen with volume summary + Edit/Change button
     await setup.choose("Training volume", "Standard");
     await setup.build();
     expect(await sideways(page), "review").toEqual([]);
-    const changeVol = app.button("Change training volume");
+    const changeVol = app.button(/Edit volume|Change training volume/);
     const changeBox = (await changeVol.boundingBox())!;
     expect(changeBox.height).toBeGreaterThanOrEqual(44);
     expect(changeBox.width).toBeGreaterThanOrEqual(44);
@@ -446,9 +439,7 @@ for (const [width, height] of [
     // Plan tab with one-line volume summary
     await app.button("Accept plan").click();
     await app.tab("Plan");
-    await expect(
-      page.getByText(/Standard volume, \d+ sets a week/),
-    ).toBeVisible();
+    await expect(page.getByText(/Standard · \d+ sets\/week/)).toBeVisible();
     expect(await sideways(page), "plan tab").toEqual([]);
   });
 }

@@ -1,8 +1,9 @@
 import { Notes } from "../notes";
-import { canDelayDeload, scheduleDeload } from "../session";
+import { canDelayDeload, passProgress, scheduleDeload } from "../session";
 import { useApp } from "./context";
 import { isDeload } from "./data";
 import { Sheet } from "./ui";
+import "./today.css";
 
 export function DeloadSheet({ onClose }: { onClose: () => void }) {
   const { state, act } = useApp();
@@ -41,16 +42,7 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title="Deload timing" onClose={onClose}>
-      <div className="nt-body fl-sheet-notes">
-        <p className="nt-lead">{now}</p>
-        <Notes
-          items={[
-            "A week is one trip through your workouts, however long it takes.",
-            "A deload cuts sets and effort so you start the next block fresh.",
-            "Move it earlier if several muscles stay sore or performance keeps slipping.",
-          ]}
-        />
-      </div>
+      <p className="fl-sheet-note">{now}</p>
       {state.active ? (
         <p className="fl-note">
           Finish your current workout to change the timing.
@@ -74,6 +66,18 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
           ))}
         </div>
       )}
+      <div className="td-notes">
+        <Notes
+          items={[
+            "A week is one trip through your workouts, however long it takes.",
+            "A deload cuts sets and effort so you start the next block fresh.",
+            "Move it earlier if several muscles stay sore or performance keeps slipping.",
+            ...(passProgress(state).done > state.doneDayIds.length
+              ? ["Earlier deload workouts still count after your edits."]
+              : []),
+          ]}
+        />
+      </div>
     </Sheet>
   );
 }

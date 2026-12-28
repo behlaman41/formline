@@ -98,7 +98,7 @@ test("the hosted app runs under its security policy and works offline", async ({
   // This server has accounts, so it asks for one, under the same policy. Only
   // Chrome could make one here. The rest is what everybody sees after that, so
   // the page is told that the site has none.
-  await expect(app.heading("Welcome to Formline")).toBeVisible();
+  await expect(app.heading("Plan and log your workouts")).toBeVisible();
   expect(await fontsLoaded()).toBe(true);
   await page.evaluate(() =>
     localStorage.setItem(

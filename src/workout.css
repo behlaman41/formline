@@ -86,95 +86,145 @@
 /* ── Navigation ─────────────────────────────────────────── */
 
 .wk-nav {
-  padding: 4px var(--wk-pad) 0;
+  padding: 2px var(--wk-pad) 0;
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 0 8px;
   flex-shrink: 0;
+  container-type: inline-size;
 }
 
 .wk-back,
 .wk-finish {
-  border-radius: 12px;
-  font-size: 15px;
-  font-weight: 600;
+  border-radius: var(--radius-inner);
+  font: var(--type-row);
 }
 
 .wk-back {
   justify-self: start;
-  max-width: 100%;
   min-width: 44px;
-  margin-left: -4px;
-  padding-right: 4px;
+  margin-left: -8px;
+  padding-right: 8px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .wk-back svg {
   flex-shrink: 0;
 }
 
-.wk-back span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .wk-finish {
   justify-self: end;
-  min-width: 44px;
+  min-width: 64px;
   margin-right: -10px;
   padding: 0 10px;
   color: var(--moss);
 }
 
 .wk-title {
-  padding: 0 10px 0 14px;
+  --press-inset: 4px 0;
+  --press-radius: 18px;
+  padding: 0 12px 0 16px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border: 1px solid var(--hairline);
-  border-radius: 22px;
-  background: var(--paper);
-  font-size: 14px;
-  font-weight: 600;
+  isolation: isolate;
+  font: var(--type-segment);
   white-space: nowrap;
 }
 
-.wk-title svg {
-  color: var(--ink-muted);
+/* Lighter than its 44px target. */
+.wk-title::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px 0;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--paper);
 }
 
-/* One segment an exercise. The open one is taller. */
+.wk-title svg {
+  color: var(--ink-secondary);
+}
+
+.wk-title-slash {
+  display: none;
+}
+
+/* A narrow phone or large text: the chevron alone, and "1/5". Both are spoken
+   in full. */
+@container (max-width: 20.5rem) {
+  .wk-back span,
+  .wk-title-word {
+    display: none;
+  }
+
+  .wk-title-slash {
+    display: inline;
+  }
+
+  .wk-back {
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* One segment an exercise, filled as its sets are done. */
 .wk-progress {
   grid-column: 1 / -1;
   height: 6px;
-  margin: 6px 0 10px;
+  margin: 6px 0 8px;
   display: flex;
-  align-items: center;
   gap: 4px;
 }
 
 .wk-progress i {
+  position: relative;
   flex: 1;
-  height: 4px;
+  margin: 1px 0;
+  overflow: hidden;
   border-radius: 3px;
   background: var(--hairline);
-  transition: background 320ms var(--ease);
 }
 
 .wk-progress i[data-current] {
-  height: 6px;
+  margin: 0;
+  background: color-mix(in srgb, var(--moss) 34%, var(--pearl));
 }
 
-.wk-progress i[data-state="started"] {
-  background: color-mix(in srgb, var(--moss) 28%, var(--pearl));
-}
-
-.wk-progress i[data-state="done"] {
+.wk-progress b {
+  position: absolute;
+  inset: 0;
   background: var(--moss);
+  transform-origin: left;
+  transition: transform var(--t-move) var(--e-move);
+}
+
+/* Always on screen, whatever happens below it. */
+.wk-name {
+  z-index: 3;
+  flex-shrink: 0;
+  overflow: hidden;
+  background: var(--pearl);
+}
+
+.workout .wk-name {
+  padding: 2px var(--wk-pad) 0;
+}
+
+.workout[data-under] .wk-name {
+  box-shadow: 0 1px var(--hairline);
+}
+
+.wk-name > span {
+  display: block;
+  font: var(--type-page);
+  letter-spacing: var(--track-page);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 /* ── Exercise and log ───────────────────────────────────── */
@@ -203,95 +253,133 @@
   display: none;
 }
 
-.wk-heading h1 {
-  padding-top: 2px;
-  font-family: var(--font-display);
-  font-size: 27px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.022em;
-  text-wrap: balance;
-}
-
-.wk-icon-btn {
-  width: 44px;
-  height: 44px;
-  flex-shrink: 0;
+.workout .wk-target {
+  max-width: 100%;
+  margin-left: -8px;
+  padding: 2px 8px;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  color: var(--ink-secondary);
-}
-
-.wk-target {
-  margin-left: -6px;
-  padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 10px;
+  gap: 8px;
+  border-radius: var(--radius-inner);
   text-align: left;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.35;
+  font: var(--type-support);
   color: var(--ink-secondary);
+}
+
+.wk-target b {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* What else belongs to it, on the same line where that fits. */
+.wk-target > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.wk-target small {
+  font: inherit;
 }
 
 .wk-target svg {
-  flex-shrink: 0;
-  color: var(--ink-muted);
-}
-
-.workout .wk-first {
-  margin-top: -10px;
-  font-size: 14px;
-  font-weight: 500;
+  margin-left: 4px;
+  vertical-align: -3px;
   color: var(--ink-muted);
 }
 
 .workout .wk-caution {
   margin: 2px 0 8px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: var(--stone);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.45;
+  padding: 10px 12px;
+  border-radius: var(--radius-inner);
+  background: var(--warning-wash);
+  font: var(--type-support);
+  color: var(--ink);
 }
 
-.wk-log {
-  margin-top: 10px;
+/* An optional question in one row. It opens in place, above the sets. */
+.wk-fold > summary {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  list-style: none;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  cursor: pointer;
 }
 
-@keyframes wk-pop {
+.wk-fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wk-fold > summary > span {
+  flex: 1;
+}
+
+.wk-fold > summary > small {
+  font: var(--type-support);
+  font-weight: 600;
+  color: var(--moss);
+}
+
+.wk-fold > summary > svg {
+  color: var(--ink-muted);
+  transition: transform var(--t-select) var(--e-out);
+}
+
+.wk-fold[open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.wk-fold[open] > .wk-fold-body {
+  animation: wk-unfold var(--t-peer) var(--e-out);
+}
+
+@keyframes wk-unfold {
   from {
-    transform: scale(0.5);
+    transform: translateY(-4px);
+    opacity: 0;
   }
 }
 
+.wk-fold-body > p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.wk-fold-body .wk-quiet {
+  margin-right: -8px;
+}
+
 .wk-row-actions {
-  margin: 2px 0 0 -6px;
+  margin-left: -8px;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 0 8px;
 }
 
 .wk-quiet {
-  padding: 0 10px 0 6px;
+  padding: 0 8px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border-radius: 12px;
-  font-size: 14px;
-  font-weight: 600;
+  border-radius: var(--radius-inner);
+  font: var(--type-segment);
   color: var(--moss);
 }
 
 /* The exercise before and the one after. */
 .wk-lifts {
-  margin-top: 8px;
-  padding-top: 10px;
+  margin-top: 4px;
+  padding-top: 12px;
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   gap: 8px;
@@ -299,7 +387,7 @@
 }
 
 .workout .wk-lifts button {
-  height: 48px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   border: 1px solid var(--edge);
@@ -337,10 +425,9 @@
 .wk-lift-next strong {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
   color: var(--ink);
 }
 
@@ -352,43 +439,33 @@
 /* ── Cards ──────────────────────────────────────────────── */
 
 .wk-card {
-  margin-top: 10px;
+  margin-top: 8px;
   border: 1px solid var(--hairline);
-  border-radius: 18px;
+  border-radius: var(--radius-card);
   background: var(--paper);
 }
 
-.wk-recovery {
-  padding: 2px 12px 12px;
-}
-
-.wk-recovery-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 4px -8px 4px 0;
-  text-wrap: balance;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.35;
-}
-
 .wk-feedback {
-  padding: 16px;
+  padding: 12px;
 }
 
 .wk-feedback h2 {
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-row);
+}
+
+.wk-feedback h2 > small {
+  font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-muted);
 }
 
 .wk-question {
-  margin-top: 14px;
-  font-size: 15px;
-  font-weight: 500;
+  margin-top: 12px;
+  font: var(--type-support);
   color: var(--ink-secondary);
 }
 
@@ -403,107 +480,121 @@
 }
 
 .wk-question .ui-rail {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 /* ── Pinned editor ──────────────────────────────────────── */
 
 .wk-editor {
+  position: relative;
   flex-shrink: 0;
-  padding: 10px var(--wk-pad) max(16px, env(safe-area-inset-bottom));
+  padding: 0 var(--wk-pad) max(16px, env(safe-area-inset-bottom));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
   border-top: 1px solid var(--hairline);
-  border-radius: 24px 24px 0 0;
   background: var(--paper);
-  box-shadow: 0 -10px 30px rgba(24, 32, 27, 0.06);
 }
 
-.wk-rest {
-  position: relative;
-  padding-bottom: 9px;
+/* The rest timer, or what the set is measured against. Never an empty strip,
+   and never another height. */
+.wk-slot {
+  min-height: 48px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+/* Time left, along the top edge of the editor. */
+.wk-drain {
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 3px;
+  overflow: hidden;
+  background: var(--hairline);
+}
+
+.wk-drain[hidden] {
+  display: none;
+}
+
+.wk-drain i {
+  display: block;
+  height: 100%;
+  background: var(--moss);
+  transform-origin: left;
 }
 
 .wk-rest-info {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-muted);
-}
-
-.wk-rest[data-done] .wk-rest-info {
-  font-size: 15px;
-  color: var(--ink);
+  font: var(--type-segment);
+  color: var(--ink-secondary);
+  white-space: nowrap;
 }
 
 .wk-rest-time {
-  font-size: 34px;
+  font: var(--type-timer);
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
+/* Fixed columns, so nothing drifts when the time is up. */
 .wk-rest-actions {
+  margin-right: -8px;
   display: flex;
+  flex-wrap: wrap;
 }
 
 .workout .wk-rest-actions button {
-  min-width: 56px;
-  padding: 0 8px;
-  font-size: 14px;
-  font-weight: 700;
+  min-width: 3.25rem;
+  border-radius: var(--radius-inner);
+  font: var(--type-segment);
   color: var(--moss);
+}
+
+.workout .wk-rest-actions button:last-child {
+  min-width: 4.5rem;
 }
 
 .workout .wk-rest-actions button:disabled {
   color: var(--ink-muted);
 }
 
-.workout .wk-rest-actions button + button {
-  border-left: 1px solid var(--hairline);
-}
-
-.workout .wk-rest-actions button:last-child {
-  margin-right: -8px;
-}
-
 .wk-rest-actions .wk-figure {
-  font-size: 19px;
+  font-size: 1.25rem;
 }
 
-.workout .wk-rest button:focus-visible {
-  border-radius: 10px;
-  outline-offset: -3px;
+.workout .wk-context {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
 }
 
-.wk-rest-progress {
-  position: absolute;
-  inset: auto 0 0;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--hairline-soft);
+.wk-context b {
+  margin-inline: 2px;
+  font-size: 1.25rem;
+  color: var(--ink);
 }
 
-.wk-rest-progress i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--moss);
-  transform-origin: left;
-  transition: transform 250ms linear;
+.wk-diff {
+  flex-shrink: 0;
+  font: var(--type-segment);
+  color: var(--ink);
 }
 
 .wk-editor-head {
   min-height: 44px;
-  margin-block: -4px -6px;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 /* The note drops under the title when they do not fit side by side. */
@@ -517,63 +608,63 @@
 }
 
 .wk-editor-title h2 {
-  font-family: var(--font-display);
-  font-size: 15px;
+  font: var(--type-row);
   font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: -0.005em;
   white-space: nowrap;
 }
 
 .wk-delta {
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--ink-muted);
+  font: var(--type-unit);
+  color: var(--warning);
 }
 
 .wk-undo {
   flex-shrink: 0;
-  margin-right: -6px;
-  padding-right: 6px;
+  margin-right: -8px;
   white-space: nowrap;
 }
 
-/* Weights run longer than reps, so they get the wider half. */
+/* Which sides were done decides the fields below it. */
+.wk-editor > :has(> .ui-rail) {
+  margin-bottom: 6px;
+}
+
+/* Side by side until large text needs the width. */
 .wk-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
   gap: 8px;
 }
 
 /* Weight, left and right share one row, so the log above stays visible. */
 .wk-fields[data-sides="unequal"] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: 6px;
-}
-
-.wk-fields > :has(> .ui-rail) {
-  grid-column: 1 / -1;
-}
-
-.wk-sides {
-  grid-column: span 2;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr));
   gap: 6px;
 }
 
-.workout .wk-field-label {
-  margin-bottom: 6px;
+.wk-sides {
+  display: contents;
+}
+
+.workout :is(.wk-field-label, .wk-error) {
+  margin: 8px 0 4px;
+  font: var(--type-unit);
+  line-height: 1.1875rem;
+}
+
+.wk-field-label {
   display: flex;
   justify-content: space-between;
-  font: var(--type-unit);
   color: var(--ink-secondary);
 }
 
 .wk-field-label span + span {
   font-weight: 500;
   color: var(--ink-muted);
+}
+
+.wk-error {
+  color: var(--danger);
 }
 
 /* A large number to type into, with roomy steps beneath. */
@@ -598,7 +689,7 @@
 }
 
 .wk-step-value {
-  height: 48px;
+  height: max(48px, 3rem);
   padding: 0 10px 0 4px;
   display: flex;
   align-items: baseline;
@@ -606,13 +697,11 @@
   cursor: text;
 }
 
-/* Three wells are too narrow for a number and its unit side by side. */
+/* Three wells are too narrow for a number and its unit side by side. The unit
+   sits over the top of the field, which keeps its full height for a thumb. */
 .wk-fields[data-sides="unequal"] .wk-step-value {
-  padding: 2px 2px 0;
-  flex-direction: column-reverse;
-  align-items: stretch;
-  justify-content: flex-end;
-  gap: 0;
+  position: relative;
+  padding: 0 2px;
 }
 
 .workout .wk-step-value input {
@@ -620,7 +709,7 @@
   flex: 1 1 0;
   width: 100%;
   min-width: 0;
-  height: 48px;
+  height: 100%;
   margin: 0;
   padding: 0;
   border: 0;
@@ -636,8 +725,8 @@
 }
 
 .workout .wk-fields[data-sides="unequal"] .wk-step-value input {
-  flex: none;
-  height: 29px;
+  height: 100%;
+  padding-top: 0.875rem;
   font: var(--type-entry-side);
   font-variant-numeric: tabular-nums;
 }
@@ -648,17 +737,29 @@
 }
 
 .wk-step-caption {
-  /* "added kg" takes two short lines rather than the number's room. */
-  flex: 0 0 min-content;
+  flex: none;
   font: var(--type-unit);
   text-align: center;
   color: var(--ink-secondary);
   cursor: text;
 }
 
+/* "added kg" takes two short lines, with the last one level with the number. */
+.wk-step-caption > span:last-child {
+  display: inline-block;
+  width: min-content;
+  line-height: 1.1;
+}
+
 .wk-fields[data-sides="unequal"] .wk-step-caption {
-  flex: none;
+  position: absolute;
+  inset: 2px 0 auto;
+  line-height: 1;
   white-space: nowrap;
+}
+
+.wk-fields[data-sides="unequal"] .wk-step-caption > span:last-child {
+  width: auto;
 }
 
 .wk-step-keys {
@@ -692,15 +793,10 @@
   font: var(--type-target);
 }
 
-.wk-error {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--danger);
-}
-
 /* Options sits beside Log, which also keeps Log clear of the spot where
    Finish and the stop reasons appear next. See ignoreDoubleTap. */
 .wk-cta {
+  margin-top: 12px;
   display: flex;
   gap: 8px;
 }
@@ -744,7 +840,7 @@
 
 .wk-echo > small {
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: 0.8125rem;
   font-weight: 600;
   line-height: 1.1;
 }
@@ -760,57 +856,27 @@
   color: var(--ink);
 }
 
-/* ── Exercise complete ──────────────────────────────────── */
+/* ── Finishing ──────────────────────────────────────────── */
 
-.wk-complete-mark {
-  width: 36px;
-  height: 36px;
-  margin-bottom: 6px;
+/* It ends the workout with work left undone, so it never looks like the way
+   forward. */
+.wk-warn {
+  min-height: 48px;
+  padding: 8px 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: var(--moss-wash);
-  color: var(--moss);
-  animation: wk-pop 320ms var(--ease);
+  gap: 8px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--warning-wash);
+  box-shadow: inset 0 0 0 1px var(--warning);
+  font: var(--type-button);
+  color: var(--warning);
 }
 
-.wk-layout[data-mode="done"] h1 {
-  padding-top: 0;
-}
-
-.wk-summary {
-  margin-top: 18px;
-  overflow: hidden;
-}
-
-.wk-summary div {
-  padding: 13px 16px;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 15px;
-}
-
-.wk-summary div + div {
-  border-top: 1px solid var(--hairline-soft);
-}
-
-.wk-summary dt {
-  color: var(--ink-muted);
-}
-
-.wk-summary dd {
-  font-weight: 600;
-  text-align: right;
-}
-
-.workout .wk-next > p {
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--ink-secondary);
+.workout .wk-later {
+  margin: 12px 0 8px;
 }
 
 .wk-empty {
@@ -935,24 +1001,6 @@
   font-size: 20px;
 }
 
-.workout .wk-unfinished {
-  margin-top: 10px;
-}
-
-.wk-unfinished li {
-  padding: 10px 0;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  border-top: 1px solid var(--hairline-soft);
-  font-size: 15px;
-}
-
-.wk-unfinished li > :last-child {
-  flex-shrink: 0;
-  color: var(--ink-muted);
-}
-
 /* ── Narrow phones ──────────────────────────────────────── */
 
 @media (max-width: 370px) {
@@ -960,32 +1008,12 @@
     --wk-pad: 14px;
   }
 
-  .wk-nav {
-    gap: 0 4px;
-  }
-
-  .wk-title {
-    padding: 0 6px 0 10px;
-    gap: 2px;
-    font-size: 13px;
-  }
-
   .workout .wk-rest-actions button {
-    min-width: 48px;
-    padding: 0 6px;
+    min-width: 3rem;
   }
 
   .workout .wk-rest-actions button:last-child {
-    margin-right: -6px;
-  }
-
-  .wk-fields {
-    column-gap: 8px;
-  }
-
-  .wk-fields[data-sides="unequal"],
-  .wk-sides {
-    column-gap: 6px;
+    min-width: 4.25rem;
   }
 
   .workout .wk-lift-next {
@@ -993,17 +1021,26 @@
     gap: 6px;
   }
 
-  .workout .wk-cta .wk-log-btn {
-    padding-inline: 16px;
-    font-size: 16px;
+  /* One line, so a second set fits. It is still spoken. */
+  .wk-target-word {
+    display: none;
   }
 
   .wk-echo .wk-figure {
     font-size: 22px;
   }
+
+  .wk-fields[data-sides="unequal"] ~ .wk-cta .wk-log-btn {
+    padding-inline: 12px 10px;
+    gap: 6px;
+
+    .wk-figure {
+      font-size: 19px;
+    }
+  }
 }
 
-/* ── Short phones: keep the log button on screen ────────── */
+/* ── Short phones: 315px of editor, the rest for the sets ── */
 
 @media (max-height: 700px) and (max-width: 839px) {
   .workout {
@@ -1011,85 +1048,54 @@
   }
 
   .wk-nav {
-    padding-top: 2px;
+    padding-top: 0;
   }
 
   .wk-progress {
     margin: 2px 0 4px;
   }
 
-  .wk-top {
-    padding-bottom: 6px;
-  }
-
-  .wk-heading h1 {
+  .workout .wk-name {
     padding-top: 0;
-    font-size: 24px;
   }
 
-  .workout .wk-first {
-    display: none;
+  .wk-name > span {
+    font: var(--type-section);
+    letter-spacing: var(--track-section);
   }
 
   .wk-log {
     margin-top: 0;
   }
 
-  .wk-recovery {
-    margin-top: 2px;
-    padding-bottom: 8px;
+  /* Edge to edge, so all of a comfort limit is there without scrolling. */
+  .workout .wk-caution {
+    margin: 0 calc(6px - var(--wk-pad)) 6px;
+    padding: 6px 8px;
   }
 
   .wk-editor {
-    padding-top: 4px;
     padding-bottom: max(8px, env(safe-area-inset-bottom));
-    gap: 6px;
-    border-radius: 20px 20px 0 0;
-  }
-
-  .wk-rest {
-    padding-bottom: 3px;
-  }
-
-  .wk-rest-time {
-    font-size: 26px;
-  }
-
-  .wk-editor-head {
-    margin-block: -6px;
-  }
-
-  .wk-fields {
-    row-gap: 6px;
   }
 
   .wk-step-value {
-    height: 44px;
-  }
-
-  .workout .wk-step-value input {
-    height: 44px;
-    font-size: 2.25rem;
+    height: max(44px, 2.75rem);
   }
 
   .workout .wk-step-keys button {
     height: 44px;
   }
 
-  .workout .wk-field-label {
-    margin-bottom: 3px;
+  .workout :is(.wk-field-label, .wk-error) {
+    margin: 3px 0 1px;
+  }
+
+  .wk-cta {
+    margin-top: 8px;
   }
 
   .workout .wk-cta .wk-log-btn {
     min-height: 48px;
-  }
-
-  .wk-summary {
-    margin-top: 10px;
-  }
-
-  .wk-summary div {
-    padding-block: 10px;
   }
 }
 
@@ -1100,10 +1106,74 @@
   }
 }
 
-/* Too short to pin anything, such as landscape: scroll the whole page. */
+/* Too short to pin the editor, such as landscape: scroll the whole page under
+   the exercise's name. */
 @media (max-height: 500px) and (max-width: 839px) {
   .wk-top {
     overflow: visible;
+  }
+
+  .wk-name {
+    position: sticky;
+    top: 0;
+  }
+}
+
+/* The same when text is so large that the editor leaves no room for a set. */
+.ui-stage > .workout[data-tall]:not(:has(.wk-editor input:focus)) {
+  overflow-y: auto;
+}
+
+.workout[data-tall]:not(:has(.wk-editor input:focus)) {
+  > * {
+    flex-shrink: 0;
+  }
+
+  > .wk-layout {
+    flex: none;
+  }
+
+  .wk-top {
+    overflow: visible;
+  }
+
+  > .wk-name {
+    position: sticky;
+    top: 0;
+  }
+}
+
+/* ── Typing ─────────────────────────────────────────────── */
+
+/* --keyboard is what the keyboard covers. The sets give way first, then the
+   editor scrolls, so the name and the field being typed in stay in view. */
+@media (max-width: 839px) {
+  .workout {
+    padding-bottom: var(--keyboard, 0px);
+  }
+
+  .ui-stage > .workout:has(.wk-editor input:focus) {
+    overflow: hidden;
+  }
+
+  .ui-stage > .workout:has(.wk-editor input:focus) > .wk-layout {
+    flex: 1;
+  }
+
+  .workout:has(.wk-editor input:focus) .wk-top {
+    padding-bottom: 0;
+    overflow-y: auto;
+  }
+
+  .workout:has(.wk-editor input:focus) .wk-editor {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .wk-editor input {
+    scroll-margin: 12px;
   }
 }
 
@@ -1111,6 +1181,7 @@
 
 @media (min-width: 840px) {
   .wk-nav,
+  .wk-name,
   .wk-layout {
     width: 100%;
     max-width: 960px;
@@ -1120,11 +1191,14 @@
   .wk-nav {
     margin-top: 18px;
     padding-inline: 24px;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .workout .wk-name {
+    padding: 12px 24px 0;
   }
 
   .wk-layout {
-    padding: 28px 24px 40px;
+    padding: 8px 24px 40px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) 380px;
     align-items: start;
@@ -1139,15 +1213,16 @@
   .wk-editor {
     position: sticky;
     top: 20px;
-    padding: 20px;
+    padding: 0 20px 20px;
+    overflow: hidden;
     border: 1px solid var(--hairline);
-    border-radius: 24px;
-    box-shadow: 0 12px 32px rgba(22, 24, 22, 0.05);
+    border-radius: var(--radius-card);
   }
 }
 
 @media (min-width: 1160px) {
   .wk-nav,
+  .wk-name,
   .wk-layout {
     max-width: 1240px;
   }

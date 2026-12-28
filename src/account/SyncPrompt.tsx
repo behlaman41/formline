@@ -1,16 +1,9 @@
-import {
-  ChevronRight,
-  Cloud,
-  Download,
-  LogOut,
-  ShieldCheck,
-  Smartphone,
-  TriangleAlert,
-} from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { ChevronRight, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { downloadJson } from "../app/Backup";
-import { plural } from "../app/data";
+import { at, dateText, plural } from "../app/data";
 import { Sheet } from "../app/ui";
+import type { State } from "../model";
 import { exportData } from "../storage";
 import type { FetchAnswer } from "../sync/answers";
 import { readDocument } from "../sync/document";
@@ -20,8 +13,8 @@ import "./account.css";
 import type { Accounts } from "./client";
 import { useAccounts, useTask } from "./context";
 import { AccountError } from "./errors";
-import { Problem } from "./parts";
-import { logSummary, moment } from "./words";
+import { Problem, TaskButton } from "./parts";
+import { moment } from "./words";
 
 /** Saves the log as a file before anything takes its place. */
 export function downloadFirst({ state }: Shown) {
@@ -77,120 +70,125 @@ export function SyncPrompt({ onClose }: { onClose: () => void }) {
   return null;
 }
 
+/** One of the logs to choose between: how much, how recent, and from where. */
 function Side({
   title,
-  lines,
-  kind,
-  highlighted = false,
+  log,
+  empty = "Empty",
+  facts,
 }: {
   title: string;
-  lines: string[];
-  kind: "device" | "account";
-  highlighted?: boolean;
+  log: State | null;
+  /** What to say when there is no log. */
+  empty?: string;
+  facts: string[];
 }) {
-  const [summary, ...rest] = lines;
+  const last = log?.history.at(-1);
   return (
-    <section
-      className={`ac-side ${highlighted ? "is-highlighted" : ""}`}
-      aria-label={title}
-    >
-      <div className="ac-side-head">
-        {kind === "device" ? (
-          <Smartphone size={15} strokeWidth={2.1} aria-hidden />
-        ) : (
-          <Cloud size={15} strokeWidth={2.1} aria-hidden />
-        )}
-        <h3>{title}</h3>
-      </div>
-      {summary && <p className="ac-side-summary">{summary}</p>}
-      {rest.map((line) => (
-        <p key={line} className="ac-side-time">
-          {line}
-        </p>
+    <section className="ac-side" aria-label={title}>
+      <h3>{title}</h3>
+      <p className="ac-side-count">
+        {!log
+          ? empty
+          : last
+            ? plural(log.history.length, "workout")
+            : "No workouts yet"}
+      </p>
+      {last && <p>Latest {dateText(at(last))}</p>}
+      {log?.active && <p>One in progress</p>}
+      {facts.map((fact) => (
+        <p key={fact}>{fact}</p>
       ))}
     </section>
   );
 }
 
-function ChoiceCard({
+const DeviceSide = ({ shown: { state, savedAt } }: { shown: Shown }) => (
+  <Side
+    title="This device"
+    log={state}
+    facts={savedAt ? [`Changed ${whole(savedAt)}`] : []}
+  />
+);
+
+const AccountSide = ({
+  title = "Your account",
+  remote,
+}: {
+  title?: string;
+  remote: Remote | null;
+}) => (
+  <Side
+    title={title}
+    log={remote && readDocument(remote.data)}
+    empty={remote ? "Can’t be read here" : "Nothing backed up yet"}
+    facts={
+      remote
+        ? [
+            `Backed up ${whole(Date.parse(remote.updatedAt))}`,
+            remote.deviceLabel,
+          ]
+        : []
+    }
+  />
+);
+
+/** An answer, with everything it does under it. */
+function Choice({
   title,
-  description,
-  safety,
-  recommended = false,
+  children,
   disabled,
-  icon,
   onClick,
 }: {
   title: string;
-  description?: string;
-  safety?: string;
-  recommended?: boolean;
-  disabled?: boolean;
-  icon?: "chevron" | "logout";
+  children?: ReactNode;
+  disabled: boolean;
   onClick: () => void;
 }) {
-  const titleId = useId();
-  const descId = useId();
-  const hasDesc = Boolean(description || safety);
+  const id = useId();
   return (
     <button
-      className={`ac-choice ${recommended ? "is-recommended" : ""}`}
+      className="ac-choice"
       disabled={disabled}
-      aria-labelledby={titleId}
-      aria-describedby={hasDesc ? descId : undefined}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={children ? `${id}-text` : undefined}
       onClick={onClick}
     >
-      <span className="ac-choice-head">
-        <span id={titleId} className="ac-choice-title">
-          {title}
-        </span>
-        {icon === "logout" ? (
-          <LogOut size={16} strokeWidth={2} aria-hidden />
-        ) : (
-          <ChevronRight size={17} strokeWidth={2.2} aria-hidden />
-        )}
+      <span className="ac-row-text">
+        <b id={`${id}-title`}>{title}</b>
+        {children && <small id={`${id}-text`}>{children}</small>}
       </span>
-      {hasDesc && (
-        <span id={descId} className="ac-choice-desc">
-          {description}
-          {safety && (
-            <span className="ac-choice-safety">
-              <Download size={14} strokeWidth={2.2} aria-hidden />
-              <span>{safety}</span>
-            </span>
-          )}
-        </span>
-      )}
+      <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
     </button>
   );
 }
 
-const deviceLines = ({ state, savedAt }: Shown) => [
-  logSummary(state),
-  ...(savedAt ? [`Last changed ${moment(savedAt)}`] : []),
-];
-const remoteLines = ({ data, updatedAt, deviceLabel }: Remote) => [
-  logSummary(readDocument(data)),
-  `Backed up ${moment(Date.parse(updatedAt))} from ${deviceLabel}`,
-];
+const Later = ({
+  onClose,
+  children,
+}: {
+  onClose: () => void;
+  children: string;
+}) => (
+  <button className="ui-secondary" onClick={onClose}>
+    {children}
+  </button>
+);
 
-const QUESTIONS = {
-  both: {
-    title: "Both logs have changed",
-    text: "This device and another one were both used before they could sync. Choose which log to keep.",
-  },
-  first: {
-    title: "Which log do you want to keep?",
-    text: "There is a training log on this device, and another in your account.",
-  },
-  restored: {
-    title: "Your account has an older copy",
-    text: "The server was restored from an older copy, so your account may be missing recent workouts. Choose which log to keep.",
-  },
-  unknown: {
-    title: "Which log do you want to keep?",
-    text: "This device hasn’t backed up for a long time, and your account has changed since.",
-  },
+const FINISH = "Finish the workout in progress on this device first.";
+/** A time that never breaks over two lines. */
+const whole = (ms: number) => moment(ms).replaceAll(" ", "\u00a0");
+
+const SAVED_FIRST =
+  "We download a backup of it first, and keep a copy in Settings.";
+
+const REASONS = {
+  both: "This device and another were both used before they could sync.",
+  first: "This device has a training log, and so does your account.",
+  restored:
+    "Your account was restored from an older copy and may miss recent workouts.",
+  unknown:
+    "This device hasn’t backed up for a long time, and your account has changed since.",
 };
 
 function WhichLog({
@@ -205,7 +203,6 @@ function WhichLog({
   const { accounts, view } = useAccounts();
   const { shown, look } = useShown(accounts, String(view.sync.dirty));
   const { busy, error, run } = useTask();
-  const { title, text } = QUESTIONS[reason];
   const newerHere =
     reason === "restored" &&
     link.baseUpdatedAt !== null &&
@@ -219,61 +216,33 @@ function WhichLog({
     });
   return (
     <Sheet
-      title={title}
+      title="Choose what to keep"
       onClose={onClose}
-      footer={
-        <div className="ac-prompt-foot">
-          <button className="ac-later" onClick={onClose}>
-            Decide later
-          </button>
-        </div>
-      }
+      footer={<Later onClose={onClose}>Decide later</Later>}
     >
       <div className="ac-prompt-body">
-        <p className="fl-sheet-note">{text}</p>
+        <p className="ui-panel-text">
+          {REASONS[reason]}
+          {newerHere && " The log on this device looks newer."}
+        </p>
         <div className="ac-compare">
-          {shown && (
-            <Side
-              title="This device"
-              kind="device"
-              highlighted={newerHere}
-              lines={deviceLines(shown)}
-            />
-          )}
-          <Side
-            title="Your account"
-            kind="account"
-            lines={remoteLines(remote)}
-          />
+          {shown ? <DeviceSide shown={shown} /> : <div className="ac-side" />}
+          <AccountSide remote={remote} />
         </div>
-        {newerHere && (
-          <p className="ac-callout is-safe">
-            <ShieldCheck size={16} strokeWidth={2.1} aria-hidden />
-            <span>The log on this device looks newer.</span>
-          </p>
-        )}
         <div className="ac-choices">
-          <ChoiceCard
+          <Choice
             title="Keep this device’s log"
-            description="It replaces the one in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days, and we keep a copy in Settings on this device."
-            recommended={newerHere}
             disabled={busy || !shown}
             onClick={() =>
               settle(() => accounts.engine.keepDevice(remote, shown!))
             }
-          />
-          <ChoiceCard
+          >
+            Replaces your account’s log, on your other devices too. That log
+            stays under Earlier copies for 30 days, and in Settings on this
+            device.
+          </Choice>
+          <Choice
             title="Use the account’s log"
-            description={
-              training
-                ? "Finish the workout in progress on this device first."
-                : "It replaces the log on this device."
-            }
-            safety={
-              training
-                ? undefined
-                : "We download a backup of this device’s log first, and keep a copy in Settings."
-            }
             disabled={busy || !shown || training}
             onClick={() =>
               settle(() => {
@@ -281,7 +250,11 @@ function WhichLog({
                 return accounts.engine.useAccount(remote, shown!);
               })
             }
-          />
+          >
+            {training
+              ? FINISH
+              : `Replaces the log on this device. ${SAVED_FIRST}`}
+          </Choice>
         </div>
         <Problem text={error} />
       </div>
@@ -317,12 +290,15 @@ function WhoseLog({
     return (
       <Sheet
         title="Replace this device’s log?"
+        view="replace"
         onClose={onClose}
+        onBack={() => setTheirs(null)}
         footer={
-          <div className="ac-prompt-foot">
-            <button
-              className="fl-primary"
-              disabled={busy}
+          <>
+            <TaskButton
+              className="ui-danger"
+              busy={busy}
+              doing="Replacing…"
               onClick={() =>
                 settle(() => {
                   downloadFirst(shown);
@@ -331,46 +307,35 @@ function WhoseLog({
               }
             >
               Replace this device’s log
-            </button>
+            </TaskButton>
             <button
-              className="fl-secondary"
+              className="ui-secondary"
               disabled={busy}
               onClick={() => setTheirs(null)}
             >
-              Back
+              Cancel
             </button>
-          </div>
+          </>
         }
       >
         <div className="ac-prompt-body">
           <div className="ac-compare">
-            <Side
-              title="This device"
-              kind="device"
-              lines={deviceLines(shown)}
-            />
-            <Side
-              title={`${name}’s account`}
-              kind="account"
-              lines={remote ? remoteLines(remote) : ["Nothing backed up yet"]}
-            />
+            <DeviceSide shown={shown} />
+            <AccountSide title={`${name}’s account`} remote={remote} />
           </div>
           {shown.dirty && (
-            <p className="ac-callout is-attention">
-              <TriangleAlert size={16} strokeWidth={2.1} aria-hidden />
+            <p className="ac-warning">
+              <TriangleAlert size={16} strokeWidth={1.8} aria-hidden />
               <span>
                 Some changes on this device were never backed up to the account
                 they belong to.
               </span>
             </p>
           )}
-          <p className="ac-callout is-safe">
-            <Download size={16} strokeWidth={2.1} aria-hidden />
-            <span>
-              We download a backup of this device’s log first, and keep a copy
-              in Settings.
-              {!remote && " Then this device starts empty."}
-            </span>
+          <p className="ui-panel-text">
+            We download a backup of this device’s log first, and keep a copy in
+            Settings.
+            {!remote && " Then this device starts empty."}
           </p>
           <Problem text={error} />
         </div>
@@ -381,38 +346,26 @@ function WhoseLog({
   return (
     <Sheet
       title="Whose log is this?"
+      view="whose"
       onClose={onClose}
-      footer={
-        <div className="ac-prompt-foot">
-          <button className="ac-later" onClick={onClose}>
-            Decide later
-          </button>
-        </div>
-      }
+      footer={<Later onClose={onClose}>Decide later</Later>}
     >
       <div className="ac-prompt-body">
-        <p className="fl-sheet-note">
+        <p className="ui-panel-text">
           {name} signed in, but the training log on this device belongs to
           another account. Nothing is backed up until you choose.
         </p>
-        {shown && (
-          <Side title="This device" kind="device" lines={deviceLines(shown)} />
-        )}
+        {shown && <DeviceSide shown={shown} />}
         <div className="ac-choices">
-          <ChoiceCard
+          <Choice
             title={`Keep it and back it up to ${name}’s account`}
             disabled={busy || !shown}
             onClick={() =>
               settle(() => accounts.engine.moveToAccount(account, shown!))
             }
           />
-          <ChoiceCard
+          <Choice
             title={`Use ${name}’s log instead`}
-            description={
-              training
-                ? "Finish the workout in progress on this device first."
-                : undefined
-            }
             disabled={busy || !shown || training}
             onClick={() =>
               run(async () => {
@@ -431,10 +384,11 @@ function WhoseLog({
                 else setTheirs(answer);
               })
             }
-          />
-          <ChoiceCard
+          >
+            {training && FINISH}
+          </Choice>
+          <Choice
             title="Cancel and sign out"
-            icon="logout"
             disabled={busy}
             onClick={() =>
               run(async () => {
@@ -473,43 +427,26 @@ function Unclaimed({
     <Sheet
       title="Is this training yours?"
       onClose={onClose}
-      footer={
-        <div className="ac-prompt-foot">
-          <button className="ac-later" onClick={onClose}>
-            Not now
-          </button>
-        </div>
-      }
+      footer={<Later onClose={onClose}>Not now</Later>}
     >
       <div className="ac-prompt-body">
-        <p className="fl-sheet-note">
+        <p className="ui-panel-text">
           {count > 1
             ? `The ${plural(count, "workout")} on this device will be backed up to your account, ${account.displayName}.`
             : `The ${count ? "workout" : "plan"} on this device will be backed up to your account, ${account.displayName}.`}{" "}
           Nothing is backed up until you choose.
         </p>
-        {shown && (
-          <Side title="This device" kind="device" lines={deviceLines(shown)} />
-        )}
+        {shown && <DeviceSide shown={shown} />}
         <div className="ac-choices">
-          <ChoiceCard
+          <Choice
             title="Yes, back it up"
-            description="It’s yours, from before you had an account."
             disabled={busy || !shown}
             onClick={() => settle(() => accounts.engine.claim(account, shown!))}
-          />
-          <ChoiceCard
+          >
+            It’s yours, from before you had an account.
+          </Choice>
+          <Choice
             title="Start fresh on this device instead"
-            description={
-              training
-                ? "Finish the workout in progress on this device first."
-                : "It’s someone else’s, or you don’t want it."
-            }
-            safety={
-              training
-                ? undefined
-                : "We download a backup of this device’s log first, and keep a copy in Settings."
-            }
             disabled={busy || !shown || training}
             onClick={() =>
               settle(() => {
@@ -517,7 +454,11 @@ function Unclaimed({
                 return accounts.engine.startFresh(account, shown!);
               })
             }
-          />
+          >
+            {training
+              ? FINISH
+              : `It’s someone else’s, or you don’t want it. ${SAVED_FIRST}`}
+          </Choice>
         </div>
         <Problem text={error} />
       </div>

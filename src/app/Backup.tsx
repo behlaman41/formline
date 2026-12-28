@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import "../account/account.css";
+import type { State } from "../model";
 import { damagedData } from "../storage";
-import { message } from "./data";
+import { at, dateText, message, plural } from "./data";
 
 export function downloadJson(json: string, prefix = "formline") {
   const url = URL.createObjectURL(
@@ -17,6 +19,42 @@ export function downloadJson(json: string, prefix = "formline") {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Both logs by name, size and age, before a backup replaces the other. */
+export const Replacing = ({
+  current,
+  backup,
+}: {
+  /** Null when it could not be opened. */
+  current: State | null;
+  backup: State;
+}) => (
+  <dl className="ac-logs">
+    <LogLine label="Current log" log={current} />
+    <LogLine label="Backup file" log={backup} />
+  </dl>
+);
+
+function LogLine({ label, log }: { label: string; log: State | null }) {
+  const last = log?.history.at(-1);
+  return (
+    <div>
+      <dt>{label}</dt>
+      {log ? (
+        <>
+          <dd>{log.plan.name}</dd>
+          <dd>
+            {last
+              ? `${plural(log.history.length, "workout")}, latest ${dateText(at(last))}`
+              : "No finished workouts"}
+          </dd>
+        </>
+      ) : (
+        <dd>Couldn’t be opened</dd>
+      )}
+    </div>
+  );
 }
 
 /** Keep the download itself on the tap, including in mobile Safari. */
@@ -47,9 +85,13 @@ export function DamageDownload({ recovery = false }: { recovery?: boolean }) {
   if (!current && !previous && !error) return null;
   return (
     <>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="ac-hint" role="alert">
+          {error}
+        </p>
+      )}
       {(current || previous) && (
-        <p className="fl-hint">
+        <p className="ac-hint">
           Damaged data is for manual recovery, not a backup you can restore.
           Keep it private. Only the most recent damaged copy stays on this
           device.
@@ -57,7 +99,7 @@ export function DamageDownload({ recovery = false }: { recovery?: boolean }) {
       )}
       {current && (
         <button
-          className="fl-secondary"
+          className="ui-secondary"
           onClick={() => downloadJson(current, "formline-damaged")}
         >
           Download damaged data
@@ -65,7 +107,7 @@ export function DamageDownload({ recovery = false }: { recovery?: boolean }) {
       )}
       {previous && (
         <button
-          className="fl-secondary"
+          className="ui-secondary"
           onClick={() => downloadJson(previous, "formline-damaged-previous")}
         >
           {recovery ? "Download earlier damaged data" : "Download damaged data"}

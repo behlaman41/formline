@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { AlertTriangle, ChevronRight, TrendingUp } from "lucide-react";
 import { exercise } from "../model";
 import type {
   Day,
@@ -8,6 +8,7 @@ import type {
   Session,
   Slot,
   State,
+  Target,
 } from "../model";
 import { Reason } from "../notes";
 import { dayMinutes } from "../planning/dose";
@@ -22,6 +23,7 @@ import {
   isLogged,
   loadText,
   muscleName,
+  number,
   plural,
   previousPoint,
   sameWorkContext,
@@ -34,8 +36,8 @@ import {
 } from "./data";
 import { Offers } from "./Offers";
 import { go, leave } from "./route";
+import { unfold } from "./unfold";
 import {
-  Chevron,
   Fact,
   scheduledDay,
   Screen,
@@ -67,20 +69,47 @@ const pump = { low: "Low pump", good: "Good pump", high: "Big pump" };
 function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
   const { state } = useApp();
   const id = entry.slot.exerciseId;
+  const name = exercise(id).name;
   const now = trend([session], id).at(0);
   const before = previousPoint(state.history, session, id);
+  const comparison =
+    now && before
+      ? session.deload
+        ? {
+            kind: "deload" as const,
+            text: "Deload · lighter on purpose, not compared.",
+          }
+        : !sameWorkContext(before.session, session, id)
+          ? {
+              kind: "new" as const,
+              text: "New comparison · earlier work, planned sets or effort changed.",
+            }
+          : {
+              kind: "delta" as const,
+              text: `${change(before.top, now.top) === "Same top set" ? "Unchanged" : change(before.top, now.top)} vs ${dateText(at(before.session))}`,
+            }
+      : session.deload && now
+        ? { kind: "deload" as const, text: "Deload · lighter on purpose." }
+        : null;
+
   return (
     <section
       className="fl-card fl-entry"
-      aria-label={exercise(id).name}
+      aria-label={name}
       data-item={entry.slot.id}
     >
       <div className="fl-entry-head">
-        <button className="fl-link" onClick={() => go("exercise", id)}>
-          {exercise(id).name}
+        <button className="fl-entry-link" onClick={() => go("exercise", id)}>
+          <span>{name}</span>
+          <TrendingUp
+            className="fl-entry-trend"
+            size={16}
+            strokeWidth={1.8}
+            aria-hidden
+          />
         </button>
-        <p className="fl-num">
-          Target {targetText(entry.target, id)}, {entry.target.rir} in reserve
+        <p className="fl-entry-target fl-num">
+          Target {targetText(entry.target, id)} · {entry.target.rir} RIR
         </p>
       </div>
       <table className="fl-num">
@@ -89,7 +118,7 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
             <th scope="col">Set</th>
             <th scope="col">Weight</th>
             <th scope="col">Reps</th>
-            <th scope="col">Reserve</th>
+            <th scope="col">RIR</th>
           </tr>
         </thead>
         <tbody>
@@ -102,9 +131,15 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
                   {set.sides
                     ? `${set.sides.left} L / ${set.sides.right} R`
                     : set.reps}
-                  {set.partial && <small> partial</small>}
+                  {set.partial && (
+                    <small className="fl-partial"> partial</small>
+                  )}
                   {set.stop && (
-                    <small className="fl-stop">{stops[set.stop]}</small>
+                    <small
+                      className={`fl-stop${set.stop === "discomfort" ? " is-caution" : ""}`}
+                    >
+                      {stops[set.stop]}
+                    </small>
                   )}
                 </td>
                 <td>{set.rir ?? (i === 0 ? "Not sure" : "–")}</td>
@@ -118,22 +153,26 @@ function EntryLog({ entry, session }: { entry: Entry; session: Session }) {
           )}
         </tbody>
       </table>
-      {now && before && (
-        <p className="fl-entry-foot fl-num">
-          {session.deload
-            ? "Lighter on purpose, so not compared."
-            : !sameWorkContext(before.session, session, id)
-              ? "New comparison. Earlier work, planned sets or effort changed."
-              : `${change(before.top, now.top)} compared with ${dateText(at(before.session))}.`}
+      {comparison && (
+        <p className={`fl-entry-foot fl-num is-${comparison.kind}`}>
+          {comparison.text}
         </p>
       )}
     </section>
   );
 }
 
-function facts(session: Session) {
+function sessionMeta(session: Session) {
   const { logged, planned, minutes } = sessionStats(session);
-  return `${dateText(at(session), true)}. ${logged} of ${plural(planned, "set")} logged${minutes ? ` in ${minutes} minutes` : ""}.`;
+  const parts = [
+    session.deload ? "Deload" : `Week ${session.pass}`,
+    dateText(at(session), true),
+    logged >= planned && planned > 0
+      ? plural(logged, "set")
+      : `${logged} of ${plural(planned, "set")} logged`,
+  ];
+  if (minutes !== null) parts.push(`${minutes} min`);
+  return parts.join(" · ");
 }
 
 export function SessionLog({ session }: { session: Session }) {
@@ -145,29 +184,35 @@ export function SessionLog({ session }: { session: Session }) {
       value.recovery && recovery[value.recovery],
     ].filter(Boolean);
     return said.length
-      ? [{ muscle: muscle as Muscle, said: said.join(", ") }]
+      ? [
+          {
+            muscle: muscle as Muscle,
+            said: said.join(", "),
+            discomfort: !!value.discomfort,
+          },
+        ]
       : [];
   });
   return (
     <Page
       title={session.name}
       back={{ page: "history", label: "History" }}
-      meta={`${session.deload ? "Deload" : `Week ${session.pass}`}. ${facts(session)}`}
+      meta={sessionMeta(session)}
     >
-      <Section title="Exercises">
-        <div className="fl-stack">
-          {session.entries.map((entry) => (
-            <EntryLog key={entry.slot.id} entry={entry} session={session} />
-          ))}
-        </div>
-      </Section>
+      <div className="fl-stack fl-session-entries">
+        {session.entries.map((entry) => (
+          <EntryLog key={entry.slot.id} entry={entry} session={session} />
+        ))}
+      </div>
       {notes.length > 0 && (
         <Section title="How it felt">
           <dl className="fl-card fl-facts">
-            {notes.map(({ muscle, said }) => (
+            {notes.map(({ muscle, said, discomfort }) => (
               <div key={muscle}>
                 <dt>{muscleName(muscle)}</dt>
-                <dd>{said}</dd>
+                <dd className={discomfort ? "is-caution" : undefined}>
+                  {said}
+                </dd>
               </div>
             ))}
           </dl>
@@ -190,63 +235,125 @@ function hurt(session: Session, slot: Slot): boolean {
   );
 }
 
-/** The one thing to carry into the next time, in the engine's own words. */
-function insight(session: Session, day: Day, state: State, later: State) {
-  const rows = day.slots.map((slot) => {
-    const entry = session.entries.find((e) => e.slot.id === slot.id);
-    const id = slot.exerciseId;
-    const target = prescribe(slot, later);
-    // A swapped exercise has no earlier target to compare with.
-    const was = entry?.slot.exerciseId === id ? entry.target : undefined;
-    const logged = !!was && entry!.sets.some(isLogged);
-    return {
-      id,
-      target,
-      logged,
-      first: logged && !previousPoint(state.history, session, id),
-      sore: hurt(session, slot),
-      move:
-        !was || was.kg === null || target.kg === null
-          ? 0
-          : Math.sign(target.kg - was.kg || target.reps - was.reps),
-    };
-  });
-  const logged = rows.filter((row) => row.logged);
-  if (!logged.length) return null;
-  const pick = (title: string, row = logged[0]) => ({ title, row });
-  const sore = logged.find((row) => row.sore);
-  if (sore) return pick("Take care next time", sore);
-  if (isDeload(later) && !session.deload) return pick("Next week is lighter");
-  const up = logged.filter((row) => row.move > 0);
-  if (up.length)
-    return pick(`${plural(up.length, "target")} up next time`, up[0]);
-  const down = logged.filter((row) => row.move < 0);
-  if (down.length)
-    return pick(`${plural(down.length, "target")} down next time`, down[0]);
-  if (logged.every((row) => row.first)) return pick("Starting point saved");
-  return pick("Targets hold next time");
+/** Concise per-lift target change tag for the next occurrence of this day. */
+function targetDeltaLabel(
+  session: Session,
+  slot: Slot,
+  target: Target,
+  nextIsDeload: boolean,
+  isHurt: boolean,
+): { text: string; tone: "up" | "caution" | "muted" } | null {
+  if (isHurt) return { text: "Limit · discomfort", tone: "caution" };
+  if (nextIsDeload && !session.deload)
+    return { text: "Lighter", tone: "muted" };
+  const entry = session.entries.find(
+    (e) => e.slot.id === slot.id && e.slot.exerciseId === slot.exerciseId,
+  );
+  if (!entry || !entry.sets.some(isLogged)) return null;
+  const was = entry.target;
+  if (was.kg === null && target.kg !== null)
+    return { text: "Starting weight set", tone: "muted" };
+  if (was.kg === null || target.kg === null) return null;
+  const kgDiff = target.kg - was.kg;
+  if (kgDiff > 0) return { text: `+${number(kgDiff)} kg`, tone: "up" };
+  if (kgDiff < 0)
+    return { text: `−${number(Math.abs(kgDiff))} kg`, tone: "muted" };
+  const repDiff = target.reps - was.reps;
+  if (repDiff > 0) return { text: `+${plural(repDiff, "rep")}`, tone: "up" };
+  if (repDiff < 0)
+    return { text: `−${plural(Math.abs(repDiff), "rep")}`, tone: "muted" };
+  return null;
 }
 
-/** Straight after a workout: what happened, then what it changes. */
+/** Collect all discomfort flags from the finished workout so they stay expanded above optional advice. */
+function discomfortFlags(
+  session: Session,
+  day: Day | undefined,
+  later: State | null | undefined,
+) {
+  const flagged: { key: string; name: string; reason: string }[] = [];
+  const coveredMuscles = new Set<Muscle>();
+
+  for (const entry of session.entries) {
+    if (!entry.sets.some(isLogged)) continue;
+    const id = entry.slot.exerciseId;
+    const muscle = exercise(id).muscleGroup;
+    const stoppedForHurt = entry.sets.some(
+      (s) => isLogged(s) && s.stop === "discomfort",
+    );
+    const muscleHurt = !!session.feedback[muscle]?.discomfort;
+    if (!stoppedForHurt && !muscleHurt) continue;
+    coveredMuscles.add(muscle);
+    const hasNext =
+      !!day?.slots.some((s) => s.id === entry.slot.id && s.exerciseId === id) &&
+      !!later;
+    flagged.push({
+      key: entry.slot.id,
+      name: exercise(id).name,
+      reason: hasNext
+        ? "Next target is held as a limit. Stop or swap if discomfort returns."
+        : "Go lighter or skip if discomfort returns.",
+    });
+  }
+
+  for (const [muscle, value] of Object.entries(session.feedback)) {
+    if (value.discomfort && !coveredMuscles.has(muscle as Muscle)) {
+      flagged.push({
+        key: `muscle-${muscle}`,
+        name: muscleName(muscle as Muscle),
+        reason: "Discomfort was reported. Go lighter or skip if it returns.",
+      });
+    }
+  }
+  return flagged;
+}
+
+/** Straight after a workout: what happened, what is next, then best sets and next targets. */
 export function Summary({ session }: { session: Session }) {
   const { state } = useApp();
   const day = state.plan.days.find((d) => d.id === session.dayId);
   const later = day && whenNext(state, day);
   const next = state.plan.days.find((d) => d.id === state.nextDayId);
   const stats = sessionStats(session);
-  const lead = day && later && insight(session, day, state, later);
   const ids = [
     ...new Set(session.entries.map((entry) => entry.slot.exerciseId)),
   ];
   const weekday =
     next && state.plan.profile.schedule?.[state.plan.days.indexOf(next)];
   const week = session.deload
-    ? "deload"
-    : `week ${session.pass}${session.blockId === state.blockId ? ` of ${totalPasses(state)}` : ""}`;
+    ? "Deload"
+    : `Week ${session.pass}${session.blockId === state.blockId ? ` of ${totalPasses(state)}` : ""}`;
+  const fullFinish = stats.logged >= stats.planned && stats.planned > 0;
+  const cautions = discomfortFlags(session, day, later);
+  const nextIsDeload = !!(later && isDeload(later) && !session.deload);
+
+  const nextTargets =
+    day && later
+      ? day.slots.map((slot) => {
+          const target = prescribe(slot, later);
+          const isHurt = hurt(session, slot);
+          const delta = targetDeltaLabel(
+            session,
+            slot,
+            target,
+            nextIsDeload,
+            isHurt,
+          );
+          return { slot, target, isHurt, delta };
+        })
+      : [];
+
+  const upCount = nextTargets.filter((t) => t.delta?.tone === "up").length;
+  const nextHint = nextIsDeload
+    ? `Next ${day!.name} is lighter`
+    : upCount > 0
+      ? `${plural(upCount, "target")} up`
+      : undefined;
+
   return (
     <Screen
       className="fl-summary"
-      eyebrow={`${dateText(at(session), true)}, ${week}`}
+      eyebrow={`${dateText(at(session), true)} · ${week}`}
       title={`${session.name} finished`}
       footer={
         <button className="fl-primary" onClick={() => leave("today")}>
@@ -255,25 +362,80 @@ export function Summary({ session }: { session: Session }) {
       }
     >
       <p className="fl-facts-line">
-        <Fact value={stats.logged}>
-          of <b>{stats.planned}</b> {stats.planned === 1 ? "set" : "sets"}{" "}
-          logged
-        </Fact>
-        {stats.minutes && <Fact value={stats.minutes}>min</Fact>}
+        {fullFinish ? (
+          <Fact value={stats.logged}>
+            {stats.logged === 1 ? "set" : "sets"}
+          </Fact>
+        ) : (
+          <Fact value={stats.logged}>
+            of <b>{stats.planned}</b> {stats.planned === 1 ? "set" : "sets"}{" "}
+            logged
+          </Fact>
+        )}
+        {stats.minutes !== null && (
+          <>
+            <span className="fl-facts-sep" aria-hidden>
+              ·
+            </span>
+            <Fact value={stats.minutes}>min</Fact>
+          </>
+        )}
       </p>
       <SetTicks entries={session.entries} />
-      {lead && (
-        <section className="fl-insight" aria-label="For next time">
-          <h2>{lead.title}</h2>
-          <p>
-            {exercise(lead.row.id).name},{" "}
-            {targetText(lead.row.target, lead.row.id)}. {lead.row.target.reason}
-          </p>
+
+      {cautions.length > 0 && (
+        <section className="fl-caution-card" aria-label="Discomfort reported">
+          <div className="fl-caution-head">
+            <AlertTriangle size={18} strokeWidth={2} aria-hidden />
+            <h2>Discomfort reported</h2>
+          </div>
+          <div className="fl-caution-items">
+            {cautions.map((item) => (
+              <div key={item.key} className="fl-caution-item">
+                <strong>{item.name}</strong>
+                <Reason text={item.reason} />
+              </div>
+            ))}
+          </div>
         </section>
       )}
+
+      {state.blockComplete ? (
+        <section className="fl-card fl-nextup-card" aria-label="Block complete">
+          <div className="fl-nextup-copy">
+            <span className="fl-nextup-kicker">Block complete</span>
+            <strong>All workouts finished</strong>
+            <span className="fl-nextup-meta">
+              Start your next block from Today when ready.
+            </span>
+          </div>
+        </section>
+      ) : (
+        next && (
+          <section className="fl-card fl-nextup-card" aria-label="Next workout">
+            <div className="fl-nextup-copy">
+              <span className="fl-nextup-kicker">
+                Next workout
+                <span className="fl-sr"> · </span>
+              </span>
+              <strong>{next.name}</strong>
+              <span className="fl-nextup-meta">
+                {weekday ? `${weekdayName(weekday.weekday)} · ` : ""}
+                {plural(next.slots.length, "exercise")}
+              </span>
+            </div>
+            <span className="fl-figure">
+              {Math.round(dayMinutes(scheduledDay(state, next)))}{" "}
+              <span className="fl-unit">min</span>
+            </span>
+          </section>
+        )
+      )}
+
       <Offers />
+
       <Section title="Best sets">
-        <ul className="fl-best">
+        <ul className="fl-card fl-best">
           {ids.map((id) => {
             const now = trend([session], id).at(0);
             const partialOnly =
@@ -284,21 +446,39 @@ export function Summary({ session }: { session: Session }) {
                   e.sets.some((s) => isLogged(s) && s.partial),
               );
             const before = previousPoint(state.history, session, id);
+            const sameCtx =
+              now && before
+                ? sameWorkContext(before.session, session, id)
+                : false;
+            const rawDelta =
+              now && before && sameCtx ? change(before.top, now.top) : null;
             return (
               <li key={id}>
-                <span>{exercise(id).name}</span>
+                <span className="fl-best-name">{exercise(id).name}</span>
                 <span className="fl-figures">
                   {now ? (
                     <SetFigures set={now.top} id={id} />
                   ) : (
-                    <span className="fl-none">
+                    <span
+                      className={`fl-none ${partialOnly ? "is-partial" : "is-skipped"}`}
+                    >
                       {partialOnly ? "Partial" : "Skipped"}
                     </span>
                   )}
                   {now && before && !session.deload && (
-                    <small>
-                      {sameWorkContext(before.session, session, id)
-                        ? change(before.top, now.top)
+                    <small
+                      className={
+                        !sameCtx
+                          ? "fl-delta-new"
+                          : rawDelta?.startsWith("+")
+                            ? "fl-delta-up"
+                            : undefined
+                      }
+                    >
+                      {sameCtx
+                        ? rawDelta === "Same top set"
+                          ? "Unchanged"
+                          : rawDelta
                         : "New comparison"}
                     </small>
                   )}
@@ -308,64 +488,56 @@ export function Summary({ session }: { session: Session }) {
           })}
         </ul>
       </Section>
-      {state.blockComplete ? (
-        <p className="fl-lead">That was the last workout of this block.</p>
-      ) : (
-        next && (
-          <div className="fl-nextup">
-            <p className="fl-sr">{next.name} is next, whenever you’re ready.</p>
-            <p aria-hidden>
-              <span>Next workout</span>
-              <strong>{next.name}</strong>
-              <span>
-                {weekday && `${weekdayName(weekday.weekday)}, `}
-                {plural(next.slots.length, "exercise")}
-              </span>
-            </p>
-            <span className="fl-figure">
-              {Math.round(dayMinutes(scheduledDay(state, next)))}{" "}
-              <span className="fl-unit">min</span>
-            </span>
-          </div>
-        )
-      )}
-      {day && later && (
-        <Section title={`Next time you do ${day.name}`}>
-          <div className="fl-changes">
-            {day.slots.map((slot) => {
-              const target = prescribe(slot, later);
-              return (
-                <details
-                  className="fl-target fl-change"
-                  key={slot.id}
-                  open={hurt(session, slot)}
-                >
-                  <summary>
-                    <strong>{exercise(slot.exerciseId).name}</strong>
-                    <TargetFigures
-                      target={target}
-                      id={slot.exerciseId}
-                      always
-                    />
-                    <Chevron />
-                  </summary>
-                  <div className="nt-body">
-                    <p className="nt-lead">{effortText(target)}</p>
-                    <Reason text={target.reason} />
-                  </div>
-                </details>
-              );
-            })}
-          </div>
-        </Section>
-      )}
+
       <button
-        className="fl-line-link"
+        className="fl-line-link fl-summary-all"
         onClick={() => go("session", session.id)}
       >
         <span>See every set</span>
-        <ChevronRight size={17} aria-hidden />
+        <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
       </button>
+
+      {day && later && (
+        <Section title={`Next ${day.name}`} hint={nextHint}>
+          <div className="fl-card fl-changes">
+            {nextTargets.map(({ slot, target, isHurt, delta }) => (
+              <details
+                className="fl-target fl-change"
+                key={slot.id}
+                open={isHurt}
+              >
+                <summary onClick={unfold}>
+                  <span className="fl-change-name">
+                    <strong>{exercise(slot.exerciseId).name}</strong>
+                    <span className="fl-change-sub">
+                      {delta && (
+                        <>
+                          <span className={`fl-change-tag is-${delta.tone}`}>
+                            {delta.text}
+                          </span>
+                          <span aria-hidden> · </span>
+                        </>
+                      )}
+                      <span className="fl-why-label">Why</span>
+                    </span>
+                  </span>
+                  <TargetFigures target={target} id={slot.exerciseId} always />
+                  <ChevronRight
+                    className="fl-disclosure-chevron"
+                    size={18}
+                    strokeWidth={1.8}
+                    aria-hidden
+                  />
+                </summary>
+                <div className="nt-body">
+                  <p className="nt-lead">{effortText(target)}</p>
+                  <Reason text={target.reason} />
+                </div>
+              </details>
+            ))}
+          </div>
+        </Section>
+      )}
     </Screen>
   );
 }

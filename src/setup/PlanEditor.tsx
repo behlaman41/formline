@@ -19,11 +19,12 @@ import {
   type Plan,
   type Slot,
 } from "../model";
-import { dayMinutes, eligibleExercises } from "../planning/dose";
-import { currentSchedule } from "../planning/explain";
+import { eligibleExercises } from "../planning/dose";
+import { planWarnings } from "../planning/explain";
+import { guardBack } from "../app/route";
 import { Dialog } from "../ui/Dialog";
 import { fit } from "../ui/pane";
-import { More, Notes } from "../notes";
+import { Notes } from "../notes";
 import * as edit from "./edit";
 import { refresh } from "./refresh";
 import {
@@ -37,6 +38,17 @@ import { orderNote, resetOrder, suggestedOrder } from "./order";
 import { Segments } from "../ui/Segmented";
 import { Sheet, Stepper } from "./parts";
 import {
+  DayTime,
+  minutesOf,
+  placeOf,
+  Reasons,
+  spareText,
+  timeFacts,
+  usePlanWarnings,
+  whenIdle,
+} from "./plan-facts";
+import { focusMover, useReorder } from "./reorder";
+import {
   moveToWeekday,
   setDayMinutes,
   startSchedule,
@@ -46,6 +58,7 @@ import {
 } from "./schedule";
 import { volumeSummary } from "./volume-meta";
 import { MinutesSelect } from "./WeekFields";
+import "./editor.css";
 
 type View =
   | { kind: "day"; dayId: string }
@@ -55,11 +68,6 @@ type View =
   | { kind: "name" }
   | { kind: "discard" };
 
-const minutesOf = (day: Day) =>
-  day.slots.length ? Math.round(dayMinutes(day)) : 0;
-/** Fits the limit, but not if every exercise takes a minute longer to set up. */
-const isTight = (day: Day, limit: number) =>
-  minutesOf(day) <= limit && minutesOf(day) + day.slots.length > limit;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** Holds text while it is being typed and only commits a usable name. */
@@ -104,7 +112,9 @@ function StepInput({
   const standard = exercise(slot.exerciseId).loadIncrement;
   const current = `${slot.increment ?? standard}`;
   const [text, setText] = useState(current);
-  const bad = text.trim() !== "" && edit.parseStep(text) === null;
+  // The standard for bodyweight is 0, which is only wrong once someone types it.
+  const bad =
+    text !== current && text.trim() !== "" && edit.parseStep(text) === null;
   return (
     <div className="fs-tune-row">
       <label htmlFor={`step-${slot.id}`}>
@@ -280,12 +290,15 @@ export default function PlanEditor({
   const [reordering, setReordering] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
   const [moved, setMoved] = useState("");
-  const [openSlot, setOpenSlot] = useState<string | null>(null);
+  /** Several can be open, so opening one never moves the row that was tapped. */
+  const [openSlots, setOpenSlots] = useState<ReadonlySet<string>>(new Set());
+  /** Room for the undo, kept while the sheet is open so nothing moves back. */
+  const [roomy, setRoomy] = useState(false);
   const [undo, setUndo] = useState<{ plan: Plan; text: string } | null>(null);
   const [message, setMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
-  const lifts = useRef<HTMLDivElement>(null);
-  const sessions = useRef<HTMLDivElement>(null);
+  const { list: lifts, mark: markLifts } = useReorder<HTMLDivElement>();
+  const { list: sessions, mark: markDays } = useReorder<HTMLDivElement>();
 
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
@@ -294,31 +307,31 @@ export default function PlanEditor({
       heading.current?.focus({ preventScroll: true });
   }, [view]);
 
+  // The first change needs a look at the whole week, so that is done before it.
+  const opened = useRef(plan);
+  useEffect(() => whenIdle(() => void planWarnings(opened.current)), []);
+
+  const leaving = dirty && !!onCancel;
+  useEffect(
+    () => (leaving ? guardBack(() => setView({ kind: "discard" })) : undefined),
+    [leaving],
+  );
+
   const day =
     view?.kind === "day" || view?.kind === "pick"
       ? plan.days.find((d) => d.id === view.dayId)
       : undefined;
-  const limits = plan.days.map((d) => dayLimit(plan, d));
   const limit = day ? dayLimit(plan, day) : 0;
+  const minutes = day ? minutesOf(day) : 0;
   const real = !!plan.profile.schedule;
-  const spots = weekOf(plan);
-  const times = plan.days.map(minutesOf);
-  const low = Math.min(...limits);
-  const high = Math.max(...limits);
   const weeks = plan.profile.buildingPasses + 1;
-  const tight = plan.days.flatMap((d, i) =>
-    d.slots.length && isTight(d, limits[i])
-      ? [
-          `${d.name} is tight. It uses ${times[i]} of your ${limits[i]} minutes, so slow changeovers could run over.`,
-        ]
-      : [],
-  );
-  const notes = [...plan.warnings, ...tight];
+  const notes = usePlanWarnings(plan);
   const ownEdits = plan.reasons.includes(edit.EDITED_REASON);
 
   const change = (next: Plan, undoText?: string) => {
     setMessage("");
     setUndo(undoText ? { plan, text: undoText } : null);
+    if (undoText) setRoomy(true);
     onChange(refresh(plan, next), true);
   };
   const stopReordering = () => {
@@ -328,7 +341,7 @@ export default function PlanEditor({
   };
   const openDay = (dayId: string) => {
     stopReordering();
-    setOpenSlot(null);
+    setOpenSlots(new Set());
     setView({ kind: "day", dayId });
   };
   const closeSheet = () => setView(null);
@@ -344,57 +357,61 @@ export default function PlanEditor({
     change(added.plan);
     openDay(added.dayId);
   };
-  const placeDay = (d: Day, to: number) => {
-    change(edit.moveDay(plan, d.id, to));
-    setMoving(null);
-    setMoved(`${d.name} moved to ${week[spots[to]][2]}.`);
-  };
-  /** Keeps focus on the workout that moved, so it can be moved again. */
-  const shiftDay = (d: Day, at: number, by: number) => {
-    placeDay(d, at + by);
-    requestAnimationFrame(() => {
-      const row = sessions.current?.querySelectorAll(".fs-session")[at + by];
-      const again = row?.querySelector<HTMLButtonElement>(`[data-by="${by}"]`);
-      (again?.disabled
-        ? row?.querySelector<HTMLButtonElement>("[data-by]:enabled")
-        : again
-      )?.focus();
+  /** Focus stays with the workout that moved, so it can be moved again. */
+  const placeDay = (d: Day, to: number, by = 0) => {
+    const next = edit.moveDay(plan, d.id, to);
+    markDays(() => {
+      const row = sessions.current?.querySelector(`[data-item="${d.id}"]`);
+      if (by) focusMover(row, by);
+      else
+        row
+          ?.querySelector<HTMLElement>(".fs-session-pick")
+          ?.focus({ preventScroll: true });
     });
+    change(next);
+    setMoving(null);
+    setMoved(`${d.name} moved to ${placeOf(next, to, true)}.`);
+  };
+  const pickDay = (d: Day, i: number) => {
+    if (movingDay && movingDay.id !== d.id) return placeDay(movingDay, i);
+    setMoved("");
+    setMoving(movingDay ? null : d.id);
   };
   const shiftSlot = (d: Day, i: number, by: number) => {
+    markLifts(() => focusMover(lifts.current?.children[i + by], by));
     change(edit.moveSlot(plan, d.id, d.slots[i].id, by));
-    requestAnimationFrame(() => {
-      const row = lifts.current?.children[i + by];
-      const same = row?.querySelector<HTMLButtonElement>(`[data-by="${by}"]`);
-      (same?.disabled
-        ? row?.querySelector<HTMLButtonElement>("[data-by]:enabled")
-        : same
-      )?.focus();
-    });
+  };
+  const toggleSlot = (id: string) => {
+    const next = new Set(openSlots);
+    if (!next.delete(id)) next.add(id);
+    setOpenSlots(next);
   };
 
-  const undoBar = undo && (
-    <div className="fs-undo">
-      <span>{undo.text}</span>
-      <button
-        type="button"
-        onClick={() => {
-          onChange(undo.plan, true);
-          setUndo(null);
-        }}
-      >
-        Undo
-      </button>
+  // Floats over the end of what is above it, so it never moves a control.
+  const undoBar = (
+    <div className="fs-undo-place" aria-live="polite">
+      {undo && (
+        <div className="fs-undo">
+          <span>{undo.text}</span>
+          <button
+            type="button"
+            onClick={() => {
+              onChange(undo.plan, true);
+              setUndo(null);
+            }}
+          >
+            Undo
+          </button>
+        </div>
+      )}
     </div>
   );
   const doneButton = (
-    <>
-      {undoBar}
-      <button type="button" className="fs-primary" onClick={closeSheet}>
-        Done
-      </button>
-    </>
+    <button type="button" className="fs-primary" onClick={closeSheet}>
+      Done
+    </button>
   );
+  const undoRoom = roomy && <div className="fs-undo-room" />;
   const better = day && suggestedOrder(day, plan.profile);
   // Only for an order someone changed. The suggested order can also put a
   // lift before one it tires, on purpose.
@@ -409,7 +426,9 @@ export default function PlanEditor({
           <ChevronLeft size={22} aria-hidden="true" />
           Goals
         </button>
-        <span className="fs-nav-mid">Review</span>
+        <span className="fs-nav-mid">
+          {saveLabel === "Save changes" ? "Edit plan" : "Review"}
+        </span>
         {onCancel && (
           <button
             type="button"
@@ -438,31 +457,24 @@ export default function PlanEditor({
               </button>
             </div>
             <div className="fs-meta">
-              <p>
-                {plural(plan.days.length, "day")} a week,{" "}
-                {low === high
-                  ? `${low} min available each`
-                  : `${low}–${high} min available`}
-              </p>
+              <p>{timeFacts(plan)}</p>
               <button
                 type="button"
                 className="fs-text-btn"
-                aria-label="Change days and time"
                 onClick={() => onGoals(2)}
               >
-                Change
+                Edit time
               </button>
             </div>
             {volumeLine && (
-              <div className="fs-meta fs-meta-volume">
+              <div className="fs-meta">
                 <p>{volumeLine}</p>
                 <button
                   type="button"
                   className="fs-text-btn"
-                  aria-label="Change training volume"
                   onClick={() => onGoals(3, "volume")}
                 >
-                  Change
+                  Edit volume
                 </button>
               </div>
             )}
@@ -478,10 +490,11 @@ export default function PlanEditor({
               <b>{weeks}-week block</b>
               <span>
                 {plan.profile.buildingPasses} building, then 1 lighter
+                <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
               </span>
             </span>
             <span
-              className="fs-block-weeks"
+              className="pf-weeks"
               style={{ gridTemplateColumns: `repeat(${weeks}, 1fr)` }}
             >
               {Array.from({ length: weeks }, (_, i) => (
@@ -492,9 +505,10 @@ export default function PlanEditor({
             </span>
           </button>
 
-          <section className="fs-schedule" aria-labelledby="each-week">
+          <section className="fs-schedule" aria-labelledby="workouts">
             <div className="fs-schedule-head">
-              <h2 id="each-week">Each week</h2>
+              <h2 id="workouts">Workouts</h2>
+              <span aria-live="polite">{movingDay && "Tap its new place"}</span>
               {plan.days.length > 1 && (
                 <button
                   type="button"
@@ -507,152 +521,111 @@ export default function PlanEditor({
                 </button>
               )}
             </div>
-            <p className="fs-reorder-hint" role="status">
-              {reordering &&
-                (movingDay
-                  ? `Choose a new day for ${movingDay.name}.`
-                  : moved ||
-                    "Use the arrows, or tap a day and then its new place.")}
+            <p className="fs-sr" role="status">
+              {moved}
             </p>
-            <div
-              className={`fs-cadence ${reordering ? "is-reordering" : ""}`}
-              role={reordering ? "group" : "img"}
-              aria-label={
-                reordering
-                  ? real
-                    ? "Order of workouts across your week"
-                    : "Order of workouts across an example week"
-                  : `${real ? "Training" : "Example week, training"} on ${spots.map((i) => week[i][2]).join(", ")}`
-              }
-            >
-              {week.map(([letter, , name], i) => {
-                const at = spots.indexOf(i);
-                const d = plan.days[at];
-                if (!d || !reordering)
-                  return (
-                    <span
-                      key={i}
-                      className={`fs-cell ${d ? "is-train" : ""}`}
-                      aria-hidden="true"
-                    >
-                      {letter}
-                    </span>
-                  );
-                return (
-                  <button
-                    type="button"
-                    key={i}
-                    className={[
-                      "fs-cell is-train",
-                      moving === d.id ? "is-selected" : "",
-                      moving && moving !== d.id ? "is-target" : "",
-                    ].join(" ")}
-                    aria-pressed={moving === d.id}
-                    aria-label={
-                      movingDay && moving !== d.id
-                        ? `Move ${movingDay.name} to ${d.name}’s place, ${name}`
-                        : `${name}, ${d.name}`
-                    }
-                    onClick={() => {
-                      if (!movingDay) return setMoving(d.id);
-                      if (moving === d.id) return setMoving(null);
-                      placeDay(movingDay, at);
-                    }}
-                  >
-                    {letter}
-                  </button>
-                );
-              })}
-            </div>
             <div className="fs-days" ref={sessions}>
               {plan.days.map((d, i) => {
-                const gap = i ? spots[i] - spots[i - 1] - 1 : 0;
-                const spare = limits[i] - times[i];
                 const info = (
-                  <>
-                    <span className="fs-session-day">{week[spots[i]][1]}</span>
-                    <span className="fs-session-info">
-                      <b>{d.name}</b>
-                      <small>
-                        {d.slots.length ? (
-                          plural(d.slots.length, "exercise")
-                        ) : (
-                          <em>Add an exercise</em>
-                        )}
-                      </small>
-                    </span>
-                  </>
+                  <span className="fs-session-info">
+                    <b>{d.name}</b>
+                    <small>
+                      {d.slots.length ? (
+                        plural(d.slots.length, "exercise")
+                      ) : (
+                        <em>Add an exercise</em>
+                      )}
+                    </small>
+                  </span>
                 );
+                const place = (
+                  <span className="fs-session-day pf-place">
+                    {placeOf(plan, i)}
+                  </span>
+                );
+                if (!reordering)
+                  return (
+                    <button
+                      type="button"
+                      className="fs-session"
+                      key={d.id}
+                      data-item={d.id}
+                      onClick={() => openDay(d.id)}
+                    >
+                      {place}
+                      {info}
+                      {d.slots.length > 0 && <DayTime plan={plan} day={d} />}
+                      <ChevronRight
+                        size={18}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  );
+                const spot = placeOf(plan, i, true);
                 return (
-                  <Fragment key={d.id}>
-                    {gap > 0 && (
-                      <div className="fs-seam">
-                        <span>
-                          {week[spots[i - 1] + 1][1]}
-                          {gap > 1 && `–${week[spots[i] - 1][1]}`}
-                        </span>
-                        <span>{gap === 1 ? "Rest" : `${gap} rest days`}</span>
-                      </div>
-                    )}
-                    {reordering ? (
-                      <div
-                        className={`fs-session is-reordering ${moving === d.id ? "is-moving" : ""}`}
-                      >
-                        {info}
-                        <span className="fs-move">
-                          <button
-                            type="button"
-                            data-by="-1"
-                            disabled={i === 0}
-                            aria-label={`Move ${d.name} earlier`}
-                            onClick={() => shiftDay(d, i, -1)}
-                          >
-                            <ArrowUp size={20} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            data-by="1"
-                            disabled={i === plan.days.length - 1}
-                            aria-label={`Move ${d.name} later`}
-                            onClick={() => shiftDay(d, i, 1)}
-                          >
-                            <ArrowDown size={20} aria-hidden="true" />
-                          </button>
-                        </span>
-                      </div>
-                    ) : (
+                  <div
+                    className={`fs-session is-reordering ${moving === d.id ? "is-moving" : ""}`}
+                    key={d.id}
+                    data-item={d.id}
+                  >
+                    {place}
+                    <button
+                      type="button"
+                      className="fs-session-pick"
+                      data-moves={d.id}
+                      aria-pressed={moving === d.id}
+                      aria-label={
+                        movingDay && moving !== d.id
+                          ? `Move ${movingDay.name} to ${spot}`
+                          : `${spot}, ${d.name}`
+                      }
+                      onClick={() => pickDay(d, i)}
+                    >
+                      {info}
+                    </button>
+                    <span className="fs-move" data-moves={`${d.id}-by`}>
                       <button
                         type="button"
-                        className="fs-session"
-                        onClick={() => openDay(d.id)}
+                        data-by="-1"
+                        disabled={i === 0}
+                        aria-label={`Move ${d.name} earlier`}
+                        onClick={() => placeDay(d, i - 1, -1)}
                       >
-                        {info}
-                        {d.slots.length > 0 && (
-                          <span className="fs-session-time">
-                            <span>
-                              <strong>{times[i]}</strong> min
-                            </span>
-                            <span className="fs-sr"> of {limits[i]} min</span>
-                            {spare < 0 ? (
-                              <em>{-spare} min over</em>
-                            ) : isTight(d, limits[i]) ? (
-                              <em>Tight, {spare || "no"} min spare</em>
-                            ) : (
-                              <small aria-hidden="true">of {limits[i]}</small>
-                            )}
-                          </span>
-                        )}
-                        <ChevronRight size={22} aria-hidden="true" />
+                        <ArrowUp
+                          size={20}
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
                       </button>
-                    )}
-                  </Fragment>
+                      <button
+                        type="button"
+                        data-by="1"
+                        disabled={i === plan.days.length - 1}
+                        aria-label={`Move ${d.name} later`}
+                        onClick={() => placeDay(d, i + 1, 1)}
+                      >
+                        <ArrowDown
+                          size={20}
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </span>
+                  </div>
                 );
               })}
-              {!reordering && plan.days.length < edit.MAX_DAYS && (
-                <button type="button" className="fs-add" onClick={addDay}>
-                  <Plus size={18} aria-hidden="true" />
-                  Add day
-                </button>
+              {reordering ? (
+                <p className="fs-add fs-reorder-hint">
+                  Use the arrows, or tap a workout and then its new place.
+                </p>
+              ) : (
+                plan.days.length < edit.MAX_DAYS && (
+                  <button type="button" className="fs-add" onClick={addDay}>
+                    <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+                    Add day
+                  </button>
+                )
               )}
               {(plan.reasons.length > 0 || notes.length > 0) && (
                 <button
@@ -666,23 +639,24 @@ export default function PlanEditor({
                     setView({ kind: "why" });
                   }}
                 >
-                  Plan notes
+                  Plan notes{notes.length > 0 && ` · ${notes.length}`}
                   {notes.length > 0 && (
-                    <span className="fs-badge">
-                      {notes.length}
-                      <span id="plan-notes" className="fs-sr">
-                        {plural(notes.length, "thing")} worth checking
-                      </span>
+                    <span id="plan-notes" className="fs-sr">
+                      {plural(notes.length, "thing")} worth checking
                     </span>
                   )}
-                  <ChevronRight size={22} aria-hidden="true" />
+                  <ChevronRight
+                    size={18}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                  />
                 </button>
               )}
             </div>
             <p className="fs-note">
               {real
                 ? "Miss a day? Your next workout waits."
-                : "Example week · Start any day. Missed workouts wait."}
+                : "Train on any days, in this order."}
             </p>
             {(real || plan.days.length > 1) && (
               <button
@@ -698,16 +672,17 @@ export default function PlanEditor({
                   else change(startSchedule(plan));
                 }}
               >
-                {real ? "Remove weekdays" : "Set my weekdays"}
+                {real ? "Remove weekdays" : "Choose weekdays"}
               </button>
             )}
           </section>
+          {undo && undoRoom}
         </div>
       </div>
 
       <footer className="fs-foot">
         <div className="fs-column">
-          {!view && undoBar}
+          {(!view || view.kind === "discard") && undoBar}
           <button type="button" className="fs-primary" onClick={save}>
             {saveLabel}
           </button>
@@ -730,7 +705,14 @@ export default function PlanEditor({
               ? () => setView({ kind: "day", dayId: day.id })
               : undefined
           }
-          footer={view.kind === "day" ? doneButton : undefined}
+          footer={
+            view.kind === "day" ? (
+              <>
+                {undoBar}
+                {doneButton}
+              </>
+            ) : undefined
+          }
         >
           {view.kind === "pick" ? (
             <Picker
@@ -742,11 +724,13 @@ export default function PlanEditor({
                 onGoals(3);
               }}
               onPick={(id) => {
-                change(
-                  view.slotId
-                    ? edit.swapSlot(plan, day.id, view.slotId, id)
-                    : edit.addSlot(plan, day.id, id),
-                );
+                const old = day.slots.find((s) => s.id === view.slotId);
+                if (old)
+                  change(
+                    edit.swapSlot(plan, day.id, old.id, id),
+                    `${exercise(id).name} replaces ${exercise(old.exerciseId).name}`,
+                  );
+                else change(edit.addSlot(plan, day.id, id));
                 setView({ kind: "day", dayId: day.id });
               }}
             />
@@ -759,38 +743,56 @@ export default function PlanEditor({
               )}
               {day.slots.length > 0 && (
                 <p
-                  className={`fs-time ${minutesOf(day) > limit ? "is-over" : ""}`}
+                  className={`fs-time ${minutes > limit ? "is-over" : ""}`}
                   role="status"
                 >
-                  <b>{minutesOf(day)} min</b>
-                  {minutesOf(day) > limit
-                    ? ` is ${minutesOf(day) - limit} over your ${limit}. Remove a set or move an exercise if you need it to fit.`
-                    : ` of your ${limit}, with warm-ups and rest${isTight(day, limit) ? ". Tight if setup runs long" : ""}`}
+                  <span>
+                    <b>{minutes} min</b> <span>{limit} min limit</span>
+                  </span>{" "}
+                  <span>
+                    {spareText(minutes, limit)}
+                    {minutes > limit
+                      ? ". Trim a set or move a lift."
+                      : ", with warm-ups and rest"}
+                  </span>
                 </p>
               )}
               {day.slots.length > 0 && (
                 <div className="fs-surface fs-lifts" ref={lifts}>
                   {day.slots.map((s, i) => {
                     const x = exercise(s.exerciseId);
-                    const open = openSlot === s.id;
+                    const open = openSlots.has(s.id);
                     return (
                       <div
                         className={`fs-lift ${open ? "is-open" : ""}`}
                         key={s.id}
+                        data-item={s.id}
+                        data-moves={s.id}
                       >
                         <div className="fs-lift-main">
                           <button
                             type="button"
                             className="fs-lift-name"
                             aria-expanded={open}
-                            onClick={() => setOpenSlot(open ? null : s.id)}
+                            onClick={() => toggleSlot(s.id)}
                           >
-                            <b>{x.name}</b>
-                            <small>
-                              {plural(s.sets, "set")} · {x.repLow}–{x.repHigh}{" "}
-                              reps{x.isUnilateral ? " a side" : ""} ·{" "}
-                              {edit.muscleNames[x.muscleGroup]}
-                            </small>
+                            <span>
+                              <b>{x.name}</b>
+                              <small>
+                                <span className="fs-lift-sets">
+                                  {plural(s.sets, "set")}
+                                </span>{" "}
+                                · {x.repLow}–{x.repHigh} reps
+                                {x.isUnilateral ? " a side" : ""} ·{" "}
+                                <span>{edit.muscleNames[x.muscleGroup]}</span>
+                              </small>
+                            </span>
+                            <ChevronRight
+                              className="fs-turn"
+                              size={18}
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
                           </button>
                           <button
                             type="button"
@@ -800,7 +802,11 @@ export default function PlanEditor({
                             aria-label={`Move ${x.name} up`}
                             onClick={() => shiftSlot(day, i, -1)}
                           >
-                            <ArrowUp size={17} aria-hidden="true" />
+                            <ArrowUp
+                              size={18}
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
                           </button>
                           <button
                             type="button"
@@ -810,11 +816,19 @@ export default function PlanEditor({
                             aria-label={`Move ${x.name} down`}
                             onClick={() => shiftSlot(day, i, 1)}
                           >
-                            <ArrowDown size={17} aria-hidden="true" />
+                            <ArrowDown
+                              size={18}
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
                           </button>
                         </div>
                         {open && (
-                          <div className="fs-tune">
+                          <div
+                            className="fs-tune"
+                            role="group"
+                            aria-label={x.name}
+                          >
                             <div className="fs-tune-row">
                               <span>Sets</span>
                               <Stepper
@@ -860,7 +874,7 @@ export default function PlanEditor({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setOpenSlot(null);
+                                  toggleSlot(s.id);
                                   change(
                                     edit.removeSlot(plan, day.id, s.id),
                                     `${x.name} removed`,
@@ -929,9 +943,9 @@ export default function PlanEditor({
                           <span>Weekday</span>
                           <Segments
                             label="Weekday"
-                            value={spots[plan.days.indexOf(day)]}
+                            value={weekOf(plan)[plan.days.indexOf(day)]}
                             options={week.map(([letter, , name], i) => {
-                              const other = plan.days[spots.indexOf(i)];
+                              const other = plan.days[weekOf(plan).indexOf(i)];
                               return {
                                 value: i,
                                 label: letter,
@@ -959,14 +973,14 @@ export default function PlanEditor({
                       </>
                     ) : (
                       <div className="fs-position">
-                        <span>Place in the week</span>
+                        <span>Place in the plan</span>
                         <Segments
-                          label="Place in the week"
+                          label="Place in the plan"
                           value={plan.days.indexOf(day)}
                           options={plan.days.map((_, i) => ({
                             value: i,
                             label: `${i + 1}`,
-                            long: `Workout ${i + 1} of ${plan.days.length}`,
+                            long: `Day ${i + 1}`,
                           }))}
                           onChange={(to) =>
                             change(edit.moveDay(plan, day.id, to))
@@ -993,6 +1007,7 @@ export default function PlanEditor({
                   </>
                 )}
               </div>
+              {undoRoom}
             </>
           )}
         </Sheet>
@@ -1060,14 +1075,7 @@ export default function PlanEditor({
           <h3 className="fs-label">
             {ownEdits ? "Current schedule" : "How it was built"}
           </h3>
-          <Notes items={ownEdits ? currentSchedule(plan) : plan.reasons} />
-          {ownEdits && plan.reasons.length > 1 && (
-            <More title="Original suggestion before your edits">
-              <Notes
-                items={plan.reasons.filter((r) => r !== edit.EDITED_REASON)}
-              />
-            </More>
-          )}
+          <Reasons plan={plan} edited={ownEdits} />
         </Sheet>
       )}
 

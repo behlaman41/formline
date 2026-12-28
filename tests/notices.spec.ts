@@ -44,7 +44,8 @@ test("starting a new plan is confirmed and keeps history", async ({ app }) => {
     app.region("Targets").getByRole("button", { name: /^Last / }),
   ).toHaveCount(0);
   await app.tab("History");
-  await expect(app.page.getByText("1 workout logged")).toBeVisible();
+  // The finished workout belongs to the block that the new plan closed.
+  await expect(app.region(/^Block from /)).toContainText("1 workout");
 });
 
 test("restoring into an unfinished workout is confirmed", async ({
@@ -53,7 +54,7 @@ test("restoring into an unfinished workout is confirmed", async ({
 }) => {
   const [day] = await app.setup.shortPlan(1);
   await app.start(day.name);
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   const backup = await app.exportBackup();
   const phone = await newDevice();
   await phone.open();

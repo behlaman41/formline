@@ -199,8 +199,15 @@ class SetupScreen {
     // Levels for each muscle live in the detail sheet behind the quick grid.
     const detail = group.endsWith(" priority");
     if (detail) await this.app.button(/^Adjust all muscles/).click();
+    const groupName =
+      group === "Training days a week"
+        ? /^(Training days a week|Days per week)$/
+        : group;
     await page
-      .getByRole("radiogroup", { name: group, exact: true })
+      .getByRole("radiogroup", {
+        name: groupName,
+        exact: typeof groupName === "string",
+      })
       .locator("label")
       .filter({ has: page.getByText(option, { exact: true }) })
       .getByRole("radio")
@@ -224,8 +231,11 @@ class SetupScreen {
     // The priorities step is titled after the goal when that is Specialize.
     await expect(
       this.app.heading(
-        heading === "Set muscle priorities"
-          ? /^(Set muscle priorities|Specialize)$/
+        heading === "Set muscle priorities" ||
+          heading === "Muscle priorities" ||
+          heading === "Specialize" ||
+          heading === "Choose your focus"
+          ? /^(Set muscle priorities|Muscle priorities|Specialize|Choose your focus)$/
           : heading,
       ),
     ).toBeVisible();
@@ -340,13 +350,12 @@ class DaySheet {
     const row = this.row(name);
     if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
     await expect(row).toHaveAttribute("aria-expanded", "true");
+    return this.dialog.getByRole("group", { name, exact: true });
   }
 
   async remove(name: string) {
-    await this.expand(name);
-    await this.dialog
-      .getByRole("button", { name: "Remove", exact: true })
-      .click();
+    const lift = await this.expand(name);
+    await lift.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(this.row(name)).toHaveCount(0);
   }
 
@@ -355,10 +364,10 @@ class DaySheet {
   }
 
   async addSets(name: string, by: number) {
-    await this.expand(name);
+    const lift = await this.expand(name);
     const label = by > 0 ? "More sets" : "Fewer sets";
     for (let i = 0; i < Math.abs(by); i++)
-      await this.dialog.getByRole("button", { name: label }).click();
+      await lift.getByRole("button", { name: label }).click();
   }
 
   async moveDown(name: string) {
@@ -385,10 +394,8 @@ class DaySheet {
 
   /** Swaps for the first other exercise offered for the same muscle. */
   async swap(name: string) {
-    await this.expand(name);
-    await this.dialog
-      .getByRole("button", { name: "Swap", exact: true })
-      .click();
+    const lift = await this.expand(name);
+    await lift.getByRole("button", { name: "Swap", exact: true }).click();
     return this.pick("Swap exercise");
   }
 
@@ -461,6 +468,14 @@ class WorkoutScreen {
   }
 
   async answer(question: string, answer: string) {
+    // Recovery is optional and waits folded in one row.
+    if (question.endsWith(" recovery")) {
+      const row = this.app.page
+        .locator("summary")
+        .filter({ hasText: new RegExp(question, "i") });
+      if ((await row.locator("..").getAttribute("open")) === null)
+        await row.click();
+    }
     const choice = this.app.page
       .getByRole("group", { name: question })
       .getByRole("button", { name: answer, exact: true });
@@ -470,7 +485,7 @@ class WorkoutScreen {
 
   /** The large button under a completed exercise, not the arrow beside it. */
   async nextExercise() {
-    await this.screen.getByText("Next exercise", { exact: true }).click();
+    await this.screen.getByRole("button", { name: /^Next · / }).click();
   }
 
   /** The screen shown straight after a workout. */

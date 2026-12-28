@@ -109,7 +109,13 @@ describe("opening the database", () => {
   it("brings the first schema up to date", () => {
     let db = openDatabase(path);
     const latest = schema(db);
-    for (const table of ["meta", "sync_lineage"])
+    for (const table of [
+      "meta",
+      "sync_lineage",
+      "push_items",
+      "push_devices",
+      "push_settings",
+    ])
       db.exec(`DROP TABLE ${table}`);
     db.exec("DROP INDEX audit_by_subject; DROP INDEX audit_by_actor");
     db.exec(`
@@ -134,7 +140,49 @@ describe("opening the database", () => {
     db.close();
   });
 
-  it("stays at schema 3, which the build before open sign-up can open", async () => {
+  it("upgrades schema 3 in place, and keeps everything", async () => {
+    const h = await new Harness().start();
+    const live = h.config.databasePath;
+    const latest = schema(h.db);
+    let owner;
+    try {
+      owner = await h.owner();
+      await owner.put({ version: 1, kept: true }, null);
+      // As the build before notifications left it.
+      h.db.exec(`
+        DROP TABLE push_items; DROP TABLE push_devices; DROP TABLE push_settings;
+        PRAGMA user_version = 3`);
+      const tables = ["accounts", "passkeys", "sessions", "sync_revisions"];
+      const rows = () =>
+        tables.map((table) =>
+          h.db
+            .prepare(`SELECT * FROM ${table}`)
+            .all()
+            .map((row) => ({ ...row })),
+        );
+      const before = rows();
+      const old = new DatabaseSync(live, { readOnly: true });
+      expect(pragma(old, "user_version")).toBe(3);
+      old.close();
+      await h.stop();
+
+      await h.start();
+      expect(pragma(h.db, "user_version")).toBe(SCHEMA_VERSION);
+      expect(schema(h.db)).toEqual(latest);
+      expect(rows()).toEqual(before);
+      expect(pragma(h.db, "integrity_check")).toBe("ok");
+      // The device is still signed in, and finds its document.
+      owner.url = h.url;
+      expect((await owner.get("/api/sync")).body.data).toEqual({
+        version: 1,
+        kept: true,
+      });
+    } finally {
+      await h.destroy();
+    }
+  });
+
+  it("is at schema 4, which older builds refuse", async () => {
     const h = await new Harness().start();
     try {
       const owner = await h.owner();
@@ -144,9 +192,10 @@ describe("opening the database", () => {
           .status,
       ).toBe(200);
       await owner.put({ version: 1 }, null);
-      // That build refuses any higher number, and rolling back has to work.
-      expect(SCHEMA_VERSION).toBe(3);
-      expect(pragma(h.db, "user_version")).toBe(3);
+      // Raising it again rules out going back to the build before. When that is
+      // worth it, say so in docs/DEPLOY.md, as it does for 4.
+      expect(SCHEMA_VERSION).toBe(4);
+      expect(pragma(h.db, "user_version")).toBe(4);
     } finally {
       await h.destroy();
     }

@@ -43,6 +43,8 @@ describe("config", () => {
       insecureCookies: false,
       maxSyncBytes: 6 * 1024 * 1024,
       maxAccounts: 50,
+      vapidPrivateKey: null,
+      pushTickToken: null,
     });
   });
 
@@ -67,6 +69,8 @@ describe("config", () => {
         DEV_INSECURE_COOKIES: "1",
         MAX_SYNC_BYTES: "4096",
         MAX_ACCOUNTS: "7",
+        VAPID_PRIVATE_KEY: "k".repeat(43),
+        PUSH_TICK_TOKEN: "p".repeat(32),
       }),
     ).toEqual({
       host: "127.0.0.1",
@@ -81,6 +85,8 @@ describe("config", () => {
       insecureCookies: true,
       maxSyncBytes: 4096,
       maxAccounts: 7,
+      vapidPrivateKey: "k".repeat(43),
+      pushTickToken: "p".repeat(32),
     });
   });
 

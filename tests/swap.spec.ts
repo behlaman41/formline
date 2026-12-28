@@ -66,18 +66,22 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   const opener = app.button(`Swap ${HIP}`);
   await opener.click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  await expect(sheet).toContainText("Changes Day A and Day B from now on.");
+  await expect(sheet).toContainText("Updates Day A and Day B.");
   // Without an open workout there is nothing for "today" to mean.
-  await expect(sheet.getByRole("group", { name: "How long" })).toHaveCount(0);
+  await expect(sheet.getByRole("radiogroup", { name: "How long" })).toHaveCount(
+    0,
+  );
   await expect(sheet.getByRole("heading", { level: 3 })).toHaveText([
     "Closest matches",
     "Same muscle, different movement",
   ]);
   await expect(
-    sheet.getByRole("button", { name: /Use$/ }).first(),
-  ).toHaveAccessibleName(`${BRIDGE} Barbell Use`);
+    sheet.getByRole("button", { name: /Update \+ exclude$/ }).first(),
+  ).toHaveAccessibleName(`${BRIDGE} Barbell Update + exclude`);
   await expect(
-    sheet.getByRole("switch", { name: `My gym doesn’t have ${HIP}` }),
+    sheet.getByRole("switch", {
+      name: `Exclude ${HIP} from future suggestions`,
+    }),
   ).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
@@ -86,9 +90,7 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   const use = sheet.getByRole("button", { name: new RegExp(`^${BRIDGE}`) });
   await opener.press("Enter");
   await use.click();
-  await expect(
-    app.toast(`${BRIDGE} replaces ${HIP} from now on`),
-  ).toBeVisible();
+  await expect(app.toast(`${BRIDGE} added · ${HIP} excluded`)).toBeVisible();
   await expect(app.button(`Swap ${BRIDGE}`)).toBeFocused();
   await app.button("Undo").click();
   await expect(app.toast("Undone")).toBeVisible();
@@ -130,13 +132,12 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   );
   await workout.finish();
   await app.button("Done").click();
-  await app.region("This week").getByRole("button", { name: /Day B/ }).click();
   await expect(app.region("Targets")).toContainText(BRIDGE);
   await app.start("Day B");
   await app.button("Finish").click();
   await app
     .sheet("Finish early?")
-    .getByRole("button", { name: "Finish and skip the rest" })
+    .getByRole("button", { name: /^Finish and skip/ })
     .click();
   await app.button("Done").click();
   await expect(page.getByText(/^Week 3 of 4/).first()).toBeAttached();
@@ -158,7 +159,7 @@ test("a swap from Today keeps the exercise out of new plans until it is allowed"
   const opener = lift.getByRole("button", { name: `Swap ${HIP}` });
   await opener.click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  await expect(sheet).toContainText("Start Day A, then swap it there.");
+  await expect(sheet).toContainText("To swap it once, start Day A first.");
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(opener).toBeFocused();
   await opener.click();
@@ -218,10 +219,10 @@ test("a workout follows a lasting swap, offline, and the original can come back"
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  const lasting = sheet.getByRole("button", { name: "From now on" });
+  const lasting = sheet.getByRole("radio", { name: "From now on" });
   await expect(sheet.getByRole("switch")).toHaveCount(0);
-  await lasting.click();
-  await expect(lasting).toHaveAttribute("aria-pressed", "true");
+  await lasting.check();
+  await expect(lasting).toBeChecked();
   await sheet.getByRole("button", { name: new RegExp(`^${BRIDGE}`) }).click();
   await expect(app.heading(BRIDGE)).toBeVisible();
   await expect(app.heading(BRIDGE)).toBeFocused();
@@ -244,19 +245,17 @@ test("a workout follows a lasting swap, offline, and the original can come back"
 
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
-  await lasting.click();
+  await lasting.check();
   await sheet.getByRole("button", { name: new RegExp(`^${BRIDGE}`) }).click();
   await app.reload();
   await expect(app.heading(BRIDGE)).toBeVisible();
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   await app.tab("Plan");
   await expect(app.button("Edit plan and goals")).toBeDisabled();
   await app.button(`Swap ${BRIDGE}`).click();
   const back = app.sheet(`Swap ${BRIDGE}`);
   // The Plan tab starts with the lasting choice.
-  await expect(
-    back.getByRole("button", { name: "From now on" }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(back.getByRole("radio", { name: "From now on" })).toBeChecked();
   await expect(
     back.getByRole("button", { name: new RegExp(HIP) }),
   ).toBeHidden();
@@ -276,7 +275,7 @@ test("Today can swap the open workout only, and keeps logged sets", async ({
   await open(app, state);
   await app.start("Day A");
   await app.workout.log(1, { rir: "2" });
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   const lineup = app.region("Targets").getByRole("group");
   await lineup.nth(1).locator("summary").click();
   await lineup
@@ -284,10 +283,7 @@ test("Today can swap the open workout only, and keeps logged sets", async ({
     .getByRole("button", { name: `Swap ${HIP}` })
     .click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  await expect(app.button("Just today")).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(sheet.getByRole("radio", { name: "Just today" })).toBeChecked();
   await sheet.getByRole("button", { name: new RegExp(`^${BRIDGE}`) }).click();
   await expect(app.toast(`${BRIDGE} replaces ${HIP} today`)).toBeVisible();
   await expect(app.region("Targets")).toContainText(BRIDGE);
@@ -298,8 +294,10 @@ test("Today can swap the open workout only, and keeps logged sets", async ({
   await lineup.first().locator("summary").click();
   await app.button("Swap Leg Press").click();
   const press = app.sheet("Swap Leg Press");
-  await expect(press).toContainText("You’ve logged sets in the open workout");
-  await expect(press.getByRole("group", { name: "How long" })).toHaveCount(0);
+  await expect(press).toContainText("This workout stays unchanged.");
+  await expect(press.getByRole("radiogroup", { name: "How long" })).toHaveCount(
+    0,
+  );
   await press.getByRole("button", { name: /^Hack Squat/ }).click();
   await expect(app.region("Targets")).toContainText("Leg Press");
   const after = await saved(app);
@@ -358,7 +356,7 @@ for (const [width, height] of [
       ).toBe(true);
       const small = await page
         .locator(
-          "dialog button, dialog summary, .ui-switch-row, .fl-swap, .fl-day .fl-icon, .fl-avoided button, .fl-toast button",
+          "dialog button, dialog summary, .ui-switch-row, .fl-day .fl-icon, .fl-avoided button, .fl-toast button",
         )
         .evaluateAll((nodes) =>
           nodes
@@ -416,7 +414,7 @@ for (const [width, height] of [
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
     await check("workout today");
-    await app.button("From now on").click();
+    await page.getByRole("radio", { name: "From now on" }).check();
     await check("workout always");
     const workoutSwitch = page.getByRole("dialog").getByRole("switch");
     await workoutSwitch.click();
@@ -434,16 +432,16 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await app.button("From now on").click();
+    await page.getByRole("radio", { name: "From now on" }).check();
     const dialog = page.getByRole("dialog");
     await dialog.locator(".ui-panel-body").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     const dialogBox = (await dialog.boundingBox())!;
     const durationBox = (await dialog
-      .getByRole("group", { name: "How long" })
+      .getByRole("radiogroup", { name: "How long" })
       .boundingBox())!;
-    const switchBox = (await dialog.locator(".swap-avoid-card").boundingBox())!;
+    const switchBox = (await dialog.locator(".swap-exclude").boundingBox())!;
     expect(durationBox.y).toBeGreaterThanOrEqual(dialogBox.y);
     expect(durationBox.y + durationBox.height).toBeLessThanOrEqual(
       dialogBox.y + dialogBox.height,
@@ -462,10 +460,10 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await app.button("From now on").click();
+    await page.getByRole("radio", { name: "From now on" }).check();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: /Use$/ })
+      .getByRole("button", { name: /Update \+ exclude$/ })
       .first()
       .click();
     await expect(page.locator(".fl-toast")).toBeVisible();
@@ -554,7 +552,7 @@ for (const [width, height] of [
     await fold.click();
     await page
       .getByRole("dialog")
-      .locator(".swap-avoided-body button")
+      .locator(".swap-avoided button")
       .first()
       .scrollIntoViewIfNeeded();
     await page.screenshot({
@@ -571,7 +569,7 @@ for (const [width, height] of [
     await page.screenshot({
       path: `${dir}/sheet-workout-today-${width}.png`,
     });
-    await app.button("From now on").click();
+    await page.getByRole("radio", { name: "From now on" }).check();
     await page.screenshot({
       path: `${dir}/sheet-workout-always-${width}.png`,
     });
@@ -585,7 +583,7 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await app.button("From now on").click();
+    await page.getByRole("radio", { name: "From now on" }).check();
     await page
       .getByRole("dialog")
       .locator(".ui-panel-body")
@@ -605,10 +603,10 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await app.button("From now on").click();
+    await page.getByRole("radio", { name: "From now on" }).check();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: /Use$/ })
+      .getByRole("button", { name: /Update \+ exclude$/ })
       .first()
       .click();
     await expect(page.locator(".fl-toast")).toBeVisible();

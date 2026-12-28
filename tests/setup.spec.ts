@@ -64,9 +64,7 @@ test("time, days and equipment choices are respected", async ({ app }) => {
   for (const name of ["Barbell", "Machines", "Cables", "Bodyweight"])
     await setup.toggleEquipment(name, false);
   await setup.build();
-  await expect(
-    page.getByText(/^3 days a week, 45 min available each$/),
-  ).toBeVisible();
+  await expect(page.getByText(/^3 days · 45 min limit$/)).toBeVisible();
 
   for (const name of await editor.dayNames()) {
     const day = await editor.openDay(name);
@@ -122,8 +120,8 @@ test("plan edits are accepted exactly and survive a reload", async ({
   // Move the second workout to the front.
   await app.button("Reorder").click();
   const second = two.name.replace(/[+]/g, "\\+");
-  await app.button(new RegExp(`day, ${second}$`)).click();
-  await app.button(/^Move .* to Heavy day’s place, Monday$/).click();
+  await app.button(new RegExp(`^Day 2, ${second}$`)).click();
+  await app.button(/^Move .* to Day 1$/).click();
   [plan[0], plan[1]] = [two, one];
   await app.button("Done").click();
 
@@ -210,9 +208,11 @@ test("a replacement suggestion starts at its first workout and preserves past lo
   await app.reload();
   await app.tab("Today");
   await expect(app.heading(days[0])).toBeVisible();
-  await expect(app.region("This week")).toContainText("0 of 3 done");
+  await expect(
+    app.page.getByRole("list", { name: "Workouts, 0 of 3 done" }),
+  ).toBeVisible();
   await app.start(days[0]);
-  await app.button(/^Home/).click();
+  await app.button(/^Today, workout/).click();
   const { data } = await app.exportBackup();
   expect(data.state.history).toHaveLength(1);
   expect(data.state.history[0]).toMatchObject({ name: first.name });

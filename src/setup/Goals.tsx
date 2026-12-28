@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight, Search, TriangleAlert } from "lucide-react";
 import {
-  Fragment,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -37,7 +37,6 @@ import {
   exercisesFor,
   relevantAccessories,
   restores,
-  setupSummary,
   type Confirmed,
 } from "./equipment";
 import { useFit } from "../ui/pane";
@@ -57,17 +56,17 @@ const goals: { id: Profile["goal"]; name: string; text: string }[] = [
   {
     id: "balanced",
     name: "Balanced growth",
-    text: "Spread the work across every muscle you train.",
+    text: "Train each muscle evenly.",
   },
   {
     id: "specialize",
     name: "Specialize",
-    text: "Give a few muscles more work across the week.",
+    text: "Give selected muscles more work.",
   },
   {
     id: "maintain",
     name: "Maintain",
-    text: "Hold what you have with fewer sets.",
+    text: "Keep your progress with fewer sets.",
   },
 ];
 
@@ -121,12 +120,14 @@ const Field = ({
   title,
   aside,
   note,
+  noteClass,
   headingRef,
   children,
 }: {
   title: string;
   aside?: ReactNode;
   note?: string;
+  noteClass?: string;
   headingRef?: RefObject<HTMLHeadingElement | null>;
   children: ReactNode;
 }) => (
@@ -138,7 +139,9 @@ const Field = ({
       {aside && <span className="fs-field-value">{aside}</span>}
     </div>
     {children}
-    {note && <p className="fs-note">{note}</p>}
+    {note && (
+      <p className={noteClass ? `fs-note ${noteClass}` : "fs-note"}>{note}</p>
+    )}
   </section>
 );
 
@@ -156,29 +159,33 @@ const levelSummary = (profile: Profile) =>
 const focused = (profile: Profile) =>
   gridOrder.filter((m) => profile.priorities[m] === "emphasize");
 
-/** Names the first few, so choosing every muscle still fits the footer. */
-function FocusLine({ profile }: { profile: Profile }) {
-  const chosen = focused(profile);
+/** Concise status for the stations row; full inventory lives in SetupSheet. */
+function stationsStatus(
+  profile: Profile,
+  confirmed: Confirmed,
+  shown: Accessory[],
+): string {
+  if (!profile.accessories) return "Not set";
+  const on = shown.filter((a) => profile.accessories!.includes(a));
+  if (!on.length) return "None";
+  return on.some((a) => confirmed[a] === undefined)
+    ? `${on.length} assumed`
+    : `${on.length} confirmed`;
+}
+
+/** Polite live summary for screen readers without duplicating visible text. */
+function selectionSummary(chosen: Muscle[]): string {
+  if (!chosen.length) return "0 selected.";
   const shown = chosen.length > 3 ? chosen.slice(0, 2) : chosen;
   const more = chosen.length - shown.length;
-  return (
-    <p className="fs-picked" aria-live="polite">
-      {chosen.length ? (
-        <>
-          Focus ·{" "}
-          {shown.map((m, i) => (
-            <Fragment key={m}>
-              {i > 0 && (i === shown.length - 1 && !more ? " and " : ", ")}
-              <b>{muscleNames[m]}</b>
-            </Fragment>
-          ))}
-          {more > 0 && ` and ${more} more`}
-        </>
-      ) : (
-        "No focus muscles chosen."
-      )}
-    </p>
-  );
+  const names = shown
+    .map((m, i) =>
+      i > 0
+        ? `${i === shown.length - 1 && !more ? " and " : ", "}${muscleNames[m]}`
+        : muscleNames[m],
+    )
+    .join("");
+  return `${chosen.length} selected: ${names}${more > 0 ? ` and ${more} more` : ""}.`;
 }
 
 function MuscleStep({
@@ -207,17 +214,23 @@ function MuscleStep({
         ? (before.current[m] ?? usual)
         : "emphasize",
     );
+  const chosen = focused(profile);
   return (
     <>
-      <section className="fs-field">
-        <div className="fs-field-head">
-          <h2 id="focus-muscles">Priority muscles</h2>
-          <span className="fs-count">{focused(profile).length} chosen</span>
+      <section className="fs-field fs-muscles-field">
+        <div className="fs-grid-meta">
+          <p className="fs-lead">Tap a muscle to give it more work.</p>
+          <span className="fs-count" aria-hidden="true">
+            {chosen.length} selected
+          </span>
+          <p className="fs-sr" role="status" aria-live="polite">
+            {selectionSummary(chosen)}
+          </p>
         </div>
         <div
           className="ui-chips has-notes"
           role="group"
-          aria-labelledby="focus-muscles"
+          aria-label="Priority muscles"
         >
           {gridOrder.map((m) => {
             const level = profile.priorities[m];
@@ -331,9 +344,7 @@ function LevelSheet({
         >
           <span>
             <b>Recent weekly sets</b>
-            <small>
-              Optional. If you know what you handle well, the plan starts there.
-            </small>
+            <small>Optional</small>
           </span>
           <ChevronRight
             size={22}
@@ -342,20 +353,25 @@ function LevelSheet({
           />
         </button>
         {recent && (
-          <div className="fs-recent">
-            {active.map((m) => (
-              <label key={m}>
-                <span>{muscleNames[m]}</span>
-                <input
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={profile.recent[m] ?? ""}
-                  placeholder="–"
-                  aria-label={`${muscleNames[m]}, sets per week`}
-                  onChange={(e) => setCount(m, e.target.value)}
-                />
-              </label>
-            ))}
+          <div className="fs-recent-wrap">
+            <p className="fs-note fs-recent-note">
+              Leave blank to use the suggested sets.
+            </p>
+            <div className="fs-recent">
+              {active.map((m) => (
+                <label key={m}>
+                  <span>{muscleNames[m]}</span>
+                  <input
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={profile.recent[m] ?? ""}
+                    placeholder="–"
+                    aria-label={`${muscleNames[m]}, sets per week`}
+                    onChange={(e) => setCount(m, e.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
           </div>
         )}
       </div>
@@ -426,19 +442,19 @@ function AvoidSheet({
           )
         );
       })}
-      {!shown.length && (
-        <p className="fs-empty">No exercise matches “{query.trim()}”.</p>
-      )}
+      {!shown.length && <p className="fs-empty">No matching exercises</p>}
     </Sheet>
   );
 }
 
 function SetupSheet({
   profile,
+  confirmed,
   onConfirm,
   onClose,
 }: {
   profile: Profile;
+  confirmed: Confirmed;
   onConfirm: (choices: Confirmed) => void;
   onClose: () => void;
 }) {
@@ -446,6 +462,16 @@ function SetupSheet({
   // A plan that was never asked shows the assumptions, and stores nothing yet.
   const list = profile.accessories ?? assumedAccessories(profile.equipment);
   const has = (a: Accessory) => list.includes(a);
+  const assumed =
+    !!profile.accessories &&
+    shown.some(
+      (a) => profile.accessories!.includes(a) && confirmed[a] === undefined,
+    );
+  const note = !profile.accessories
+    ? "Not set for this plan, so nothing is ruled out. Untick anything you can’t use."
+    : assumed
+      ? "Assumed for a full gym. Untick anything you can’t use."
+      : "Untick anything you can’t use. Exercises that need it won’t be suggested.";
   return (
     <Sheet
       title="Benches, racks and stations"
@@ -464,10 +490,7 @@ function SetupSheet({
         </button>
       }
     >
-      <p className="fs-note">
-        Untick anything you can’t use. Exercises that need it won’t be
-        suggested.
-      </p>
+      <p className="fs-note">{note}</p>
       <div className="fs-surface fs-setup-list">
         {shown.map((a) => {
           const uses = exercisesFor(a, profile.equipment);
@@ -515,24 +538,21 @@ export const SearchBox = ({
   </label>
 );
 
-const steps = [
+const steps: { name: string; title: string; text?: string; next: string }[] = [
   { name: "Goal", title: "Choose your goal", next: "Continue" },
   {
     name: "Priorities",
-    title: "Set muscle priorities",
-    text: "Tap a muscle to give it more work. Adjust the others below.",
+    title: "Muscle priorities",
     next: "Continue",
   },
   {
     name: "Time",
     title: "Plan your time",
-    text: "Sessions are built to fit, including warm-ups and rest.",
     next: "Continue",
   },
   {
     name: "Equipment",
     title: "Equipment and effort",
-    text: "Only exercises you can do will be suggested.",
     next: "",
   },
 ];
@@ -551,6 +571,7 @@ function TimeSessionField({
   return (
     <Field
       title="Time per session"
+      note="Includes warm-up and rest."
       aside={
         <span className="fs-time-readout" aria-hidden="true">
           <b>{preview}</b>
@@ -627,6 +648,7 @@ export default function Goals({
   const [avoiding, setAvoiding] = useState(false);
   const [checking, setChecking] = useState(false);
   const [cleared, setCleared] = useState(false);
+  const [shortfall, setShortfall] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const volumeHeading = useRef<HTMLHeadingElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -765,11 +787,23 @@ export default function Goals({
     onChange({ ...withoutSchedule(profile), days });
   };
 
-  const trained = muscles.filter((m) => profile.priorities[m] !== "off");
-  const gaps =
-    step === 3 && profile.equipment.length
-      ? trained.filter((m) => !eligibleExercises(profile, m).length)
-      : [];
+  const trained = useMemo(
+    () => muscles.filter((m) => profile.priorities[m] !== "off"),
+    [profile.priorities],
+  );
+  const accessories = useMemo(
+    () => relevantAccessories(profile.equipment),
+    [profile.equipment],
+  );
+  const gaps = useMemo(
+    () =>
+      step === 3 && profile.equipment.length
+        ? trained.filter((m) => !eligibleExercises(profile, m).length)
+        : [],
+    // Only recompute when exercise eligibility inputs change, not on volume taps.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [step, trained, profile.equipment, profile.accessories, profile.excluded],
+  );
   const problem =
     step === 1
       ? musclesProblem(profile)
@@ -778,6 +812,12 @@ export default function Goals({
         : gaps.length === trained.length && gaps.length
           ? "No exercises are left. Add equipment or allow more exercises."
           : null;
+
+  useEffect(() => {
+    if (step !== 3 || problem || profile.goal === "maintain") {
+      setShortfall(null);
+    }
+  }, [step, problem, profile.goal]);
 
   const next = () => {
     if (problem) return;
@@ -792,8 +832,8 @@ export default function Goals({
   const { title, text } =
     step === 1 && profile.goal === "specialize"
       ? {
-          title: "Specialize",
-          text: "Pick the muscles you want to focus on. Adjust the others below.",
+          title: "Choose your focus",
+          text: undefined,
         }
       : steps[step];
 
@@ -864,10 +904,7 @@ export default function Goals({
                 ))}
               </div>
               {reuseWeights !== undefined && (
-                <Field
-                  title="Starting weights"
-                  note="Your workout history stays either way."
-                >
+                <Field title="Starting weights" note="Your history stays.">
                   <Segments
                     label="Starting weights"
                     value={reuseWeights ? "history" : "manual"}
@@ -882,7 +919,7 @@ export default function Goals({
               <div className="fs-surface fs-cut">
                 <SwitchRow
                   title="I’m in a calorie deficit"
-                  note="Sets hold steady by default. You may be offered fewer if the work gets too much."
+                  note="Extra sets are off by default."
                   checked={profile.cutting}
                   onChange={(cutting) =>
                     onChange(clearCutOptIn({ ...profile, cutting }))
@@ -909,36 +946,13 @@ export default function Goals({
             </>
           )}
 
-          {step === 1 && (
-            <>
-              <MuscleStep profile={profile} onChange={onChange} />
-              <FocusLine profile={profile} />
-            </>
-          )}
+          {step === 1 && <MuscleStep profile={profile} onChange={onChange} />}
 
           {step === 2 && (
             <>
-              <Field
-                title="Workout style"
-                note={
-                  profile.splitStyle === "focused"
-                    ? "Group related lifts into push, pull and leg sessions."
-                    : "Mix muscle groups across the week to fit your time."
-                }
-              >
-                <Segments<"focused" | "flexible">
-                  label="Workout style"
-                  value={profile.splitStyle ?? "flexible"}
-                  options={[
-                    { value: "focused", label: "Focused" },
-                    { value: "flexible", label: "Flexible" },
-                  ]}
-                  onChange={(splitStyle) => set({ splitStyle })}
-                />
-              </Field>
-              <Field title="Training days a week">
+              <Field title="Days per week">
                 <Segments
-                  label="Training days a week"
+                  label="Days per week"
                   value={profile.days}
                   options={numbers([2, 3, 4, 5, 6], profile.days, "days")}
                   onChange={setDays}
@@ -949,7 +963,7 @@ export default function Goals({
                 <div className="fs-surface">
                   <SwitchRow
                     title="Choose weekdays"
-                    note="Optional. Set your real days and a time limit for each."
+                    note="Set your days and a time limit for each."
                     checked={!!profile.schedule}
                     onChange={(on) => {
                       setCleared(false);
@@ -969,13 +983,14 @@ export default function Goals({
                 </div>
                 {cleared && (
                   <p className="fs-note" role="status">
-                    You changed to {profile.days} days, so your weekdays and
-                    their time limits were cleared. Turn this on to choose them
-                    again.
+                    Weekdays cleared. Choose them again for {profile.days} days.
                   </p>
                 )}
                 {profile.schedule && (
-                  <WeekFields profile={profile} onChange={onChange} />
+                  <>
+                    <WeekFields profile={profile} onChange={onChange} />
+                    <p className="fs-note">Includes warm-up and rest.</p>
+                  </>
                 )}
               </section>
               {!profile.schedule && (
@@ -984,6 +999,25 @@ export default function Goals({
                   onChange={(minutes) => set({ minutes })}
                 />
               )}
+              <Field
+                title="Workout style"
+                noteClass="fs-style-note"
+                note={
+                  profile.splitStyle === "focused"
+                    ? "Group related lifts into push, pull and leg sessions."
+                    : "Mix muscle groups across the week to fit your time."
+                }
+              >
+                <Segments<"focused" | "flexible">
+                  label="Workout style"
+                  value={profile.splitStyle ?? "flexible"}
+                  options={[
+                    { value: "focused", label: "Focused" },
+                    { value: "flexible", label: "Flexible" },
+                  ]}
+                  onChange={(splitStyle) => set({ splitStyle })}
+                />
+              </Field>
               <Field title="Lifting experience">
                 <Segments
                   label="Lifting experience"
@@ -1001,7 +1035,7 @@ export default function Goals({
 
           {step === 3 && (
             <>
-              <Field title="What can you use?">
+              <Field title="Equipment">
                 <div className="ui-chips">
                   {equipment.map((t) => (
                     <label className="ui-chip" key={t}>
@@ -1023,7 +1057,7 @@ export default function Goals({
                   ))}
                 </div>
                 <div className="fs-rows">
-                  {relevantAccessories(profile.equipment).length > 0 && (
+                  {accessories.length > 0 && (
                     <button
                       type="button"
                       className="fs-link-row"
@@ -1035,8 +1069,8 @@ export default function Goals({
                     >
                       <span>
                         <b>Benches, racks and stations</b>
-                        <small>{setupSummary(profile, confirmed)}</small>
                       </span>
+                      <em>{stationsStatus(profile, confirmed, accessories)}</em>
                       <ChevronRight size={18} aria-hidden="true" />
                     </button>
                   )}
@@ -1091,6 +1125,8 @@ export default function Goals({
                       manualRecent={manualRecent}
                       logged={logged}
                       usingLogged={usingLogged}
+                      scrollContainer={scrollRef}
+                      onShortfallChange={setShortfall}
                       onSelectLevel={onPickVolume}
                       onSelectLogged={onPickLogged}
                       onApplyMinutes={(extra) =>
@@ -1121,8 +1157,8 @@ export default function Goals({
                   <span>
                     <b>Effort and block length</b>
                     <small>
-                      {profile.rir} in reserve, {profile.buildingPasses}{" "}
-                      building weeks
+                      {profile.rir} RIR · {profile.buildingPasses} building
+                      weeks
                     </small>
                   </span>
                   <ChevronRight
@@ -1135,7 +1171,7 @@ export default function Goals({
                   <div className="fs-tuning">
                     <Field
                       title="Reps left in reserve"
-                      note="How many more reps you could do when you stop a set. Two is a good place to start."
+                      note="Reps you could still do when you stop a set."
                     >
                       <Segments
                         label="Reps left in reserve"
@@ -1146,7 +1182,7 @@ export default function Goals({
                     </Field>
                     <Field
                       title="Building weeks"
-                      note="A lighter week follows. You can move or skip it later."
+                      note="A lighter week follows."
                     >
                       <Segments
                         label="Building weeks"
@@ -1173,6 +1209,12 @@ export default function Goals({
               {problem || error}
             </p>
           )}
+          {!problem && !error && step === 3 && shortfall && (
+            <p className="fs-foot-shortfall">
+              <TriangleAlert size={14} strokeWidth={2.2} aria-hidden="true" />
+              <span>{shortfall}</span>
+            </p>
+          )}
           <button
             type="submit"
             className="fs-primary"
@@ -1190,6 +1232,7 @@ export default function Goals({
       {checking && (
         <SetupSheet
           profile={profile}
+          confirmed={confirmed}
           onConfirm={onConfirm}
           onClose={() => setChecking(false)}
         />

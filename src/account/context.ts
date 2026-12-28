@@ -52,14 +52,14 @@ export function useTask() {
 /** Something only the server knows. `reload` fetches it again. */
 export function useFetched<T>(load: () => Promise<T>, key: string) {
   const [data, setData] = useState<T | null>(null);
-  const { busy, error, run } = useTask();
+  const { busy, error, code, run } = useTask();
   const reload = useCallback(
     () => run(async () => setData(await load())),
     // `load` is a new function on every render. `key` says when it differs.
     [key, run],
   );
   useEffect(() => void reload(), [reload]);
-  return { data, busy, error, reload };
+  return { data, busy, error, code, reload };
 }
 
 export function useOnline() {

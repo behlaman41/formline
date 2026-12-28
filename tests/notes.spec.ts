@@ -53,7 +53,7 @@ for (const [width, height] of [
       ];
       const tight = cautions
         .getByRole("listitem")
-        .filter({ hasText: /^Push is tight\. It uses \d+ of your 60 minutes/ });
+        .filter({ hasText: /^Little time to spare on Push, / });
       await expect(tight).toHaveCount(1);
       expect(await reasons.getByRole("listitem").count()).toBeGreaterThan(5);
       await expect(

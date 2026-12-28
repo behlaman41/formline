@@ -8,6 +8,10 @@
 
 const MAIN_NAV = { role: "navigation", name: "Main" };
 const DIALOG = { role: "dialog" };
+// A lift row on Today. The first form is the build before the redesign, the
+// second the one after, so the same scene captures both.
+const TODAY_ROW =
+  "details.fl-target > summary, li[data-item] > details > summary";
 
 /**
  * Every still screen & state to capture at each viewport size, browser, and theme.
@@ -255,7 +259,7 @@ export function buildStillScenes(meta) {
       fixture: "month",
       route: "#/today",
       setup: [
-        { tap: { fallbackCss: "details.fl-target > summary" }, afterMs: 160 },
+        { tap: { fallbackCss: TODAY_ROW }, afterMs: 160 },
         { tap: { role: "button", name: /Swap/i }, afterMs: 280 },
         { waitVisible: DIALOG },
       ],
@@ -299,7 +303,7 @@ export function buildStillScenes(meta) {
       fixture: "new",
       accountMode: "open",
       route: "#/create",
-      setup: [{ waitVisible: { role: "heading", name: /Welcome to Formline/i } }],
+      setup: [{ waitVisible: { role: "heading", name: /Plan and log your workouts/i } }],
     },
     {
       id: "still-account-signup",
@@ -339,7 +343,7 @@ export function buildStillScenes(meta) {
       fixture: "new",
       accountMode: "open",
       route: "#/recover/demo-recovery-code",
-      setup: [{ waitVisible: { role: "heading", name: /Get back into your account/i } }],
+      setup: [{ waitVisible: { role: "heading", name: /Recover account/i } }],
     },
     {
       id: "still-account-closed",
@@ -580,10 +584,10 @@ export function buildMotionScenes(meta) {
       title: "Sheet open: Deload timing",
       fixture: "month",
       route: "#/today",
-      setup: [{ scrollTo: { role: "button", name: /^Deload / } }],
+      setup: [{ scrollTo: { role: "button", name: /^Deload |· Deload / } }],
       action: {
         kind: "tap",
-        target: { role: "button", name: /^Deload / },
+        target: { role: "button", name: /^Deload |· Deload / },
       },
       settleWaitMs: 420,
     },
@@ -593,8 +597,8 @@ export function buildMotionScenes(meta) {
       fixture: "month",
       route: "#/today",
       setup: [
-        { scrollTo: { role: "button", name: /^Deload / } },
-        { tap: { role: "button", name: /^Deload / }, afterMs: 320 },
+        { scrollTo: { role: "button", name: /^Deload |· Deload / } },
+        { tap: { role: "button", name: /^Deload |· Deload / }, afterMs: 320 },
         { waitVisible: DIALOG },
       ],
       action: {
@@ -1062,14 +1066,22 @@ export function buildMotionScenes(meta) {
       setup: [
         { tap: { role: "button", name: "Continue" } },
         { tap: { role: "button", name: "Continue" } },
-        { waitVisible: { role: "radiogroup", name: "Training days a week" } },
+        {
+          waitVisible: {
+            role: "radiogroup",
+            name: /Days per week|Training days a week/,
+          },
+        },
       ],
       action: {
         kind: "tap",
         target: {
           role: "radio",
           name: /5/,
-          within: { role: "radiogroup", name: "Training days a week" },
+          within: {
+            role: "radiogroup",
+            name: /Days per week|Training days a week/,
+          },
         },
       },
       settleWaitMs: 360,
@@ -1380,10 +1392,10 @@ export function buildMotionScenes(meta) {
       title: "Expand: Today exercise lineup row",
       fixture: "month",
       route: "#/today",
-      setup: [{ scrollTo: { fallbackCss: "details.fl-target > summary" } }],
+      setup: [{ scrollTo: { fallbackCss: TODAY_ROW } }],
       action: {
         kind: "tap",
-        target: { fallbackCss: "details.fl-target > summary" },
+        target: { fallbackCss: TODAY_ROW },
       },
       settleWaitMs: 380,
     },
@@ -1393,12 +1405,12 @@ export function buildMotionScenes(meta) {
       fixture: "month",
       route: "#/today",
       setup: [
-        { scrollTo: { fallbackCss: "details.fl-target > summary" } },
-        { tap: { fallbackCss: "details.fl-target > summary" }, afterMs: 240 },
+        { scrollTo: { fallbackCss: TODAY_ROW } },
+        { tap: { fallbackCss: TODAY_ROW }, afterMs: 240 },
       ],
       action: {
         kind: "tap",
-        target: { fallbackCss: "details.fl-target > summary" },
+        target: { fallbackCss: TODAY_ROW },
       },
       settleWaitMs: 380,
     },

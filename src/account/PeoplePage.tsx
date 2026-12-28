@@ -1,4 +1,4 @@
-import { Check, Copy, Share2, UserPlus } from "lucide-react";
+import { Check, Copy, Share2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { dateText } from "../app/data";
 import { go } from "../app/route";
@@ -7,25 +7,33 @@ import { SwitchRow } from "../ui/marks";
 import "./account.css";
 import type { Person, SecretLink } from "./client";
 import { useAccounts, useFetched, useTask } from "./context";
-import { Item, Problem } from "./parts";
+import {
+  isSettled,
+  Item,
+  Loaded,
+  Problem,
+  TaskButton,
+  useInOrder,
+} from "./parts";
 import { moment } from "./words";
 
-const day = (iso: string) => dateText(Date.parse(iso));
+/** Never broken over two lines. */
+const day = (iso: string) =>
+  dateText(Date.parse(iso)).replaceAll(" ", "\u00a0");
 
 /** What an admin can tell people by. Anyone can choose any name. */
-const trace = ({ joinedBy, createdAt, lastSeenAt }: Person) => {
-  const how =
+const joined = ({ joinedBy, createdAt }: Person) =>
+  `${
     joinedBy === "sign_up"
       ? "Signed up without an invite"
       : joinedBy === "invite"
         ? "Joined by invite"
-        : "Joined";
-  return `${how} ${day(createdAt)}, last seen ${day(lastSeenAt)}`;
-};
+        : "Joined"
+  } ${day(createdAt)}`;
+const seen = ({ lastSeenAt }: Person) => `last seen ${day(lastSeenAt)}`;
 
 interface Shared extends SecretLink {
   title: string;
-  text: string;
 }
 
 /** For the admin: letting people in, and back in. Never their training. */
@@ -40,14 +48,19 @@ export function PeoplePage() {
 
 function People() {
   const { accounts, ask } = useAccounts();
+  const signUps = useFetched(() => accounts.signUpSettings(), "sign-ups");
   const invites = useFetched(() => accounts.invites(), "invites");
   const people = useFetched(() => accounts.people(), "people");
+  const shown = useInOrder([signUps, invites, people].map(isSettled));
+  const switching = useTask();
   const inviting = useTask();
+  const withdrawing = useTask();
   const recovering = useTask();
+  /** The invite or the person that a request is about. */
+  const [about, setAbout] = useState("");
   const [link, setLink] = useState<Shared | null>(null);
   const [pendingLink, setPendingLink] = useState<Shared | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
-  const open = invites.data?.filter(({ status }) => status === "open") ?? [];
 
   useEffect(() => {
     if (!pendingLink || inviting.busy || recovering.busy) return;
@@ -62,109 +75,149 @@ function People() {
       title="Invites and people"
       back={{ page: "settings", label: "Settings" }}
     >
-      <SignUpSwitch />
+      <Section title="New accounts">
+        <div className="fl-card">
+          <Loaded from={signUps} show={shown > 0} meanwhile={<SwitchToCome />}>
+            {({ enabled, accounts: count, maxAccounts }) => (
+              <SwitchRow
+                title="Anyone can create an account"
+                note={`${count} of ${maxAccounts} ${maxAccounts === 1 ? "account" : "accounts"}. ${
+                  !enabled
+                    ? "Only invites work."
+                    : count >= maxAccounts
+                      ? "It’s full, so only invites work."
+                      : "Invites always work."
+                }`}
+                checked={enabled}
+                busy={switching.busy}
+                onChange={(on) =>
+                  void switching.run(async () => {
+                    await accounts.allowSignUps(on);
+                    await signUps.reload();
+                  })
+                }
+              />
+            )}
+          </Loaded>
+          <Problem text={switching.error} />
+        </div>
+      </Section>
       <Section title="Invites">
         <div className="fl-card">
-          <div className="ac-card-foot is-top">
-            <button
-              className="fl-primary"
-              disabled={inviting.busy}
-              onClick={(event) => {
-                openerRef.current = event.currentTarget;
+          <div className="ac-pad">
+            <TaskButton
+              className="ui-primary"
+              busy={inviting.busy}
+              doing="Creating invite…"
+              onClick={(trigger) => {
+                openerRef.current = trigger;
                 void inviting.run(async () => {
                   setPendingLink({
                     ...(await accounts.invite()),
                     title: "Invite link",
-                    text: "It lets one person make an account.",
                   });
                   await invites.reload();
                 });
               }}
             >
-              <UserPlus size={17} strokeWidth={2} aria-hidden />
-              Create invite link
-            </button>
-            <Problem text={inviting.error || invites.error} />
+              Create invite
+            </TaskButton>
           </div>
-          <ul className="fl-list" aria-label="Open invites">
-            {open.map((invite) => (
-              <Item
-                key={invite.id}
-                title={`Made ${moment(Date.parse(invite.createdAt))}`}
-                detail={`Not used yet. Works until ${day(invite.expiresAt)}`}
-              >
-                <button
-                  className="fl-link ac-link-danger"
-                  disabled={inviting.busy}
-                  onClick={() =>
-                    inviting.run(async () => {
-                      try {
-                        await accounts.revokeInvite(invite.id);
-                      } finally {
-                        await invites.reload();
-                      }
-                    })
-                  }
-                >
-                  Withdraw
-                </button>
-              </Item>
-            ))}
-            {invites.data && !open.length && (
-              <li className="ac-empty-item">No open invites.</li>
-            )}
-          </ul>
+          <Problem text={inviting.error || withdrawing.error} />
+          <Loaded from={invites} show={shown > 1}>
+            {(all) => {
+              const open = all.filter(({ status }) => status === "open");
+              return (
+                <ul className="fl-list ac-ruled" aria-label="Open invites">
+                  {open.map((invite) => {
+                    const made = `Made ${moment(Date.parse(invite.createdAt))}`;
+                    return (
+                      <Item
+                        key={invite.id}
+                        title={made}
+                        detail={`Not used yet. Works until ${day(invite.expiresAt)}`}
+                      >
+                        <TaskButton
+                          className="ui-quiet ac-danger"
+                          label={`Withdraw the invite. ${made}`}
+                          busy={withdrawing.busy && about === invite.id}
+                          doing="Withdrawing…"
+                          disabled={inviting.busy || withdrawing.busy}
+                          onClick={() => {
+                            setAbout(invite.id);
+                            void withdrawing.run(async () => {
+                              try {
+                                await accounts.revokeInvite(invite.id);
+                              } finally {
+                                await invites.reload();
+                              }
+                            });
+                          }}
+                        >
+                          Withdraw
+                        </TaskButton>
+                      </Item>
+                    );
+                  })}
+                  {!open.length && (
+                    <li className="ac-empty">No open invites.</li>
+                  )}
+                </ul>
+              );
+            }}
+          </Loaded>
         </div>
       </Section>
       <Section title="People">
         <div className="fl-card">
-          <ul className="fl-list" aria-label="People">
-            {people.data?.map((person) => (
-              <Item
-                key={person.id}
-                title={
-                  <>
-                    {person.displayName}
-                    {person.isAdmin && (
-                      <span className="ac-role-tag"> (admin)</span>
-                    )}
-                  </>
-                }
-                detail={trace(person)}
-              >
-                <button
-                  className="fl-link"
-                  aria-label={`Create recovery link for ${person.displayName}`}
-                  disabled={recovering.busy}
-                  onClick={(event) => {
-                    const trigger = event.currentTarget;
-                    trigger.focus({ preventScroll: true });
-                    openerRef.current = trigger;
-                    ask({
-                      title: `Let ${person.displayName} back in?`,
-                      body: `${trace(person)}. Anyone can choose any name, so check that this is the right person. The link lets whoever opens it into ${person.displayName}’s account, with their training. Send it only to them. They’ll see that you made it. It replaces any earlier link.`,
-                      action: "Create recovery link",
-                      onConfirm: () =>
-                        void recovering.run(async () =>
-                          setPendingLink({
-                            ...(await accounts.recoveryLink(person.id)),
-                            title: `Recovery link for ${person.displayName}`,
-                            text: "It lets them make a new passkey for their account.",
-                          }),
-                        ),
-                    });
-                  }}
-                >
-                  Create recovery link
-                </button>
-              </Item>
-            ))}
-          </ul>
-          {(recovering.error || people.error) && (
-            <div className="ac-card-foot">
-              <Problem text={recovering.error || people.error} />
-            </div>
-          )}
+          <Loaded from={people} show={shown > 2}>
+            {(all) => (
+              <ul className="fl-list" aria-label="People">
+                {all.map((person) => (
+                  <Item
+                    key={person.id}
+                    title={
+                      person.isAdmin
+                        ? `${person.displayName} (admin)`
+                        : person.displayName
+                    }
+                    detail={
+                      <>
+                        {joined(person)}, <span>{seen(person)}</span>
+                      </>
+                    }
+                  >
+                    <TaskButton
+                      className="ui-quiet"
+                      label={`Recovery link for ${person.displayName}`}
+                      busy={recovering.busy && about === person.id}
+                      doing="Creating…"
+                      disabled={recovering.busy}
+                      onClick={(trigger) => {
+                        openerRef.current = trigger;
+                        setAbout(person.id);
+                        ask({
+                          title: `Let ${person.displayName} back in?`,
+                          body: `${joined(person)}, ${seen(person)}. Anyone can choose any name, so check that this is the right person. The link lets whoever opens it into ${person.displayName}’s account, with their training. Send it only to them. They’ll see that you made it. It replaces any earlier link.`,
+                          action: "Create recovery link",
+                          onConfirm: () =>
+                            void recovering.run(async () =>
+                              setPendingLink({
+                                ...(await accounts.recoveryLink(person.id)),
+                                title: `Recovery link for ${person.displayName}`,
+                              }),
+                            ),
+                        });
+                      }}
+                    >
+                      Recovery link
+                    </TaskButton>
+                  </Item>
+                ))}
+              </ul>
+            )}
+          </Loaded>
+          <Problem text={recovering.error} />
         </div>
       </Section>
       {link && <LinkSheet {...link} onClose={() => setLink(null)} />}
@@ -172,55 +225,26 @@ function People() {
   );
 }
 
-function SignUpSwitch() {
-  const { accounts } = useAccounts();
-  const { data, error, reload } = useFetched(
-    () => accounts.signUpSettings(),
-    "sign-ups",
-  );
-  const changing = useTask();
-  const full = !!data && data.accounts >= data.maxAccounts;
-  return (
-    <Section title="New accounts">
-      <div className="fl-card">
-        {data && (
-          <SwitchRow
-            title="Anyone can create an account"
-            note={
-              <>
-                {data.accounts} of {data.maxAccounts}{" "}
-                {data.maxAccounts === 1 ? "account" : "accounts"}.{" "}
-                {!data.enabled
-                  ? "Only people with an invite link can join."
-                  : full
-                    ? "It’s full, so only invite links work."
-                    : "Turn this off to let in only people with an invite link."}
-              </>
-            }
-            checked={data.enabled}
-            busy={changing.busy}
-            onChange={(on) =>
-              void changing.run(async () => {
-                await accounts.allowSignUps(on);
-                await reload();
-              })
-            }
-          />
-        )}
-        {(changing.error || error) && (
-          <div className="ac-card-foot">
-            <Problem text={changing.error || error} />
-          </div>
-        )}
-      </div>
-    </Section>
-  );
-}
+/** As high as the switch with its note, so nothing below it moves later. */
+const SwitchToCome = () => (
+  <div className="ui-switch-row" data-busy>
+    <span className="ui-row-text">
+      <b>Anyone can create an account</b>
+      <small>
+        <span className="ui-switch-note" aria-hidden>
+          10 of 50 accounts. Invites always work.
+        </span>
+        <span className="ui-switch-busy ac-late" role="status">
+          Loading…
+        </span>
+      </small>
+    </span>
+  </div>
+);
 
 /** Links are shown once: the server only keeps a hash. */
 function LinkSheet({
   title,
-  text,
   link,
   expiresAt,
   onClose,
@@ -230,19 +254,17 @@ function LinkSheet({
   const canShare = "share" in navigator;
   return (
     <Sheet title={title} onClose={onClose}>
-      <p className="fl-sheet-note">
-        {text} It works once, until {moment(Date.parse(expiresAt))}. Copy it
-        now: it can’t be shown again.
+      <p className="ui-panel-text">
+        Works once, until {moment(Date.parse(expiresAt))}. Copy it now. You
+        won’t see it again.
       </p>
-      <div className="fl-stack">
-        <div className="ac-link-box">
-          <p className="ac-link" data-testid="secret-link">
-            {link}
-          </p>
-        </div>
+      <div className="ac-link-stack">
+        <p className="ac-link" data-testid="secret-link">
+          {link}
+        </p>
         {canShare && (
           <button
-            className="fl-primary"
+            className="ui-primary"
             onClick={() =>
               run(async () => {
                 try {
@@ -255,12 +277,12 @@ function LinkSheet({
               })
             }
           >
-            <Share2 size={17} strokeWidth={2} aria-hidden />
+            <Share2 size={18} strokeWidth={1.8} aria-hidden />
             Share link
           </button>
         )}
         <button
-          className={canShare ? "fl-secondary" : "fl-primary"}
+          className={canShare ? "ui-secondary" : "ui-primary"}
           onClick={() =>
             run(async () => {
               try {
@@ -275,9 +297,9 @@ function LinkSheet({
           }
         >
           {copied ? (
-            <Check size={17} strokeWidth={2.4} aria-hidden />
+            <Check size={18} strokeWidth={2.25} aria-hidden />
           ) : (
-            <Copy size={17} strokeWidth={2} aria-hidden />
+            <Copy size={18} strokeWidth={1.8} aria-hidden />
           )}
           {copied ? "Copied" : "Copy link"}
         </button>

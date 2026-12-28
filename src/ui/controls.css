@@ -215,12 +215,11 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   min-width: 0;
   min-height: 48px;
   margin: 0;
-  padding: 4px 2px;
+  padding: 4px 5px 4px 8px;
   display: grid;
-  grid-template-columns: 16px minmax(0, auto);
+  grid-template-columns: minmax(0, 1fr) 16px;
   align-items: center;
-  justify-content: center;
-  column-gap: 6px;
+  column-gap: 4px;
   border: 1px solid var(--edge);
   border-radius: var(--radius-inner);
   background: var(--paper);
@@ -229,6 +228,15 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   text-align: left;
   color: var(--ink);
   cursor: pointer;
+}
+.ui-chip > span {
+  grid-row: 1;
+  grid-column: 1;
+}
+.ui-chip > .ui-mark {
+  grid-row: 1;
+  grid-column: 2;
+  justify-self: end;
 }
 /* A second line under some names. Equal space above keeps every name level. */
 .ui-chips.has-notes .ui-chip {
@@ -240,7 +248,7 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   grid-row: 2;
 }
 .ui-chips.has-notes .ui-chip > small {
-  grid-area: 3 / 2;
+  grid-area: 3 / 1;
   align-self: start;
   font: var(--type-unit);
   font-weight: 500;
@@ -273,7 +281,7 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
 .ui-day {
   --press-inset: 0 3px;
   --press-radius: var(--radius-inner);
-  height: 52px;
+  min-height: 52px;
   padding: 0 3px;
   display: block;
   cursor: pointer;
@@ -283,13 +291,16 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   z-index: 1;
 }
 .ui-day-face {
+  min-height: 52px;
   height: 100%;
+  padding: 6px 2px 16px;
   display: grid;
   place-items: center;
   border: 1px solid var(--edge);
   border-radius: var(--radius-inner);
   background: var(--paper);
   font: 600 1.0625rem/1.1765 var(--font-num);
+  white-space: nowrap;
   color: var(--ink-secondary);
 }
 .ui-day-face .ui-mark {
@@ -337,8 +348,8 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
     padding-inline: 2px;
   }
 }
-/* Safe areas or a split view can leave less than seven targets need. */
-@container (max-width: 291px) {
+/* Safe areas, split view, or enlarged text can leave less than seven targets need. */
+@container (max-width: 18.1875rem) {
   .ui-days-row {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     row-gap: 4px;
@@ -600,9 +611,7 @@ html[data-input="keys"] .ui-option:has(> input:focus) {
 }
 :is(
   .fl-line-link,
-  .fl-day-head,
   .fl-lineup .fl-target > summary,
-  .fl-fold > summary,
   .swap-avoided > summary,
   .nt-more > summary,
   .fs-rows > .fs-link-row,

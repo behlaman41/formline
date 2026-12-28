@@ -11,21 +11,25 @@ const LONG = 170;
 export const Dialog = ({
   title,
   body,
+  detail,
   actions,
   onClose,
 }: {
   title: string;
   body: string;
+  /** Facts to weigh, above the body. They need the room of a sheet. */
+  detail?: ReactNode;
   /** The buttons, the most likely one first. */
   actions: ReactNode;
   onClose: () => void;
 }) => (
   <Modal
-    kind={body.length > LONG ? "sheet" : "dialog"}
+    kind={detail || body.length > LONG ? "sheet" : "dialog"}
     title={title}
     onClose={onClose}
     footer={actions}
   >
+    {detail}
     <p className="ui-panel-text">{body}</p>
   </Modal>
 );

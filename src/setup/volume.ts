@@ -168,34 +168,34 @@ export function volumeAriaLabel(
   option: VolumeOption,
   experience: Profile["experience"],
 ): string {
-  const { name, summary } = volumeMeta[option.level];
+  const { name } = volumeMeta[option.level];
   const suggested = option.isDefault
     ? `, suggested for ${experienceNames[experience]}`
     : "";
   const time = option.fits
     ? `${option.sets} sets a week, ${minutesRangeSpoken(option)}. Fits your time.`
-    : `${option.sets} sets a week, ${option.planned} fit in your current time, ${minutesRangeSpoken(option)}. ${
+    : `${option.planned} of ${option.sets} sets fit, ${minutesRangeSpoken(option)}. ${
         option.extraMinutes !== null
-          ? `Needs about ${option.extraMinutes} more minutes per workout.`
+          ? `Add ${option.extraMinutes} min per workout.`
           : "Needs more training days."
       }`;
-  return `${name}${suggested}. ${time} ${summary}`;
+  return `${name}${suggested}. ${time}`;
 }
 
 export function loggedAriaLabel(option: VolumeOption, weeks: number): string {
   const time = option.fits
     ? `${option.sets} sets a week, ${minutesRangeSpoken(option)}. Fits your time.`
-    : `${option.sets} sets a week, ${option.planned} fit in your current time, ${minutesRangeSpoken(option)}. ${
+    : `${option.planned} of ${option.sets} sets fit, ${minutesRangeSpoken(option)}. ${
         option.extraMinutes !== null
-          ? `Needs about ${option.extraMinutes} more minutes per workout.`
+          ? `Add ${option.extraMinutes} min per workout.`
           : "Needs more training days."
       }`;
-  return `Start from my logged training, based on ${weeks} weeks. ${time} Starts each muscle from the weekly sets you’ve been logging.`;
+  return `Start from my logged training, based on ${weeks} weeks. ${time}`;
 }
 
 export function raiseMinutesLabel(profile: Profile, extra: number): string {
   if (!profile.schedule) {
-    return `Raise session time to ${Math.min(MAX_MINUTES, profile.minutes + extra)} min`;
+    return `Add ${extra} min per workout`;
   }
   const next = profile.schedule.map((d) =>
     Math.min(MAX_MINUTES, d.minutes + extra),
@@ -203,7 +203,7 @@ export function raiseMinutesLabel(profile: Profile, extra: number): string {
   const low = Math.min(...next);
   const high = Math.max(...next);
   return low === high
-    ? `Raise each workout to ${high} min`
+    ? `Add ${extra} min to each weekday (${high} min)`
     : `Add ${extra} min to each weekday (${low}–${high} min)`;
 }
 
@@ -219,16 +219,20 @@ export function bestFittingLevel(
 
 /** Plain-language caution bullets for the shared Notes layout. */
 export function cautionNotes(option: VolumeOption, label: string): string[] {
-  const head =
-    option.extraMinutes !== null
-      ? `Needs about ${option.extraMinutes} more minutes per workout. ${label} asks for ${option.sets} sets a week, and ${option.planned} fit right now.`
-      : `More training days are needed. Even 120-minute workouts can’t hold all ${option.sets} sets — ${option.planned} fit right now.`;
-  if (!option.short.length) return [head];
   const shortList = option.short
     .map(
       (s) =>
-        `${muscleNames[s.muscle].toLowerCase()} ${s.planned} of ${s.target}`,
+        `${muscleNames[s.muscle]} ·\u00A0${s.planned}\u00A0of\u00A0${s.target}\u00A0sets`,
     )
     .join(", ");
-  return [head, `Would fall short: ${shortList}.`];
+  if (option.extraMinutes === null) {
+    const head = `More training days are needed. Even 120-minute workouts fit ${option.planned} of ${option.sets} sets for ${label.toLowerCase()}.`;
+    return shortList ? [head, `Short: ${shortList}.`] : [head];
+  }
+  if (option.short.length) {
+    return [
+      `${option.planned} of ${option.sets} sets fit right now. Short: ${shortList}.`,
+    ];
+  }
+  return [`${option.planned} of ${option.sets} sets fit right now.`];
 }

@@ -97,6 +97,35 @@ function exportAccount(
       createdAt: iso(row.created_at),
       lastUsedAt: iso(row.last_used_at),
     })),
+    notifications: {
+      reminderMinute:
+        db
+          .prepare(
+            "SELECT reminder_minute FROM push_settings WHERE account_id = ?",
+          )
+          .get(id)?.reminder_minute ?? null,
+      devices: db
+        .prepare(
+          "SELECT endpoint, rest, reminder FROM push_devices WHERE account_id = ?",
+        )
+        .all(id)
+        .map((row) => ({
+          // The whole address would let its holder reach the device.
+          service: new URL(row.endpoint as string).hostname,
+          restTimer: row.rest === 1,
+          reminder: row.reminder === 1,
+        })),
+      waiting: db
+        .prepare(
+          "SELECT due_at, title, body FROM push_items WHERE account_id = ? ORDER BY due_at",
+        )
+        .all(id)
+        .map((row) => ({
+          at: iso(row.due_at),
+          title: row.title,
+          body: row.body,
+        })),
+    },
   };
   print(`${JSON.stringify(about, null, 2).slice(0, -2)},\n  "revisions": [`);
   let first = true;

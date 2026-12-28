@@ -1,13 +1,12 @@
 import {
-  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
   Info,
   Plus,
+  TriangleAlert,
   Undo2,
-  X,
 } from "lucide-react";
 import {
   useEffect,
@@ -17,13 +16,13 @@ import {
   useState,
   type FormEvent,
   type MouseEvent,
+  type ReactNode,
 } from "react";
 import type { Entry, LoggedSet, Muscle, Session, WorkoutProps } from "./model";
 import {
   answerFeedback,
   answerRecovery,
   asksFeedback,
-  bestSet,
   closeSession,
   countSets,
   draftFor,
@@ -63,6 +62,7 @@ import {
 } from "./workout/logic";
 import { More, Notes, Reason, Rows } from "./notes";
 import { Mark } from "./ui/marks";
+import { play } from "./ui/motion";
 import { useFit } from "./ui/pane";
 import { Choice } from "./ui/Segmented";
 import { clearDrafts, loadDrafts, saveDrafts } from "./workout/drafts";
@@ -95,6 +95,12 @@ interface Undo {
   restUntil: number | null;
   draft?: { key: string; value: Draft };
 }
+
+const RECOVERY = [
+  ["sore", "Still sore"],
+  ["ready", "Ready"],
+  ["early", "Ready early"],
+] as const;
 
 const RIR_OPTIONS = [
   [0, "0"],
@@ -138,12 +144,19 @@ function LiveWorkout({
   const [dismissed, setDismissed] = useState<Muscle[]>([]);
   // Keeps a card in place after its first answer when work was done out of order.
   const [askedAt, setAskedAt] = useState<Partial<Record<Muscle, string>>>({});
+  // The answer stays on the exercise it was given at, and is not asked again.
+  const [recoveredAt, setRecoveredAt] = useState<
+    Partial<Record<Muscle, string>>
+  >({});
   const [announcement, setAnnouncement] = useState("");
 
   const kgRef = useRef<HTMLInputElement>(null);
   const repsRef = useRef<HTMLInputElement>(null);
   const leftRef = useRef<HTMLInputElement>(null);
   const rightRef = useRef<HTMLInputElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const liftRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useFit(scrollRef);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -175,41 +188,117 @@ function LiveWorkout({
   const editing = !!entry && (pick !== null || firstOpen >= 0);
   const mode = editing ? "edit" : "done";
 
-  // Moving between exercises, or finishing one, starts at its heading.
+  // Moving between exercises, or finishing one, starts at its heading. Only the
+  // exercise itself moves. The bar, the timer and Log stay where they are.
   const view = `${slotId}:${mode}`;
-  const lastView = useRef(view);
+  const lastView = useRef({ view, at, slotId });
   useLayoutEffect(() => {
-    if (lastView.current === view) return;
-    lastView.current = view;
+    const was = lastView.current;
+    lastView.current = { view, at, slotId };
+    if (was.view === view) return;
     scrollRef.current?.scrollTo(0, 0);
     headingRef.current?.focus({ preventScroll: true });
-  }, [view]);
+    if (was.slotId === slotId) return;
+    const from = [
+      { transform: `translateX(${at < was.at ? -12 : 12}px)` },
+      { transform: "none" },
+    ];
+    const moves = [nameRef.current, liftRef.current].map((node) =>
+      play(node, from, 160, "--e-move"),
+    );
+    return () => moves.forEach((move) => move?.cancel());
+  }, [view, at, slotId]);
+
+  // A comfort limit changes what is safe to lift, so it is never tucked away.
+  // Every target shaped by a discomfort report says so in its reason.
+  const caution = !!entry && /discomfort/i.test(entry.target.reason);
+  const limited = useRef(false);
+  useLayoutEffect(() => {
+    limited.current = caution && pick === null && firstOpen === 0;
+  });
+
+  /** The least scrolling that shows the whole current row. Usually none. */
+  const reveal = () => {
+    const pane = scrollRef.current;
+    const row = rowRef.current;
+    if (!pane || !row) return;
+    // Opening on a comfort limit, that is what has to be read first. The
+    // editor names the set.
+    if (limited.current) return;
+    // Where the whole page scrolls, the browser knows best.
+    if (getComputedStyle(pane).overflowY === "visible")
+      return row.scrollIntoView({ block: "nearest" });
+    const { top, bottom } = pane.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    if (bottom - top < box.height) return;
+    if (box.bottom + 4 > bottom) pane.scrollTop += box.bottom + 4 - bottom;
+    else if (box.top - 4 < top) pane.scrollTop += box.top - 4 - top;
+  };
 
   const selected = pick ?? firstOpen;
-  const lastRow = useRef(`${view}:${selected}`);
   useLayoutEffect(() => {
-    const row = `${view}:${selected}`;
-    const sameView = lastRow.current.startsWith(`${view}:`);
-    if (lastRow.current !== row && sameView)
-      rowRef.current?.scrollIntoView({ block: "nearest" });
-    lastRow.current = row;
+    reveal();
   }, [view, selected]);
 
-  // The rest timer, unequal sides and errors make the editor taller, and a
-  // stop reason makes a row taller. Neither may cover the set being logged.
-  const ledgerRef = useRef<HTMLDivElement>(null);
+  // Unequal sides and the keyboard leave less room above the editor.
   useEffect(() => {
-    if (!scrollRef.current || !ledgerRef.current) return;
-    let first = true;
-    const observer = new ResizeObserver(() => {
-      // Observing reports once straight away. Opening stays at the heading.
-      if (!first) rowRef.current?.scrollIntoView({ block: "nearest" });
-      first = false;
-    });
+    if (!scrollRef.current) return;
+    const observer = new ResizeObserver(reveal);
     observer.observe(scrollRef.current);
-    observer.observe(ledgerRef.current);
     return () => observer.disconnect();
   }, [view]);
+
+  // Large text can make the editor taller than the screen has room for. Then
+  // the page scrolls as one, and nothing is out of reach.
+  useEffect(() => {
+    const main = mainRef.current;
+    const editor = main?.querySelector(".wk-editor");
+    if (!main || !editor) return;
+    const measure = () => {
+      if (main.contains(document.activeElement?.closest("input") ?? null))
+        return;
+      const fixed = [...main.querySelectorAll(".wk-nav, .wk-name, .wk-editor")];
+      const used = fixed.reduce(
+        (sum, node) => sum + node.getBoundingClientRect().height,
+        0,
+      );
+      main.toggleAttribute("data-tall", used + 44 > main.clientHeight);
+    };
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    observer.observe(main);
+    observer.observe(editor);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [mode]);
+
+  // The keyboard covers the screen without making it smaller. The workout then
+  // fits in what is left, with the field being typed in inside it.
+  useEffect(() => {
+    const visible = window.visualViewport;
+    if (!visible) return;
+    const fitKeyboard = () => {
+      const covered =
+        visible.scale > 1.01 ? 0 : Math.round(innerHeight - visible.height);
+      mainRef.current?.style.setProperty(
+        "--keyboard",
+        `${Math.max(0, covered)}px`,
+      );
+      const field = document.activeElement;
+      if (!(field instanceof HTMLInputElement) || !field.closest(".wk-editor"))
+        return;
+      // The system may have pushed the page up already. Once is enough.
+      if (covered > 0) window.scrollTo(0, 0);
+      field.scrollIntoView({ block: "nearest" });
+    };
+    visible.addEventListener("resize", fitKeyboard);
+    return () => visible.removeEventListener("resize", fitKeyboard);
+  }, []);
 
   // Logging puts the next set, the next exercise or a question under the same
   // thumb. A double tap must not log, leave or answer it.
@@ -263,12 +352,12 @@ function LiveWorkout({
       <main className="workout" aria-label="Active workout">
         <header className="wk-nav">
           <button type="button" className="wk-back" onClick={onExit}>
-            <ChevronLeft size={20} aria-hidden /> Home
+            <ChevronLeft size={22} aria-hidden /> Today
           </button>
         </header>
         <div className="wk-empty">
           <h1>No exercises today</h1>
-          <p>Go home to add some, or finish to move on.</p>
+          <p>Finish to move on to the next workout.</p>
           <button type="button" className="wk-primary" onClick={finish}>
             Finish workout
           </button>
@@ -314,8 +403,6 @@ function LiveWorkout({
   const increment = incrementOf(entry);
   const bodyweight = isBodyweight(entry);
   const extraReps = entry.target.reps + 1;
-  const offersExtra =
-    entry.target.tryExtra === true && selected === 0 && !editingLogged;
 
   const setDraft = (patch: Partial<Draft>) => {
     if (!base) return;
@@ -445,9 +532,11 @@ function LiveWorkout({
   const showRecovery =
     !!source &&
     !dismissed.includes(muscle) &&
-    (!recovery || !loggedSets(entry).length);
+    (!recovery || recoveredAt[muscle] === slotId || !loggedSets(entry).length);
   const stopSet =
     open?.kind === "stop" ? entries[open.entry]?.sets[open.set] : null;
+
+  const recoveryName = muscleName(muscle);
 
   const target =
     `${entry.target.kg === null ? "" : `${formatLoad(entry, entry.target.kg)} × `}${entry.target.reps} ${entry.target.kg === null ? "reps" : ""}`.trim();
@@ -465,32 +554,55 @@ function LiveWorkout({
       </span>
     </button>
   );
-  const rest = (
+  const progress = countSets(session);
+  const effort = formatRir(entry.target.rir);
+  const eachSide = item.isUnilateral ? ", each side" : "";
+  const extra = entry.target.tryExtra ? `${extraReps} optional on set 1` : null;
+
+  /** What the next set is measured against, until the rest timer needs it. */
+  const context = () => {
+    if (!previous)
+      return entry.target.kg === null && !bodyweight
+        ? "Choose a weight you can control."
+        : "First time logging this lift.";
+    if (!isLogged(previousSet)) return `No set ${selected + 1} last time.`;
+    const diff = kg === null ? 0 : kg - previousSet.kg;
+    const detail = [
+      formatSides(previousSet),
+      previousSet.partial && "One side",
+      previousSet.rir !== null && `${formatRir(previousSet.rir)} RIR`,
+    ].filter(Boolean);
+    return (
+      <>
+        <span className="wk-last">
+          Last time{" "}
+          <b className="wk-figure">
+            {formatLoad(entry, previousSet.kg)}
+            <i>×</i>
+            {previousSet.reps}
+          </b>{" "}
+          {detail.join(", ")}
+        </span>
+        {Math.abs(diff) >= 0.005 && (
+          <span className="wk-diff">
+            {diff > 0 ? "+" : "−"}
+            {formatNumber(Math.abs(diff))} kg
+          </span>
+        )}
+      </>
+    );
+  };
+  const rest = (idle: ReactNode) => (
     <RestBar
       until={session.restUntil}
       onChange={(restUntil) => update((s) => ({ ...s, restUntil }))}
+      idle={idle}
     />
   );
 
-  const progress = countSets(session);
-  // A comfort limit changes what is safe to lift, so it is never tucked away.
-  // Every target shaped by a discomfort report says so in its reason.
-  const caution = /discomfort/i.test(entry.target.reason);
-  const targetLine = `${target}, ${formatRir(entry.target.rir)} in reserve${item.isUnilateral ? ", each side" : ""}`;
-
-  /** Only what needs attention. An unchanged load says nothing. */
-  const note = () => {
-    if (dirty) return "Unsaved edit";
-    if (offersExtra) return `Rep ${extraReps} is optional`;
-    if (!isLogged(previousSet) || kg === null)
-      return usesPair(item) ? "kg per hand" : "";
-    const diff = kg - previousSet.kg;
-    if (Math.abs(diff) < 0.005) return "";
-    return `${diff > 0 ? "+" : "−"}${formatNumber(Math.abs(diff))} kg vs last`;
-  };
-
   return (
     <main
+      ref={mainRef}
       className="workout"
       aria-label="Active workout"
       onClickCapture={ignoreDoubleTap}
@@ -499,11 +611,11 @@ function LiveWorkout({
         <button
           type="button"
           className="wk-back"
-          aria-label={`Home. ${session.name} stays open`}
+          aria-label="Today, workout stays open"
           onClick={onExit}
         >
-          <ChevronLeft size={22} aria-hidden />{" "}
-          <span>{session.name.length > 6 ? "Today" : session.name}</span>
+          <ChevronLeft size={22} aria-hidden />
+          <span>Today</span>
         </button>
         <button
           type="button"
@@ -517,7 +629,11 @@ function LiveWorkout({
           }}
         >
           <span className="wk-num">
-            Exercise {at + 1} of {entries.length}
+            <span className="wk-title-word">Exercise </span>
+            {at + 1}
+            <span className="wk-title-word"> of </span>
+            <span className="wk-title-slash">/</span>
+            {entries.length}
           </span>
           <ChevronDown size={18} aria-hidden />
         </button>
@@ -531,17 +647,13 @@ function LiveWorkout({
         </button>
         <span className="wk-progress" aria-hidden>
           {entries.map((item, i) => (
-            <i
-              key={item.slot.id}
-              data-current={i === at || undefined}
-              data-state={
-                isDone(item)
-                  ? "done"
-                  : i === at || item.sets.some((set) => set !== null)
-                    ? "started"
-                    : undefined
-              }
-            />
+            <i key={item.slot.id} data-current={i === at || undefined}>
+              <b
+                style={{
+                  transform: `scaleX(${item.sets.filter((set) => set !== null).length / item.sets.length})`,
+                }}
+              />
+            </i>
           ))}
         </span>
       </header>
@@ -549,142 +661,133 @@ function LiveWorkout({
       {/* Every other place on this screen is a control. */}
       <div data-toast-slot />
 
+      <h1 className="wk-name" ref={headingRef} tabIndex={-1} data-heading>
+        <span ref={nameRef}>
+          {item.name}
+          {/* The rows show it. A longer title would push them down. */}
+          {!editing && (
+            <span className="wk-sr">
+              {loggedSets(entry).length === entry.sets.length
+                ? " complete"
+                : loggedSets(entry).length
+                  ? " ended early"
+                  : " skipped"}
+            </span>
+          )}
+        </span>
+      </h1>
+
       <div className="wk-layout" data-mode={mode}>
         <nav className="wk-rail" aria-label="Exercises">
           <ExerciseList session={session} onPick={goTo} />
         </nav>
 
-        <div className="wk-top" ref={scrollRef}>
-          <div className="wk-heading">
-            {!editing && (
-              <div className="wk-complete-mark">
-                <Check size={18} strokeWidth={2.4} aria-hidden />
-              </div>
+        <div
+          className="wk-top"
+          ref={scrollRef}
+          onScroll={({ currentTarget }) =>
+            // What passes under the name gets an edge to pass under.
+            mainRef.current?.toggleAttribute(
+              "data-under",
+              currentTarget.scrollTop > 0,
+            )
+          }
+        >
+          <div ref={liftRef}>
+            <button
+              type="button"
+              className="wk-target wk-num"
+              aria-haspopup="dialog"
+              aria-label={`Target ${target}, ${effort} in reserve${eachSide}. ${swapped ? "Swapped for today. " : ""}${extra ? `${extra}. ` : ""}Show details`}
+              onClick={(event) => {
+                // WebKit does not focus the tapped button before showModal.
+                event.currentTarget.focus({ preventScroll: true });
+                setOpen({ kind: "target" });
+              }}
+            >
+              <span>
+                <span>
+                  <span className="wk-target-word">Target </span>
+                  <b>{target}</b> · {effort} RIR{eachSide}{" "}
+                  <Info size={16} aria-hidden />
+                </span>
+                {swapped && <small>Swapped for today</small>}
+                {extra && <small>{extra}</small>}
+              </span>
+            </button>
+            {caution && (
+              <p className="wk-caution" role="note">
+                {entry.target.reason}
+              </p>
             )}
-            <h1 ref={headingRef} tabIndex={-1} data-heading>
-              {item.name}
-              {!editing &&
-                (loggedSets(entry).length === entry.sets.length
-                  ? " complete"
-                  : loggedSets(entry).length
-                    ? " ended early"
-                    : " skipped")}
-            </h1>
-          </div>
 
-          {editing ? (
-            <>
-              <button
-                type="button"
-                className="wk-target wk-num"
-                aria-haspopup="dialog"
-                aria-label={`Target ${targetLine}. Show details`}
-                onClick={(event) => {
-                  // WebKit does not focus the tapped button before showModal.
-                  event.currentTarget.focus({ preventScroll: true });
-                  setOpen({ kind: "target" });
-                }}
-              >
-                Target {targetLine}
-                <Info size={16} aria-hidden />
-              </button>
-              {swapped && <p className="wk-note">Swapped for today</p>}
-              {!swapped && !previous && !session.deload && !caution && (
-                <p className="wk-first">
-                  First session. Today sets your baseline.
-                </p>
-              )}
-              {caution && (
-                <p className="wk-caution" role="note">
-                  {entry.target.reason}
-                </p>
-              )}
-
-              {showRecovery && (
-                <section
-                  className="wk-card wk-recovery"
-                  aria-label={`${muscleName(muscle)} recovery`}
-                >
-                  <div className="wk-recovery-head">
-                    <p>
-                      How did your {muscleName(muscle)} recover?
-                      <span className="wk-sr">
-                        {" "}
-                        Last trained in {source.name}
-                      </span>
-                    </p>
+            {editing && showRecovery && (
+              <details className="wk-fold">
+                <summary>
+                  <span>
+                    {recoveryName[0].toUpperCase() + recoveryName.slice(1)}{" "}
+                    recovery
+                  </span>
+                  <small>
+                    {RECOVERY.find(([value]) => value === recovery)?.[1] ??
+                      "Optional"}
+                  </small>
+                  <ChevronRight size={18} aria-hidden />
+                </summary>
+                <div className="wk-fold-body">
+                  <Choice
+                    label={`${recoveryName} recovery`}
+                    options={RECOVERY}
+                    value={recovery}
+                    onChange={(answer) => {
+                      setRecoveredAt({ ...recoveredAt, [muscle]: slotId });
+                      update((s) => answerRecovery(s, muscle, answer));
+                    }}
+                  />
+                  <p>
+                    Last trained in {source.name}
                     <button
                       type="button"
-                      className="wk-icon-btn"
-                      aria-label={
-                        recovery ? "Hide recovery question" : "Not now"
-                      }
+                      className="wk-quiet"
                       onClick={() => setDismissed([...dismissed, muscle])}
                     >
-                      <X size={17} aria-hidden />
+                      {recovery ? "Hide" : "Not now"}
                     </button>
-                  </div>
-                  <Choice
-                    label={`${muscleName(muscle)} recovery`}
-                    options={[
-                      ["sore", "Still sore"],
-                      ["ready", "Ready"],
-                      ["early", "Ready early"],
-                    ]}
-                    value={recovery}
-                    onChange={(answer) =>
-                      update((s) => answerRecovery(s, muscle, answer))
-                    }
-                  />
-                </section>
-              )}
+                  </p>
+                </div>
+              </details>
+            )}
 
-              <div ref={ledgerRef} className="wk-log">
-                <SetLog
-                  entry={entry}
-                  previousEntry={previous?.entry}
-                  selected={selected}
-                  draft={draft}
-                  select={select}
-                  rowRef={rowRef}
-                />
-              </div>
-              <div className="wk-row-actions">
-                <button type="button" className="wk-quiet" onClick={addSet}>
-                  <Plus size={18} aria-hidden /> Add set
-                </button>
-                {firstOpen < 0 && (
-                  <button
-                    type="button"
-                    className="wk-quiet"
-                    onClick={() => {
-                      if (editingLogged) dropDraft(key);
-                      setError(null);
-                      setPicked(null);
-                    }}
-                  >
-                    Done editing
-                  </button>
-                )}
-              </div>
-            </>
-          ) : (
-            <>
-              <Summary
-                entry={entry}
-                previous={previous ? bestSet(previous.entry) : null}
-              />
-              <div className="wk-row-actions">
+            <SetLog
+              // Another exercise is another list. Nothing travels between them.
+              key={slotId}
+              entry={entry}
+              previousEntry={previous?.entry}
+              selected={editing ? selected : -1}
+              draftAt={(i) => drafts[`${slotId}:${i}`] ?? draftFor(entry, i)}
+              select={select}
+              rowRef={rowRef}
+            />
+            <div className="wk-row-actions">
+              <button type="button" className="wk-quiet" onClick={addSet}>
+                <Plus size={18} aria-hidden /> Add set
+              </button>
+              {editing && firstOpen < 0 && (
                 <button
                   type="button"
                   className="wk-quiet"
-                  onClick={() => select(0)}
+                  onClick={() => {
+                    if (editingLogged) dropDraft(key);
+                    setError(null);
+                    setPicked(null);
+                  }}
                 >
-                  Edit sets
+                  Done editing
                 </button>
-                {undoButton}
-              </div>
-              {(asksFeedback(session, at) || askedAt[muscle] === slotId) && (
+              )}
+            </div>
+            {!editing &&
+              (asksFeedback(session, at) || askedAt[muscle] === slotId) && (
                 <FeedbackCard
                   muscle={muscle}
                   value={session.feedback[muscle]}
@@ -694,70 +797,91 @@ function LiveWorkout({
                   }}
                 />
               )}
-            </>
-          )}
 
-          <div className="wk-lifts">
-            <button
-              type="button"
-              className="wk-lift-prev"
-              aria-label="Previous exercise"
-              disabled={at === 0}
-              onClick={() => goTo(at - 1)}
-            >
-              <ChevronLeft size={22} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className="wk-lift-next"
-              aria-label="Next exercise"
-              aria-describedby={following ? "wk-following" : undefined}
-              disabled={!following}
-              onClick={() => goTo(at + 1)}
-            >
-              {following ? (
-                <>
-                  <span className="wk-lift-key">Next</span>
-                  <strong>{exerciseOf(following).name}</strong>
-                  <span className="wk-figure">
-                    {following.sets.length}
-                    <i>×</i>
-                    {following.target.reps}
+            {editing && (
+              <div className="wk-lifts">
+                <button
+                  type="button"
+                  className="wk-lift-prev"
+                  aria-label="Previous exercise"
+                  disabled={at === 0}
+                  onClick={() => goTo(at - 1)}
+                >
+                  <ChevronLeft size={22} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="wk-lift-next"
+                  aria-label="Next exercise"
+                  aria-describedby={following ? "wk-following" : undefined}
+                  disabled={!following}
+                  onClick={() => goTo(at + 1)}
+                >
+                  {following ? (
+                    <>
+                      <span className="wk-lift-key">Next</span>
+                      <strong>{exerciseOf(following).name}</strong>
+                      <span className="wk-figure">
+                        {following.sets.length}
+                        <i>×</i>
+                        {following.target.reps}
+                      </span>
+                      <ChevronRight size={22} aria-hidden />
+                    </>
+                  ) : (
+                    <span className="wk-lift-key">Last exercise</span>
+                  )}
+                </button>
+                {following && (
+                  <span id="wk-following" hidden>
+                    {exerciseOf(following).name}, {following.sets.length} sets
+                    of {following.target.reps}
                   </span>
-                  <ChevronRight size={22} aria-hidden />
-                </>
-              ) : (
-                <span className="wk-lift-key">Last exercise</span>
-              )}
-            </button>
-            {following && (
-              <span id="wk-following" hidden>
-                {exerciseOf(following).name}, {following.sets.length} sets of{" "}
-                {following.target.reps}
-              </span>
+                )}
+              </div>
             )}
           </div>
         </div>
 
         {editing && draft ? (
           <form className="wk-editor" aria-label="Set editor" onSubmit={log}>
-            {rest}
+            {rest(context())}
             <div className="wk-editor-head">
               <div className="wk-editor-title">
                 <h2>
                   {editingLogged ? "Edit set" : "Set"} {selected + 1} of{" "}
                   {entry.sets.length}
                 </h2>
-                <span className="wk-delta wk-num">{note()}</span>
+                {dirty && <span className="wk-delta">Unsaved edit</span>}
               </div>
               {undoButton}
             </div>
+            {item.isUnilateral && (
+              <Choice
+                label="Sides completed"
+                options={[
+                  ["both", "Both sides"],
+                  ["unequal", "Unequal"],
+                  ["one", "One side"],
+                ]}
+                value={draft.side}
+                onChange={(side) => {
+                  // The counts typed so far are the starting point.
+                  if (side === "unequal")
+                    setDraft({ side, left: draft.reps, right: draft.reps });
+                  // Pressing the chosen option again leaves it chosen.
+                  else if (side) setDraft({ side });
+                }}
+              />
+            )}
             <div className="wk-fields" data-sides={draft.side}>
               <Stepper
                 name="kg"
                 label={bodyweight ? "Added weight" : "Weight"}
                 unit="kg"
-                caption={bodyweight ? "added kg" : "kg"}
+                caption={
+                  bodyweight ? "added kg" : usesPair(item) ? "kg each" : "kg"
+                }
                 value={draft.kg}
                 placeholder="–"
                 delta={increment}
@@ -819,30 +943,25 @@ function LiveWorkout({
                   }
                 />
               )}
-              {item.isUnilateral && (
-                <Choice
-                  label="Sides completed"
-                  options={[
-                    ["both", "Both sides"],
-                    ["unequal", "Unequal"],
-                    ["one", "One side only"],
-                  ]}
-                  value={draft.side}
-                  onChange={(side) => {
-                    // The counts typed so far are the starting point.
-                    if (side === "unequal")
-                      setDraft({ side, left: draft.reps, right: draft.reps });
-                    // Pressing the chosen option again leaves it chosen.
-                    else if (side) setDraft({ side });
-                  }}
-                />
-              )}
             </div>
             <div className="wk-rir">
-              <p className="wk-field-label" aria-hidden>
-                <span>Reps left in reserve</span>
-                <span>Optional</span>
-              </p>
+              {/* One line for both, so a mistake never moves the fields. */}
+              {error ? (
+                <p className="wk-error" id="wk-error" role="alert">
+                  {error === "kg"
+                    ? Number(draft.kg.replace(",", ".")) > MAX_KG
+                      ? `Enter ${MAX_KG} kg or less.`
+                      : "Enter the weight you used."
+                    : Number(draft[error]) > MAX_REPS
+                      ? `Enter ${MAX_REPS} reps or fewer.`
+                      : "Enter at least 1 rep, or skip the set."}
+                </p>
+              ) : (
+                <p className="wk-field-label" aria-hidden>
+                  <span>Reps left in reserve</span>
+                  <span>Optional</span>
+                </p>
+              )}
               <Choice
                 label="Reps in reserve"
                 apart
@@ -851,17 +970,6 @@ function LiveWorkout({
                 onChange={(rir) => setDraft({ rir })}
               />
             </div>
-            {error && (
-              <p className="wk-error" id="wk-error" role="alert">
-                {error === "kg"
-                  ? Number(draft.kg.replace(",", ".")) > MAX_KG
-                    ? `Enter ${MAX_KG} kg or less.`
-                    : "Enter the weight you used."
-                  : Number(draft[error]) > MAX_REPS
-                    ? `Enter ${MAX_REPS} reps or fewer.`
-                    : "Enter at least 1 rep, or skip the set."}
-              </p>
-            )}
             <div className="wk-cta">
               <button type="submit" className="wk-primary wk-log-btn">
                 <span>
@@ -885,12 +993,15 @@ function LiveWorkout({
           </form>
         ) : (
           <div className="wk-editor wk-next">
-            {rest}
-            <p>
-              {next === null
-                ? "All sets done"
-                : `Next: ${exerciseOf(entries[next]).name}`}
-            </p>
+            {rest(null)}
+            <div className="wk-editor-head">
+              <div className="wk-editor-title">
+                <h2>
+                  {loggedSets(entry).length} of {entry.sets.length} sets logged
+                </h2>
+              </div>
+              {undoButton}
+            </div>
             <button
               type="button"
               className="wk-primary"
@@ -898,7 +1009,9 @@ function LiveWorkout({
                 next === null ? setOpen({ kind: "finish" }) : goTo(next)
               }
             >
-              {next === null ? "Finish workout" : "Next exercise"}
+              {next === null
+                ? "Finish workout"
+                : `Next · ${exerciseOf(entries[next]).name}`}
             </button>
           </div>
         )}
@@ -921,7 +1034,7 @@ function LiveWorkout({
       {open?.kind === "target" && (
         <TargetSheet
           entry={entry}
-          target={targetLine}
+          target={`${target}, ${effort} in reserve${eachSide}`}
           previous={previous?.entry ?? null}
           extraReps={entry.target.tryExtra ? extraReps : null}
           onClose={() => setOpen(null)}
@@ -994,9 +1107,9 @@ function LiveWorkout({
             {firstOpen >= 0 && (
               <button type="button" onClick={skipRest}>
                 {loggedSets(entry).length
-                  ? "End this exercise here"
+                  ? "End this exercise"
                   : "Skip this exercise"}
-                <small>Open sets are marked skipped</small>
+                <small>Skips open sets</small>
               </button>
             )}
           </div>
@@ -1094,45 +1207,6 @@ function Echo({ draft, bodyweight }: { draft: Draft; bodyweight: boolean }) {
   );
 }
 
-function Summary({
-  entry,
-  previous,
-}: {
-  entry: Entry;
-  previous: LoggedSet | null;
-}) {
-  const best = bestSet(entry);
-  return (
-    <dl className="wk-card wk-summary wk-num">
-      <div>
-        <dt>Sets logged</dt>
-        <dd>
-          {loggedSets(entry).length} of {entry.sets.length}
-        </dd>
-      </div>
-      {best && (
-        <div>
-          <dt>{isBodyweight(entry) ? "Best set" : "Heaviest set"}</dt>
-          <dd>
-            {formatSet(entry, best)}
-            {best.sides && ` (${formatSides(best)})`}
-            {best.rir !== null && `, ${formatRir(best.rir)} RIR`}
-          </dd>
-        </div>
-      )}
-      {best && previous && (
-        <div>
-          <dt>Last time</dt>
-          <dd>
-            {formatSet(entry, previous)}
-            {previous.sides && ` (${formatSides(previous)})`}
-          </dd>
-        </div>
-      )}
-    </dl>
-  );
-}
-
 /** Everything worth knowing about the target, away from the logging controls. */
 function TargetSheet({
   entry,
@@ -1180,10 +1254,7 @@ function TargetSheet({
         )}
         <h3>Reps in reserve (RIR)</h3>
         <Notes
-          items={[
-            "How many more reps you could have done.",
-            "Logging it is optional, and “Not sure” is fine.",
-          ]}
+          items={["Reps you could still do.", "Logging it is optional."]}
         />
       </div>
     </Sheet>
@@ -1207,45 +1278,62 @@ function FinishSheet({
   const unfinished = session.entries.filter((entry) => !isDone(entry));
   // Keep a muscle on screen after its first answer.
   const [muscles] = useState(() => unaskedMuscles(session));
+  const sets = (count: number) => `${count} ${count === 1 ? "set" : "sets"}`;
   return (
     <Sheet
       title={open ? "Finish early?" : "Finish workout?"}
       onClose={onClose}
       footer={
-        <>
-          <button type="button" className="wk-primary" onClick={onFinish}>
-            {open ? "Finish and skip the rest" : "Finish workout"}
-          </button>
-          <button type="button" className="wk-secondary" onClick={onClose}>
-            Keep training
-          </button>
-        </>
+        open ? (
+          <>
+            <button type="button" className="wk-primary" onClick={onClose}>
+              Keep training
+            </button>
+            <button type="button" className="wk-warn" onClick={onFinish}>
+              <TriangleAlert size={18} aria-hidden />
+              Finish and skip {sets(open)}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="wk-primary" onClick={onFinish}>
+              Finish workout
+            </button>
+            <button type="button" className="wk-secondary" onClick={onClose}>
+              Keep training
+            </button>
+          </>
+        )
       }
     >
       <p className="wk-note wk-num">
-        {logged} of {total} sets logged.
-        {open > 0 &&
-          ` ${open} open ${open === 1 ? "set" : "sets"} will be marked skipped. They won’t carry over as extra work.`}
+        {logged} of {total}{" "}
+        {open > 0 ? `logged · ${open} will be skipped` : "sets logged"}
       </p>
-      {unfinished.length > 0 && (
-        <ul className="wk-unfinished wk-num">
-          {unfinished.map((entry) => (
-            <li key={entry.slot.id}>
-              <span>{exerciseOf(entry).name}</span>
-              <span>
-                {entry.sets.filter((set) => set === null).length} open
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
       {open > 0 && (
-        <button type="button" className="wk-quiet" onClick={onExit}>
-          Save it for later instead
-        </button>
+        <>
+          <button
+            type="button"
+            className="wk-secondary wk-later"
+            onClick={onExit}
+          >
+            Save for later
+          </button>
+          <More title={`${open} remaining ${open === 1 ? "set" : "sets"}`}>
+            <Rows
+              label="Remaining sets"
+              rows={unfinished.map((entry) => ({
+                key: entry.slot.id,
+                name: exerciseOf(entry).name,
+                value: sets(entry.sets.filter((set) => set === null).length),
+              }))}
+            />
+            <p className="wk-note">Skipped sets don’t carry over.</p>
+          </More>
+        </>
       )}
       {muscles.length > 0 && (
-        <More title={`Add feedback for ${muscles.map(muscleName).join(", ")}`}>
+        <More title="Add feedback">
           {muscles.map((muscle) => (
             <FeedbackCard
               key={muscle}

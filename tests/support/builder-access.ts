@@ -184,7 +184,10 @@ async function reach() {
     const tries = !inner
       ? []
       : (outer.length ? ["stay", "end", "start"] : ["stay"]).flatMap((far) =>
-          ["center", "start", "end"].map((near) => [far, near]),
+          ["center", "start", "end", "below", "above"].map((near) => [
+            far,
+            near,
+          ]),
         );
     for (const [far, near] of tries) {
       if (!best.middle.length && !missed.size) break;
@@ -197,7 +200,11 @@ async function reach() {
           ? box.top + box.height / 2 - (edge.top + edge.height / 2)
           : near === "start"
             ? box.top - edge.top - 8
-            : box.bottom - edge.bottom + 8;
+            : near === "end"
+              ? box.bottom - edge.bottom + 8
+              : // A tall row, clear of what sticks to one end of the pane.
+                box[near === "below" ? "top" : "bottom"] -
+                (edge.top + edge.height / 2);
       await frame();
       const now = probe();
       if (now.middle.length < best.middle.length) best = now;
@@ -269,11 +276,20 @@ async function reach() {
   for (const field of root.querySelectorAll<
     HTMLInputElement | HTMLSelectElement
   >("input, select")) {
-    const says =
-      field instanceof HTMLSelectElement
-        ? field.selectedOptions[0]?.text
-        : !field.value && field.placeholder;
-    if (!says || !shown(field)) continue;
+    if (!shown(field)) continue;
+    if (field instanceof HTMLInputElement) {
+      const says = field.placeholder;
+      if (field.value || !says) continue;
+      // Typed for a moment, because only the browser knows what room its own
+      // parts of a search field take. No event, so the app hears nothing.
+      field.value = says;
+      const [room, width] = [field.clientWidth, field.scrollWidth];
+      field.value = "";
+      if (width > room + 1) cut.push(`${says}: ${width - room} px too wide`);
+      continue;
+    }
+    const says = field.selectedOptions[0]?.text;
+    if (!says) continue;
     const style = getComputedStyle(field);
     pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
     const room =
@@ -333,6 +349,8 @@ async function reach() {
 
 /** Resolves once nothing moves and every font is there. */
 async function settled(page: Page) {
+  // For 250 ms a clear spot takes the second half of a double tap.
+  await expect(page.locator(".ui-tapped")).toHaveCount(0);
   await page.waitForFunction(() =>
     document
       .getAnimations()
@@ -350,9 +368,31 @@ async function settled(page: Page) {
   });
 }
 
+/**
+ * The dot before a fact that wrapped is there, but wholly behind a clip-path, so
+ * nobody sees it. One that shows by more than a pixel is still looked at.
+ */
+const hideUndrawnDots = (page: Page) =>
+  page.evaluateHandle(() => {
+    const dots = [...document.querySelectorAll<HTMLElement>("i")].filter(
+      (dot) => {
+        const parts = dot.parentElement?.parentElement;
+        if (dot.textContent!.trim() !== "·" || !parts) return false;
+        const inset = getComputedStyle(parts).clipPath.match(
+          /^inset\(0(?:px)? 0(?:px)? 0(?:px)? ([\d.]+)px\)$/,
+        );
+        const edge = parts.getBoundingClientRect().left + Number(inset?.[1]);
+        return dot.getBoundingClientRect().right <= edge + 1;
+      },
+    );
+    for (const dot of dots) dot.style.visibility = "hidden";
+    return dots;
+  });
+
 /** Everything that is wrong with the screen that is open now. */
 export async function troubles(page: Page) {
   await settled(page);
+  const dots = await hideUndrawnDots(page);
   const { counts, ...found } = await page.evaluate(reach);
   // The figures, with their ×, are drawn for the eye and spoken in words. The
   // audit passes over what is hidden that way, so for a moment nothing is.
@@ -366,6 +406,9 @@ export async function troubles(page: Page) {
   const { faint, unnamed, outside, sideways } = await page.evaluate(audit);
   await quiet.evaluate((nodes) => {
     for (const node of nodes) node.setAttribute("aria-hidden", "true");
+  });
+  await dots.evaluate((nodes) => {
+    for (const node of nodes) node.style.visibility = "";
   });
   return {
     counts,

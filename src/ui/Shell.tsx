@@ -108,7 +108,8 @@ function enter(stage: HTMLElement, move: Move, page: string) {
       break;
     case "task":
       last = play(
-        main,
+        // Its button stays where it is, on the edge where the sheet had one.
+        page === "summary" ? pane : main,
         from("translateY(12px)"),
         page === "summary" ? 180 : 200,
         "--e-enter",

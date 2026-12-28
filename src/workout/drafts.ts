@@ -176,6 +176,15 @@ export function carryDrafts(before: Session | null, after: Session | null) {
     write(after, loadDrafts(after));
 }
 
+/** For when the log is no longer on screen for the person whose it is. */
+export function forgetWorkout(): void {
+  discarded = null;
+  clearDrafts();
+  try {
+    localStorage.removeItem(ASKED);
+  } catch {}
+}
+
 /**
  * Asked after a short set. The phone may close the app at that moment, which
  * takes everything kept for the tab with it, so this waits on the device. It

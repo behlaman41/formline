@@ -172,7 +172,7 @@ function Avoided({ ids }: { ids: string[] }) {
   );
 }
 
-/** Every week of the block, the lighter one softer. Opens deload timing. */
+/** Every week of the block, the lighter one lower. Opens deload timing. */
 function BlockWeeks({ state }: { state: State }) {
   const [timing, setTiming] = useState(false);
   const count = totalPasses(state);
@@ -182,7 +182,15 @@ function BlockWeeks({ state }: { state: State }) {
   return (
     <section className="pl-block" aria-label="Block">
       <div className="pl-block-head">
-        <h2>{count}-week block</h2>
+        <h2>
+          {count}-week block
+          {!state.blockComplete && (
+            <>
+              {" · "}
+              <span>Week {state.pass}</span>
+            </>
+          )}
+        </h2>
         {state.blockComplete ? (
           <span>Complete</span>
         ) : (
@@ -212,12 +220,17 @@ function BlockWeeks({ state }: { state: State }) {
           return (
             <li
               key={pass}
-              className={pass > state.buildingPasses ? "is-light" : undefined}
+              className={[
+                pass > state.buildingPasses && "is-light",
+                (state.blockComplete || pass < state.pass) && "is-done",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               aria-current={now ? "step" : undefined}
             >
               <span className="fl-sr">Week </span>
               {pass}
-              {now && <span> Now</span>}
+              {now && <span className="fl-sr">, now</span>}
             </li>
           );
         })}
@@ -306,7 +319,7 @@ export function PlanView() {
           Edit plan
         </button>
         <button
-          className="ui-quiet"
+          className="ui-secondary"
           disabled={!!active}
           onClick={() =>
             ask({

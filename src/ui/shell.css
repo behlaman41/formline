@@ -376,15 +376,25 @@ body {
 /* What changed, said in its row or in the place that row left. */
 
 .ui-status {
+  position: relative;
+  isolation: isolate;
   min-height: 48px;
   padding: 2px 4px 2px 12px;
   display: flex;
   align-items: center;
   gap: 8px;
   border-radius: var(--radius-inner);
-  background: var(--moss-wash);
   color: var(--ink);
   font: var(--type-support);
+}
+
+/* A layer of its own, so it can arrive without the words fading. */
+.ui-status > i {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--moss-wash);
 }
 
 .ui-status > svg {

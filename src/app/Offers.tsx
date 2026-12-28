@@ -64,10 +64,10 @@ export function OfferList({
   return (
     <>
       {shown.length > 0 && (
-        <section className="fl-section" aria-label="Your call">
+        <section className="fl-section" aria-label="Suggested set changes">
           <div className="fl-section-head">
             <h2 ref={heading} tabIndex={-1}>
-              Your call
+              Suggested set changes
             </h2>
           </div>
           <div className="fl-card">

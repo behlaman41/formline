@@ -209,14 +209,18 @@ export function fit(node: HTMLElement | null) {
   };
   const children = new MutationObserver(watch);
   children.observe(node, { childList: true });
-  node.addEventListener("focusin", measure);
-  node.addEventListener("focusout", measure);
+  // Only a field brings the keyboard. Any other focus would measure for nothing.
+  const typed = ({ target }: Event) => {
+    if ((target as Element).matches(FIELDS)) measure();
+  };
+  node.addEventListener("focusin", typed);
+  node.addEventListener("focusout", typed);
   watch();
   return () => {
     sizes.disconnect();
     children.disconnect();
-    node.removeEventListener("focusin", measure);
-    node.removeEventListener("focusout", measure);
+    node.removeEventListener("focusin", typed);
+    node.removeEventListener("focusout", typed);
   };
 }
 

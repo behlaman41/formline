@@ -18,8 +18,13 @@
 .pl-actions {
   margin-top: 12px;
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  /* Below each other when large text would break their words apart. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: 8px;
+}
+/* The rarer one, so the quieter of the pair. */
+.pl-actions > button + button {
+  color: var(--ink-secondary);
 }
 .pl-locked {
   margin: 8px 0 0;
@@ -47,6 +52,12 @@
   margin: 0;
   font: var(--type-section);
   letter-spacing: var(--track-section);
+}
+.pl-block-head > h2 > span {
+  font: var(--type-segment);
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--moss);
 }
 .pl-block-head > .ui-quiet {
   margin-inline: -8px;

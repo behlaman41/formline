@@ -15,6 +15,7 @@ import {
   parseReps,
   previousWork,
   recoverySource,
+  replacing,
   step,
   toLogged,
 } from "./logic";
@@ -237,4 +238,32 @@ it("formats a countdown by rounding up", () => {
     "0:05",
     "0:00",
   ]);
+});
+
+describe("the first thing typed into a number", () => {
+  const type = (before: string, after: string, data: string | null) =>
+    replacing(before, after, { data, inputType: "insertText" });
+
+  it("takes its place, wherever the browser left the caret", () => {
+    expect(type("60", "8", "8")).toBe("8");
+    expect(type("60", "860", "8")).toBe("8");
+    expect(type("60", "680", "8")).toBe("8");
+    expect(type("60", "608", "8")).toBe("8");
+    expect(type("60", "660", "6")).toBe("6");
+    expect(type("60", "600", "0")).toBe("0");
+    expect(type("102.25", "102.259", "9")).toBe("9");
+  });
+
+  it("works for what is pasted, filled in or composed", () => {
+    expect(type("60", "82.5", "82.5")).toBe("82.5");
+    expect(type("60", "82.5", null)).toBe("82.5");
+    expect(type("60", "682.50", null)).toBe("82.5");
+    expect(type("", "8", "8")).toBe("8");
+  });
+
+  it("is cleared whole by the first press of delete", () => {
+    expect(
+      replacing("60", "6", { data: null, inputType: "deleteContentBackward" }),
+    ).toBe("");
+  });
 });

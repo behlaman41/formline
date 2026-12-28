@@ -41,17 +41,18 @@ const equipmentOf = (item: Exercise) =>
   ].join(", ");
 
 /**
- * One replacement. The verb and its lift are one sentence, so what happens can
- * never read as if it happened to the other lift. The mark shows on the very
- * next frame, before anything else is worked out.
+ * One replacement: the lift, and at the right edge what a tap does with it. The
+ * answer shows on the very next frame, before anything else is worked out.
  */
 function Choice({
   item,
   verb,
+  spoken = verb,
   onPick,
 }: {
   item: Exercise;
   verb: string;
+  spoken?: string;
   onPick: (id: string) => void;
 }) {
   const [picked, setPicked] = useState(false);
@@ -59,16 +60,18 @@ function Choice({
     <button
       type="button"
       data-picked={picked || undefined}
+      aria-label={`${spoken} ${item.name} ${equipmentOf(item)}`}
       onClick={() => {
         setPicked(true);
         onPick(item.id);
       }}
     >
-      <span className="swap-choice-name">
-        <span className="swap-choice-verb">{verb}</span> {item.name}
-      </span>{" "}
+      <span className="swap-choice-name">{item.name}</span>
       <small>{equipmentOf(item)}</small>
-      <Check size={18} strokeWidth={2.2} aria-hidden />
+      <span className="swap-choice-verb">
+        <span>{verb}</span>
+        <Check size={18} strokeWidth={2.4} aria-hidden />
+      </span>
     </button>
   );
 }
@@ -78,12 +81,15 @@ function Choices({
   title,
   items,
   verb,
+  spoken,
   onPick,
 }: {
   title?: string;
   items: Exercise[];
   /** What the tap does with the lift it names. */
   verb: string;
+  /** The same for someone who does not see what is around the list. */
+  spoken?: string;
   onPick: (id: string) => void;
 }) {
   if (!items.length) return null;
@@ -92,7 +98,13 @@ function Choices({
       {title && <h3 className="swap-label">{title}</h3>}
       <div className="swap-choices">
         {items.map((item) => (
-          <Choice key={item.id} item={item} verb={verb} onPick={onPick} />
+          <Choice
+            key={item.id}
+            item={item}
+            verb={verb}
+            spoken={spoken}
+            onPick={onPick}
+          />
         ))}
       </div>
     </>
@@ -342,7 +354,8 @@ export function SwapSheet({
             </p>
             <Choices
               items={avoided}
-              verb="Allow and use"
+              verb="Use"
+              spoken="Allow and use"
               onPick={(id) => pickAlways(id, false)}
             />
           </details>

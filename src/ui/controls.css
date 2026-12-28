@@ -43,8 +43,7 @@
   position: absolute;
   inset: 0 var(--plate-inset, 0px);
   border-radius: var(--radius-inner);
-  background: var(--paper);
-  box-shadow: inset 0 0 0 2px var(--moss);
+  background: var(--plate, var(--paper));
 }
 .ui-plate[data-how="still"] {
   transition: none;
@@ -77,6 +76,37 @@
   color: var(--ink-secondary);
   cursor: pointer;
 }
+/* The outline belongs to the answer, not to the plate: it never crosses a word
+   on the way. It is drawn where the plate arrives, as it arrives. */
+.ui-cell:is(
+    [aria-pressed="true"],
+    [aria-current],
+    :has(input:checked)
+  )::before {
+  content: "";
+  position: absolute;
+  inset: var(--press-inset);
+  border-radius: var(--press-radius);
+  box-shadow: inset 0 0 0 calc(2px - var(--ring, 0px)) var(--moss);
+  pointer-events: none;
+}
+.ui-plate[data-how="slide"] ~ .ui-cell::before {
+  animation: ui-ring calc(var(--t-select) * 1.25) linear;
+}
+.ui-plate[data-how="place"] ~ .ui-cell::before {
+  animation: ui-ring-placed var(--t-mark) var(--e-out);
+}
+@keyframes ui-ring {
+  from,
+  65% {
+    opacity: 0;
+  }
+}
+@keyframes ui-ring-placed {
+  from {
+    opacity: 0;
+  }
+}
 .ui-cell > span {
   /* The gap to the next cell is there to be used before a word is broken. */
   max-width: calc(100% + 2px);
@@ -102,6 +132,23 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
 .ui-rails > .ui-rail {
   --pad: 0px;
   --plate-inset: 3px;
+}
+/* Not a step of the scale, so not a piece of a rail: a button beside it. */
+.ui-rails > .ui-rail:last-child {
+  --plate: var(--moss-wash);
+  --plate-inset: 0px;
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.ui-rails > .ui-rail:last-child > .ui-plate {
+  inset-block: 0;
+}
+.ui-rails > .ui-rail:last-child > .ui-plate::before {
+  border-radius: var(--radius-control);
+}
+.ui-rails > .ui-rail:last-child > .ui-cell {
+  --press-inset: 0px;
+  --press-radius: var(--radius-control);
 }
 @media (max-width: 370px) {
   .ui-rails {
@@ -191,6 +238,14 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
     opacity var(--t-mark) var(--e-out),
     transform var(--t-mark) var(--e-out);
 }
+/* Single-choice radios move their tick at once so two choices never read as
+   checked together; only the background wash fades. */
+.ui-option
+  :is(.ui-mark, input:checked ~ .ui-mark, input:checked ~ * .ui-mark)
+  > svg {
+  transform: none;
+  transition: none;
+}
 
 /* The wash is a layer under the content. The content itself never fades. */
 :is(.ui-chip, .ui-day-face, .ui-option) {
@@ -265,20 +320,22 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   grid-column: 2;
   justify-self: end;
 }
-/* A real second line under non-default muscles, with equal clearance above so
-   toggling Off <-> Focus never moves the muscle name vertically or horizontally. */
+/* Name and status ("Off") centre together as one pair with equal space above
+   and below, while keeping every tile the same height when toggled. */
 .ui-chips.has-notes .ui-chip {
-  min-height: 62px;
-  padding: 5px 5px 5px 8px;
-  grid-template-rows: minmax(18px, 1fr) auto minmax(18px, 1fr);
+  min-height: 60px;
+  padding: 8px 5px 8px 10px;
 }
-.ui-chips.has-notes .ui-chip > * {
-  grid-row: 2;
+.ui-chip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
-.ui-chips.has-notes .ui-chip > small {
-  grid-area: 3 / 1;
-  align-self: start;
-  margin-top: 2px;
+.ui-chip-text > span {
+  overflow-wrap: anywhere;
+}
+.ui-chip-text > small {
   font: var(--type-unit);
   line-height: 1.23;
   font-weight: 600;

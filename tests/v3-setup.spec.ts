@@ -45,9 +45,11 @@ test("specialization builds a focused week, restores the grouped order and keeps
   });
   await expect(reset).toBeHidden();
   const raise = push.lifts.at(-1)!.name;
+  await sheet.dialog.getByRole("button", { name: "Reorder" }).click();
   await sheet.dialog
     .getByRole("button", { name: "Move " + raise + " up", exact: true })
     .click();
+  await sheet.dialog.getByRole("button", { name: "Done reordering" }).click();
   await reset.click();
   expect(await sheet.lifts()).toEqual(push.lifts);
   await sheet.done();

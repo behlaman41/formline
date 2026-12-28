@@ -86,6 +86,87 @@ for (const way of ["the Back button", "the system's Back"])
     await expect.poll(() => hash(page)).toBe("#/history");
   });
 
+/** What leaves the screen has not finished arriving. */
+test.describe("in the middle of a push", () => {
+  test.use({
+    reducedMotion: "no-preference",
+    contextOptions: { reducedMotion: "no-preference" },
+  });
+  for (const way of ["the Back button", "the system's Back"])
+    test(`${way} returns to the same place, however often`, async ({ app }) => {
+      const { page } = app;
+      await open(app);
+      await app.tab("History");
+      await scroller(page).evaluate((node) => (node.scrollTop = 170));
+      const row = page.locator("[data-item]").nth(3).getByRole("button");
+      const before = { top: await top(page), y: await y(row) };
+      const place = () => page.evaluate(() => history.state.formline.index);
+      const index = await place();
+      // The first visit also loads the screen, which can outlast the push.
+      await row.click();
+      await expect(page.locator(".fl-back")).toHaveText("History");
+      await page.goBack();
+      await expect(row).toBeFocused();
+
+      const seen = await page.evaluate(async (system) => {
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const moving = () => {
+          const pane = document.querySelector("main [data-pane]")!;
+          return pane.getAnimations().some((a) => a.playState === "running");
+        };
+        const wrong: string[] = [];
+        let caught = 0;
+        const look = (title: RegExp) => {
+          const titles = [...document.querySelectorAll("main h1")];
+          const text = titles.map((node) => node.textContent).join("|");
+          if (titles.length !== 1 || !title.test(text)) wrong.push(text);
+        };
+        for (let i = 0; i < 4; i++) {
+          document
+            .querySelectorAll<HTMLElement>("[data-item] button")[3]
+            .click();
+          // Another part of the way each time.
+          for (let n = 0; n <= i * 2; n++) {
+            await frame();
+            look(/^(?!History$)/);
+          }
+          if (moving()) caught++;
+          if (system) {
+            const gone = new Promise((done) =>
+              addEventListener("popstate", done, { once: true }),
+            );
+            history.back();
+            await gone;
+          } else document.querySelector<HTMLElement>(".fl-back")!.click();
+          for (let n = 0; n < 3; n++) {
+            await frame();
+            look(/^History$/);
+          }
+        }
+        return { wrong, caught };
+      }, way !== "the Back button");
+      expect(seen).toEqual({ wrong: [], caught: 4 });
+
+      await expect(row).toBeFocused();
+      await expect.poll(place).toBe(index);
+      expect(await hash(page)).toBe("#/history");
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              document.querySelector("main [data-pane]")!.getAnimations()
+                .length,
+          ),
+        )
+        .toBe(0);
+      expect(Math.abs((await top(page)) - before.top)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await y(row)) - before.y)).toBeLessThanOrEqual(1);
+      // One more leads out of History, not back into a workout.
+      await page.goBack();
+      await expect(app.button(/^Start /)).toBeVisible();
+    });
+});
+
 test("Back leads to where a workout was opened from", async ({ app }) => {
   const { page } = app;
   await open(app);
@@ -260,6 +341,62 @@ for (const [width, height] of [
     await expect(page.locator(":focus")).toHaveCount(1);
     await expect(said(page)).toHaveCount(0, { timeout: 9_000 });
   });
+
+test.describe("a message that appears", () => {
+  test.use({
+    reducedMotion: "no-preference",
+    contextOptions: { reducedMotion: "no-preference" },
+  });
+  test("can be read from its first frame and overlaps nothing", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.button(/Deload after/).click();
+    const choice = page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^(?!Close)/ })
+      .first();
+    await expect(choice).toBeVisible();
+    await page.waitForTimeout(300);
+    const frames = await choice.evaluate(async (button: HTMLElement) => {
+      const seen: { shows: number; opacity: number; over: number }[] = [];
+      button.click();
+      const until = performance.now() + 400;
+      while (performance.now() < until) {
+        await new Promise((done) => requestAnimationFrame(done));
+        const line = document.querySelector<HTMLElement>("main .ui-status");
+        if (!line) continue;
+        let opacity = 1;
+        for (
+          let node: Element | null = line.querySelector("span");
+          node;
+          node = node.parentElement
+        )
+          opacity *= Number(getComputedStyle(node).opacity);
+        const box = line.getBoundingClientRect();
+        const cut = /inset\(\S+ \S+ (-?[\d.]+)px/.exec(
+          getComputedStyle(line).clipPath,
+        );
+        const end = box.bottom - (cut ? Number(cut[1]) : 0);
+        let next = line.parentElement!;
+        while (!next.nextElementSibling) next = next.parentElement!;
+        const { top } = next.nextElementSibling!.getBoundingClientRect();
+        seen.push({
+          shows: Math.min(end, box.bottom) - box.top,
+          opacity,
+          over: Math.min(end, box.bottom) - top,
+        });
+      }
+      return seen;
+    });
+    expect(frames.length).toBeGreaterThan(5);
+    expect(Math.min(...frames.map(({ opacity }) => opacity))).toBe(1);
+    // The two travel together, so at most a rounded pixel lies between them.
+    expect(Math.max(...frames.map(({ over }) => over))).toBeLessThanOrEqual(1);
+    expect(frames.at(-1)!.shows).toBeGreaterThanOrEqual(48);
+  });
+});
 
 test("a message that runs out with focus on Undo hands focus back", async ({
   app,

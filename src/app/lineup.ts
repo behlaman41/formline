@@ -15,8 +15,12 @@ const FIRST_BODY = /^Start with bodyweight and stop with about \d+ reps? in/;
 /** The effort is in the line above it already. */
 const AGAIN = /Repeat it with \d+ in reserve to/;
 
-/** What to do, and then why. A sentence it does not know is always kept. */
-export function guide(target: Target): { lead: string; why: string } {
+/** What to do, and then why. A sentence it does not know is always kept.
+ * `spent` once the first set, the only one with an optional rep, is behind. */
+export function guide(
+  target: Target,
+  spent = false,
+): { lead: string; why: string } {
   const effort = effortText(target);
   const [first, second, ...rest] = sentences(target.reason);
   if (first === FIRST && FIRST_LOAD.test(second ?? ""))
@@ -30,9 +34,11 @@ export function guide(target: Target): { lead: string; why: string } {
     return { lead: effort, why: target.reason.replace(AGAIN, "Repeat it to") };
   const more = target.reps + 1;
   return {
-    lead: target.rir
-      ? `${effort.slice(0, -1)}, even if you try ${more} on set\u00a01.`
-      : `${effort} On set\u00a01, try ${more} if you can.`,
+    lead: spent
+      ? effort
+      : target.rir
+        ? `${effort.slice(0, -1)}, even if you try ${more} on set\u00a01.`
+        : `${effort} On set\u00a01, try ${more} if you can.`,
     why: sentences(target.reason)
       .filter((text) => !EXTRA.test(text) && !ENOUGH.test(text))
       .join(" "),

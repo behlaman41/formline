@@ -2,30 +2,13 @@
    logging, choosing or skipping one never moves another. */
 
 .wk-log {
-  position: relative;
   margin-top: 4px;
+  container-type: inline-size;
 }
 
 ol.wk-log-list {
   display: grid;
   gap: 4px;
-}
-
-/* In the gutter beside the rows, level with the middle of the current one. */
-.wk-log-now {
-  position: absolute;
-  top: -10px;
-  left: -9px;
-  width: 4px;
-  height: 20px;
-  border-radius: 2px;
-  background: var(--moss);
-  pointer-events: none;
-  transition: transform var(--t-select) var(--e-out);
-}
-
-.wk-log-now[hidden] {
-  display: none;
 }
 
 .wk-log-list > li {
@@ -36,7 +19,7 @@ ol.wk-log-list {
 }
 
 .wk-log-list > li:has(> [data-state="open"]) {
-  border: 1px dashed var(--edge);
+  /* Still to come, so quieter than what is done. */
   background: none;
 }
 
@@ -46,8 +29,9 @@ ol.wk-log-list {
 }
 
 .wk-log-list > li:has(> [aria-current]) {
+  /* The one mark of the current set. */
   border: 1px solid var(--moss);
-  background: var(--moss-wash);
+  background: var(--paper);
   box-shadow: inset 0 0 0 1px var(--moss);
 }
 
@@ -76,13 +60,18 @@ ol.wk-log-list {
 
 .wk-log-main {
   flex: 1;
-  min-width: 0;
-  display: grid;
+  /* A weight and its unit stay together. What does not fit goes below. */
+  min-width: min-content;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
 }
 
 .wk-log-load {
   font: var(--type-target);
   line-height: 1;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -96,6 +85,11 @@ ol.wk-log-list {
   font-style: normal;
   font-weight: 500;
   color: var(--ink-muted);
+}
+
+.wk-log-ask {
+  font: var(--type-segment);
+  line-height: 1;
 }
 
 .wk-log-text {
@@ -123,6 +117,26 @@ ol.wk-log-list {
 
 .wk-log-row[aria-current] :is(.wk-log-idx, .wk-log-text) {
   color: var(--moss-ink);
+}
+
+/* Large text: the effort drops below the figures when they need the width. */
+@container (max-width: 15rem) {
+  .workout .wk-log-row {
+    position: relative;
+    padding: 3px 34px 3px 36px;
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+
+  .wk-log-idx {
+    position: absolute;
+    left: 12px;
+  }
+
+  .wk-log-row .wk-log-mark {
+    position: absolute;
+    right: 10px;
+  }
 }
 
 .wk-log-mark {

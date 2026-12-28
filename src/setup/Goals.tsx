@@ -245,10 +245,15 @@ function MuscleStep({
                 onClick={() => toggle(m)}
               >
                 <Mark />
-                <span>{muscleNames[m]}</span>
-                {!on && level !== usual && (
-                  <small> {levels.find((l) => l.value === level)!.label}</small>
-                )}
+                <span className="ui-chip-text">
+                  <span>{muscleNames[m]}</span>
+                  {!on && level !== usual && (
+                    <small>
+                      {" "}
+                      {levels.find((l) => l.value === level)!.label}
+                    </small>
+                  )}
+                </span>
               </button>
             );
           })}

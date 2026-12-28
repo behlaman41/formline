@@ -332,6 +332,8 @@ export default function PlanEditor({
   const [reordering, setReordering] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
   const [moved, setMoved] = useState("");
+  /** The same for the lifts of the workout that is open. */
+  const [sorting, setSorting] = useState(false);
   /** Several can be open, so opening one never moves the row that was tapped. */
   const [openSlots, setOpenSlots] = useState<ReadonlySet<string>>(new Set());
   /** The last change with a way back, and where it was made. */
@@ -399,6 +401,7 @@ export default function PlanEditor({
   };
   const openDay = (dayId: string) => {
     stopReordering();
+    setSorting(false);
     setOpenSlots(new Set());
     setView({ kind: "day", dayId });
   };
@@ -425,7 +428,7 @@ export default function PlanEditor({
         row
           ?.querySelector<HTMLElement>(".fs-session-pick")
           ?.focus({ preventScroll: true });
-    });
+    }, d.id);
     change(next);
     setMoving(null);
     setMoved(`${d.name} moved to ${placeOf(next, to, true)}.`);
@@ -436,10 +439,15 @@ export default function PlanEditor({
     setMoving(movingDay ? null : d.id);
   };
   const shiftSlot = (d: Day, { id }: Slot, by: number) => {
-    markLifts(() =>
-      focusMover(lifts.current?.querySelector(`[data-item="${id}"]`), by),
+    markLifts(
+      () => focusMover(lifts.current?.querySelector(`[data-item="${id}"]`), by),
+      id,
     );
     change(edit.moveSlot(plan, d.id, id, by));
+    const at = d.slots.findIndex((s) => s.id === id);
+    setMoved(
+      `${exercise(d.slots[at].exerciseId).name} moved to place ${at + by + 1} of ${d.slots.length}.`,
+    );
   };
   const toggleSlot = (id: string) => {
     const next = new Set(openSlots);
@@ -447,6 +455,34 @@ export default function PlanEditor({
     setOpenSlots(next);
   };
 
+  /** The pair that moves a row, the same for workouts and for their lifts. */
+  const movers = (
+    name: string,
+    [before, after]: [string, string],
+    [first, last]: [boolean, boolean],
+    move: (by: number) => void,
+  ) => (
+    <span className="fs-move">
+      <button
+        type="button"
+        data-by="-1"
+        disabled={first}
+        aria-label={`Move ${name} ${before}`}
+        onClick={() => move(-1)}
+      >
+        <ArrowUp size={20} strokeWidth={1.8} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        data-by="1"
+        disabled={last}
+        aria-label={`Move ${name} ${after}`}
+        onClick={() => move(1)}
+      >
+        <ArrowDown size={20} strokeWidth={1.8} aria-hidden="true" />
+      </button>
+    </span>
+  );
   /** Says what changed right where it changed, with the way back beside it. */
   const statusAt = (at: string, returnTo?: string, day?: string) => (
     <InlineStatus
@@ -525,27 +561,26 @@ export default function PlanEditor({
                 <Pencil size={16} aria-hidden="true" />
               </button>
             </div>
-            <div className="fs-meta">
-              <p>{timeFacts(plan)}</p>
+            {/* A fact leads to where it is changed, like the block below. */}
+            <button
+              type="button"
+              className="fs-meta"
+              aria-label={`Edit time: ${timeFacts(plan)}`}
+              onClick={() => onGoals(2)}
+            >
+              <span>{timeFacts(plan)}</span>
+              <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            {volumeLine && (
               <button
                 type="button"
-                className="fs-text-btn"
-                onClick={() => onGoals(2)}
+                className="fs-meta"
+                aria-label={`Edit volume: ${volumeLine}`}
+                onClick={() => onGoals(3, "volume")}
               >
-                Edit time
+                <span>{volumeLine}</span>
+                <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
-            </div>
-            {volumeLine && (
-              <div className="fs-meta">
-                <p>{volumeLine}</p>
-                <button
-                  type="button"
-                  className="fs-text-btn"
-                  onClick={() => onGoals(3, "volume")}
-                >
-                  Edit volume
-                </button>
-              </div>
             )}
           </div>
 
@@ -651,48 +686,27 @@ export default function PlanEditor({
                     data-item={d.id}
                   >
                     {place}
-                    <button
-                      type="button"
-                      className="fs-session-pick"
-                      data-moves={d.id}
-                      aria-pressed={moving === d.id}
-                      aria-label={
-                        movingDay && moving !== d.id
-                          ? `Move ${movingDay.name} to ${spot}`
-                          : `${spot}, ${d.name}`
-                      }
-                      onClick={() => pickDay(d, i)}
-                    >
-                      {info}
-                    </button>
-                    <span className="fs-move" data-moves={`${d.id}-by`}>
+                    <div className="fs-session-part" data-moves={d.id}>
                       <button
                         type="button"
-                        data-by="-1"
-                        disabled={i === 0}
-                        aria-label={`Move ${d.name} earlier`}
-                        onClick={() => placeDay(d, i - 1, -1)}
+                        className="fs-session-pick"
+                        aria-pressed={moving === d.id}
+                        aria-label={
+                          movingDay && moving !== d.id
+                            ? `Move ${movingDay.name} to ${spot}`
+                            : `${spot}, ${d.name}`
+                        }
+                        onClick={() => pickDay(d, i)}
                       >
-                        <ArrowUp
-                          size={20}
-                          strokeWidth={1.8}
-                          aria-hidden="true"
-                        />
+                        {info}
                       </button>
-                      <button
-                        type="button"
-                        data-by="1"
-                        disabled={i === plan.days.length - 1}
-                        aria-label={`Move ${d.name} later`}
-                        onClick={() => placeDay(d, i + 1, 1)}
-                      >
-                        <ArrowDown
-                          size={20}
-                          strokeWidth={1.8}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </span>
+                      {movers(
+                        d.name,
+                        ["earlier", "later"],
+                        [i === 0, i === plan.days.length - 1],
+                        (by) => placeDay(d, i + by, by),
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -839,6 +853,24 @@ export default function PlanEditor({
                   </span>
                 </p>
               )}
+              {day.slots.length > 1 && (
+                <div className="fs-lifts-head">
+                  <h3>{plural(day.slots.length, "exercise")}</h3>
+                  <button
+                    type="button"
+                    className="fs-text-btn"
+                    onClick={() => {
+                      setMoved("");
+                      setSorting(!sorting);
+                    }}
+                  >
+                    {sorting ? "Done reordering" : "Reorder"}
+                  </button>
+                  <p className="fs-sr" role="status">
+                    {sorting && moved}
+                  </p>
+                </div>
+              )}
               {/* What is below the lifts travels with them. */}
               <div className="fs-day-parts" ref={lifts}>
                 {lineup.length > 0 && (
@@ -846,7 +878,22 @@ export default function PlanEditor({
                     {lineup.map((s, i) => {
                       if (typeof s === "string") return vacancy(s, "fs-lift");
                       const x = exercise(s.exerciseId);
-                      const open = openSlots.has(s.id);
+                      const order = sorting && day.slots.length > 1;
+                      const open = openSlots.has(s.id) && !order;
+                      const facts = (
+                        <span>
+                          <b>{x.name}</b>
+                          <small>
+                            {/* Open, the stepper below shows it. */}
+                            <span className={open ? "fs-sr" : undefined}>
+                              {plural(s.sets, "set")} ·{" "}
+                            </span>
+                            {x.repLow}–{x.repHigh} reps
+                            {x.isUnilateral ? " a side" : ""} ·{" "}
+                            <span>{edit.muscleNames[x.muscleGroup]}</span>
+                          </small>
+                        </span>
+                      );
                       return (
                         <div
                           className={`fs-lift ${open ? "is-open" : ""}`}
@@ -854,61 +901,32 @@ export default function PlanEditor({
                           data-item={s.id}
                           data-moves={s.id}
                         >
-                          <div className="fs-lift-main">
+                          {order ? (
+                            <div className="fs-lift-main">
+                              <div className="fs-lift-name">{facts}</div>
+                              {movers(
+                                x.name,
+                                ["up", "down"],
+                                [s === day.slots[0], s === day.slots.at(-1)],
+                                (by) => shiftSlot(day, s, by),
+                              )}
+                            </div>
+                          ) : (
                             <button
                               type="button"
                               className="fs-lift-name"
                               aria-expanded={open}
                               onClick={() => toggleSlot(s.id)}
                             >
+                              {facts}
                               <ChevronRight
                                 className="fs-turn"
                                 size={18}
-                                strokeWidth={2.2}
-                                aria-hidden="true"
-                              />
-                              <span>
-                                <b>{x.name}</b>
-                                <small>
-                                  {/* Open, the stepper below shows it. */}
-                                  <span className={open ? "fs-sr" : undefined}>
-                                    {plural(s.sets, "set")} ·{" "}
-                                  </span>
-                                  {x.repLow}–{x.repHigh} reps
-                                  {x.isUnilateral ? " a side" : ""} ·{" "}
-                                  <span>{edit.muscleNames[x.muscleGroup]}</span>
-                                </small>
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              className="fs-icon-btn"
-                              data-by="-1"
-                              disabled={s === day.slots[0]}
-                              aria-label={`Move ${x.name} up`}
-                              onClick={() => shiftSlot(day, s, -1)}
-                            >
-                              <ArrowUp
-                                size={18}
                                 strokeWidth={1.8}
                                 aria-hidden="true"
                               />
                             </button>
-                            <button
-                              type="button"
-                              className="fs-icon-btn"
-                              data-by="1"
-                              disabled={s === day.slots.at(-1)}
-                              aria-label={`Move ${x.name} down`}
-                              onClick={() => shiftSlot(day, s, 1)}
-                            >
-                              <ArrowDown
-                                size={18}
-                                strokeWidth={1.8}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          </div>
+                          )}
                           {open && (
                             <div
                               className="fs-tune"

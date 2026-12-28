@@ -12,7 +12,11 @@ interface Fixtures {
 /** Any page error, console error or outside request fails the test. */
 function watch(context: BrowserContext, origin: string) {
   const problems: string[] = [];
-  context.on("weberror", (e) => problems.push(`page: ${e.error().stack}`));
+  context.on("weberror", (e) => {
+    // WebKit gives some errors, such as a cancelled animation, no stack.
+    const { name, message, stack } = e.error();
+    problems.push(`page: ${stack || `${name}: ${message}`}`);
+  });
   context.on("console", (m) => {
     if (m.type() !== "error") return;
     // The app asks once whether this site has accounts. With the server down

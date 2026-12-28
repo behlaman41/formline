@@ -17,10 +17,15 @@ import {
   isDone,
   loggedSets,
   muscleName,
+  replacing,
   REST_MS,
 } from "./logic";
 
 export { Sheet } from "../ui/Sheet";
+
+/** After this long a caret that moves was moved by someone. */
+const SETTLED = 500;
+const CARET = ["ArrowLeft", "ArrowRight", "Home", "End"];
 
 export function Stepper({
   label,
@@ -54,6 +59,26 @@ export function Stepper({
 }) {
   const id = useId();
   const by = unit === "reps" ? delta : `${delta} ${unit}`;
+  // A tap on a number is there to replace it. Selecting it says so, but
+  // whether that outlives the tap differs between browsers. So the first
+  // thing typed replaces the number either way, unless someone has put the
+  // caret somewhere since: with a second tap, with a key or by dragging it.
+  const fresh = useRef(false);
+  const since = useRef(0);
+  useEffect(() => {
+    const moved = () => {
+      const input = document.activeElement;
+      if (!fresh.current || !(input instanceof HTMLInputElement)) return;
+      const { selectionStart, selectionEnd, value } = input;
+      if (input.id !== id) return;
+      if (selectionStart === 0 && selectionEnd === value.length) return;
+      // WebKit puts the caret where the tap ended, just after the click.
+      if (performance.now() - since.current < SETTLED) input.select();
+      else fresh.current = false;
+    };
+    document.addEventListener("selectionchange", moved);
+    return () => document.removeEventListener("selectionchange", moved);
+  }, [id]);
   return (
     <div className="wk-stepper" data-invalid={invalid || undefined}>
       <span
@@ -71,14 +96,27 @@ export function Stepper({
           inputMode={name === "kg" ? "decimal" : "numeric"}
           autoComplete="off"
           enterKeyHint="done"
-          maxLength={6}
           placeholder={placeholder}
           value={value}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
-          onFocus={(event) => event.currentTarget.select()}
+          onPointerDown={({ currentTarget }) => {
+            if (document.activeElement === currentTarget) fresh.current = false;
+          }}
+          onFocus={(event) => {
+            fresh.current = true;
+            since.current = performance.now();
+            event.currentTarget.select();
+          }}
+          onBlur={() => (fresh.current = false)}
           onChange={(event) => {
-            const next = event.target.value;
+            const typed = event.target.value;
+            const next = fresh.current
+              ? replacing(value, typed, event.nativeEvent as InputEvent)
+              : typed;
+            // Not by `maxLength`, which would refuse the key that replaces it.
+            if (next.length > 6) return;
+            fresh.current = false;
             if ((name === "kg" ? /^\d*[.,]?\d*$/ : /^\d*$/).test(next))
               onChange(next);
           }}
@@ -88,6 +126,7 @@ export function Stepper({
               event.preventDefault();
               event.currentTarget.blur();
             }
+            if (CARET.includes(event.key)) fresh.current = false;
             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
             event.preventDefault();
             if (event.key === "ArrowUp") onStep(delta);
@@ -270,7 +309,7 @@ export function RestBar({
       </span>
       {shown ? (
         <>
-          <span className="wk-rest-info">
+          <span className="wk-rest-info" data-over={!running || undefined}>
             <span role="status">{running ? "Rest" : "Rest done"}</span>
             {running && (
               <span className="wk-rest-time" role="timer">

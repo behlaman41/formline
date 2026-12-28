@@ -13,6 +13,8 @@ export function createSaver(
 ) {
   let waiting: { state: State; replace: boolean } | null = null;
   let running = false;
+  /** Goes up when what is held must not be written any more. */
+  let dropped = 0;
 
   async function drain() {
     if (running || !waiting) return;
@@ -22,9 +24,11 @@ export function createSaver(
     while (waiting && !failure) {
       const job: { state: State; replace: boolean } = waiting;
       waiting = null;
+      const at = dropped;
       try {
         await write(job.state, job.replace);
       } catch (error) {
+        if (at !== dropped) continue;
         // Hold on to the newest state, and to any permission to replace.
         const newer = waiting as typeof job | null;
         waiting = newer
@@ -44,6 +48,11 @@ export function createSaver(
       return drain();
     },
     retry: drain,
+    /** Lets go of what is not stored. It belongs to a log that left. */
+    drop() {
+      waiting = null;
+      dropped++;
+    },
     /** Everything is stored: nothing is being written, waits or failed. */
     idle: () => !running && !waiting,
   };

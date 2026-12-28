@@ -90,7 +90,7 @@ function getSessionGroups(history: Session[]): BlockGroup[] {
     const sessions = list.slice().reverse();
     return {
       blockId,
-      firstStartedAt: sessions.at(-1)!.startedAt,
+      firstStartedAt: at(sessions.at(-1)!),
       sessions: sessions.map((session) => ({
         session,
         date: dateText(at(session)),

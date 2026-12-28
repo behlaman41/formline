@@ -1,3 +1,6 @@
+import { fresh, start } from "../src/session";
+import { handPlan } from "../src/simulation/driver";
+import { exportData } from "../src/storage";
 import { expect, test } from "./support/test";
 
 for (const viewport of [
@@ -7,7 +10,7 @@ for (const viewport of [
   test.describe(`V4 set log (${viewport.width} × ${viewport.height})`, () => {
     test.use({ viewport });
 
-    test("renders saved, live editing, and dashed pending rows within 44px targets", async ({
+    test("renders saved, live editing, and quieter pending rows within 44px targets", async ({
       app,
     }) => {
       const { page, setup, workout } = app;
@@ -18,9 +21,9 @@ for (const viewport of [
       const set1 = workout.set(1);
       await expect(set1).toHaveAttribute("aria-current", "true");
       await expect(set1).toHaveAttribute("data-state", "open");
-      await expect(set1).toContainText(/– kg × \d+/);
+      await expect(set1).toContainText(/Add weight × \d+/);
 
-      // Pending row shows dashed waiting state without duplicating "Target ".
+      // Pending row waits without duplicating "Target ".
       const set2 = workout.set(2);
       await expect(set2).toHaveAttribute("data-state", "open");
       await expect(set2).toContainText(/^2\d+ reps$/);
@@ -99,4 +102,77 @@ test("supports unilateral details, skipped sets, and selecting rows", async ({
   await expect(workout.set(1)).toHaveAttribute("data-state", "skip");
   await expect(workout.set(1)).toHaveAccessibleName(/^Set 1, skipped\./);
   await expect(workout.set(1)).toContainText("Skipped");
+});
+
+test("large text keeps a weight, its unit and the reps on one line", async ({
+  app,
+}) => {
+  const { page, workout } = app;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const plan = handPlan({ Upper: [["barbell-bench-press", 3]] }, {});
+  const state = start(fresh(plan, Date.now()), Date.now());
+  const { target } = state.active!.entries[0]!;
+  Object.assign(target, { kg: 60, tryExtra: true });
+  await app.open();
+  await app.chooseBackup({ name: "active.json", content: exportData(state) });
+  await expect(workout.set(1)).toContainText(/60 kg × \d+\d+ optional/);
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  const load = workout.set(1).locator(".wk-log-load");
+  const { lines, inside } = await load.evaluate((node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const boxes = [...range.getClientRects()].filter(({ width }) => width > 0);
+    const row = node.closest("li")!.getBoundingClientRect();
+    return {
+      // Smaller type sits lower in the line, but always inside its height.
+      lines:
+        Math.max(...boxes.map(({ top }) => top)) <
+        Math.min(...boxes.map(({ bottom }) => bottom)),
+      inside: boxes.every(
+        ({ left, right }) => left >= row.left && right <= row.right,
+      ),
+    };
+  });
+  expect(lines).toBe(true);
+  expect(inside).toBe(true);
+});
+
+test("the way to the next exercise is whole or out of sight, never cut", async ({
+  app,
+}) => {
+  const { page, workout } = app;
+  const plan = handPlan(
+    {
+      Upper: [
+        ["barbell-bench-press", 2],
+        ["barbell-row", 3],
+      ],
+    },
+    {},
+  );
+  const state = start(fresh(plan, Date.now()), Date.now());
+  await app.open();
+  await app.chooseBackup({ name: "active.json", content: exportData(state) });
+  await expect(workout.set(1)).toBeVisible();
+  const shown = () =>
+    page.locator(".wk-lift-next").evaluate((card) => {
+      const { top, bottom, height } = card.getBoundingClientRect();
+      const edge = card.closest(".wk-top")!.getBoundingClientRect().bottom;
+      const part = Math.min(bottom, edge) - top;
+      return part > 0.5 && part < height - 0.5 ? `cut at ${part}` : "fine";
+    });
+  for (const [width, height] of [
+    [390, 844],
+    [375, 667],
+    [320, 568],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(shown, { message: `${width}` }).toBe("fine");
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (let sets = 3; sets <= 6; sets++) {
+    await app.button("Add set").click();
+    await expect(workout.set(sets)).toBeAttached();
+    await expect.poll(shown, { message: `${sets} sets` }).toBe("fine");
+  }
 });

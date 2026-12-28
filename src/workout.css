@@ -405,12 +405,10 @@
 
 /* The exercise before and the one after. */
 .wk-lifts {
-  margin-top: 4px;
-  padding-top: 12px;
+  margin-top: calc(4px + var(--push, 0px));
   display: grid;
   grid-template-columns: 48px minmax(0, 1fr);
   gap: 8px;
-  border-top: 1px solid var(--hairline);
   container-type: inline-size;
 }
 
@@ -561,6 +559,12 @@
   font: var(--type-segment);
   color: var(--ink-secondary);
   white-space: nowrap;
+}
+
+/* This is what calls someone back, so it is as strong as the clock was. */
+.wk-rest-info[data-over] {
+  font: var(--type-sheet);
+  color: var(--moss);
 }
 
 .wk-rest-time {
@@ -1237,12 +1241,26 @@
   .workout[data-typing] .wk-editor {
     flex: 0 1 auto;
     min-height: 0;
+    /* It scrolls. Rows that gave way instead would run into each other. */
+    grid-auto-rows: max-content;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
   .wk-editor input {
     scroll-margin: 12px;
+  }
+
+  /* Large text leaves room for little more than the field. What compares or
+     comments on the number would only wrap, and push the field, as it grows. */
+  .wk-editor {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 15rem) {
+    .workout[data-typing] :is(.wk-slot, .wk-delta) {
+      display: none;
+    }
   }
 }
 

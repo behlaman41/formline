@@ -465,6 +465,33 @@
   color: var(--ink-muted);
 }
 
+/* Every set done: the same mark as on each of them. */
+.fl-facts-line.is-full,
+.fl-facts-line.is-full b {
+  color: var(--moss-ink);
+}
+
+.fl-done-mark {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-right: var(--space-4);
+  display: grid;
+  place-items: center;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--moss);
+  color: #fff;
+}
+
+.fl-nextup-card.is-complete {
+  border-color: transparent;
+  background: var(--moss-wash);
+}
+
+.is-complete .fl-nextup-copy > span {
+  color: var(--moss-ink);
+}
+
 .fl-summary .fl-ticks {
   margin-bottom: var(--space-16);
 }
@@ -597,13 +624,6 @@
   font-size: 1.375rem;
 }
 
-/* Reps share a column, so weights line up too. */
-.fl-best .fl-reps {
-  min-width: 1.15em;
-  display: inline-block;
-  text-align: right;
-}
-
 .fl-best .fl-figures {
   flex-shrink: 0;
   margin-left: auto;
@@ -619,8 +639,9 @@
   color: var(--ink-secondary);
 }
 
-.fl-delta-up {
-  color: var(--moss-ink);
+/* The one thing in the list worth stopping at. */
+.fl-best .fl-delta-up {
+  color: var(--moss);
   font-weight: 600;
 }
 
@@ -916,6 +937,7 @@ details[open] > summary > .fl-disclosure-chevron {
 
 .fl-cross.is-engaged {
   background: var(--moss);
+  will-change: transform;
 }
 
 .fl-selected-dot {
@@ -941,8 +963,13 @@ details[open] > summary > .fl-disclosure-chevron {
   pointer-events: none;
 }
 
+.fl-selected-dot.is-engaged {
+  will-change: transform;
+}
+
 .fl-selected-dot.is-engaged::after {
   opacity: 1;
+  will-change: opacity;
 }
 
 .fl-selected-dot.is-deload {
@@ -1092,6 +1119,7 @@ details[open] > summary > .fl-disclosure-chevron {
 }
 
 .fl-facts dt {
+  flex-shrink: 0;
   color: var(--ink-secondary);
 }
 
@@ -1103,6 +1131,22 @@ details[open] > summary > .fl-disclosure-chevron {
 
 .fl-facts dd.is-caution {
   color: var(--warning);
+}
+
+/* Large text: an answer needs the whole width, below what it is about. */
+.fl-facts {
+  container-type: inline-size;
+}
+
+@container (max-width: 15rem) {
+  .fl-facts > div {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .fl-facts dd {
+    text-align: left;
+  }
 }
 
 .fl-facts small {

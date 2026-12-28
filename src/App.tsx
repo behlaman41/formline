@@ -50,13 +50,13 @@ import {
   replaceState,
   saveState,
 } from "./storage";
-import { dropOtherDrafts } from "./setup/draft";
+import { dropOtherDrafts, forgetSetup } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
 import { PaneContext } from "./ui/pane";
 import { Shell } from "./ui/Shell";
 import { Toast } from "./ui/Toast";
-import { carryDrafts } from "./workout/drafts";
+import { carryDrafts, forgetWorkout } from "./workout/drafts";
 
 const Setup = loadable(() => import("./Setup"));
 const ActiveWorkout = loadable(() => import("./workout/ActiveWorkout"));
@@ -191,8 +191,33 @@ export default function App() {
    * which says so, instead of either side being lost.
    */
   const refresh = useRef(async () => {});
+  /** The account whose log is on screen. Undefined until that is known. */
+  const shownOf = useRef<string | null | undefined>(undefined);
+  /** Goes up when the log changes hands, so nothing on screen lives on. */
+  const [hands, setHands] = useState(0);
   refresh.current = async () => {
     const before = latest.current;
+    const { accountId } = accounts.engine.view.link;
+    if (shownOf.current && accountId && accountId !== shownOf.current) {
+      // It is someone else's now, whatever this window was doing. What was not
+      // saved belongs to the log that was put away.
+      const theirs = await peekState().catch(() => null);
+      if (accounts.engine.view.link.accountId !== accountId) return;
+      shownOf.current = accountId;
+      saver.drop();
+      finished.current = false;
+      forgetWorkout();
+      forgetSetup();
+      acceptVersion(theirs?.version ?? null);
+      latest.current = theirs?.state ?? null;
+      setState(latest.current);
+      setStatus({ kind: "saved" });
+      setQuestion(null);
+      setNotice(null);
+      setHands((n) => n + 1);
+      if (EDITING.includes(here().page)) go("today", undefined, true);
+      return;
+    }
     const stored = await peekState().catch(() => undefined);
     if (stored === undefined || load.kind !== "ready") return;
     const version = stored?.version ?? null;
@@ -253,7 +278,15 @@ export default function App() {
 
   // Accounts come after the log, and nothing here waits for them.
   useEffect(() => {
-    if (load.kind === "ready") void accounts.start();
+    if (load.kind !== "ready") return;
+    // Someone else can only have signed in after this.
+    const know = () => {
+      if (accounts.view.ready)
+        shownOf.current ??= accounts.engine.view.link.accountId;
+    };
+    const forget = accounts.subscribe(know);
+    void accounts.start();
+    return forget;
   }, [load.kind, accounts]);
 
   // Warm-preload all remaining lazy chunks once the first screen is usable,
@@ -376,8 +409,22 @@ export default function App() {
 
   // Where a site has accounts, the app is for people who have one. That never
   // comes between someone and a workout, their log while the server is away, or
-  // their log when they cannot get an account.
+  // their log when they cannot get an account. It does once they signed out: a
+  // log that belongs to an account only opens for whoever signs in to it.
   const gate = useSyncExternalStore(accounts.subscribe, accounts.getGate);
+  const known = useSyncExternalStore(
+    accounts.subscribe,
+    () => accounts.view.ready,
+  );
+  const locked = load.kind === "ready" && gate === "locked";
+  useEffect(() => {
+    if (!locked) return;
+    // By now the screens that write these are gone.
+    forgetWorkout();
+    forgetSetup();
+    setQuestion(null);
+    setNotice(null);
+  }, [locked]);
   /** The editor or workout that was on screen before the gate shut. */
   const held = useRef<string | null>(null);
   const training =
@@ -389,11 +436,13 @@ export default function App() {
   const undecided =
     load.kind === "ready" &&
     gate === "wait" &&
-    !training &&
-    (state === null || accounts.view.available === true);
+    // Whose log it is takes a moment to read, and comes before anything else.
+    (!known ||
+      (!training && (state === null || accounts.view.available === true)));
   const gated =
     load.kind === "ready" &&
-    ((gate === "shut" && !training) ||
+    (locked ||
+      (gate === "shut" && !training) ||
       ((gate === "unreached" || gate === "barred") && !state));
   const entering = isEnterPage(route.page) ? route.page : gated && "create";
   useEffect(() => {
@@ -648,6 +697,7 @@ export default function App() {
       />
     );
   else if (entering) {
+    const linked = accounts.engine.view.link.accountId !== null;
     const leave = () =>
       go(latest.current?.active ? "workout" : "today", undefined, true);
     view = (
@@ -657,7 +707,7 @@ export default function App() {
         code={route.id}
         onDone={leave}
         onSkip={gated || undecided ? undefined : leave}
-        onBackup={state ? backup : undefined}
+        onBackup={state && !linked ? backup : undefined}
       />
     );
   } else if (undecided) view = <Loading />;
@@ -665,6 +715,7 @@ export default function App() {
   else if (!context)
     view = (
       <Setup
+        key={`first ${hands}`}
         onRestore={restore}
         onCancel={startingOver ? () => goBack("today") : undefined}
         onSave={(plan) =>
@@ -750,7 +801,7 @@ export default function App() {
         screen={screen}
         notices={
           <>
-            {status.kind === "failed" && (
+            {status.kind === "failed" && !locked && (
               <SaveFailed
                 error={status.error}
                 onRetry={saver.retry}
@@ -792,7 +843,7 @@ export default function App() {
       >
         <Guard
           resetKey={`${route.page}/${route.id}`}
-          onExport={state ? backup : undefined}
+          onExport={state && !locked ? backup : undefined}
         >
           {view}
         </Guard>

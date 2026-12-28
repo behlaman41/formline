@@ -383,6 +383,15 @@ export function guardBack(ask: () => void, instead = false) {
   };
 }
 
+/**
+ * The sheet on top was answered with something that leaves this screen. It
+ * stays in sight until the next one is drawn, but Back has nothing to close.
+ */
+export function answerOverlay() {
+  overlays.pop();
+  watchers.forEach((watcher) => watcher());
+}
+
 /** Whether a sheet or a dialog waits for an answer. One that leaves does not. */
 export const overlayOpen = () => overlays.some(({ guard }) => !guard);
 const watchers = new Set<() => void>();

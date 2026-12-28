@@ -10,6 +10,7 @@ import {
   cleanedProfile,
   hasActiveRecent,
   minutesRange,
+  noExtraSetsLabel,
   orderedShort,
   planShortfall,
   raiseMinutesLabel,
@@ -179,6 +180,42 @@ describe("setup volume helpers", () => {
     expect(hasActiveRecent(p, { chest: 12 })).toBe(true);
     expect(hasActiveRecent(p, { abs: 8 })).toBe(false);
     expect(hasActiveRecent(p, {})).toBe(false);
+  });
+
+  it("tells the truth when a higher level fits no more sets than the lower level", () => {
+    const p60 = defaultProfile();
+    const opts60 = cachedVolumeOptions(p60);
+    const high60 = opts60.find((o) => o.level === "high")!;
+    const std60 = opts60.find((o) => o.level === "standard")!;
+    expect(high60.planned).toBeLessThanOrEqual(std60.planned);
+    expect(noExtraSetsLabel(high60, opts60, p60)).toBe(
+      "No extra sets at 60 min",
+    );
+    expect(
+      volumeAriaLabel(
+        high60,
+        p60.experience,
+        noExtraSetsLabel(high60, opts60, p60),
+      ),
+    ).toContain("No extra sets at 60 min.");
+
+    const pMixed: Profile = {
+      ...p60,
+      schedule: [
+        { weekday: 0, minutes: 45 },
+        { weekday: 1, minutes: 60 },
+        { weekday: 3, minutes: 45 },
+        { weekday: 4, minutes: 60 },
+      ],
+    };
+    expect(noExtraSetsLabel(high60, opts60, pMixed)).toBe(
+      "No extra sets at 45–60 min",
+    );
+
+    const p90 = { ...p60, minutes: 90 };
+    const opts90 = cachedVolumeOptions(p90);
+    const high90 = opts90.find((o) => o.level === "high")!;
+    expect(noExtraSetsLabel(high90, opts90, p90)).toBeNull();
   });
 
   it("strips explicit keepOtherVolume: false so cleaned profiles match absent", () => {

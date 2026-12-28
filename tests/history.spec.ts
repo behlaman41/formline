@@ -635,3 +635,174 @@ test("Trend, Past session, and Summary clip no text at 320 with 200% text", asyn
   expect(await clippedText(page), "Summary").toEqual([]);
   expect(await fitsViewport(page)).toBe(true);
 });
+
+test("Chart guide snaps to the active workout during scrub and keyboard inspection", async ({
+  app,
+}) => {
+  const { page } = app;
+  const state = seededState();
+  await seed(app, state);
+  await app.tab("History");
+  await page.getByRole("link", { name: "Exercises" }).click();
+  await app.button(/^Barbell Bench Press/).click();
+
+  const plot = page.getByRole("slider", { name: /by workout/ });
+  await expect(plot).toBeVisible();
+  const box = (await plot.boundingBox())!;
+  const cy = box.y + box.height / 2;
+
+  const readState = async () =>
+    page.evaluate(() => {
+      const cross = document
+        .querySelector(".fl-cross")!
+        .getBoundingClientRect();
+      const dot = document
+        .querySelector(".fl-selected-dot")!
+        .getBoundingClientRect();
+      const slider = document.querySelector('[role="slider"]')!;
+      return {
+        crossX: cross.left + cross.width / 2,
+        dotX: dot.left + dot.width / 2,
+        now: Number(slider.getAttribute("aria-valuenow")),
+        valueText: slider.getAttribute("aria-valuetext") ?? "",
+        value: document.querySelector(".fl-chart-value")?.textContent?.trim(),
+        date: document.querySelector(".fl-chart-date")?.textContent?.trim(),
+      };
+    });
+
+  // Scrub across midpoints between workouts: guide line and dot must always align.
+  await page.mouse.move(box.x + box.width * 0.9, cy);
+  await page.mouse.down();
+  for (const frac of [0.82, 0.72, 0.62, 0.48, 0.35, 0.22, 0.12]) {
+    await page.mouse.move(box.x + box.width * frac, cy);
+    const snap = await readState();
+    expect(
+      Math.abs(snap.crossX - snap.dotX),
+      `at frac=${frac} (now=${snap.now}, date=${snap.date})`,
+    ).toBeLessThanOrEqual(1.5);
+    expect(snap.valueText).toContain(snap.date!);
+  }
+  await page.mouse.up();
+
+  // Keyboard inspection: Home, End, Arrows, PageUp/PageDown, and rapid presses.
+  await plot.focus();
+  await page.keyboard.press("End");
+  let s = await readState();
+  expect(s.now).toBe(3);
+  expect(Math.abs(s.crossX - s.dotX)).toBeLessThanOrEqual(1.5);
+
+  // Two rapid ArrowLeft presses without waiting for re-render between them.
+  await Promise.all([
+    page.keyboard.press("ArrowLeft"),
+    page.keyboard.press("ArrowLeft"),
+  ]);
+  s = await readState();
+  expect(s.now).toBe(1);
+  expect(Math.abs(s.crossX - s.dotX)).toBeLessThanOrEqual(1.5);
+  expect(s.value).toBe("60 kg");
+
+  await page.keyboard.press("ArrowUp");
+  s = await readState();
+  expect(s.now).toBe(2);
+  expect(s.value).toBe("62.5 kg");
+  expect(Math.abs(s.crossX - s.dotX)).toBeLessThanOrEqual(1.5);
+
+  await page.keyboard.press("ArrowDown");
+  s = await readState();
+  expect(s.now).toBe(1);
+
+  await page.keyboard.press("PageUp");
+  s = await readState();
+  expect(s.now).toBeGreaterThan(1);
+  expect(Math.abs(s.crossX - s.dotX)).toBeLessThanOrEqual(1.5);
+
+  await page.keyboard.press("PageDown");
+  s = await readState();
+  expect(s.now).toBe(1);
+
+  await page.keyboard.press("End");
+  s = await readState();
+  expect(s.now).toBe(3);
+
+  await page.keyboard.press("Home");
+  s = await readState();
+  expect(s.now).toBe(1);
+});
+
+test("History multi-block headers match the earliest workout date in each block", async ({
+  app,
+}) => {
+  const { page } = app;
+  await seed(app, multiBlockState());
+  await app.tab("History");
+  const blocks = page.locator("main section.fl-section");
+  const count = await blocks.count();
+  expect(count).toBe(3);
+  for (let i = 1; i < count; i++) {
+    const sec = blocks.nth(i);
+    const title = (await sec.locator("h2").textContent()) ?? "";
+    const earliestRowDate = (
+      await sec.locator("li .fl-row-date").last().textContent()
+    )?.trim();
+    expect(title).toBe(`Block from ${earliestRowDate}`);
+  }
+});
+
+test("Trend hides chart for a single workout and shows flat plateau cleanly", async ({
+  app,
+}) => {
+  const { page } = app;
+  const basePlan = handPlan(
+    {
+      Upper: [
+        ["barbell-bench-press", 3],
+        ["barbell-row", 3],
+      ],
+    },
+    { buildingPasses: 3 },
+  );
+  const now = Date.UTC(2026, 11, 25, 10, 0);
+  let single = fresh(basePlan, now - 7 * DAY);
+  single = start(single, now - 1 * DAY);
+  single.active!.entries[0]!.sets = [
+    { kg: 60, reps: 6, rir: 2 },
+    { kg: 60, reps: 6, rir: 2 },
+    { kg: 60, reps: 6, rir: 2 },
+  ];
+  single.active!.entries[1]!.sets = [
+    { kg: 50, reps: 8, rir: 2 },
+    { kg: 50, reps: 8, rir: 2 },
+    { kg: 50, reps: 8, rir: 2 },
+  ];
+  single = finish(single, now - 1 * DAY + 40 * 60_000);
+  await seed(app, single);
+  await app.tab("History");
+  await page.getByRole("link", { name: "Exercises" }).click();
+  await app.button(/^Barbell Bench Press/).click();
+  await expect(app.heading("Barbell Bench Press")).toBeVisible();
+  await expect(page.getByRole("slider")).toHaveCount(0);
+  await expect(page.getByText("Drag to inspect")).toHaveCount(0);
+  await expect(app.region("Every set")).toContainText("1 workout");
+});
+
+test("Trend shows a flat plateau with unchanged lead and centered axis", async ({
+  app,
+}) => {
+  const { page } = app;
+  const plateau = seededState();
+  for (const sess of plateau.history) {
+    for (const e of sess.entries) {
+      if (e.slot.exerciseId === "barbell-bench-press") {
+        e.sets = e.sets.map((set) =>
+          typeof set === "object" ? { ...set, kg: 60 } : set,
+        );
+      }
+    }
+  }
+  await seed(app, plateau);
+  await app.tab("History");
+  await page.getByRole("link", { name: "Exercises" }).click();
+  await app.button(/^Barbell Bench Press/).click();
+  await expect(page.getByText(/60 kg · unchanged since/)).toBeVisible();
+  await expect(page.getByRole("slider")).toBeVisible();
+});

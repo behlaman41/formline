@@ -433,3 +433,19 @@ export const STOP_SHORT: Record<NonNullable<LoggedSet["stop"]>, string> = {
   discomfort: "Discomfort",
   unknown: "Stopped early",
 };
+
+/** What is left when the first thing typed takes the place of the number. */
+export function replacing(
+  before: string,
+  after: string,
+  { data, inputType }: Pick<InputEvent, "data" | "inputType">,
+): string {
+  if (inputType?.startsWith("delete")) return "";
+  // It was selected, or there was nothing to replace.
+  if (!before || data === after || after.length <= before.length) return after;
+  // It went into the number. What was there before and after it is not wanted.
+  let start = 0;
+  while (start < before.length && before[start] === after[start]) start++;
+  if (!after.endsWith(before.slice(start))) return after;
+  return after.slice(start, after.length - (before.length - start));
+}

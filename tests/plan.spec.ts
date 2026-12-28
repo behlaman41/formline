@@ -45,7 +45,7 @@ test("the system's Back asks before it leaves unsaved plan edits", async ({
   await ask.getByRole("button", { name: "Keep editing" }).click();
 
   // The goals belong to the same edit. Back returns to the plan from there.
-  await app.button("Edit time").click();
+  await app.button(/^Edit time/).click();
   await expect(app.heading("Plan your time")).toBeVisible();
   await page.goBack();
   expect((await editor.dayNames())[0]).toBe("Heavy day");
@@ -86,6 +86,93 @@ test("workouts move by arrow or by place, and say which day they took", async ({
     three,
   ]);
 });
+
+test("the lifts of a workout move only after Reorder", async ({ app }) => {
+  const { page, editor } = app;
+  await openEditor(app);
+  const [first] = await editor.dayNames();
+  const { dialog } = await editor.openDay(first);
+  const names = dialog.locator(".fs-lift-name b");
+  const [one, two, ...rest] = await names.allInnerTexts();
+  const down = dialog.getByRole("button", { name: `Move ${one} down` });
+  await expect(down).toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "Reorder" }).click();
+  // Moving is all a row does now.
+  await expect(dialog.getByRole("button", { name: / sets? · / })).toHaveCount(
+    0,
+  );
+  await down.press("Enter");
+  await expect(names).toHaveText([two, one, ...rest]);
+  await expect(down).toBeFocused();
+  await expect(
+    dialog.getByText(`${one} moved to place 2 of ${rest.length + 2}.`),
+  ).toBeAttached();
+
+  await dialog.getByRole("button", { name: "Done reordering" }).click();
+  await expect(down).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  // Another look starts without it.
+  await page.locator(".fs-session").first().click();
+  await expect(names).toHaveText([two, one, ...rest]);
+  await expect(down).toHaveCount(0);
+});
+
+for (const place of ["workouts", "lifts"] as const)
+  test(`the moving row covers the one it passes, among the ${place}`, async ({
+    app,
+  }) => {
+    const { page, editor } = app;
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await openEditor(app);
+    let scope = page.locator(".fs-days");
+    if (place === "lifts") {
+      const [first] = await editor.dayNames();
+      scope = (await editor.openDay(first)).dialog;
+    }
+    const root = place === "lifts" ? scope : page;
+    await root.getByRole("button", { name: "Reorder" }).click();
+    const rows = scope.locator("[data-moves]");
+    // Both ways: once the later and once the earlier element has to be on top.
+    for (const way of [/ (down|later)$/, / (up|earlier)$/]) {
+      const from = /down/.test(way.source) ? 0 : 1;
+      await rows
+        .nth(from)
+        .getByRole("button", { name: way })
+        .evaluate(async (button: HTMLElement) => {
+          button.click();
+          // React answers a click from a script right after the script.
+          await Promise.resolve();
+          for (const motion of document.getAnimations())
+            if ((motion.effect as KeyframeEffect).target instanceof Element) {
+              motion.pause();
+              motion.currentTime = 60;
+            }
+        });
+      const seen = await page.evaluate(() => {
+        const lead = document.querySelector<HTMLElement>("[data-lead]")!;
+        const box = lead.getBoundingClientRect();
+        const { backgroundColor } = getComputedStyle(lead);
+        return {
+          // Everywhere on it there is only itself.
+          own: [0.15, 0.5, 0.85].every((y) =>
+            lead.contains(
+              document.elementFromPoint(
+                box.left + box.width / 4,
+                box.top + box.height * y,
+              ),
+            ),
+          ),
+          opaque: /^rgb\(/.test(backgroundColor),
+        };
+      });
+      expect(seen).toEqual({ own: true, opaque: true });
+      await page.evaluate(() =>
+        document.getAnimations().forEach((motion) => motion.finish()),
+      );
+      await expect(page.locator("[data-lead]")).toHaveCount(0);
+    }
+  });
 
 for (const [width, height] of [
   [390, 844],

@@ -458,8 +458,12 @@
   font-weight: 600;
   color: var(--ink-muted);
 }
-.fs .fs-restore-in-pane {
-  margin-top: 16px;
+.fs .fs-quiet.fs-restore-in-pane {
+  width: auto;
+  margin-top: 12px;
+  padding: 8px 12px 8px 0;
+  justify-content: flex-start;
+  text-align: left;
 }
 
 /* Open rows between hairlines */
@@ -607,10 +611,18 @@
   color: var(--warning);
 }
 .fs-vol-caution {
-  margin-top: 12px;
-  padding: 12px;
+  margin-top: 10px;
+  padding: 10px 12px 12px;
   border-radius: var(--radius-card);
   background: var(--warning-wash);
+}
+.fs-vol-caution-head {
+  margin: 0 0 8px;
+  padding: 0 2px;
+  font: var(--type-support);
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--warning);
 }
 .fs-vol-caution .nt-list.is-caution {
   padding: 0 2px;

@@ -140,7 +140,7 @@ test("reordering is separate from opening a day and keeps weekday limits", async
     .getByRole("button", { name: "Done" })
     .click();
   await expect(app.button(/^6-week block, 5 building/)).toBeVisible();
-  await app.button("Edit time").click();
+  await app.button(/^Edit time/).click();
   await expect(app.heading("Plan your time")).toBeVisible();
   await app.button("Back to plan").click();
   expect(await editor.dayNames()).toEqual([two, three, one]);
@@ -430,6 +430,44 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   await expect(app.button("New plan")).toBeVisible();
 });
 
+test("Goal Restore link aligns left and Priorities Off tiles center name and Off together", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await app.open();
+
+  // Goal screen: Restore a backup text aligns left with the page heading.
+  const headingBox = (await app.heading("Choose your goal").boundingBox())!;
+  const restoreTextLeft = await app
+    .button("Restore a backup")
+    .evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().left;
+    });
+  expect(Math.abs(restoreTextLeft - headingBox.x)).toBeLessThanOrEqual(2);
+
+  // Priorities: name and "Off" sit centered as a pair with equal space above and below.
+  await setup.next("Muscle priorities");
+  const offTile = setup.focusTile("Front delts");
+  const gaps = await offTile.evaluate((el) => {
+    const tile = el.getBoundingClientRect();
+    const pair = el.querySelector(".ui-chip-text")!.getBoundingClientRect();
+    return {
+      top: pair.top - tile.top,
+      bottom: tile.bottom - pair.bottom,
+    };
+  });
+  expect(Math.abs(gaps.top - gaps.bottom)).toBeLessThanOrEqual(2);
+
+  // Toggling an Off tile to Focus keeps the tile box fixed in place.
+  const tile = setup.focusTile("Rear delts");
+  const before = (await tile.boundingBox())!;
+  await tile.click();
+  await expect(tile).toHaveAttribute("aria-pressed", "true");
+  expect(await tile.boundingBox()).toEqual(before);
+});
+
 test("Back leaves the review of a new plan, one step at a time", async ({
   app,
 }) => {
@@ -666,7 +704,7 @@ test("Save leaves nothing of the editor behind in the history", async ({
   const before = await place();
   await app.button("Edit plan and goals").click();
   // Through the goals and back, so there were steps above the editor.
-  await app.button("Edit time").click();
+  await app.button(/^Edit time/).click();
   await expect(app.heading("Plan your time")).toBeVisible();
   await back(page);
   const [first] = await editor.dayNames();

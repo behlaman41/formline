@@ -377,9 +377,12 @@ class DaySheet {
   }
 
   async moveDown(name: string) {
+    // The arrows are there only while reordering.
+    await this.dialog.getByRole("button", { name: "Reorder" }).click();
     await this.dialog
       .getByRole("button", { name: `Move ${name} down`, exact: true })
       .click();
+    await this.dialog.getByRole("button", { name: "Done reordering" }).click();
   }
 
   private async pick(sheet: string, query?: string) {

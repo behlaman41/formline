@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { play } from "./motion";
 
 /** Where the plate is, and how it got there. */
 interface Plate {
@@ -32,6 +33,13 @@ const follow = (was: Plate, index: number, count: number): Plate => ({
 
 /** Position in cells of a plate whose screen was replaced, and when. */
 const left = new Map<string, { at: number; time: number }>();
+/** Where the plate of the screen before this one was, if it can go on. */
+function carried(carry: string | undefined, index: number) {
+  const from = carry && left.get(carry);
+  return from && from.at !== index && performance.now() - from.time < 250
+    ? from.at
+    : null;
+}
 
 /** About how wide a letter is, in parts of its size. */
 const wide = (letter: string) =>
@@ -73,11 +81,12 @@ function Rail({
 }) {
   const count = labels.length;
   const plateRef = useRef<HTMLElement>(null);
+  const [from] = useState(() => carried(carry, index));
   const [plate, setPlate] = useState<Plate>({
     index,
     count,
     at: Math.max(index, 0),
-    how: "still",
+    how: from === null ? "still" : "slide",
   });
   if (plate.index !== index || plate.count !== count)
     setPlate(follow(plate, index, count));
@@ -85,25 +94,14 @@ function Rail({
   useLayoutEffect(() => {
     const el = plateRef.current;
     if (!el || !carry) return;
-    const from = left.get(carry);
     left.delete(carry);
-    if (
-      from &&
-      from.at !== index &&
-      performance.now() - from.time < 250 &&
-      !matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      const style = getComputedStyle(el);
-      el.animate(
-        [from.at, index].map((at) => ({
-          transform: `translateX(${at * 100}%)`,
-        })),
-        {
-          duration: parseFloat(style.getPropertyValue("--t-select")) || 160,
-          easing: style.getPropertyValue("--e-out").trim() || "ease-out",
-        },
+    if (from !== null)
+      play(
+        el,
+        [from, index].map((at) => ({ transform: `translateX(${at * 100}%)` })),
+        "--t-select",
+        "--e-out",
       );
-    }
     return () => {
       const { transform, width } = getComputedStyle(el);
       if (parseFloat(width))
@@ -129,7 +127,9 @@ function Rail({
         className="ui-plate"
         data-how={plate.how}
         data-empty={plate.index < 0 || undefined}
-        style={{ transform: `translateX(${plate.at * 100}%)` }}
+        // Not in percent: WebKit rounds the plate first, and is 2px off by the
+        // fifth cell.
+        style={{ transform: `translateX(calc(${plate.at} * var(--one)))` }}
         aria-hidden="true"
       />
       {children}

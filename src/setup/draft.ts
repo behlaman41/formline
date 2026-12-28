@@ -168,3 +168,9 @@ export function dropOtherDrafts(hasPlan: boolean) {
   const saved = stored();
   if (saved && over(saved.kind)) forget();
 }
+
+/** For when whoever made them is not signed in any more. */
+export function forgetSetup() {
+  memory.clear();
+  forget();
+}

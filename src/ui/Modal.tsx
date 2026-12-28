@@ -26,6 +26,8 @@ interface Leaving {
   opener: HTMLElement | null;
   /** Holds the panel and the scrim for as long as they take to go. */
   shell: HTMLElement | null;
+  /** How far its content was scrolled. */
+  top: number;
   height: number;
   y: number;
   shade: number;
@@ -57,8 +59,29 @@ function arrive(
 const partOf = (node: Element, name: string) =>
   node.querySelector<HTMLElement>(`:scope > .ui-${name}`)!;
 
+/* Kept, because asking for them right after a change lays out the whole page. */
+let width = 0;
+/** How much of the screen the keyboard covers. */
+let keyboard = 0;
+const covering = new Set<() => void>();
+if (typeof window !== "undefined") {
+  const view = window.visualViewport;
+  const look = () => {
+    width = innerWidth;
+    // Pinching in also makes the visible part smaller.
+    keyboard =
+      view && view.scale <= 1.01
+        ? Math.max(0, Math.round(innerHeight - view.height - view.offsetTop))
+        : 0;
+    for (const tell of covering) tell();
+  };
+  look();
+  addEventListener("resize", look);
+  view?.addEventListener("resize", look);
+  view?.addEventListener("scroll", look);
+}
 /** A box in the middle of the screen. Everything else sits on its edge. */
-const floats = (kind: Kind) => innerWidth >= (kind === "dialog" ? 360 : 840);
+const floats = (kind: Kind) => width >= (kind === "dialog" ? 360 : 840);
 /** Entirely below the edge, above a keyboard as well. Needs no layout. */
 const AWAY = "translateY(calc(100% + var(--keyboard, 0px)))";
 /** A box floats this far. */
@@ -70,14 +93,21 @@ export function dropGhost() {
 }
 
 /** Plays the way out from wherever the sheet was. Nothing waits for it. */
-function depart({ shell, kind, y, height, shade }: Leaving) {
-  if (!shell) return;
+function depart(
+  { shell, kind, top, y, height, shade }: Leaving,
+  parent: Node | null,
+  next: Node | null,
+) {
+  if (!shell || !parent?.isConnected) return;
   dropGhost();
   ghost = { shell, height };
   shell.setAttribute("popover", "manual");
+  // Where the dialog was, for its styles.
+  parent.insertBefore(shell, next?.parentNode === parent ? next : null);
   // The top layer keeps it above a sheet that stays open underneath.
   if (shell.showPopover) shell.showPopover();
   const panel = partOf(shell, "panel");
+  if (top) partBody(panel).scrollTop = top;
   const done = () => {
     if (ghost?.shell === shell) ghost = null;
     shell.remove();
@@ -173,18 +203,19 @@ export function Modal({
       : 0;
     const rest = ghost && ghost.height - presentY(partOf(ghost.shell, "panel"));
     dropGhost();
-    from?.shell?.remove();
 
     const step = () => {
       const { onClose, onBack } = latest.current;
       (onBack ?? onClose)();
     };
     overlay.current = openOverlay(step, onBack ? 2 : 1);
+    // Not the Close button, which WebKit would draw a ring around. The browser
+    // goes there by itself, so focus moves once and lays the page out once.
+    heading.current!.setAttribute("autofocus", "");
     node.showModal();
+    if (document.activeElement !== heading.current)
+      heading.current!.focus({ preventScroll: true });
     coverTap();
-    // Not the Close button, which WebKit would draw a ring around.
-    heading.current!.focus({ preventScroll: true });
-    document.documentElement.setAttribute("data-modal", "");
 
     let entering: Animation | undefined;
     let shading: Animation | undefined;
@@ -242,26 +273,14 @@ export function Modal({
     node.addEventListener("cancel", cancel);
     node.addEventListener("close", closed);
 
-    const view = window.visualViewport;
-    const keyboard = () => {
-      const covered = view
-        ? Math.max(0, innerHeight - view.height - view.offsetTop)
-        : 0;
-      node.style.setProperty(
-        "--keyboard",
-        // Pinching in also makes the visible part smaller.
-        `${view && view.scale > 1.01 ? 0 : Math.round(covered)}px`,
-      );
-    };
-    keyboard();
-    view?.addEventListener("resize", keyboard);
-    view?.addEventListener("scroll", keyboard);
+    const covered = () => node.style.setProperty("--keyboard", `${keyboard}px`);
+    covered();
+    covering.add(covered);
 
     return () => {
       node.removeEventListener("cancel", cancel);
       node.removeEventListener("close", closed);
-      view?.removeEventListener("resize", keyboard);
-      view?.removeEventListener("scroll", keyboard);
+      covering.delete(covered);
       sizes.disconnect();
       settling++;
       overlay.current?.close();
@@ -270,6 +289,8 @@ export function Modal({
         layers: layers.current,
         opener,
         shell: null,
+        // Known from its scroll events. Asking here would cost a layout.
+        top: layers.current.at(-1)?.top ?? 0,
         height: height.current || panel.offsetHeight,
         y: entering?.playState === "running" ? presentY(panel) : 0,
         shade:
@@ -279,12 +300,11 @@ export function Modal({
       };
       entering?.cancel();
       shading?.cancel();
-      // Known from its scroll events. Asking for it here would cost a layout.
-      const top = layers.current.at(-1)?.top ?? 0;
       if (!still()) {
         // React is done with these nodes and only removes the dialog around
         // them, so the real ones can leave. Copying them would cost a layout
-        // and lose what was typed. They stay beside the dialog for its styles.
+        // and lose what was typed. They go back in once the commit is over:
+        // React would return the focus to a heading that is still there.
         const shell = document.createElement("div");
         shell.className = `${node.className} is-leaving`;
         shell.setAttribute("aria-hidden", "true");
@@ -292,23 +312,23 @@ export function Modal({
           "--keyboard",
           node.style.getPropertyValue("--keyboard"),
         );
+        shell.append(scrim, panel);
         // The paper itself still stops a tap while it is there.
         for (const part of panel.children) (part as HTMLElement).inert = true;
-        shell.append(scrim, panel);
-        node.before(shell);
-        if (top) partBody(panel).scrollTop = top;
         left.shell = shell;
       }
-      node.close();
+      // Not closed by hand: it is removed in this commit. Closing it would first
+      // focus something on the screen below and lay that screen out for it.
+      const { parentNode, nextSibling } = node;
       handover = left;
       queueMicrotask(() => {
         // Another sheet took over within the same commit.
         if (handover !== left) return;
         handover = null;
-        document.documentElement.removeAttribute("data-modal");
-        returnFocus(opener);
-        if (left.shell?.isConnected) depart(left);
+        // Focus comes last: it lays the page out, and that has to be once.
+        depart(left, parentNode, nextSibling);
         coverTap();
+        returnFocus(opener);
       });
     };
     // Mounting is opening. Everything it calls is read from `latest`.

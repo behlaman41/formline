@@ -3,7 +3,7 @@ import type { LoggedSet, Session } from "../model";
 import { comparisonRuns, trend } from "./data";
 import { summarizeSets, trendLead } from "./ExerciseTrend";
 import { exerciseComparison, sessionRowDetail } from "./History";
-import { summaryTitle } from "./SessionLog";
+import { summaryTitle } from "./warm";
 
 const set = (
   kg: number,

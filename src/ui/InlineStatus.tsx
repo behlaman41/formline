@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { focusQuietly } from "./focus";
-import { play, presentY } from "./motion";
+import { play, presentY, still } from "./motion";
 
 export interface Message {
   text: string;
@@ -106,6 +106,8 @@ export function useExpiry(
 
 /* The line itself. */
 
+/** How long what is below takes to make room, and the line to be uncovered. */
+const TRAVEL = 160;
 const PANE = "[data-pane], .ui-panel-body, .fs-scroll";
 
 /** Everything below it on the same scroller, which moves when it goes. */
@@ -123,7 +125,10 @@ function below(line: Element): HTMLElement[] {
   return found;
 }
 
-/** Changes the layout once. What is below then travels to its new place. */
+/**
+ * Changes the layout once. What is below then travels to its new place.
+ * Returns where that is and how far it has to go, unless nothing travels.
+ */
 function reflow(line: HTMLElement, change: () => void) {
   const pane = line.closest<HTMLElement>(PANE);
   const edge = pane?.getBoundingClientRect().top ?? 0;
@@ -137,16 +142,18 @@ function reflow(line: HTMLElement, change: () => void) {
     pane.scrollTop += to[0] - from[0];
     return;
   }
+  if (!rows.length || still()) return;
   rows.forEach((row, i) => {
     const by = from[i] - to[i];
     if (Math.abs(by) < 0.5 || Math.min(from[i], to[i]) > innerHeight) return;
     play(
       row,
       [{ transform: `translateY(${by}px)` }, { transform: "none" }],
-      160,
+      TRAVEL,
       "--e-move",
     );
   });
+  return { top: to[0], by: from[0] - to[0] };
 }
 
 /** Where a pane was before a line below the fold moved it, and where to. */
@@ -230,6 +237,7 @@ function Line({
   const own = useRef<HTMLDivElement>(null);
   const root = host ?? own;
   const box = useRef<HTMLDivElement>(null);
+  const wash = useRef<HTMLElement>(null);
   const caller = useRef<Element | null>(null);
   const undoing = useRef(false);
   const moved = useRef<Moved | null>(null);
@@ -246,16 +254,29 @@ function Line({
     const inside = box.current!;
     // Someone came back to it. The screen is as they left it.
     if (host && performance.now() - since > 1_000) return;
-    if (!vacated) {
-      inside.style.display = "none";
-      reflow(line, () => (inside.style.display = ""));
-    }
-    // What is below passes over it first.
+    // The words are there at once. Only the colour behind them arrives.
+    play(wash.current, [{ opacity: 0 }, { opacity: 1 }], TRAVEL, "--e-out");
+    if (vacated) return;
+    // Behind a sheet nobody sees rows make room, and working that out would
+    // take the frame in which the sheet answers.
+    if (
+      document.documentElement.hasAttribute("data-modal") &&
+      !line.closest("dialog")
+    )
+      return;
+    inside.style.display = "none";
+    const next = reflow(line, () => (inside.style.display = ""));
+    if (!next || next.by >= 0) return;
+    // Uncovered by the edge of what makes room, so the two never overlap.
+    const gap = next.top - inside.getBoundingClientRect().bottom;
     play(
       inside,
-      [{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }],
-      180,
-      "linear",
+      [
+        { clipPath: `inset(0 0 ${-next.by - gap}px)` },
+        { clipPath: `inset(0 0 ${-gap}px)` },
+      ],
+      TRAVEL,
+      "--e-move",
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [there]);
@@ -276,6 +297,15 @@ function Line({
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [message]);
+
+  // An answer that takes its place is there already. Both would be one too many.
+  const beside = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const was = beside.current;
+    beside.current = root.current!.previousElementSibling;
+    if (going && vacated && beside.current && beside.current !== was)
+      setShown(null);
+  });
 
   useLayoutEffect(() => {
     if (!going) return;
@@ -351,6 +381,7 @@ function Line({
     >
       {shown && (
         <div className="ui-status" ref={box} inert={going}>
+          <i ref={wash} aria-hidden />
           <Check size={16} strokeWidth={2.5} aria-hidden />
           <span key={turn && "said"}>{shown.text}</span>
           {shown.undo && (

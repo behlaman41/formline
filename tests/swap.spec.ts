@@ -78,6 +78,10 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   await expect(
     sheet.getByRole("button", { name: /^Use / }).first(),
   ).toHaveAccessibleName(`Use ${BRIDGE} Barbell`);
+  // What is seen starts with the lift and ends with the action.
+  await expect(sheet.locator(".swap-choices > button").first()).toHaveText(
+    new RegExp(`^${BRIDGE}.*Use$`),
+  );
   await expect(
     sheet.getByRole("switch", {
       name: `Exclude ${HIP}`,
@@ -116,6 +120,9 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   await expect(
     app.region("Block").locator('[aria-current="step"]'),
   ).toContainText("2");
+  await expect(
+    app.region("Block").getByRole("heading", { level: 2 }),
+  ).toContainText("Week 2");
 
   // The next workout, and the same day a week later.
   await app.tab("Today");

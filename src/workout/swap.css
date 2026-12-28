@@ -58,7 +58,7 @@
   min-height: 60px;
   padding: 9px 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 18px;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-content: center;
   align-items: center;
   gap: 1px 12px;
@@ -84,16 +84,34 @@
   font: var(--type-support);
   color: var(--ink-muted);
 }
+/* Looks like the button it is. The whole row can be tapped. */
 .swap-choice-verb {
+  grid-area: 1 / 2 / span 2;
+  min-width: 60px;
+  min-height: 2.125rem;
+  padding: 4px 12px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-inner);
+  background: var(--paper);
+  font: var(--type-segment);
   color: var(--moss);
 }
-/* Its room is there from the start, so the answer to a tap moves nothing. */
-.swap-choices svg {
-  grid-area: 1 / 2 / span 2;
-  color: var(--moss);
+/* Both have their room from the start, so the answer to a tap moves nothing. */
+.swap-choice-verb > * {
+  grid-area: 1 / 1;
+}
+.swap-choice-verb > svg,
+[data-picked] > .swap-choice-verb > span {
   visibility: hidden;
 }
-.swap-choices > [data-picked] > svg {
+[data-picked] > .swap-choice-verb {
+  border-color: var(--moss);
+  background: var(--moss);
+  color: var(--paper);
+}
+[data-picked] > .swap-choice-verb > svg {
   visibility: visible;
 }
 

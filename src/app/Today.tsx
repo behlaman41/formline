@@ -1,6 +1,6 @@
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { Day, State } from "../model";
+import type { Day, Session, State } from "../model";
 import { dayMinutes } from "../planning/dose";
 import { nextBlock, passProgress } from "../session";
 import { DeloadSheet } from "./Deload";
@@ -206,7 +206,9 @@ function Week({
               </span>
               {finished && <Check size={16} strokeWidth={2.5} aria-hidden />}
               {next && (
-                <span className="td-tag">{state.active ? "Now" : "Next"}</span>
+                <span className="td-tag">
+                  <span className="fl-sr">{state.active ? "Now" : "Next"}</span>
+                </span>
               )}
             </span>
             <span className="td-day-name">{day.name}</span>
@@ -535,8 +537,9 @@ function NextWorkout() {
           }}
         >
           <span>
-            <strong>Your call</strong> ·{" "}
-            {plural(review.offers.length, "set change")}
+            <strong>
+              {plural(review.offers.length, "suggested set change")}
+            </strong>
           </span>
           <ChevronDown size={18} strokeWidth={1.8} aria-hidden />
         </button>
@@ -557,10 +560,50 @@ function NextWorkout() {
   );
 }
 
+/** Past this many a mark for each week is too small to count. */
+const MARKS = 8;
+
+/** What the block came to: a mark for every week, then its totals. */
+function BlockTotals({ sessions }: { sessions: Session[] }) {
+  const sets = sessions.reduce((sum, s) => sum + sessionStats(s).logged, 0);
+  const passes = (deload: boolean) =>
+    new Set(sessions.filter((s) => s.deload === deload).map((s) => s.pass))
+      .size;
+  const weeks = passes(false);
+  const lighter = passes(true) > 0;
+  const marks = weeks + (lighter ? 1 : 0);
+  return (
+    <div className="td-totals">
+      <div className="td-marks" aria-hidden>
+        {Array.from({ length: marks > MARKS ? 1 : marks }, (_, i) => (
+          <span key={i}>
+            <Check strokeWidth={2.75} />
+          </span>
+        ))}
+      </div>
+      <p className="td-span">
+        {[weeks > 0 && plural(weeks, "week"), lighter && "a deload"]
+          .filter(Boolean)
+          .join(" and ")}
+        {" · "}
+        {dateText(sessions[0].startedAt)} to {dateText(at(sessions.at(-1)!))}
+      </p>
+      <div className="td-sums">
+        <p>
+          <b>{sessions.length}</b>{" "}
+          {sessions.length === 1 ? "workout" : "workouts"}
+        </p>
+        <p>
+          <b>{sets}</b> {sets === 1 ? "set" : "sets"}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function BlockComplete() {
   const { state, act } = useApp();
   const sessions = state.history.filter((s) => s.blockId === state.blockId);
-  const sets = sessions.reduce((sum, s) => sum + sessionStats(s).logged, 0);
   return (
     <Screen
       className="fl-today"
@@ -581,20 +624,7 @@ function BlockComplete() {
         </button>
       }
     >
-      {sessions.length > 0 && (
-        <Facts>
-          {[
-            <>
-              <b>{sessions.length}</b>{" "}
-              {sessions.length === 1 ? "workout" : "workouts"}
-            </>,
-            <>
-              <b>{sets}</b> {sets === 1 ? "set" : "sets"}
-            </>,
-            <>Since {dateText(sessions[0].startedAt)}</>,
-          ]}
-        </Facts>
-      )}
+      {sessions.length > 0 && <BlockTotals sessions={sessions} />}
       <StatusAt at="deload" className="td-said" />
       <StatusAt at="block" className="fl-sr" />
       <p className="td-say">

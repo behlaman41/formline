@@ -22,12 +22,8 @@ import {
 } from "../planning/dose";
 import { floorSets, levelOf } from "../planning/levels";
 import { muscleNames, reconcileGoal } from "../setup/edit";
-import {
-  applySetup,
-  confirmedFrom,
-  equipmentNames,
-  relevantAccessories,
-} from "../setup/equipment";
+import { gymName } from "./lifts";
+import { applySetup, confirmedFrom } from "../setup/equipment";
 import { volumeNames } from "../setup/volume-meta";
 
 /* What the week adds up to. All of it is counted from the lifts someone
@@ -217,28 +213,6 @@ export function dayFor(plan: Plan, muscle: Muscle): Day {
     ).day;
 }
 
-/** Puts known lifts in a given order. One without a match keeps its place. */
-export function withOrder(
-  plan: Plan,
-  dayId: string,
-  order: readonly string[],
-): Plan {
-  return {
-    ...plan,
-    days: plan.days.map((day) => {
-      if (day.id !== dayId) return day;
-      const next = order.flatMap((id) => day.slots.filter((s) => s.id === id));
-      let at = 0;
-      return {
-        ...day,
-        slots: day.slots.map((slot) =>
-          order.includes(slot.id) ? next[at++] : slot,
-        ),
-      };
-    }),
-  };
-}
-
 /* Training settings. They change the advice and never a workout. */
 
 export const goalNames: Record<Profile["goal"], string> = {
@@ -252,26 +226,6 @@ export const levelNames: Record<Priority, string> = {
   maintain: "Hold",
   off: "Off",
 };
-
-/** People bring these themselves, so a full gym can do without. */
-const PERSONAL: Accessory[] = ["ankle_cuff", "ab_wheel"];
-
-export function gymName(profile: Profile): string {
-  const { equipment: types, accessories } = profile;
-  if (!types.length) return "No equipment";
-  const absent = accessories
-    ? relevantAccessories(types).filter(
-        (a) => !accessories.includes(a) && !PERSONAL.includes(a),
-      ).length
-    : 0;
-  if (types.length === equipment.length)
-    return absent ? `Full gym, ${absent} left out` : "Full gym";
-  return types.length > 2
-    ? `${types.length} of ${equipment.length} equipment types`
-    : capital(
-        types.map((type) => equipmentNames[type].toLowerCase()).join(" and "),
-      );
-}
 
 export function timeName(plan: Plan): string {
   const limits = plan.days.map((day) => dayLimit(plan, day));

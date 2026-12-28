@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { muscles, type Muscle, type Plan, type Priority } from "../model";
-import { orderNote, suggestedOrder } from "../setup/order";
 import {
   addDraftDay,
   addLift,
@@ -132,26 +131,6 @@ describe("guidance", () => {
   });
 });
 
-describe("a suggested order", () => {
-  it("changes nothing but the order, and an unmatched lift stays put", () => {
-    const start = createDraft(2, null);
-    let draft = pick(start, 0, ["cable-curl"]);
-    draft = addUnknown(draft, "Belt squat");
-    draft = pick(draft, 0, ["seated-cable-row"]);
-    const [day] = counted(draft.plan).days;
-    const better = suggestedOrder(day, draft.plan.profile)!;
-    const next = facts.withOrder(
-      draft.plan,
-      day.id,
-      better.slots.map((s) => s.id),
-    );
-    const [curl, unknown, row] = draft.plan.days[0].slots;
-    expect(next.days[0].slots).toEqual([row, unknown, curl]);
-    expect(next.days[1]).toBe(draft.plan.days[1]);
-    expect(orderNote(counted(next).days[0])).toBeNull();
-  });
-});
-
 describe("training settings", () => {
   const { plan } = build(["back-squat"], ["cable-curl"]);
   const { profile } = plan;
@@ -170,7 +149,6 @@ describe("training settings", () => {
     expect(facts.ruledOut({ ...plan, profile: next })).toEqual(["cable-curl"]);
     const bare = facts.toggleAccessory(profile, "rack", profile.accessories!);
     expect(facts.ruledOut({ ...plan, profile: bare })).toEqual(["back-squat"]);
-    expect(facts.gymName(bare)).toBe("Full gym, 1 left out");
   });
 
   it("remembers what someone said about their stations", () => {

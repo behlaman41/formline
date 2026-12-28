@@ -115,6 +115,22 @@ for (const viewport of [
     });
   });
 
+test("eight lifts over four blank days take 15 taps", async ({ app }) => {
+  const builder = new BuilderScreen(app);
+  await builder.watchHands();
+  await app.open();
+  await builder.open(4);
+  const lifts = [...UPPER.slice(0, 4), ...LOWER.slice(0, 4)];
+  for (let n = 1; n <= 4; n++) {
+    if (n > 1) await builder.tap(builder.day(n));
+    await builder.pick([lifts[2 * n - 2], lifts[2 * n - 1]]);
+  }
+  await builder.tap(builder.week);
+  await builder.tap(builder.save);
+  await expect(app.button("Start Day 1")).toBeVisible();
+  expect(await builder.received()).toEqual({ taps: 15, keys: 0, drags: 0 });
+});
+
 /** What Today asks for, down to the reason behind each target. */
 async function targets(app: App) {
   await app.tab("Today");

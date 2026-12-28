@@ -283,6 +283,22 @@ describe("saving", () => {
     expect(next).toMatchObject({ pass: 1, doneDayIds: [], active: null });
     expect(next.nextDayId).toBe(day(draft, 0));
   });
+
+  it("takes starting weights from past lifts only when asked to", () => {
+    const clock = new Clock();
+    const live = trainPass(begin(finalPlan(fullWeek())), clock, {
+      log: straight(60, 8),
+    });
+    const plan = finalPlan(fullWeek(live));
+    const now = clock.next();
+    const [chosen, reused] = [false, true].map((reuse) =>
+      open(fresh(plan, now, live, reuse), now).active!.entries.map(
+        ({ target }) => target.kg,
+      ),
+    );
+    expect(chosen).toEqual(plan.days[0].slots.map(() => null));
+    expect(reused).not.toContain(null);
+  });
 });
 
 describe("a built week trains like the same week made in the editor", () => {

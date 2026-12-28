@@ -351,6 +351,26 @@ test("a plan that cannot be stored keeps the block and the draft", async ({
   expect((await builder.saved()).history).toHaveLength(1);
 });
 
+test("a first plan that cannot be stored can be saved again", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await shortSplit(builder);
+  await builder.kept();
+  await builder.tap(builder.week);
+  const storage = await builder.breaks("log");
+  await builder.save.click();
+  const alert = app.page.getByRole("alert");
+  await expect(alert).toBeVisible();
+  await expect(app.button("Start Upper")).toHaveCount(0);
+  await storage.mend();
+  await alert.getByRole("button", { name: "Try again" }).click();
+  await expect(app.button("Start Upper")).toBeVisible();
+  await app.reload();
+  await expect(app.button("Start Upper")).toBeVisible();
+});
+
 test("a plan changed in another window is shown before it is replaced", async ({
   app,
   context,

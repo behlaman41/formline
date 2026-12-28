@@ -1,13 +1,15 @@
-import { useContext, useState } from "react";
+import { useContext, useLayoutEffect, useState } from "react";
 import { Context } from "../app/context";
 import { go, here } from "../app/route";
 import type { State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
 import { MIN_DAYS } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
+import { coverTap } from "../ui/Modal";
 import { Sheet } from "../ui/Sheet";
-import { createDraft } from "./model";
+import { createDraft, type Draft } from "./model";
 import { progress, useOwner, useShelf } from "./owner";
+import { templateDays, templateDraft, templates } from "./starts";
 import { blockMark, clearDraft, putDraft, type Shelf } from "./storage";
 import "./entry.css";
 
@@ -21,7 +23,7 @@ const counts = Array.from(
   (_, i) => MIN_DAYS + i,
 );
 
-function CountSheet({
+function StartSheet({
   owner,
   state,
   replaces,
@@ -29,10 +31,48 @@ function CountSheet({
 }: {
   owner: string;
   state: State | null;
-  /** A draft is still there. It goes when a number is tapped, not before. */
+  /** A draft is still there. It goes when a start is chosen, not before. */
   replaces: boolean;
   onClose: () => void;
 }) {
+  const [view, setView] = useState<"count" | "templates">("count");
+  // A choice can come up right where the last tap was, and each one starts.
+  useLayoutEffect(coverTap, [view]);
+  const start = (draft: Draft) => {
+    putDraft(owner, draft, blockMark(state));
+    onClose();
+    openBuilder();
+  };
+  if (view === "templates")
+    return (
+      <Sheet
+        title="Use a template"
+        view="templates"
+        onBack={() => setView("count")}
+        onClose={onClose}
+      >
+        <p className="ui-panel-text be-note">
+          It names the days. You pick the lifts.
+          {replaces && " Choosing one replaces your draft."}
+        </p>
+        <div className="be-templates">
+          {templates.map((template) => (
+            <button
+              type="button"
+              key={template.name}
+              onClick={() => start(templateDraft(template, state))}
+            >
+              <span className="ui-row-text">
+                <b>
+                  {template.name}&nbsp;· {template.days.length}&nbsp;days
+                </b>{" "}
+                <small>{templateDays(template).join(", ")}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      </Sheet>
+    );
   return (
     <Sheet title="How many days?" view="count" onClose={onClose}>
       <div className="be-counts" role="group" aria-label="Days per week">
@@ -41,11 +81,7 @@ function CountSheet({
             type="button"
             key={n}
             aria-label={`${n} days`}
-            onClick={() => {
-              putDraft(owner, createDraft(n, state), blockMark(state));
-              onClose();
-              openBuilder();
-            }}
+            onClick={() => start(createDraft(n, state))}
           >
             {n}
           </button>
@@ -56,6 +92,15 @@ function CountSheet({
           Choosing a number replaces your draft.
         </p>
       )}
+      <div className="be-shortcuts">
+        <button
+          type="button"
+          className="ui-secondary"
+          onClick={() => setView("templates")}
+        >
+          Use a template
+        </button>
+      </div>
     </Sheet>
   );
 }
@@ -122,7 +167,7 @@ function useStart(state: State | null, onClose?: () => void) {
     begin: () => setStep(shelf.kind === "empty" ? "count" : "over"),
     sheet:
       owner === null || step === null ? null : step === "count" ? (
-        <CountSheet
+        <StartSheet
           owner={owner}
           state={state}
           replaces={shelf.kind !== "empty"}

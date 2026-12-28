@@ -345,15 +345,21 @@ export class Phone {
           `${drift[name].most} px${drift[name].gone ? ", replaced" : ""}`,
         );
     }
-    // It may slide in and out, but never past the place where it rests.
+    // It may slide in and out, but never past the place where it rests. One that
+    // changes its height stays between where it was and where it rests.
     const tops = taken.samples.map((s) => s.sheet);
-    const rests = tops.at(-1) ?? tops[0];
-    if (rests !== null && rests !== undefined)
+    const there = (top) => top !== null && top !== undefined;
+    const ends = [tops[0], tops.at(-1)].filter(there);
+    if (ends.length) {
+      const high = Math.min(...ends);
+      const low = ends.length === 2 ? Math.max(...ends) : Infinity;
+      const seen = tops.filter(there);
       this.check(
         `${id}: the sheet does not overshoot`,
-        tops.every((top) => top === null || top >= rests - 1),
-        `rests at ${rests}, highest ${Math.min(...tops.filter((top) => top !== null))}`,
+        seen.every((top) => top >= high - 1 && top <= low + 1),
+        `rests at ${ends.at(-1)}, highest ${Math.min(...seen)}, lowest ${Math.max(...seen)}`,
       );
+    }
     const gaps = taken.samples
       .slice(1)
       .map((s, i) => s.at - taken.samples[i].at);

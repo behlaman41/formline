@@ -36,8 +36,38 @@
   font: var(--type-timer);
   font-variant-numeric: tabular-nums;
 }
-.be-note {
+/* Grows with the text around it. */
+.ui-panel-text.be-note {
   padding-bottom: 12px;
+  font-size: 1rem;
+  line-height: 1.4375;
+}
+.be-shortcuts {
+  padding-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.be-shortcuts > button {
+  width: auto;
+  flex: 1 1 auto;
+}
+
+.be-templates > button {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--ink);
+}
+.be-templates > button + button {
+  border-top: 1px solid var(--hairline-soft);
 }
 
 /* As final as the red button above it, but not the likely answer. */

@@ -13,6 +13,9 @@ export const ui = {
   build: button(/^Build my own/),
   count: (n) => sheetButton(new RegExp(`^${n}( days)?$`)),
   countSheet: (p) => p.getByRole("dialog", { name: /How many days/ }),
+  useTemplate: sheetButton("Use a template"),
+  templateSheet: (p) => p.getByRole("dialog", { name: "Use a template" }),
+  template: (name) => sheetButton(new RegExp(`^${esc(name)} · `)),
   day: (n) => {
     const name = new RegExp(`^Day ${n}\\b`);
     return ["button", "radio", "tab", "link"].map(
@@ -339,6 +342,96 @@ export const scenes = [
         await t.focused(),
       );
       await t.still("resumed", "Back in the list, six lifts in the day");
+    },
+  },
+
+  {
+    id: "start-template",
+    group: "1 Entry",
+    title: "A template names the days",
+    async play(t) {
+      await seed(t, null);
+      await t.tap(ui.build, "Build my own");
+      await t.find(ui.countSheet);
+      await t.record(
+        "templates-open",
+        "The templates take the place of the numbers",
+        () => t.tap(ui.useTemplate, "Use a template"),
+        { done: ui.templateSheet },
+      );
+      await t.still("templates", "Five templates");
+      if (await scroll(t, "end"))
+        await t.still("templates-end", "The last of the templates");
+      await t.record(
+        "templates-back",
+        "Back to the numbers",
+        () => t.tap(ui.inSheet("Back"), "Back"),
+        { done: ui.countSheet },
+      );
+      await t.tap(ui.useTemplate, "Use a template");
+      await t.record(
+        "template-pick",
+        "Upper / Lower opens Upper A",
+        () => t.tap(ui.template("Upper / Lower"), "Upper / Lower"),
+        { done: ui.seeDay },
+      );
+      await t.still("template-lifts", "Upper A, nothing picked");
+      await toWeek(t);
+      await t.still("template-week", "Four named days, all empty");
+    },
+  },
+  {
+    id: "start-template-draft",
+    group: "1 Entry",
+    title: "A template in place of a draft",
+    from: "picked",
+    async play(t, storage) {
+      await t.open({ storage });
+      await t.tap(button("Start over"), "Start over");
+      await t.tap(ui.inSheet("Replace draft"), "Replace draft");
+      await t.tap(ui.useTemplate, "Use a template");
+      await t.find(ui.templateSheet);
+      await t.still("templates-replace", "The templates say what they replace");
+      await t.page.keyboard.press("Escape");
+      await t.find(ui.countSheet);
+      await t.page.keyboard.press("Escape");
+      await gone(t);
+      t.check("backing out keeps the draft", await t.has(ui.resume));
+    },
+  },
+  {
+    id: "start-template-large",
+    group: "1 Entry",
+    title: "Templates at 200% text",
+    async play(t) {
+      await t.open({ scale: 2 });
+      await seed(t, null);
+      await t.tap(ui.build, "Build my own");
+      await t.find(ui.countSheet);
+      await t.still("count-large", "The day count at 200% text");
+      await scroll(t, "end");
+      await t.still("count-large-end", "The rest of it");
+      await t.tap(ui.useTemplate, "Use a template");
+      await t.find(ui.templateSheet);
+      await t.still("templates-large", "Templates at 200% text");
+      await scroll(t, "end");
+      await t.still("templates-large-end", "The last of them at 200% text");
+    },
+  },
+  {
+    id: "start-template-reduced",
+    group: "1 Entry",
+    title: "Templates with reduced motion",
+    async play(t) {
+      await t.open({ reduced: true });
+      await seed(t, null);
+      await t.tap(ui.build, "Build my own");
+      await t.record(
+        "templates-open-reduced",
+        "The templates come up without moving",
+        () => t.tap(ui.useTemplate, "Use a template"),
+        { done: ui.templateSheet },
+      );
     },
   },
 

@@ -46,6 +46,15 @@
 .bw .fl-column {
   padding-bottom: 12px;
 }
+/* Save plan stays above the home indicator, as the days in Lifts do. */
+.bw > .fl-footer {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+@media (max-height: 680px) {
+  .bw > .fl-footer {
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+  }
+}
 .bw > .fl-footer > .fl-column {
   padding-bottom: 0;
 }

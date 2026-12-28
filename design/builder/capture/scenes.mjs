@@ -50,6 +50,10 @@ export const ui = {
   title: (p) => p.getByRole("heading", { level: 1 }),
   settings: button(/ · \d+ min$/),
   text: (words) => (p) => p.getByText(words),
+  muscle: (name) => (p) =>
+    p
+      .getByRole("region", { name: "Direct sets per week" })
+      .getByRole("button", { name: new RegExp(`^${esc(name)}`) }),
   close: [sheetButton(/^Close/), sheetButton(/^Cancel/)],
   back: [button(/^Back/), button(/^(Close|Leave)/)],
 };
@@ -211,6 +215,18 @@ export const bases = {
   },
   async week(t) {
     await fourDays(t, null);
+  },
+  /** The same, with the reorder and the extra set the proposal ends on. */
+  async proposal(t) {
+    await fourDays(t, null);
+    await t.tap(ui.reorder, "Reorder");
+    await t.tap(ui.row(LOWER[1]), LOWER[1]);
+    await t.tap(ui.place(1), "Position 1");
+    await t.settle();
+    await t.tap(ui.row(LOWER[1]), LOWER[1]);
+    await t.tap(ui.inSheet("More sets"), "More sets");
+    await t.tap(ui.inSheet("Done"), "Done");
+    await gone(t);
   },
   /** Too much for the back on day 1, and days that suit a row or do not. */
   async effects(t) {
@@ -1478,6 +1494,207 @@ export const scenes = [
     },
   },
   {
+    id: "room",
+    group: "4 Week",
+    title: "Room for rear delts in 45 minutes on Upper A",
+    from: "proposal",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toWeek(t);
+      const muscle = await t.find(ui.muscle("Rear delts"));
+      await muscle.scrollIntoViewIfNeeded();
+      await t.settle();
+      const top = await paneTop(t);
+      await t.tap(ui.muscle("Rear delts"), "Rear delts");
+      await t.find(ui.inSheet("Find room"));
+      await t.still("room-muscle", "Rear delts, with both ways on");
+      await t.record(
+        "room-open",
+        "Find room opens",
+        () => t.tap(ui.inSheet("Find room"), "Find room"),
+        { done: ui.sheet("Find room for rear delts") },
+      );
+      await t.still("room-ask", "Lift, day, time and scope");
+      await t.tap(ui.inSheet(/Change$/), "Change");
+      await t.find(ui.sheet("Lifts for rear delts"));
+      await t.still("room-lifts", "Another exact lift");
+      await t.tap(ui.inSheet("Back"), "Back");
+      await t.find(ui.sheet("Find room for rear delts"));
+      await atMinutes(t, 45);
+      await t.record(
+        "room-options",
+        "The options come up",
+        () => t.tap(ui.inSheet("See options"), "See options"),
+        { done: ui.sheet("45 min on Upper A") },
+      );
+      await t.still("room-choices", "What fits, and what does not");
+      await scroll(t, "end");
+      await t.still("room-choices-end", "The end of the options");
+      await t.record(
+        "room-preview",
+        "One option in full",
+        () => t.tap(ui.inSheet(SWAP_AND_MOVE), "Replace and move"),
+        { done: ui.inSheet("Apply") },
+      );
+      await t.still("room-choice", "The whole change");
+      const words = await (await t.find(ui.anySheet)).innerText();
+      for (const says of ["~56 → ~42 min", "~46 → ~60 min", "+3", "−3"])
+        t.check(`the preview says ${says}`, words.includes(says), words);
+      await scroll(t, "end");
+      await t.still("room-choice-end", "Its end");
+      await t.record(
+        "room-apply",
+        "Applied, with Undo below the muscles",
+        () => t.tap(ui.inSheet("Apply"), "Apply"),
+        { done: ui.undo, still: { "Save plan": ui.save } },
+      );
+      await t.still("room-applied", "Rear delts at 3, with Undo");
+      await t.record("room-undo", "Undo", () => t.tap(ui.undo, "Undo"));
+      t.check(
+        "focus after Undo is on the muscle",
+        (await t.focused()).includes("Rear delts"),
+        await t.focused(),
+      );
+      const back = await paneTop(t);
+      t.check(
+        "Undo restores the place",
+        Math.abs(back - top) <= 1,
+        `${top} → ${back}`,
+      );
+      await t.still("room-undone", "As it was");
+    },
+  },
+  {
+    id: "room-every",
+    group: "4 Week",
+    title: "The same 45 minutes on every day",
+    from: "proposal",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toRoom(t, "Rear delts");
+      await atMinutes(t, 45);
+      await t.tap(everyDay, "Every day");
+      await t.still("room-every-ask", "Every day");
+      await t.tap(ui.inSheet("See options"), "See options");
+      await t.find(ui.sheet("45 min on every day"));
+      await t.still("room-every", "Why the move no longer fits");
+      await scroll(t, "end");
+      await t.still("room-every-end", "The end of the options");
+      await t.tap(ui.inSheet(SWAP_AND_MOVE), "Replace and move");
+      await t.find(ui.inSheet("Apply anyway"));
+      await t.still("room-every-choice", "Every day that is over");
+      await scroll(t, "end");
+      await t.still("room-every-choice-end", "Its end");
+    },
+  },
+  {
+    id: "room-uncounted",
+    group: "4 Week",
+    title: "Nothing is certain with an uncounted lift",
+    from: "proposal",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toLifts(t, 2);
+      await t.tap(ui.filter("Search"), "Search");
+      await (await t.find(ui.searchBox)).fill("belt squat");
+      await t.tap(button(/^Keep/), "Keep in draft");
+      await t.page.keyboard.press("Escape");
+      await toWeek(t);
+      await toRoom(t, "Rear delts");
+      await t.tap(ui.inSheet("See options"), "See options");
+      await t.find(ui.text(/counted yet, so no time/));
+      await t.still("room-uncounted", "May fit, and why it is not sure");
+      await t.tap(ui.inSheet(/^Add/), "Add");
+      await t.find(ui.inSheet("Apply"));
+      await t.still("room-uncounted-choice", "No claim that it fits");
+    },
+  },
+  {
+    id: "room-six",
+    group: "6 Extremes",
+    title: "Room in a week of six with a long name",
+    from: "six",
+    async play(t, storage) {
+      await resume(t, storage);
+      await toLifts(t, 1);
+      await rename(t, LONG);
+      await toWeek(t);
+      await t.tap(ui.muscle("Rear delts"), "Rear delts");
+      await t.find(ui.inSheet("Find room"));
+      await t.still("room-six-muscle", "Both ways on, long name");
+      await t.tap(ui.inSheet("Find room"), "Find room");
+      await t.find(ui.inSheet("See options"));
+      await t.tap(
+        (p) => p.getByRole("dialog").locator("label").filter({ hasText: "1" }),
+        "Day 1",
+      );
+      await atMinutes(t, 45);
+      await t.still("room-six-ask", "Six days");
+      await t.tap(ui.inSheet("See options"), "See options");
+      await t.find(ui.inSheet(/^(Add|Replace)/));
+      await t.still("room-six-choices", "Options with a long name");
+      await t.tap(ui.inSheet(/^(Add|Replace)/), "The first");
+      await t.find(ui.inSheet(/^Apply/));
+      await t.still("room-six-choice", "One of them in full");
+    },
+  },
+  {
+    id: "room-large",
+    group: "6 Extremes",
+    title: "Find room at 200 %",
+    from: "proposal",
+    async play(t, storage) {
+      await resume(t, storage, { scale: 2 });
+      await toWeek(t);
+      await t.tap(ui.muscle("Rear delts"), "Rear delts");
+      await t.find(ui.inSheet("Find room"));
+      await t.still("room-large-muscle", "Rear delts at 200 %");
+      await t.tap(ui.inSheet("Find room"), "Find room");
+      await t.find(ui.inSheet("See options"));
+      await t.still("room-large-ask", "What is asked at 200 %");
+      await scroll(t, "end");
+      await t.still("room-large-ask-end", "Its end at 200 %");
+      await atMinutes(t, 45);
+      await t.tap(ui.inSheet("See options"), "See options");
+      await t.find(ui.sheet("45 min on Upper A"));
+      await t.still("room-large-choices", "Options at 200 %");
+      await t.tap(ui.inSheet(SWAP_AND_MOVE), "Replace and move");
+      await t.find(ui.inSheet("Apply"));
+      await t.still("room-large-choice", "The change at 200 %");
+      await scroll(t, "end");
+      await t.still("room-large-choice-end", "Its end at 200 %");
+      await t.tap(ui.inSheet("Apply"), "Apply");
+      await gone(t);
+      await t.still("room-large-applied", "Applied at 200 %");
+    },
+  },
+  {
+    id: "room-reduced",
+    group: "6 Extremes",
+    title: "Find room with reduced motion",
+    from: "proposal",
+    async play(t, storage) {
+      await resume(t, storage, { reduced: true });
+      await toRoom(t, "Rear delts");
+      await atMinutes(t, 45);
+      await t.record(
+        "room-reduced-options",
+        "The options, reduced motion",
+        () => t.tap(ui.inSheet("See options"), "See options"),
+        { done: ui.sheet("45 min on Upper A") },
+      );
+      await t.tap(ui.inSheet(SWAP_AND_MOVE), "Replace and move");
+      await t.find(ui.inSheet("Apply"));
+      await t.record(
+        "room-reduced-apply",
+        "Applied, reduced motion",
+        () => t.tap(ui.inSheet("Apply"), "Apply"),
+        { done: ui.undo, still: { "Save plan": ui.save } },
+      );
+      await t.still("room-reduced", "Applied, reduced motion");
+    },
+  },
+  {
     id: "week-reorder",
     group: "4 Week",
     title: "Reorder, add and remove days",
@@ -1845,6 +2062,24 @@ async function toMoves(t) {
   await t.tap(ui.inSheet("Move to day"), "Move to day");
   await t.find(ui.sheet(/^Move/));
 }
+const SWAP_AND_MOVE = /^Replace Dumbbell Lateral Raise and move 2 lifts/;
+const everyDay = (p) =>
+  p.getByRole("dialog").locator("label").filter({ hasText: "Every day" });
+async function toRoom(t, muscle) {
+  await toWeek(t);
+  await t.tap(ui.muscle(muscle), muscle);
+  await t.tap(ui.inSheet("Find room"), "Find room");
+  await t.find(ui.inSheet("See options"));
+}
+async function atMinutes(t, minutes) {
+  const slider = await t.find((p) => p.getByRole("slider"));
+  await slider.fill(`${minutes}`);
+  await t.settle();
+}
+const paneTop = (t) =>
+  t.page.evaluate(
+    () => document.querySelector(".bw [data-pane]")?.scrollTop ?? -1,
+  );
 async function openRepeat(t) {
   await t.tap(button("See other chest lifts"), "See other chest lifts");
   await t.find(ui.sheet("Three chest presses"));

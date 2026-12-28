@@ -25,6 +25,7 @@ import { coverTap } from "../ui/Modal";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
+import FindRoom from "./FindRoom";
 import { useReorderInFront } from "./in-front";
 import LiftEditor from "./LiftEditor";
 import {
@@ -49,7 +50,13 @@ import {
 import { observe, type Fix, type Observation } from "./observations";
 import Repeats from "./Repeats";
 import Settings from "./Settings";
-import { changeOf, nameOf, suggestedSlots, withSlots } from "./slot-edits";
+import {
+  changeOf,
+  nameOf,
+  suggestedSlots,
+  withSlots,
+  type Change,
+} from "./slot-edits";
 import {
   dayFacts,
   dayFor,
@@ -77,6 +84,7 @@ type View =
   | { kind: "lift"; slotId: string; move?: boolean; nested?: boolean }
   /** `nested` when it was opened from the list of all observations. */
   | { kind: "muscle"; muscle: Muscle; nested?: boolean }
+  | { kind: "room"; muscle: Muscle; nested?: boolean }
   | { kind: "order"; dayId: string; nested?: boolean }
   | { kind: "repeat"; id: string; nested?: boolean };
 
@@ -370,15 +378,18 @@ export default function Week({
   /** What was said on another screen stays there. */
   const [earlier] = useState(last);
   const lift = last === earlier ? null : last;
+  /** What Find room did, which can be on several days. Its muscle tells of it. */
+  const [room, setRoom] = useState<{ change: Change; muscle: Muscle }>();
+  const roomed = !!lift && lift === room?.change;
   useLayoutEffect(dropOldChange, []);
   /** Advice is below the days, so what came of it can be out of sight above. */
   const advised = useRef(false);
   useLayoutEffect(() => {
-    if (lift && advised.current)
+    if (lift && !roomed && advised.current)
       list.current
         ?.querySelector(`[data-item="${lift.dayId}"]`)
         ?.scrollIntoView({ block: "nearest" });
-  }, [lift, list]);
+  }, [lift, roomed, list]);
 
   const { plan } = draft;
   const known = useMemo(() => counted(plan), [plan]);
@@ -564,7 +575,7 @@ export default function Week({
       <LiftStatus
         draft={draft}
         update={shared.update}
-        at={lift?.dayId === dayId ? lift.at : ""}
+        at={lift?.dayId === dayId && !roomed ? lift.at : ""}
         returnTo={`[data-item="${dayId}"] button`}
         className="bw-said"
       />
@@ -845,6 +856,7 @@ export default function Week({
                       type="button"
                       className={`bw-muscle ${off && !sets ? "is-off" : ""} ${complete && !sets && !off ? "is-gap" : ""}`}
                       key={muscle}
+                      data-muscle={muscle}
                       onClick={() => {
                         advised.current = false;
                         setView({ kind: "muscle", muscle });
@@ -863,6 +875,13 @@ export default function Week({
                 })}
               </div>
             </div>
+            <LiftStatus
+              draft={draft}
+              update={shared.update}
+              at={roomed ? lift.at : ""}
+              returnTo={`[data-muscle="${room?.muscle}"]`}
+              className="bw-said"
+            />
           </section>
 
           {also.length > 0 && (
@@ -977,8 +996,20 @@ export default function Week({
           addTo={dayFor(known, view.muscle)}
           onOpen={(work) => openLift(work.dayId, work.slotId)}
           onAdd={(dayId) => follow({ kind: "add", dayId, muscle: view.muscle })}
+          onRoom={() => setView({ ...view, kind: "room" })}
           onClose={close}
           onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
+        />
+      )}
+      {view?.kind === "room" && (
+        <FindRoom
+          draft={draft}
+          update={shared.update}
+          muscle={view.muscle}
+          onApply={(change) => setRoom({ change, muscle: view.muscle })}
+          onSettings={() => setView({ kind: "settings" })}
+          onClose={close}
+          onBack={() => setView({ ...view, kind: "muscle" })}
         />
       )}
       {view?.kind === "order" && (
@@ -1073,6 +1104,7 @@ function MuscleSheet({
   addTo,
   onOpen,
   onAdd,
+  onRoom,
   onClose,
   onBack,
 }: {
@@ -1082,6 +1114,7 @@ function MuscleSheet({
   addTo: Day;
   onOpen: (work: Work) => void;
   onAdd: (dayId: string) => void;
+  onRoom: () => void;
   onClose: () => void;
   onBack?: () => void;
 }) {
@@ -1098,14 +1131,19 @@ function MuscleSheet({
       onClose={onClose}
       onBack={onBack}
       footer={
-        <button
-          type="button"
-          className="ui-secondary"
-          onClick={() => onAdd(addTo.id)}
-        >
-          <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
-          Add to {addTo.name}
-        </button>
+        <div className="fr-pair">
+          <button
+            type="button"
+            className="ui-secondary"
+            onClick={() => onAdd(addTo.id)}
+          >
+            <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+            Add to {addTo.name}
+          </button>
+          <button type="button" className="ui-secondary" onClick={onRoom}>
+            Find room
+          </button>
+        </div>
       }
     >
       <p className="bw-total">

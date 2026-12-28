@@ -75,7 +75,7 @@ const levels = (["emphasize", "grow", "maintain", "off"] as const).map(
   }),
 );
 
-function Field({
+export function Field({
   title,
   aside,
   note,

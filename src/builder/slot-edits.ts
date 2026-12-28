@@ -10,7 +10,7 @@ import {
 import { dayMinutes, setsByMuscle } from "../planning/dose";
 import { move, parseStep, same } from "../setup/edit";
 import { suggestedOrder } from "../setup/order";
-import { counted, type Draft } from "./model";
+import { counted, missingFocus, type Draft } from "./model";
 
 /* What Day and the lift editor need besides the draft model: the numbers a
    change leads to, the order of a day, and a way back. A lift that is not in the
@@ -101,6 +101,8 @@ export interface Change {
   days: { id: string; before: Slot[]; after: Slot[] }[];
   /** Names that were kept for the lifts it touched. */
   labels: Draft["unknown"];
+  /** Focus muscles that were left without work on purpose. */
+  accepted?: Muscle[];
 }
 
 export function changeOf(
@@ -128,6 +130,7 @@ export function changeOf(
     labels: Object.fromEntries(
       Object.entries(before.unknown).filter(([id]) => !(id in after.unknown)),
     ),
+    accepted: before.acceptedFocus ? before.acceptedFor : undefined,
   };
 }
 
@@ -139,7 +142,7 @@ export function undoChange(draft: Draft, change: Change): Draft | null {
   const current = new Map(draft.plan.days.map((d) => [d.id, d.slots]));
   if (!change.days.every((d) => same(current.get(d.id), d.after))) return null;
   const back = new Map(change.days.map((d) => [d.id, d.before]));
-  return {
+  const next: Draft = {
     ...draft,
     plan: {
       ...draft.plan,
@@ -150,4 +153,13 @@ export function undoChange(draft: Draft, change: Change): Draft | null {
     },
     unknown: { ...draft.unknown, ...change.labels },
   };
+  // A yes comes back only for the very gaps it was about.
+  const { accepted } = change;
+  const missing = missingFocus(next);
+  return accepted &&
+    !next.acceptedFocus &&
+    missing.length > 0 &&
+    missing.every((m) => accepted.includes(m))
+    ? { ...next, acceptedFocus: true, acceptedFor: accepted }
+    : next;
 }

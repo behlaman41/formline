@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -53,14 +54,13 @@ import {
   guideFor,
   guideText,
   isComplete,
-  isKept,
-  keepAsIs,
   listed,
   lower,
   muscleFacts,
   plural,
   rangeText,
   settingsSummary,
+  stillAway,
   type DayFact,
   type MuscleFact,
   type Work,
@@ -103,12 +103,14 @@ const REST = 200;
 const SETTLE = 600;
 
 /**
- * Keeps the place in the week with the draft, as Builder does for a list.
- * Returns how to change the draft, with the place in it, and how to store the
- * place by itself.
+ * Keeps with the draft how the week was left: what was put away, whether "Also
+ * trained" is open, and the place. `put` changes the draft with all of that in
+ * it, whichever draft it is given, so an Undo takes none of it back. `keep`
+ * stores it by itself.
  */
-function usePlace(
+function useLeft(
   content: RefObject<HTMLElement | null>,
+  fold: RefObject<HTMLDetailsElement | null>,
   { draft, update, error, saving }: BuilderProps,
 ) {
   const pane = useRef<HTMLElement>(null);
@@ -118,22 +120,59 @@ function usePlace(
   const latest = useRef({ draft, update, saving, error });
   latest.current = { draft, update, saving, error };
 
+  /** Also what no longer applies, for when an Undo brings it back. */
+  const away = useRef(new Set<string>());
+  for (const id of draft.dismissed ?? []) away.current.add(id);
+  /** Opened or closed since the draft was last written. */
+  const open = useRef<boolean>(undefined);
+  /** The draft does not have all of this yet. */
+  const owed = useRef(false);
+  const [, show] = useState(0);
+
   const put = (next: Draft) => {
+    const { draft, update, saving } = latest.current;
+    // Nothing changes a split that is being saved. What is owed waits.
+    if (saving) return;
     if (!restoring.current && pane.current)
       known.current = Math.max(0, Math.round(pane.current.scrollTop));
-    const same = (next.weekScroll ?? 0) === known.current;
-    latest.current.update(same ? next : { ...next, weekScroll: known.current });
+    const left: Draft = {
+      ...next,
+      weekScroll: known.current,
+      dismissed: away.current.size
+        ? stillAway(next.plan, observe(next.plan, next.unknown), away.current)
+        : undefined,
+      alsoOpen: open.current ?? draft.alsoOpen,
+    };
+    open.current = undefined;
+    owed.current = false;
+    // A second change can come before the next render.
+    latest.current.draft = left;
+    update(left);
   };
-  /** Writes only a place that someone moved to, and into the newest draft. */
+  /** Writes only what someone changed, and into the newest draft. */
   const keep = (leaving = false) => {
     const { draft, saving, error } = latest.current;
     // Any change to the draft takes back what a failed save has to say.
-    if (saving || restoring.current || (error && !leaving)) return;
-    const top = Math.max(0, Math.round(pane.current!.scrollTop));
-    if (top !== known.current) put(draft);
+    if (saving || (error && !leaving)) return;
+    const top = restoring.current
+      ? known.current
+      : Math.max(0, Math.round(pane.current!.scrollTop));
+    if (owed.current || top !== known.current) put(draft);
   };
   const latestKeep = useRef(keep);
   latestKeep.current = keep;
+
+  const putAway = (id: string) => {
+    away.current.add(id);
+    owed.current = true;
+    show((n) => n + 1);
+    keep();
+  };
+  const toggleAlso = (event: MouseEvent<HTMLElement>) => {
+    open.current = unfold(event);
+    owed.current = true;
+    keep();
+  };
 
   useLayoutEffect(() => {
     const node = content.current!.closest<HTMLElement>("[data-pane]")!;
@@ -144,6 +183,10 @@ function usePlace(
       resting = setTimeout(() => latestKeep.current(), REST);
     };
 
+    // Page brings back folds from an earlier visit. The draft knows better, and
+    // the place depends on it.
+    if (fold.current)
+      fold.current.open = latest.current.draft.alsoOpen ?? false;
     const place = () => (node.scrollTop = known.current);
     const sizes = new ResizeObserver(place);
     const touches = ["pointerdown", "wheel", "keydown"];
@@ -177,7 +220,7 @@ function usePlace(
       document.removeEventListener("visibilitychange", hide);
       stay();
     };
-  }, [content]);
+  }, [content, fold]);
 
   // What had to wait for a save, or for its error to be read.
   const waits = !!saving || !!error;
@@ -185,7 +228,14 @@ function usePlace(
     if (!waits) latestKeep.current();
   }, [waits]);
 
-  return { put, keep };
+  return {
+    put,
+    keep,
+    putAway,
+    toggleAlso,
+    isAway: (id: string) => away.current.has(id),
+    alsoOpen: open.current ?? draft.alsoOpen ?? false,
+  };
 }
 
 /** Sums up one day in a place that does not move as the numbers change. */
@@ -309,9 +359,10 @@ export default function Week({
   const [said, setSaid] = useState<Said | null>(null);
   const [gone, setGone] = useState<{ id: string; index: number } | null>(null);
   const [tried, setTried] = useState(false);
-  const [, setKept] = useState(0);
   const { list, mark } = useReorder<HTMLDivElement>();
-  const { put: update, keep: keepPlace } = usePlace(list, builder);
+  const fold = useRef<HTMLDetailsElement>(null);
+  const left = useLeft(list, fold, builder);
+  const { put: update } = left;
   const last = useLastChange();
   /** What was said on another screen stays there. */
   const [earlier] = useState(last);
@@ -327,7 +378,7 @@ export default function Week({
     [plan, draft.unknown],
   );
   const complete = isComplete(plan);
-  const waiting = looks.filter(({ id, blocks }) => blocks || !isKept(plan, id));
+  const waiting = looks.filter(({ id, blocks }) => blocks || !left.isAway(id));
   const lead = waiting[0] as Observation | undefined;
   const problem = saveProblem(draft);
   if (!problem && tried) setTried(false);
@@ -345,7 +396,7 @@ export default function Week({
 
   /** Its Undo puts back this very draft, so the next change ends it. */
   const change = (next: Draft, done?: Omit<Said, "undo">) => {
-    if (next === draft) return;
+    if (next === draft || saving) return;
     if (done) {
       setSaid({
         ...done,
@@ -394,10 +445,6 @@ export default function Week({
       case "settings":
         return setView({ kind: "settings" });
     }
-  };
-  const keep = (id: string) => {
-    keepAsIs(plan, id);
-    setKept((n) => n + 1);
   };
 
   const stopEditing = () => {
@@ -512,7 +559,7 @@ export default function Week({
         className="bw"
         back={{
           go: () => {
-            keepPlace();
+            left.keep(true);
             onBack();
           },
           label: (
@@ -727,7 +774,7 @@ export default function Week({
                       type="button"
                       className="ui-quiet is-soft"
                       aria-label={`Keep as is: ${lead.place}`}
-                      onClick={() => keep(lead.id)}
+                      onClick={() => left.putAway(lead.id)}
                     >
                       Keep as is
                     </button>
@@ -787,8 +834,8 @@ export default function Week({
 
           {also.length > 0 && (
             <div className="fl-card bw-also" data-moves="also">
-              <details>
-                <summary onClick={unfold}>
+              <details ref={fold} open={left.alsoOpen}>
+                <summary onClick={left.toggleAlso}>
                   <span className="ui-row-text">
                     <b>Also trained</b>
                     <small>Already counted for another muscle</small>
@@ -919,7 +966,7 @@ export default function Week({
             const item = looks.find(
               ({ fix }) => fix.kind === "order" && fix.dayId === day.id,
             );
-            if (item) keep(item.id);
+            if (item) left.putAway(item.id);
             close();
           }}
           onClose={close}

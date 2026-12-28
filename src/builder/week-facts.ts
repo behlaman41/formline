@@ -213,22 +213,23 @@ export function dayFor(plan: Plan, muscle: Muscle): Day {
     ).day;
 }
 
-/* What someone chose to leave as it is, for as long as the app is open. A draft
-   has no name of its own, but its days have: they are never those of another. */
-
-const kept: { days: string[]; ids: Set<string> }[] = [];
-const keptOf = ({ days }: Plan) => {
-  const mine = kept.find((one) => days.some(({ id }) => one.days.includes(id)));
-  // Days come and go. The ones that are there now lead here next time.
-  if (mine) mine.days = days.map(({ id }) => id);
-  return mine;
-};
-export const isKept = (plan: Plan, id: string): boolean =>
-  keptOf(plan)?.ids.has(id) ?? false;
-export function keepAsIs(plan: Plan, id: string) {
-  const mine = keptOf(plan);
-  if (mine) mine.ids.add(id);
-  else kept.push({ days: plan.days.map((day) => day.id), ids: new Set([id]) });
+/**
+ * What someone chose to leave as it is, without what no longer applies to this
+ * week. Gaps and low counts go unsaid while a day is empty, so those stay until
+ * it is filled. What stops a save cannot be put away.
+ */
+export function stillAway(
+  plan: Plan,
+  looks: readonly { id: string; blocks?: boolean }[],
+  away: Iterable<string>,
+): string[] {
+  const applies = new Set(
+    looks.filter(({ blocks }) => !blocks).map(({ id }) => id),
+  );
+  const complete = isComplete(plan);
+  return [...away].filter(
+    (id) => applies.has(id) || (!complete && /^(gap|low):/.test(id)),
+  );
 }
 
 /* Training settings. They change the advice and never a workout. */

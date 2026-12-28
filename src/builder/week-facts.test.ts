@@ -10,6 +10,7 @@ import {
   removeDraftDay,
   type Draft,
 } from "./model";
+import { observe } from "./observations";
 import * as facts from "./week-facts";
 
 const pick = (draft: Draft, day: number, lifts: string[]): Draft =>
@@ -132,27 +133,43 @@ describe("guidance", () => {
 });
 
 describe("what someone keeps as it is", () => {
+  const still = ({ plan, unknown }: Draft, away: string[]) =>
+    facts.stillAway(plan, observe(plan, unknown), away);
+  const idsOf = ({ plan, unknown }: Draft) =>
+    observe(plan, unknown).map(({ id }) => id);
   const lifts = [["back-squat"], ["cable-curl"], ["deadlift"]];
 
-  it("stays with its draft, whatever happens to the days", () => {
-    let draft = build(...lifts);
-    facts.keepAsIs(draft.plan, "gap:chest:true");
-    const before = draft;
-    // Every day it was said about goes, one after another.
-    for (const { id } of before.plan.days) {
-      draft = removeDraftDay(addDraftDay(draft)!, id);
-      expect(facts.isKept(draft.plan, "gap:chest:true")).toBe(true);
-    }
-    expect(facts.isKept(draft.plan, "gap:back:true")).toBe(false);
+  it("lasts for as long as the facts do", () => {
+    const draft = build(...lifts);
+    const low = idsOf(draft).find((id) => id.startsWith("low:quads:"))!;
+    expect(still(draft, [low, "gap:chest:true"])).toEqual([
+      low,
+      "gap:chest:true",
+    ]);
+    // Another quad lift makes another count, and that is news.
+    const more = pick(draft, 2, ["leg-extension"]);
+    expect(still(more, [low, "gap:chest:true"])).toEqual(["gap:chest:true"]);
+    expect(idsOf(more).some((id) => id.startsWith("low:quads:"))).toBe(true);
+    const trained = pick(draft, 1, ["barbell-bench-press"]);
+    expect(still(trained, ["gap:chest:true"])).toEqual([]);
   });
 
-  it("says nothing about another draft with the same lifts", () => {
-    const [one, two] = [build(...lifts), build(...lifts)];
-    facts.keepAsIs(one.plan, "gap:chest:true");
-    expect(facts.isKept(two.plan, "gap:chest:true")).toBe(false);
-    facts.keepAsIs(two.plan, "gap:back:true");
-    expect(facts.isKept(one.plan, "gap:back:true")).toBe(false);
-    expect(facts.isKept(one.plan, "gap:chest:true")).toBe(true);
+  it("outlives an empty day, which leaves gaps unsaid", () => {
+    const draft = addDraftDay(build(...lifts))!;
+    expect(idsOf(draft)).not.toContain("gap:chest:true");
+    expect(still(draft, ["gap:chest:true", "time:day-1:90:30"])).toEqual([
+      "gap:chest:true",
+    ]);
+    const filled = pick(draft, 3, ["seated-cable-row"]);
+    expect(idsOf(filled)).toContain("gap:chest:true");
+    expect(still(filled, ["gap:chest:true"])).toEqual(["gap:chest:true"]);
+  });
+
+  it("never holds back what stops a save", () => {
+    const draft = addUnknown(build(...lifts), "Belt squat");
+    const [first] = observe(draft.plan, draft.unknown);
+    expect(first.blocks).toBe(true);
+    expect(still(draft, [first.id])).toEqual([]);
   });
 });
 

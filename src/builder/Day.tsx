@@ -222,7 +222,9 @@ export default function Day(props: BuilderProps) {
                         {lift ? (
                           <>
                             <span className="bd-dose">
-                              {slot.sets} × {range(lift)}
+                              {/* Large text can put "a side" on its own line. */}
+                              {slot.sets} ×{" "}
+                              {range(lift).replace("a side", "a\u00a0side")}
                             </span>{" "}
                             <small>{muscleNames[lift.muscleGroup]}</small>
                           </>

@@ -15,6 +15,8 @@ const phones = [
 ];
 /** With " 6" after it, the 40 characters that a name can have. */
 const LONG = "Heavy upper body with extra rear delts";
+/** Their doses end in "a side", which makes them the longest there are. */
+const ONE_SIDE = ["One-Arm Dumbbell Row", "Cable Lateral Raise"];
 
 // Every control of a long list is scrolled to, on several screens in a row.
 test.describe.configure({ timeout: 120_000 });
@@ -125,6 +127,21 @@ for (const viewport of phones)
           await builder.tap(view.getByRole("button", { name: "Back" }));
           await expect(sheet).toBeVisible();
         }
+      });
+
+      test("a day of lifts for one side at a time", async ({ app }) => {
+        const { page } = app;
+        const builder = await start(app, text);
+        await builder.open(2);
+        for (const name of ONE_SIDE) {
+          await builder.find(name);
+          await builder.pick([name]);
+          await builder.search.press("Enter");
+        }
+        await builder.tap(builder.toDay);
+        for (const name of ONE_SIDE)
+          await expect(builder.row(name)).toContainText("a side");
+        await expectAccess(page, "Day, one side at a time");
       });
 
       test("Week and its sheets", async ({ app }) => {

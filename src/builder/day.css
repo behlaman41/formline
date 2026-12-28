@@ -522,4 +522,7 @@
       "node dose dose turn" auto
       "node muscle muscle turn" auto / 1.75rem auto minmax(0, 1fr) 18px;
   }
+  .bd-dose {
+    white-space: normal;
+  }
 }

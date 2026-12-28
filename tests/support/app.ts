@@ -359,10 +359,26 @@ class DaySheet {
     return this.dialog.getByRole("group", { name, exact: true });
   }
 
+  /** The line about the last change, for as long as it can be undone. */
+  private get said() {
+    return this.dialog.getByRole("status").filter({
+      has: this.app.page.getByRole("button", { name: "Undo", exact: true }),
+    });
+  }
+
   async remove(name: string) {
     const lift = await this.expand(name);
+    // Opening a lift can push the last Undo out of view, and the app scrolls
+    // back to it a moment after its change. In view, it has nothing to move.
+    if (await this.said.count()) {
+      await this.said.scrollIntoViewIfNeeded();
+      await expect(this.said).toBeInViewport({ ratio: 1 });
+    }
     await lift.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(this.row(name)).toHaveCount(0);
+    await expect(
+      this.said.filter({ hasText: `${name} removed` }),
+    ).toBeInViewport({ ratio: 1 });
   }
 
   async undo() {

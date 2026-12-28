@@ -19,3 +19,9 @@ Commit named templates, copying the current plan, movement descriptions, redunda
 - Picker and shell landed in 078eb6f. Day calculations, lift editing and reorder landed in 4d6f314, c794ae8 and 2b87264. Week facts and journey tests landed in 95df391 and c8a5ba6. Week UI, browser tests and capture harness still in progress at this checkpoint.
 - Draft owner reports 49 focused tests passing and 311 passing in a broader subset. Initial type check missing the existing server dependency @simplewebauthn/server. Offline dependency recovery and integrated checks assigned.
 - Follow up on persistent scroll after reopening Day, Week and search results. Initial Chrome smoke report stopped at 66 sets. Verify the extra hinge set and 67 total in the measured walkthrough before signing off.
+
+## Day review
+
+- The Day owner measured 36 taps to Start Upper A, 67 sets and about 207 minutes on Chrome and WebKit at both sizes using a development build. This includes the last extra set. Repeat on the committed production build.
+- 14 editing and compatibility checks passed. Reviewed the change snapshots and per-day Undo guard. Unresolved names can be replaced or removed. Move is available only for known lifts.
+- Added a test assignment for restoring scrolled Day, Week and search results after interruption. Review shared Page use during integration. The current custom headers use shared layout classes and pane hooks.

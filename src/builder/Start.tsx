@@ -90,7 +90,7 @@ function OverDialog({
           </button>
           <button
             type="button"
-            className="ui-danger"
+            className="ui-danger be-discard"
             onClick={() => (clearDraft(owner) ? onClose() : setStuck(true))}
           >
             Discard draft

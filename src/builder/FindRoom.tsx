@@ -31,12 +31,18 @@ type View = "ask" | "lift" | "choices" | "choice";
 const Chevron = () => <ChevronRight size={18} strokeWidth={1.8} aria-hidden />;
 const minutesText = ({ minutes: { was, now } }: DayChange) =>
   was === now ? `~${now} min, as now` : `~${was} → ~${now} min`;
+const kg = (n: number) => (n ? `${n} kg` : "none");
+const stepText = ({ was, now }: NonNullable<LiftChange["step"]>) =>
+  was === now
+    ? ` Weight step ${kg(now)}, as now.`
+    : ` Weight step ${kg(was)} → ${kg(now)}.`;
 const signed = (n: number) => (n > 0 ? `+${n}` : `−${-n}`);
 
 /** Where one lift goes and with how many sets, in one sentence. */
 function liftText({
   slot,
   replaces,
+  step,
   sets,
   from,
   day,
@@ -46,7 +52,7 @@ function liftText({
   const at = `${place}${last ? ", the last" : ""} on ${day.name}`;
   const count = plural(sets.now, "set");
   if (replaces)
-    return `Takes the place of ${exercise(replaces).name}, number ${at}. ${count} of ${range(exercise(slot.exerciseId))}.`;
+    return `Takes the place of ${exercise(replaces).name}, number ${at}. ${count} of ${range(exercise(slot.exerciseId))}.${step ? stepText(step) : ""}`;
   if (!sets.was)
     return `New, number ${at}. ${count} of ${range(exercise(slot.exerciseId))}.`;
   const cut = sets.was !== sets.now && `${sets.was} → ${count}`;

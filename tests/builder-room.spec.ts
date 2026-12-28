@@ -313,6 +313,45 @@ test("a day tells of it too, and can take all of it back", async ({ app }) => {
   await builder.expectLifts(LOWER);
 });
 
+test("a replaced lift’s own weight step is told, reset and brought back", async ({
+  app,
+}) => {
+  const builder = await copyOf(app);
+  const step = () => app.page.getByLabel("Smallest weight increase");
+  await builder.tap(builder.weekDay("Upper A"));
+  await builder.edit(RAISE);
+  await step().fill("1.25");
+  await builder.tap(app.button("Done"));
+  await builder.tap(builder.week);
+  await builder.kept();
+  const before = await storedPlan(app);
+  expect(before).toContain('"increment":1.25');
+
+  const room = new RoomSheet(builder);
+  await room.open();
+  await room.ask(45);
+  await builder.tap(room.option(SWAP_AND_MOVE));
+  await expect(room.dialog.getByRole("listitem").first()).toContainText(
+    `Takes the place of ${RAISE}, number 4, the last on Upper A. 3 sets of 12–20. Weight step 1.25 kg → 2.5 kg.`,
+  );
+  expect(await storedPlan(app)).toBe(before);
+  await builder.tap(room.in("Apply"));
+  await room.closed();
+  await builder.kept();
+  expect(await storedPlan(app)).not.toContain("increment");
+
+  await builder.tap(builder.weekDay("Upper A"));
+  await builder.edit(DECK);
+  await expect(step()).toHaveValue("2.5");
+  await app.page.keyboard.press("Escape");
+  await builder.tap(app.button("Undo"));
+  await builder.edit(RAISE);
+  await expect(step()).toHaveValue("1.25");
+  await app.page.keyboard.press("Escape");
+  await builder.kept();
+  expect(await storedPlan(app)).toBe(before);
+});
+
 test("another lift, another day, and a lift that is there already", async ({
   app,
 }) => {

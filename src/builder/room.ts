@@ -39,6 +39,8 @@ export interface LiftChange {
   slot: Slot;
   /** The lift that was in its place. */
   replaces?: string;
+  /** Kilograms per step, when the replaced lift had a step of its own. */
+  step?: Change;
   sets: Change;
   /** The day it comes from, when that is another one. */
   from?: Day;
@@ -104,6 +106,8 @@ const known = (slot: Slot) => hasExercise(slot.exerciseId);
 const muscleOf = (slot: Slot) => exercise(slot.exerciseId).muscleGroup;
 const nameOf = (slot: Slot) => exercise(slot.exerciseId).name;
 const dayIn = (plan: Plan, id: string) => plan.days.find((d) => d.id === id)!;
+const stepOf = (slot: Slot) =>
+  slot.increment ?? exercise(slot.exerciseId).loadIncrement;
 const totalSets = (plan: Plan) => setsByMuscle(counted(plan).days);
 
 const regionOf = (muscle: Muscle) =>
@@ -392,6 +396,10 @@ function liftChanges(plan: Plan, next: Plan, ask: Ask): LiftChange[] {
         {
           slot,
           replaces: other ? old.slot.exerciseId : undefined,
+          step:
+            other && old.slot.increment !== undefined
+              ? { was: stepOf(old.slot), now: stepOf(slot) }
+              : undefined,
           sets: { was: old?.slot.sets ?? 0, now: slot.sets },
           from: moved ? old.day : undefined,
           day,

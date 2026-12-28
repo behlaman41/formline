@@ -430,6 +430,35 @@ describe("applying one", () => {
     expect(settle(kept, undoChange(kept, change)!)).toEqual(draft);
   });
 
+  it("tells of the weight step a replaced lift had, and Undo brings it back", () => {
+    const base = proposal();
+    const [{ id: dayId, slots }] = base.plan.days;
+    const step = (slot: number, increment: number) => (draft: Draft) => ({
+      ...draft,
+      plan: patchSlot(draft.plan, dayId, slots[slot].id, { increment }),
+    });
+    // The raise is replaced. The curl only moves, and keeps its own.
+    const draft = step(3, 1.25)(step(4, 0.5)(base));
+    const { choice, next } = pick(draft);
+    expect(choice.lifts.map((x) => x.step)).toEqual([
+      { was: 1.25, now: 2.5 },
+      undefined,
+      undefined,
+    ]);
+    const slotIn = (from: Draft, id: string) =>
+      from.plan.days.flatMap((d) => d.slots).find((s) => s.id === id)!;
+    expect(slotIn(next, slots[3].id).increment).toBeUndefined();
+    expect(slotIn(next, slots[4].id).increment).toBe(0.5);
+    const change = changeOf(draft, next, {
+      text: choice.done,
+      at: slots[3].id,
+      dayId,
+    });
+    expect(undoChange(next, change)).toEqual(draft);
+    // The library's own step is no news.
+    expect(pick(base).choice.lifts[0].step).toBeUndefined();
+  });
+
   it("asks again about focus work that goes away", () => {
     const base = withFocus(
       build([...UPPER], LOWER, LOWER),

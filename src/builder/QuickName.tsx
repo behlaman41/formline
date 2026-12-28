@@ -13,31 +13,52 @@ export const sourcesFor = (draft: Draft, target: Day): Day[] =>
     ? []
     : draft.plan.days.filter((day) => day !== target && day.slots.length > 0);
 
-/** Names an empty day in one tap, or fills it with a copy. */
+/**
+ * Names an empty day in one tap, or fills it with a copy. On a day with lifts
+ * the same buttons open the lifts for a shape and leave its name alone.
+ */
 export function QuickName({
+  naming,
+  open,
   copies,
   onShape,
   onMore,
   onCopy,
 }: {
+  naming: boolean;
+  /** The shape whose lifts come first now. */
+  open: Shape | undefined;
   /** False while no other day has anything to copy. */
   copies: boolean;
-  onShape: (shape: Shape, at: { x: number; y: number }) => void;
+  onShape: (shape: Shape) => void;
   onMore: () => void;
   onCopy: () => void;
 }) {
+  const near: Shape[] = ["Upper", "Lower"];
+  const other = open && !near.includes(open) ? open : undefined;
   return (
-    <div className="sb-quick" role="group" aria-label="Start this day">
-      {(["Upper", "Lower"] as const).map((shape) => (
+    <div
+      className="sb-quick"
+      role="group"
+      aria-label={naming ? "Start this day" : "Lifts to show first"}
+    >
+      {near.map((shape) => (
         <button
           type="button"
           key={shape}
-          onClick={({ clientX: x, clientY: y }) => onShape(shape, { x, y })}
+          aria-pressed={open === shape || (naming ? undefined : false)}
+          onClick={() => onShape(shape)}
         >
           {shape}
         </button>
       ))}
-      <button type="button" aria-haspopup="dialog" onClick={onMore}>
+      <button
+        type="button"
+        aria-haspopup="dialog"
+        aria-label={other && `More, ${other} is open`}
+        data-open={other && true}
+        onClick={onMore}
+      >
         More
       </button>
       {copies && (
@@ -46,6 +67,36 @@ export function QuickName({
         </button>
       )}
     </div>
+  );
+}
+
+/** Every shape, for a day that keeps its name. */
+export function ShortlistSheet({
+  open,
+  onShape,
+  onClose,
+}: {
+  open: Shape | undefined;
+  onShape: (shape: Shape) => void;
+  onClose: () => void;
+}) {
+  return (
+    <Sheet title="Lifts to show first" view="shortlist" onClose={onClose}>
+      <div className="ui-chips" role="group" aria-label="Kinds of day">
+        {shapes.map((shape) => (
+          <button
+            type="button"
+            className="ui-chip"
+            key={shape}
+            aria-pressed={open === shape}
+            onClick={() => onShape(shape)}
+          >
+            <span>{shape}</span>
+            <Mark />
+          </button>
+        ))}
+      </div>
+    </Sheet>
   );
 }
 

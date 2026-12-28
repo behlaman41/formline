@@ -1,12 +1,5 @@
 import { ChevronLeft, ChevronRight, Search, X } from "lucide-react";
-import {
-  Fragment,
-  memo,
-  useMemo,
-  type MouseEvent,
-  type ReactNode,
-  type RefObject,
-} from "react";
+import { Fragment, memo, useMemo, type ReactNode, type RefObject } from "react";
 import type { Day, Exercise, Muscle, Profile } from "../model";
 import { ORDER, plural } from "../planning/dose";
 import { muscleNames } from "../setup/edit";
@@ -30,7 +23,7 @@ export interface Edited {
   row: string;
 }
 
-type Tap = (id: string, event: MouseEvent) => void;
+type Tap = (id: string) => void;
 
 /** off: a tap adds it. picked: a tap takes it back. in: a tap opens it. */
 type Standing = "off" | "picked" | "in";
@@ -60,19 +53,19 @@ const Row = memo(function Row({
       data-standing={standing}
       aria-pressed={standing === "in" ? undefined : standing === "picked"}
       aria-haspopup={standing === "in" ? "dialog" : undefined}
-      onClick={(event) => onTap(id, event)}
+      onClick={() => onTap(id)}
     >
       <Mark shape="circle" />
       <span className="sb-row-text">
         <b>{name}</b>
         <small>
-          {standing === "in" && <span className="sb-in">In day · </span>}
           <span className="sb-figures" aria-hidden="true">
             {sets} × {low}–{high}
           </span>
           <span className="sb-sr">
             {plural(sets, "set")} of {low} to {high} reps
           </span>
+          {standing === "in" && <span className="sb-in"> In day</span>}
         </small>
       </span>
     </button>

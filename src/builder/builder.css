@@ -139,17 +139,19 @@
   right: 2px;
 }
 
-/* ── Shortcuts for an empty day ─────────────────────────── */
+/* ── Shortcuts above the rows ───────────────────────────── */
 
-/* They stay in view above the rows, and nothing may hide behind them. */
 .sb-quick-place {
+  background: var(--pearl);
+}
+/* While a day has no name they stay in view, and nothing may hide behind them. */
+[data-quick] .sb-quick-place {
   position: sticky;
   z-index: 2;
   top: 0;
-  background: var(--pearl);
 }
 .sb-pane > [data-quick] {
-  scroll-padding-top: 64px;
+  scroll-padding-top: calc(var(--above, 56px) + 8px);
 }
 .sb-quick {
   padding-bottom: 8px;
@@ -159,7 +161,9 @@
 }
 .sb-quick button {
   flex: 1 1 auto;
-  min-width: 3.75rem;
+  /* Three or four in a line. Where four do not fit it is two, so that a day
+     without Copy has as many lines and its rows are at the same height. */
+  min-width: clamp(3.75rem, (17rem - 100%) * 999, 50% - 4px);
   min-height: 48px;
   padding: 4px 8px;
   border: 0;
@@ -169,6 +173,12 @@
   font: var(--type-segment);
   letter-spacing: -0.015em;
   color: var(--moss);
+}
+
+.sb-quick button[aria-pressed="true"],
+.sb-quick button[data-open] {
+  background: var(--moss-wash);
+  color: var(--moss-ink);
 }
 
 /* ── The list ───────────────────────────────────────────── */
@@ -243,18 +253,25 @@
   min-width: 0;
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   column-gap: 12px;
 }
 .sb-row-text > b {
-  flex: 1 1 9rem;
+  flex: 999 1 9rem;
   min-width: 0;
   font: var(--type-row);
   overflow-wrap: anywhere;
 }
+/* As wide as the figures beside a name, with "In day" below them. On a line of
+   its own there is room for both. Either way the row is as high as without. */
 .sb-row-text > small {
-  flex: none;
+  flex: 1 0 auto;
+  width: min-content;
   max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
   font: var(--type-support);
   color: var(--ink-secondary);
 }
@@ -265,6 +282,9 @@
 }
 .sb-in {
   font-weight: 600;
+  /* No taller than the figures, or the row would grow with it. */
+  line-height: 1.1;
+  white-space: nowrap;
   color: var(--moss-ink);
 }
 @media (max-width: 359px) {
@@ -432,6 +452,11 @@
   font: 600 1.25rem/1.1 var(--font-num);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
+}
+/* Room for two figures, so that with large text one day does not need a line
+   more than another and move the days above it. */
+.sb-time {
+  min-width: 3.75rem;
 }
 .sb-time[data-over],
 .sb-time[data-over] b {

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent,
   type MouseEvent,
   type RefObject,
 } from "react";
@@ -36,6 +37,7 @@ import {
   MenuSheet,
   NameSheet,
   QuickName,
+  ShortlistSheet,
   sourcesFor,
 } from "./QuickName";
 import Settings from "./Settings";
@@ -53,22 +55,40 @@ type Panel =
   | { kind: "name"; menu?: boolean }
   | { kind: "copy"; menu?: boolean }
   | { kind: "settings" }
+  | { kind: "shortlist" }
   | { kind: "lift"; slotId: string };
 
-/** Lists keep a place each. A day has none: the same rows serve every day. */
-const listOf = ({ filter, muscle, query }: Draft): string =>
-  filter === "muscle"
-    ? `muscle:${muscle ?? ""}`
-    : filter === "search" && query.trim()
-      ? `search:${query.trim().toLowerCase()}`
+type Place = Pick<Draft, "filter" | "muscle" | "query">;
+const muscleList = ({ muscle }: Place) => `muscle:${muscle ?? ""}`;
+const resultsOf = ({ query }: Place) => `search:${query.trim().toLowerCase()}`;
+/** Lists keep a place each. Search shows Browse until something is typed. */
+const listOf = (draft: Place): string =>
+  draft.filter === "muscle"
+    ? muscleList(draft)
+    : draft.filter === "search" && draft.query.trim()
+      ? resultsOf(draft)
       : "browse";
 
-/** The very top of a list, whatever is above its rows. */
-const TOP = -Infinity;
+/** How far each list was scrolled, as it is stored. None is the top. */
+const PLACES = ["scroll", "muscleScroll", "searchScroll", "dayScroll"] as const;
 
-/** Another tap this close and this soon was meant for what was there before. */
-const SPOT = 24;
-const DOUBLE = 250;
+/**
+ * Text and data can take a moment longer after the app opens. The place is held
+ * until then, or until someone moves it.
+ */
+function holdPlace(node: HTMLElement, top: number) {
+  const watch = new ResizeObserver(() => (node.scrollTop = top));
+  const types = ["pointerdown", "wheel", "keydown"];
+  const stop = () => {
+    watch.disconnect();
+    clearTimeout(timer);
+    for (const type of types) removeEventListener(type, stop, true);
+  };
+  const timer = setTimeout(stop, 600);
+  for (const type of types) addEventListener(type, stop, true);
+  if (node.firstElementChild) watch.observe(node.firstElementChild);
+  return stop;
+}
 
 /** Lifts the bottom of the screen above the keyboard while someone types. */
 function useKeyboard(
@@ -113,7 +133,7 @@ export default function Builder(props: BuilderProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const quick = useRef<HTMLDivElement>(null);
+  const shortcuts = useRef<HTMLDivElement>(null);
   const wash = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboard(root, input);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -123,23 +143,32 @@ export default function Builder(props: BuilderProps) {
   const now = useRef(draft);
   now.current = draft;
 
-  /* Places. Each is how far the rows are up from below the fixed header, not
-     counting the shortcuts, which come and go above them. The top of a list is
-     the top with and without them. */
+  /* Places, as far as each list is scrolled with the shortcuts above it. Only
+     Search leaves those out, so Browse is that much shorter there. */
   const list = listOf(draft);
   const tops = useRef<Map<string, number>>(null!);
   tops.current ??= new Map([
-    [list.startsWith("search:") ? "browse" : list, draft.scroll || TOP],
+    ["browse", draft.scroll],
+    [muscleList(draft), draft.muscleScroll ?? 0],
+    [resultsOf(draft), draft.searchScroll ?? 0],
   ]);
-  const dayTops = useRef(new Map<string, number>());
+  const dayTops = useRef<Map<string, number>>(null!);
+  dayTops.current ??= new Map([[day.id, draft.dayScroll ?? 0]]);
 
+  /** The draft with the places that matter for coming back to it. */
+  const placed = (next: Draft): Draft => {
+    const at = (key: string) => Math.round(tops.current.get(key) ?? 0);
+    return {
+      ...next,
+      scroll: at("browse"),
+      muscleScroll: at(muscleList(next)) || undefined,
+      searchScroll: (next.query.trim() && at(resultsOf(next))) || undefined,
+      dayScroll: Math.round(dayTops.current.get(next.dayId) ?? 0) || undefined,
+    };
+  };
   const commit = useCallback(
     (next: Draft) => {
-      const key = listOf(next);
-      // Results are short. What is worth coming back to is the list below them.
-      const place =
-        tops.current.get(key.startsWith("search:") ? "browse" : key) ?? TOP;
-      const kept = { ...next, scroll: Math.max(0, Math.round(place)) };
+      const kept = placed(next);
       now.current = kept;
       props.update(kept);
     },
@@ -152,8 +181,8 @@ export default function Builder(props: BuilderProps) {
   /** The row whose lift was opened. What was changed is said below it. */
   const [edited, setEdited] = useState<Edited | null>(null);
 
-  /* A visit starts when a view opens on a day. What was empty then keeps its
-     shortcuts, so the first pick does not move the list. */
+  /* A visit starts when a view opens on a day. What was empty then can still be
+     named after the first pick, and its shortcuts stay in view until it is. */
   const place = `${view}:${day.id}`;
   const [visit, setVisit] = useState({
     place,
@@ -164,18 +193,22 @@ export default function Builder(props: BuilderProps) {
     setVisit({ place, empty: !day.slots.length, named: false });
     setEdited(null);
   }
-  const quickly =
+  const searching = view === "lifts" && filter === "search";
+  const starting =
     visit.place === place &&
     visit.empty &&
     !visit.named &&
-    (view === "lifts" ? filter !== "search" : !day.slots.length);
+    (view === "lifts" ? !searching : !day.slots.length);
+  /* On a day with lifts the same shortcuts only open a shortlist. They are there
+     for every day, so no row moves on the way from one to another. */
+  const naming = starting || !day.slots.length;
+  const quick = view === "lifts" ? !searching : !day.slots.length;
 
-  /* The order of the list. Only a new shape changes it while it is open. */
+  /* The order of the list. Only a shortcut changes it, never another day. */
   const [used] = useState(() => usedLifts(state));
-  const [shape, setShape] = useState(() => shapeOf(draft.shapes[day.id]));
+  const shape = shapeOf(draft.shortlist);
   /** Grows with every shape, which opens its shortlist from the top. */
   const [turn, setTurn] = useState(0);
-  const shapedAt = useRef({ x: 0, y: 0, time: -Infinity });
 
   /** What a tap may take back: only what was picked since the list opened. */
   const fresh = useRef<Set<string>>(null!);
@@ -185,21 +218,42 @@ export default function Builder(props: BuilderProps) {
   const before = useRef<"lifts" | "day">("day");
   if (view !== "week") before.current = view;
 
-  const quickHeight = () => quick.current?.offsetHeight ?? 0;
+  /** How much of Browse is above its rows. One line, until it is measured. */
+  const above = useRef(56);
+  useLayoutEffect(() => {
+    if (shortcuts.current) above.current = shortcuts.current.offsetHeight;
+    scroller.current?.style.setProperty("--above", `${above.current}px`);
+  });
+  const missing = searching && list === "browse" ? above : null;
+
+  /** A row and where it was when another day was chosen. */
+  const held = useRef<{ id: string; y: number } | null>(null);
+  const opening = useRef(true);
 
   // Another list or view: back to its own place, before it is painted.
   useLayoutEffect(() => {
     const node = scroller.current;
     if (!node) return;
+    const row = held.current;
+    held.current = null;
+    if (row) {
+      // In the list, a new day only changes the marks. Large text can wrap them.
+      const now = node.querySelector(`[data-item="${CSS.escape(row.id)}"]`);
+      const moved = now ? now.getBoundingClientRect().top - row.y : 0;
+      if (Math.abs(moved) > 0.5) node.scrollTop += moved;
+      return;
+    }
     const top =
       view === "day"
         ? (dayTops.current.get(day.id) ?? 0)
-        : Math.max(0, (tops.current.get(list) ?? TOP) + quickHeight());
+        : Math.max(0, (tops.current.get(list) ?? 0) - (missing?.current ?? 0));
     // What was there before can have been short, which locks the scroller.
     if (top) node.removeAttribute("data-fits");
     node.scrollTop = top;
-    // In the list, a new day only changes the marks and what is above the rows.
-  }, [view, list, turn, day.id, quickly]);
+    const first = opening.current;
+    opening.current = false;
+    if (first && top) return holdPlace(node, top);
+  }, [view, list, turn, day.id, searching]);
 
   const shown = useRef(`${view}:${filter}`);
   useLayoutEffect(() => {
@@ -235,11 +289,8 @@ export default function Builder(props: BuilderProps) {
   const rest = useCallback(() => {
     clearTimeout(resting.current);
     resting.current = undefined;
-    const draft = now.current;
-    const key = listOf(draft);
-    const at = tops.current.get(key.startsWith("search:") ? "browse" : key);
-    if (at !== undefined && Math.max(0, Math.round(at)) !== draft.scroll)
-      commit(draft);
+    const next = placed(now.current);
+    if (PLACES.some((key) => next[key] !== now.current[key])) commit(next);
   }, [commit]);
   const latestRest = useRef(rest);
   latestRest.current = rest;
@@ -262,11 +313,9 @@ export default function Builder(props: BuilderProps) {
   const scrolled = () => {
     const top = scroller.current!.scrollTop;
     if (view === "day") dayTops.current.set(day.id, top);
-    else {
-      tops.current.set(list, top > 0 ? top - quickHeight() : TOP);
-      clearTimeout(resting.current);
-      resting.current = setTimeout(rest, 200);
-    }
+    else tops.current.set(list, top && top + (missing?.current ?? 0));
+    clearTimeout(resting.current);
+    resting.current = setTimeout(rest, 200);
   };
 
   /* Lifts */
@@ -296,15 +345,7 @@ export default function Builder(props: BuilderProps) {
   };
 
   const onTap = useCallback(
-    (id: string, { clientX, clientY, detail }: MouseEvent) => {
-      const { x, y, time } = shapedAt.current;
-      if (
-        detail &&
-        performance.now() - time < DOUBLE &&
-        Math.abs(clientX - x) < SPOT &&
-        Math.abs(clientY - y) < SPOT
-      )
-        return;
+    (id: string) => {
       const slot = currentDay(now.current).slots.find(
         (s) => s.exerciseId === id,
       );
@@ -344,24 +385,30 @@ export default function Builder(props: BuilderProps) {
 
   /* Names, copies and days */
 
-  /** Names the day. On an empty one it also opens the lifts that suit it. */
-  const giveShape = (name: Shape, at?: { x: number; y: number }) => {
-    const next = nameDay(now.current, day.id, name, true);
+  /** Opens the lifts that suit a shape, from the first one. */
+  const openShortlist = (name: Shape, next = now.current) => {
     setPanel(null);
-    // A new name for a day that is built already is only a name.
-    if (!quickly && day.slots.length) return commit(next);
-    if (at) shapedAt.current = { ...at, time: performance.now() };
-    tops.current.set("browse", TOP);
-    setShape(name);
+    tops.current.set("browse", 0);
     setTurn((n) => n + 1);
-    setVisit({ place: `lifts:${day.id}`, empty: true, named: true });
     commit({
       ...next,
       view: "lifts",
       filter: "browse",
       query: "",
       muscle: undefined,
+      shortlist: name,
     });
+  };
+  /** Names the day. On an empty one it also opens the lifts that suit it. */
+  const giveShape = (name: Shape) => {
+    const next = nameDay(now.current, day.id, name, true);
+    if (naming) {
+      setVisit({ place: `lifts:${day.id}`, empty: true, named: true });
+      return openShortlist(name, next);
+    }
+    // A new name for a day that is built already is only a name.
+    setPanel(null);
+    commit(next);
   };
   const copyFrom = (sourceId: string) => {
     dayTops.current.delete(day.id);
@@ -369,7 +416,9 @@ export default function Builder(props: BuilderProps) {
     commit(copyDay(now.current, sourceId, day.id));
   };
   const pickDay = (id: string) => {
-    if (id !== now.current.dayId) commit(openDay(now.current, id));
+    if (id === now.current.dayId) return;
+    if (view === "lifts") held.current = firstRow(scroller.current!);
+    commit(openDay(now.current, id));
   };
 
   /* Filters */
@@ -391,6 +440,19 @@ export default function Builder(props: BuilderProps) {
     patch({ filter: "browse", query: "" });
   };
 
+  /** With large text the bottom covers part of the list until the header has
+      left. A row reached with a keyboard must not stay behind it. */
+  const uncover = ({ target }: FocusEvent) => {
+    const screen = root.current!;
+    if (
+      screen.scrollHeight <= screen.clientHeight ||
+      !target.matches(":focus-visible")
+    )
+      return;
+    screen.scrollTop = screen.scrollHeight;
+    target.scrollIntoView({ block: "nearest" });
+  };
+
   /** A pick or another day leaves the keyboard and the query as they are. */
   const keepTyping = (event: MouseEvent) => {
     if (document.activeElement === input.current) event.preventDefault();
@@ -408,7 +470,6 @@ export default function Builder(props: BuilderProps) {
   const facts = factsOf(draft);
   const at = plan.days.indexOf(day);
   const lifts = view === "lifts";
-  const searching = lifts && filter === "search";
   const copies = sourcesFor(draft, day).length > 0;
   const setup = `${gymName(plan.profile)} · ${facts.limit} min`;
 
@@ -492,17 +553,27 @@ export default function Builder(props: BuilderProps) {
           key={lifts ? "lifts" : "day"}
           ref={scroller}
           data-pane
-          data-quick={quickly || undefined}
+          data-quick={starting || undefined}
           onScroll={scrolled}
           onMouseDown={keepTyping}
+          onFocus={uncover}
         >
           <div className="fl-column" ref={fitPane}>
-            {quickly && (
-              <div className="sb-quick-place" ref={quick}>
+            {quick && (
+              <div className="sb-quick-place" ref={shortcuts}>
                 <QuickName
+                  naming={naming}
+                  open={
+                    filter === "browse" &&
+                    (!naming || draft.shapes[day.id] === shape)
+                      ? shape
+                      : undefined
+                  }
                   copies={copies}
-                  onShape={giveShape}
-                  onMore={() => setPanel({ kind: "name" })}
+                  onShape={naming ? giveShape : openShortlist}
+                  onMore={() =>
+                    setPanel({ kind: naming ? "name" : "shortlist" })
+                  }
                   onCopy={() => setPanel({ kind: "copy" })}
                 />
               </div>
@@ -628,12 +699,19 @@ export default function Builder(props: BuilderProps) {
         <NameSheet
           draft={draft}
           day={day}
-          onShape={(name) => giveShape(name)}
+          onShape={giveShape}
           onName={(name) => {
             setPanel(null);
             commit(nameDay(now.current, day.id, name, false));
           }}
           onBack={panel.menu ? () => setPanel({ kind: "menu" }) : undefined}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel?.kind === "shortlist" && (
+        <ShortlistSheet
+          open={filter === "browse" ? shape : undefined}
+          onShape={openShortlist}
           onClose={() => setPanel(null)}
         />
       )}
@@ -659,6 +737,16 @@ export default function Builder(props: BuilderProps) {
       )}
     </main>
   );
+}
+
+/** The first lift that is wholly in view. */
+function firstRow(pane: HTMLElement) {
+  const edge = pane.getBoundingClientRect().top;
+  for (const row of pane.querySelectorAll<HTMLElement>("[data-item]")) {
+    const { top } = row.getBoundingClientRect();
+    if (top >= edge) return { id: row.dataset.item!, y: top };
+  }
+  return null;
 }
 
 /** The numbers under the thumb. A lift without a match counts for nothing. */

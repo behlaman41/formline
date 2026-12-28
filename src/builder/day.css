@@ -73,6 +73,18 @@
   border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: var(--paper);
 }
+/* Safari before 16 cannot measure the card this way, and the paper would have no
+   height. There the layer itself is the paper, and it stays where it is. */
+@supports not (height: 1cqh) {
+  .bd-ground {
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-card);
+    background: var(--paper);
+  }
+  .bd-edge::before {
+    content: none;
+  }
+}
 
 .bd-lifts,
 .bd-preview {

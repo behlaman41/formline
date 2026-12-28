@@ -163,8 +163,103 @@ for (const viewport of phones)
         await expectAccess(page, "Sets of a muscle");
         await close(chest);
         await builder.tap(app.button(/^Training settings/));
-        await expect(app.sheet("Training settings")).toBeVisible();
+        const settings = app.sheet("Training settings");
+        await expect(settings).toBeVisible();
         await expectAccess(page, "Training settings");
+
+        // Each page that the settings lead to, and back.
+        const back = async (view: Locator) => {
+          await builder.tap(view.getByRole("button", { name: "Back" }));
+          await expect(settings).toBeVisible();
+        };
+        await builder.tap(
+          settings.getByRole("button", { name: /^Benches, racks/ }),
+        );
+        const stations = app.sheet("Benches, racks and stations");
+        await expect(stations).toBeVisible();
+        await expectAccess(page, "Benches, racks and stations");
+        await back(stations);
+        await builder.tap(
+          settings
+            .getByRole("region", { name: "Goal", exact: true })
+            .getByRole("button"),
+        );
+        const priorities = app.sheet("Muscle priorities");
+        await expect(priorities).toBeVisible();
+        await expectAccess(page, "Muscle priorities");
+        await back(priorities);
+
+        await builder.tap(
+          settings.getByRole("button", { name: /^Lifts to avoid/ }),
+        );
+        const avoid = app.sheet("Lifts to avoid");
+        const search = avoid.getByRole("searchbox", {
+          name: "Search lifts to avoid",
+          exact: true,
+        });
+        await expect(search).toBeVisible();
+        // While it is empty, what it says has to fit as well.
+        await expect(search).toHaveValue("");
+        await expect(search).toHaveAttribute("placeholder", "Lift or muscle");
+        await expectAccess(page, "Lifts to avoid");
+        // It finds both of the things it says.
+        const group = (name: string) =>
+          avoid.getByRole("heading", { name, exact: true });
+        await search.fill("chest");
+        await expect(group("Chest")).toBeVisible();
+        await expect(group("Quads")).toHaveCount(0);
+        await search.fill("back squat");
+        await expect(
+          avoid.getByRole("checkbox", { name: "Back Squat", exact: true }),
+        ).toBeVisible();
+        await expect(group("Chest")).toHaveCount(0);
+        await expectAccess(page, "Lifts to avoid, searched");
+        await back(avoid);
+
+        // Side by side a plate marks the answer. In large text the answers are
+        // one below the other, and the chosen one has to show it by itself.
+        const experience = settings.getByRole("radiogroup", {
+          name: "Lifting experience",
+        });
+        const answers = ["Beginner", "Intermediate", "Advanced"];
+        const answer = (name: string) =>
+          experience.locator("label").filter({ hasText: name });
+        const expectChosen = async (chosen: string) => {
+          for (const name of answers) {
+            const radio = experience.getByRole("radio", { name, exact: true });
+            await expect(radio).toBeChecked({ checked: name === chosen });
+            if (text === "200%")
+              await expect(answer(name)).toHaveCSS(
+                "box-shadow",
+                name === chosen ? /inset/ : "none",
+              );
+          }
+        };
+        await builder.reach(experience);
+        const plate = experience.locator(".ui-plate");
+        if (text === "200%") {
+          await expect(plate).toBeHidden();
+          const boxes = await Promise.all(
+            answers.map(async (name) => (await answer(name).boundingBox())!),
+          );
+          for (const [i, box] of boxes.slice(1).entries()) {
+            expect(box.x).toBeCloseTo(boxes[i].x, 0);
+            expect(box.y).toBeGreaterThanOrEqual(
+              boxes[i].y + boxes[i].height - 1,
+            );
+          }
+        } else await expect(plate).toBeVisible();
+        await expectChosen("Intermediate");
+        await builder.tap(answer("Advanced"));
+        await expectChosen("Advanced");
+        await expectAccess(page, "Training settings, another experience");
+        await builder.tap(
+          settings.getByRole("button", { name: "Done", exact: true }),
+        );
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(app.button(/^Training settings/)).toContainText(
+          "Advanced",
+        );
       });
 
       test("six days with long names", async ({ app }) => {

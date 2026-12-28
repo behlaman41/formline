@@ -604,7 +604,7 @@ function Avoid({
         className="ui-input bs-search"
         type="search"
         aria-label="Search lifts to avoid"
-        placeholder="Search by lift or muscle"
+        placeholder="Lift or muscle"
         autoComplete="off"
         value={query}
         onChange={(event) => setQuery(event.target.value)}

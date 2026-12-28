@@ -12,3 +12,10 @@ Branch `feat/split-builder` starts at `b943ffe`. Local only. See the [walkthroug
 ## Phase 2 · Pending phase 1 verification and commit
 
 Commit named templates, copying the current plan, movement descriptions, redundancy and move comparisons, then Find room separately. Repeat browser, visual and offline verification.
+
+## Phase 1 checkpoint · through 2b87264
+
+- Draft model and storage landed in 3404ac9 and 886eb1d. Entry, routing and activation landed in 32f4c6e. The save path checks for a newer log, calls the existing fresh-plan logic and stores the result before clearing the draft.
+- Picker and shell landed in 078eb6f. Day calculations, lift editing and reorder landed in 4d6f314, c794ae8 and 2b87264. Week facts and journey tests landed in 95df391 and c8a5ba6. Week UI, browser tests and capture harness still in progress at this checkpoint.
+- Draft owner reports 49 focused tests passing and 311 passing in a broader subset. Initial type check missing the existing server dependency @simplewebauthn/server. Offline dependency recovery and integrated checks assigned.
+- Follow up on persistent scroll after reopening Day, Week and search results. Initial Chrome smoke report stopped at 66 sets. Verify the extra hinge set and 67 total in the measured walkthrough before signing off.

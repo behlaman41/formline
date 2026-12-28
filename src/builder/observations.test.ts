@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+import type { Plan, Profile } from "../model";
+import { defaultProfile } from "../planning/dose";
+import { applySetup } from "../setup/equipment";
+import { cheapestCut, observe } from "./observations";
+
+const UPPER = [
+  "barbell-bench-press",
+  "seated-cable-row",
+  "lat-pulldown",
+  "db-lateral-raise",
+  "cable-curl",
+  "triceps-pushdown",
+];
+const LOWER = [
+  "back-squat",
+  "romanian-deadlift",
+  "leg-extension",
+  "seated-leg-curl",
+  "standing-calf-raise",
+];
+const profile: Profile = {
+  ...applySetup(defaultProfile(), {}),
+  volume: "standard",
+};
+
+const week = (
+  days: (string | [string, number])[][],
+  patch: Partial<Profile> = {},
+): Plan => ({
+  name: "My split",
+  profile: { ...profile, days: days.length, ...patch },
+  days: days.map((lifts, i) => ({
+    id: `d${i}`,
+    name: `Day ${i + 1}`,
+    slots: lifts.map((lift, j) => {
+      const [exerciseId, sets] = typeof lift === "string" ? [lift, 3] : lift;
+      return { id: `d${i}s${j}`, exerciseId, sets };
+    }),
+  })),
+  reasons: [],
+  warnings: [],
+});
+const at = (weekdays: number[], minutes = 60) =>
+  weekdays.map((weekday) => ({ weekday, minutes }));
+const kinds = (plan: Plan) => observe(plan).map(({ id }) => id.split(":")[0]);
+
+describe("what is worth a look", () => {
+  it("leaves the plan alone and works from the lifts that are there", () => {
+    const plan = week([UPPER, LOWER, UPPER, LOWER]);
+    const before = JSON.stringify(plan);
+    const chest = observe(plan).find(({ muscle }) => muscle === "chest")!;
+    expect(chest.text).toBe("6 direct sets. Standard starts at 12.");
+    expect(chest.detail).toBe(
+      "Planning range 4–24. Trained on Day 1 and Day 3.",
+    );
+    expect(chest.fix).toEqual({ kind: "muscle", muscle: "chest" });
+    expect(JSON.stringify(plan)).toBe(before);
+  });
+
+  it("waits for the whole week before it names a gap", () => {
+    const open = week([UPPER, LOWER, []]);
+    expect(kinds(open)).not.toContain("gap");
+    expect(kinds(open)).not.toContain("low");
+    const unmatched = week([UPPER, [...LOWER, ""]]);
+    expect(kinds(unmatched)).not.toContain("low");
+
+    const noHams = LOWER.filter(
+      (id) => id !== "romanian-deadlift" && id !== "seated-leg-curl",
+    );
+    const gap = observe(week([UPPER, noHams])).find(({ id }) =>
+      id.startsWith("gap"),
+    )!;
+    expect(gap.place).toBe("Hamstrings");
+    expect(gap.action).toBe("Add to Day 2");
+    expect(gap.fix).toEqual({ kind: "add", dayId: "d1", muscle: "hamstrings" });
+  });
+
+  it("says nothing about a muscle that is off, and a focus gap comes first", () => {
+    const focus = week([UPPER, LOWER], {
+      goal: "specialize",
+      priorities: { ...profile.priorities, glutes: "emphasize" },
+    });
+    const gaps = observe(focus).filter(({ id }) => id.startsWith("gap"));
+    expect(gaps.map(({ muscle }) => muscle)).toEqual(["glutes"]);
+    expect(gaps[0].detail).toBe(
+      "Back Squat and Romanian Deadlift also train it.",
+    );
+    expect(kinds(week([UPPER, LOWER]))).not.toContain("gap");
+  });
+
+  it("offers settings when nothing allowed can fill a gap", () => {
+    const plan = week([UPPER, ["back-squat", "romanian-deadlift"]], {
+      equipment: ["barbell"],
+    });
+    const calves = observe(plan).find(({ muscle }) => muscle === "calves")!;
+    expect(calves.fix).toEqual({ kind: "settings" });
+    expect(calves.detail).toMatch(/^Add /);
+  });
+
+  it("puts a lift without a match first, and it cannot be waved away", () => {
+    const plan = week([[...UPPER, ""], LOWER], { minutes: 30 });
+    const [first] = observe(plan, { d0s6: "Belt squat" });
+    expect(first).toMatchObject({
+      text: "“Belt squat” isn’t counted yet.",
+      blocks: true,
+      fix: { kind: "lift", dayId: "d0", slotId: "d0s6" },
+    });
+  });
+
+  it("tells an avoided lift from missing equipment, once per lift", () => {
+    const plan = week([UPPER, LOWER, UPPER], {
+      excluded: ["cable-curl"],
+      accessories: profile.accessories!.filter((a) => a !== "rack"),
+    });
+    const found = observe(plan).filter(({ id }) => id.startsWith("equipment"));
+    expect(found.map(({ text }) => text)).toEqual([
+      "Barbell Bench Press needs something you left out.",
+      "Cable Curl is on your avoid list.",
+      "Back Squat needs something you left out.",
+    ]);
+    expect(found[0]).toMatchObject({
+      detail: "Missing: rack.",
+      dayIds: ["d0", "d2"],
+    });
+  });
+
+  it("recounts the day for the set it suggests to drop", () => {
+    const plan = week([UPPER, LOWER], { minutes: 45 });
+    const [upper, lower] = observe(plan).filter(({ id }) =>
+      id.startsWith("time"),
+    );
+    expect(upper.text).toBe("~56 min, 11 over your limit.");
+    expect(upper.detail).toBe(
+      "One fewer Lat Pulldown set saves ~3 min and leaves 8 over.",
+    );
+    expect(lower.text).toBe("~46 min, 1 over your limit.");
+    expect(lower.detail).toBe("One fewer Romanian Deadlift set saves ~3 min.");
+    // Each place in the week has its own limit.
+    const dated = week([UPPER, LOWER], {
+      schedule: [
+        { weekday: 0, minutes: 90 },
+        { weekday: 3, minutes: 40 },
+      ],
+    });
+    expect(
+      observe(dated)
+        .filter(({ id }) => id.startsWith("time"))
+        .map(({ place }) => place),
+    ).toEqual(["Day 2"]);
+  });
+
+  it("spares focus work, and has no set to drop when each lift has one", () => {
+    const [day] = week([["lat-pulldown", "cable-curl"]]).days;
+    expect(cheapestCut(day)!.slot.exerciseId).toBe("lat-pulldown");
+    expect(
+      cheapestCut(day, (s) => s.exerciseId === "lat-pulldown")!.slot.exerciseId,
+    ).toBe("cable-curl");
+    expect(cheapestCut(week([[["cable-curl", 1]]]).days[0])).toBeNull();
+  });
+
+  it("mentions an order only when an early lift tires a later one", () => {
+    const plan = week([["cable-curl", "seated-cable-row"], LOWER]);
+    const order = observe(plan).find(({ id }) => id.startsWith("order"))!;
+    expect(order.text).toMatch(/^Cable Curl comes before Seated Cable Row/);
+    expect(order.fix).toEqual({ kind: "order", dayId: "d0" });
+    expect(kinds(week([UPPER, LOWER]))).not.toContain("order");
+  });
+
+  it("notices too much in a week, in a workout and in one lift", () => {
+    const plan = week([
+      [
+        ["leg-extension", 10],
+        ["back-squat", 4],
+      ],
+      [["leg-press", 6]],
+    ]);
+    const text = observe(plan).map((x) => x.text);
+    expect(text).toContain("20 direct sets. The planning range ends at 18.");
+    expect(text).toContain("14 quads sets in one workout.");
+    expect(text).toContain("10 sets of Leg Extension.");
+  });
+
+  it("checks real weekdays into the next week", () => {
+    const plan = week([LOWER, UPPER, LOWER], { schedule: at([0, 3, 6]) });
+    const [pair] = observe(plan).filter(({ id }) => id.startsWith("dated"));
+    expect(pair.text).toBe(
+      "Quads, hamstrings and calves on Sunday and Monday.",
+    );
+    expect(pair.dayIds).toEqual(["d2", "d0"]);
+    expect(
+      kinds(week([LOWER, UPPER, LOWER], { schedule: at([0, 2, 4]) })),
+    ).not.toContain("dated");
+  });
+
+  it("claims no rest days without weekdays", () => {
+    const [rest] = observe(week([UPPER, LOWER, LOWER])).filter(({ id }) =>
+      id.startsWith("undated"),
+    );
+    expect(rest.text).toBe(
+      "Days 2 and 3 both train quads, hamstrings and calves.",
+    );
+    expect(rest.detail).toBe(
+      "Rest days are unknown until you choose weekdays.",
+    );
+    expect(kinds(week([UPPER, LOWER, UPPER, LOWER]))).not.toContain("undated");
+  });
+
+  it("copes with a week that has nothing in it", () => {
+    expect(observe(week([[], []]))).toEqual([]);
+  });
+});

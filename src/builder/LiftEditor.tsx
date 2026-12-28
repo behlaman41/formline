@@ -31,6 +31,7 @@ import {
   nameOf,
   range,
   readStep,
+  stepText,
   weekSets,
 } from "./slot-edits";
 import { lower } from "./week-facts";
@@ -134,12 +135,15 @@ function DayRow({
 export function LiftRow({
   lift,
   note,
+  step,
   cue,
   off,
   onPick,
 }: {
   lift: Exercise;
   note: ReactNode;
+  /** What becomes of a weight step set by hand. */
+  step?: string;
   /** What it looks like, for someone who is looking for a name. */
   cue?: string;
   off?: boolean;
@@ -150,6 +154,7 @@ export function LiftRow({
       <span className="ui-row-text">
         <b>{lift.name}</b>
         <small>{note}</small>
+        {step && <small>{step}</small>}
         {cue && <span className="be-cue">{cue}</span>}
       </span>
       {!off && <Repeat2 size={18} strokeWidth={1.8} aria-hidden />}
@@ -443,6 +448,9 @@ export default function LiftEditor({
       { title: "Same movement", items: swaps.filter((x) => x.close) },
       { title: "Different movement", items: swaps.filter((x) => !x.close) },
     ];
+    // Set by hand here, or else in the draft. The next lift takes over neither.
+    const own = read?.increment ?? slot.increment;
+    const saved = own === slot.increment ? undefined : slot.increment;
     return (
       <Sheet
         title={`Swap ${name}`}
@@ -466,6 +474,11 @@ export default function LiftEditor({
                         taken
                           ? `Already on ${day.name}`
                           : `${now} × ${range(x)} · ${equipmentNames[x.type]}`
+                      }
+                      step={
+                        taken || own === undefined
+                          ? undefined
+                          : stepText({ was: own, saved, now: x.loadIncrement })
                       }
                       onPick={() =>
                         commit(

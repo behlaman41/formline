@@ -8,7 +8,7 @@ import { LiftRow } from "./LiftEditor";
 import { tellChange } from "./LiftStatus";
 import { swapLift, type BuilderProps } from "./model";
 import { repeats } from "./observations";
-import { changeOf, minutesOf, range } from "./slot-edits";
+import { changeOf, minutesOf, range, stepText } from "./slot-edits";
 import { lower } from "./week-facts";
 import "./day.css";
 
@@ -57,6 +57,11 @@ export default function Repeats({
               key={slot.id}
               lift={lift}
               note={`${plural(slot.sets, "set")} · ${after === minutes ? `~${minutes} min, as now` : `~${minutes} → ~${after} min`}`}
+              step={
+                slot.increment === undefined
+                  ? undefined
+                  : stepText({ was: slot.increment, now: other.loadIncrement })
+              }
               onPick={() => {
                 tellChange(
                   changeOf(draft, next, {

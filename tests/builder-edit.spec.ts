@@ -362,6 +362,82 @@ test("Undo gives back the lift, the numbers and the focus", async ({ app }) => {
   await builder.expectLifts(LOWER);
 });
 
+test("a swap says which weight step goes, and Undo brings the saved one back", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await builder.open(2);
+  await builder.shape("Upper");
+  await builder.pick(UPPER.slice(0, 1));
+  await builder.tap(builder.toDay);
+  const [bench] = UPPER;
+  const step = app.page.getByLabel("Smallest weight increase");
+  const list = app.sheet(`Swap ${bench}`);
+  const lift = (name: string) =>
+    list.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+  /** Opens the lift, types a step unless it is left alone, and asks to swap. */
+  const swapWith = async (typed?: string) => {
+    const sheet = await builder.edit(bench);
+    if (typed) await step.fill(typed);
+    await builder.tap(sheet.getByRole("button", { name: "Swap", exact: true }));
+    await expect(list).toBeVisible();
+  };
+  const close = async () => {
+    await builder.tap(app.button("Close"));
+    await expect(app.page.getByRole("dialog")).toHaveCount(0);
+  };
+  const says = async (texts: Record<string, string>) => {
+    for (const [name, text] of Object.entries(texts))
+      await expect(lift(name).locator("small").nth(1)).toHaveText(text);
+  };
+
+  // The library's own step is no news, typed or not.
+  for (const typed of [undefined, "2.5"]) {
+    await swapWith(typed);
+    await expect(lift("Machine Chest Press")).toBeVisible();
+    await expect(list).not.toContainText("Weight step");
+    await close();
+  }
+
+  // One that is only typed goes too.
+  await swapWith("0.5");
+  await says({ "Machine Chest Press": "Weight step 0.5 kg → 2.5 kg" });
+  await builder.tap(list.getByRole("button", { name: "Back" }));
+  await expect(step).toHaveValue("0.5");
+  await step.fill("2");
+  await builder.tap(app.button("Done"));
+  await expect(app.page.getByRole("dialog")).toHaveCount(0);
+
+  await swapWith();
+  await says({
+    "Machine Chest Press": "Weight step 2 kg → 2.5 kg",
+    "Incline Dumbbell Press": "Weight step 2 kg, as now",
+    "Push-Up": "Weight step 2 kg → none",
+  });
+  await close();
+  // Neither the library's step nor a wrong one hides what is saved.
+  for (const typed of ["2.5", "99"]) {
+    await swapWith(typed);
+    await says({ "Machine Chest Press": "Weight step 2 kg → 2.5 kg" });
+    await close();
+  }
+  await swapWith("0.5");
+  await says({
+    "Machine Chest Press": "Weight step 0.5 kg (saved 2 kg) → 2.5 kg",
+    "Push-Up": "Weight step 0.5 kg (saved 2 kg) → none",
+  });
+
+  await builder.tap(lift("Machine Chest Press"));
+  await expect(app.page.getByRole("dialog")).toHaveCount(0);
+  await builder.edit("Machine Chest Press");
+  await expect(step).toHaveValue("2.5");
+  await close();
+  await builder.tap(app.button("Undo"));
+  await builder.edit(bench);
+  await expect(step).toHaveValue("2");
+});
+
 test("a day that is removed comes back with its lifts", async ({ app }) => {
   const builder = new BuilderScreen(app);
   await app.open();

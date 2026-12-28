@@ -51,6 +51,28 @@ export function minutesOf(plan: Plan, dayId: string): number {
 export const weekSets = (plan: Plan, muscle: Muscle): number =>
   setsByMuscle(counted(plan).days)[muscle] ?? 0;
 
+// A number stays with its unit, and the arrow with what it leads to.
+const kg = (n: number) => (n ? `${n}\u00a0kg` : "none");
+
+/**
+ * What becomes of a weight step set by hand when another lift takes the place.
+ * `saved` is the one in the draft, when `was` is typed over it but not saved.
+ */
+export const stepText = ({
+  was,
+  saved,
+  now,
+}: {
+  was: number;
+  saved?: number;
+  now: number;
+}): string =>
+  saved !== undefined
+    ? `Weight step ${kg(was)} (saved ${kg(saved)}) →\u00a0${kg(now)}`
+    : was === now
+      ? `Weight step ${kg(now)}, as now`
+      : `Weight step ${kg(was)} →\u00a0${kg(now)}`;
+
 /* Edits */
 
 export const withSlots = (plan: Plan, dayId: string, slots: Slot[]): Plan => ({

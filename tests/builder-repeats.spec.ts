@@ -136,6 +136,53 @@ for (const viewport of [
       ]);
     });
 
+    test("a replacement says which weight step goes, and Undo brings it back", async ({
+      app,
+    }) => {
+      const builder = await presses(app);
+      await builder.tap(builder.toDay);
+      const step = app.page.getByLabel("Smallest weight increase");
+      for (const [name, value] of [
+        [PRESSES[0], "2.5"],
+        [PRESSES[1], "2.5"],
+        [PRESSES[2], "1.25"],
+      ]) {
+        await builder.edit(name);
+        await step.fill(value);
+        await builder.tap(app.button("Done"));
+        await expect(app.page.getByRole("dialog")).toHaveCount(0);
+      }
+      await builder.tap(builder.week);
+      await builder.tap(app.button("See other chest lifts"));
+      await builder.tap(
+        app.sheet(TITLE).getByRole("button", { name: /^Cable Fly/ }),
+      );
+      const which = app.sheet("Use Cable Fly");
+      const lines = (name: string) =>
+        which
+          .getByRole("button", { name: new RegExp(`^${name}`) })
+          .locator("small");
+      // 2.5 kg is what the bench press has anyway.
+      await expect(lines(PRESSES[0])).toHaveCount(1);
+      await expect(lines(PRESSES[1]).nth(1)).toHaveText(
+        "Weight step 2.5 kg, as now",
+      );
+      await expect(lines(PRESSES[2]).nth(1)).toHaveText(
+        "Weight step 1.25 kg → 2.5 kg",
+      );
+
+      await builder.tap(which.getByRole("button", { name: /^Machine/ }));
+      await expect(app.page.getByRole("dialog")).toHaveCount(0);
+      await builder.tap(builder.weekDay("Upper"));
+      await builder.edit("Cable Fly");
+      await expect(step).toHaveValue("2.5");
+      await app.page.keyboard.press("Escape");
+      await expect(app.page.getByRole("dialog")).toHaveCount(0);
+      await builder.tap(app.button("Undo"));
+      await builder.edit(PRESSES[2]);
+      await expect(step).toHaveValue("1.25");
+    });
+
     for (const text of ["100%", "200%"])
       test(`both steps can be read and hit at ${text} text`, async ({
         app,

@@ -34,6 +34,16 @@ Unchanged app and test trees. Types passed, 2,085 unit tests passed. Programming
 
 On an earlier build, 172 editor interruptions all ended on the last lift. In quieter repeats, ordinary contact and release p95 stayed within 49 ms using DOM and animation-frame proxies. WebKit 320 missed a frame in 2 of 20 editor interruptions on both runs. Chrome 390 missed in 6 of 20 back-to-back bursts with no pause. At 80 ms spacing it passed. No hardware confirmation.
 
-The Week action extended 22 px into the simulated 34 px bottom inset on both engines. c74ca82 adds the inset only to the Week footer. Recheck in both engines. Round 2 captures are in progress. 3663c78 adds 32 browser cases for confirming twice, phone Back and position after Undo. 98e1ab8 adds 50 access cases including a damaged-screen control. Both specs await a browser run after capture. Verify hit corners, type growth, clipping and contrast. Check the Week inset with response.mjs in a fresh output directory. See [integration notes](integration.md). Keep to one heavy run and two browser workers until the shared timed run ends. The Today multiplication sign measured 4.23:1 outside the builder. Physical phones are unavailable.
+The Week action extended 22 px into the simulated 34 px bottom inset on both engines. c74ca82 adds the inset only to the Week footer. Recheck in both engines. 3663c78 adds 32 browser cases for confirming twice, phone Back and position after Undo. 98e1ab8 adds 50 access cases including a damaged-screen control. Both specs and the inset check are running sequentially. Verify hit corners, type growth, clipping and contrast. Check the Week inset with response.mjs in a fresh output directory. See [integration notes](integration.md). Keep to one heavy run and two browser workers until the shared timed run ends. The Today multiplication sign measured 4.23:1 outside the builder. Physical phones are unavailable.
+
+## Round 2
+
+At a440fcd all 128 scenes played, with 376 stills, 116 films and 488/488 checks. No WebKit sheet overshoot or missed pick. Repeating 52 scenes after the inset change passed 72 checks, with 172 identical stills on screens without insets. The recordings still showed three issues.
+
+- Lower B disappears behind the other days for 3 of 11 frames in retry-head/films/week-reorder-move.png. Reproduced in 40/40 probes.
+- After Undo the last row is clipped by up to 55 px for six frames in films/remove-undo.png. Reproduced in 40/40 probes and visible at 390.
+- The top of the More focus ring is missing in stills/chromium-320x568/focus-lifts.png. Check Upper and Lower too. The 320 error sheet keeps Retry and the primary action reachable in both engines.
+
+Fixes in progress. Repeat these films and probes, then verify the final tree. Outside the builder, WebKit Plan Swap targets measured 28 and 34 px wide. The inherited Today contrast issue remains.
 
 Phase 2 starts after phase 1 verification. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.

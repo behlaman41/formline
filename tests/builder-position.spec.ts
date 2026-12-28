@@ -83,6 +83,49 @@ async function expectPlace(page: Page, rows: Locator, was: Seen) {
   ).toBeLessThanOrEqual(1);
 }
 
+interface SeenLift extends Seen {
+  item: string;
+  standing: "picked" | "off";
+}
+
+/** The same for the list of lifts, whose rows also say how a lift stands. */
+async function scrollLifts(page: Page, rows: Locator): Promise<SeenLift> {
+  const seen = await scrollInto(page, rows);
+  const { name, item, standing } = await rows.nth(seen.row).evaluate((node) => {
+    const { item, standing } = (node as HTMLElement).dataset;
+    return { name: node.querySelector("b")!.textContent!, item, standing };
+  });
+  // All of the day was picked since the list was opened.
+  const picked = LONG_DAY.includes(name) ? "picked" : "off";
+  expect(standing, name).toBe(picked);
+  expect(item, name).toBeTruthy();
+  return { ...seen, item: item!, standing: picked };
+}
+
+/**
+ * The same lift is in its place. A pick can be taken back with a tap until the
+ * app starts again. From then on its row says "In day", and nothing else in it
+ * is different.
+ */
+async function expectLiftPlace(
+  page: Page,
+  rows: Locator,
+  was: SeenLift,
+  restarted: boolean,
+) {
+  const inDay = restarted && was.standing === "picked";
+  const row = rows.nth(was.row);
+  await expect(row).toHaveAttribute("data-item", was.item);
+  await expect(row).toHaveAttribute(
+    "data-standing",
+    inDay ? "in" : was.standing,
+  );
+  await expectPlace(page, rows, {
+    ...was,
+    text: inDay ? `${was.text} In day` : was.text,
+  });
+}
+
 /** Notes every field that gets focus after a page loads: each opens a keyboard. */
 const watchFields = (context: BrowserContext) =>
   context.addInitScript(() => {
@@ -212,12 +255,12 @@ for (const viewport of [
         // Enter puts the keyboard away. The results stay.
         await builder.search.press("Enter");
         await expect(builder.search).not.toBeFocused();
-        const was = await scrollInto(app.page, listRows(builder));
+        const was = await scrollLifts(app.page, listRows(builder));
 
         const again = await comeBack(builder, context, way);
         await expect(again.search).toHaveValue(QUERY);
         await expect(again.search).not.toBeFocused();
-        await expectPlace(again.page, listRows(again), was);
+        await expectLiftPlace(again.page, listRows(again), was, true);
         await expectNoKeyboard(again.page);
       });
     }
@@ -229,11 +272,11 @@ for (const viewport of [
         server,
       }) => {
         const builder = await build(app, context, server);
-        const browse = await scrollInto(app.page, listRows(builder));
+        const browse = await scrollLifts(app.page, listRows(builder));
         await builder.find(QUERY);
         await builder.search.press("Enter");
-        const results = await scrollInto(app.page, listRows(builder));
-        expect(results.text).not.toBe(browse.text);
+        const results = await scrollLifts(app.page, listRows(builder));
+        expect(results.item).not.toBe(browse.item);
         if (reloads) {
           await app.reload();
           await expect(builder.search).toHaveValue(QUERY);
@@ -241,7 +284,7 @@ for (const viewport of [
 
         await app.button("Close search").tap();
         await expect(builder.search).toBeHidden();
-        await expectPlace(app.page, listRows(builder), browse);
+        await expectLiftPlace(app.page, listRows(builder), browse, reloads);
         await expect(builder.filter("Browse").getByRole("radio")).toBeChecked();
       });
   });

@@ -17,7 +17,6 @@ import { unfold } from "../app/unfold";
 import { exercise, type Day, type Muscle, type Slot } from "../model";
 import { priorityOf } from "../planning/dose";
 import { MAX_DAYS, muscleNames } from "../setup/edit";
-import { useReorder } from "../setup/reorder";
 import { MIN_DAYS, weekdays } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
 import { focusQuietly } from "../ui/focus";
@@ -25,6 +24,7 @@ import { InlineStatus, type Message } from "../ui/InlineStatus";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
+import { useReorderInFront } from "./in-front";
 import LiftEditor from "./LiftEditor";
 import {
   dropOldChange,
@@ -359,7 +359,7 @@ export default function Week({
   const [said, setSaid] = useState<Said | null>(null);
   const [gone, setGone] = useState<{ id: string; index: number } | null>(null);
   const [tried, setTried] = useState(false);
-  const { list, mark } = useReorder<HTMLDivElement>();
+  const { list, mark, markFront } = useReorderInFront<HTMLDivElement>();
   const fold = useRef<HTMLDetailsElement>(null);
   const left = useLeft(list, fold, builder);
   const { put: update } = left;
@@ -467,7 +467,7 @@ export default function Week({
       setMoved("");
       return setMoving(source ? null : day.id);
     }
-    mark(() => {
+    markFront(source.id, () => {
       const row = list.current?.querySelector<HTMLElement>(
         `[data-item="${source.id}"] .bw-pick`,
       );

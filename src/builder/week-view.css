@@ -135,6 +135,11 @@
   margin: 0;
   background: var(--paper);
 }
+/* While a day passes others. */
+.bw-day[data-front] {
+  position: relative;
+  z-index: 1;
+}
 .bw-open,
 .bw-pick {
   --press-radius: 0;

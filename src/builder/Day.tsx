@@ -2,10 +2,10 @@ import { ChevronRight } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { muscleNames } from "../setup/edit";
 import { orderNote } from "../setup/order";
-import { useReorder } from "../setup/reorder";
 import { focusQuietly } from "../ui/focus";
 import { Sheet } from "../ui/Sheet";
 import { plural } from "../planning/dose";
+import { useReorderInFront } from "./in-front";
 import LiftEditor from "./LiftEditor";
 import {
   dropOldChange,
@@ -40,7 +40,7 @@ export default function Day(props: BuilderProps) {
   const [editing, setEditing] = useState<string | null>(null);
   const [reordering, setReordering] = useState<Reordering>(null);
   const [ordering, setOrdering] = useState(false);
-  const { list, mark } = useReorder<HTMLDivElement>();
+  const { list, mark, markFront } = useReorderInFront<HTMLDivElement>();
   const change = useLastChange();
   const toggle = useRef<HTMLButtonElement>(null);
 
@@ -63,36 +63,6 @@ export default function Day(props: BuilderProps) {
     document.addEventListener("keydown", cancel);
     return () => document.removeEventListener("keydown", cancel);
   }, [choosing]);
-
-  const passing = useRef<string>(null);
-  const lower = useRef<() => void>(null);
-  /** Like `mark`, for one lift that passes others. It stays in front. */
-  const markLift = (id: string, then?: () => void) =>
-    mark(() => {
-      then?.();
-      passing.current = id;
-    });
-  // After the effect of `useReorder`, which has just set the lift in motion.
-  // It is in front for exactly as long as that lasts, however it ends.
-  useLayoutEffect(() => {
-    const id = passing.current;
-    if (!id) return;
-    passing.current = null;
-    lower.current?.();
-    const item = list.current?.querySelector<HTMLElement>(itemOf(id));
-    const [travel] = item?.getAnimations() ?? [];
-    if (!item || !travel) return;
-    item.dataset.front = "";
-    let over = false;
-    const end = () => {
-      // The end of an earlier move must not lower the lift in a later one.
-      if (over) return;
-      over = true;
-      delete item.dataset.front;
-    };
-    lower.current = end;
-    travel.finished.then(end, end);
-  });
 
   const moving = slots.find((s) => s.id === reordering?.slotId);
   const known = counted(draft.plan).days.find((d) => d.id === day.id)!;
@@ -117,7 +87,7 @@ export default function Day(props: BuilderProps) {
       at={at}
       vacated={vacated}
       returnTo={returnTo}
-      onUndo={() => markLift(at)}
+      onUndo={() => markFront(at)}
       className="bd-status"
     />
   );
@@ -135,7 +105,7 @@ export default function Day(props: BuilderProps) {
         dayId: day.id,
       }),
     );
-    markLift(moving.id, () => {
+    markFront(moving.id, () => {
       const row = list.current?.querySelector<HTMLElement>(rowOf(moving.id));
       if (!row) return;
       focusQuietly(row);

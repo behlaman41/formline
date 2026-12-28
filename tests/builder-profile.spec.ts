@@ -646,6 +646,7 @@ test("a profile without an account starts, resumes offline and saves only its ow
   const { someone } = await drafts(app.page);
   const words = await watchWords(app.page, ["1 of 4 days"]);
   await app.page.goto(app.url);
+  await expect(builder.start).toBeEnabled();
   await app.reload();
   await expect(builder.start).toBeEnabled();
   await expect(app.button(/^Resume split/)).toHaveCount(0);
@@ -697,6 +698,7 @@ test("only a first plan made here is noted with the split from before it", async
     await builder.pick(UPPER.slice(0, 1));
     await builder.kept();
     await builder.back.click();
+    await on.readyOffline();
     await expect(resume(on)).toBeVisible();
     return { builder, before: await stored(on.page) };
   };
@@ -732,6 +734,9 @@ test("only a first plan made here is noted with the split from before it", async
     };
   }, KEY);
   await full.reload();
+  // Planning opens the app again. WebKit reports an error for a page that is
+  // left while it still looks for a new version, as it does right after a load.
+  await expect(resume(full)).toBeVisible();
   const [day] = await full.setup.shortPlan(1);
   await expect(full.button(`Start ${day.name}`)).toBeVisible();
   await full.reload();

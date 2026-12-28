@@ -44,12 +44,12 @@ At a440fcd all 128 scenes played, with 376 stills, 116 films and 488/488 checks.
 - After Undo the last row is clipped by up to 55 px for six frames in films/remove-undo.png. Reproduced in 40/40 probes and visible at 390.
 - The top of the More focus ring is missing in stills/chromium-320x568/focus-lifts.png. Check Upper and Lower too. The 320 error sheet keeps Retry and the primary action reachable in both engines.
 
-e16e42b keeps the day in front throughout its transform. 344774e draws the shortcut focus outline inside. 62936f5 moves the card edge with its rows and restores a removed lift directly into the message position. Static checks passed. 4ed9dfb removes the fixed backing height. Simplify its percentage sizing before sign-off. Repeat these films and probes against the moving edge, including a long day, first and last rows, message expiry and reduced motion. Then verify the final tree. Outside the builder, WebKit Plan Swap targets measured 28 and 34 px wide. The inherited Today contrast issue remains.
+e16e42b keeps the day in front throughout its transform. 344774e draws the shortcut focus outline inside. 62936f5 moves the card edge with its rows and restores a removed lift directly into the message position. Static checks passed. 4ed9dfb removes the fixed backing height. 3c82d6e sizes the paper directly from the card and keeps a zero-height edge for motion. Older Safari needs a static fallback. Repeat these films and probes against the moving edge, including a long day, first and last rows, message expiry and reduced motion. Then verify the final tree. Outside the builder, WebKit Plan Swap targets measured 28 and 34 px wide. The inherited Today contrast issue remains.
 
 ## Follow-up failures on d13a554
 
 - Return tests passed 12/32. The second Save tap opened History or dismissed replacement in eight cases. Confirmed at 104–132 ms on the real clock. Undo left a lift 52 px high in eight. Back kept the draft but hit a detached scroller in four.
 - Access initially passed 25/50. After 48c58af accounted for the tap guard, actual placeholder dimensions, hidden dots and sticky rows, 44/50 passed including both damage controls. At 200% text, fix the Week overrun behind Delete, clipped library fields, narrow Search placeholder and barely growing experience labels.
-- Correct these before the next visual and regression runs. The 722 passes at 56a1978 predate both new specs.
+- 30f9fde reuses the shared tap guard, restores the pane after Undo and guards the missing screen on Back. cbb0a39 wraps the overrun and stacks the enlarged library fields and experience options. It keeps Clear space only for a nonempty search. Inspect the search hint in Lifts to avoid as well. Verification pending. The 722 passes at 56a1978 predate both new specs.
 
 Phase 2 starts after phase 1 verification. Commit named templates, current plan copy, movement descriptions, redundancy and move comparisons, then Find room separately.

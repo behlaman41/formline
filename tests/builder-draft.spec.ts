@@ -24,6 +24,8 @@ async function shortSplit(builder: BuilderScreen) {
   await builder.pick(LOWER.slice(0, 1));
 }
 const picked = async (builder: BuilderScreen, names: string[]) => {
+  // After a reload neither is there for a moment.
+  await expect(builder.toDay.or(builder.toLifts)).toBeVisible();
   if (await builder.toDay.isVisible()) await builder.toDay.tap();
   await builder.expectLifts(names);
 };

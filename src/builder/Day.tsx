@@ -229,7 +229,9 @@ export default function Day(props: BuilderProps) {
                 );
               })}
             </ol>
-            <div className="bd-edge" data-moves="edge" />
+            <div className="bd-ground">
+              <div className="bd-edge" data-moves="edge" />
+            </div>
           </div>
         ) : (
           <p className="bd-empty">No lifts yet</p>

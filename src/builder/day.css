@@ -32,7 +32,11 @@
   position: relative;
   /* The line around it. */
   padding: 1px;
-  clip-path: inset(0 0 -100vh round var(--radius-card) var(--radius-card) 0 0);
+  /* How far below the card its edge can be seen on the way up. */
+  --reach: 100vh;
+  clip-path: inset(
+    0 0 calc(-1 * var(--reach)) round var(--radius-card) var(--radius-card) 0 0
+  );
 }
 .bd-card::before {
   content: "";
@@ -45,21 +49,26 @@
   border-radius: var(--radius-card) var(--radius-card) 0 0;
   pointer-events: none;
 }
-/* A thousandth of the card, so that its paper can measure the card by it. It is
-   low enough to still be the bottom edge for what reads where that is. */
-.bd-edge {
+/* As large as the card, only so that the paper can measure the card by it. */
+.bd-ground {
   position: absolute;
   z-index: -1;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+}
+/* The bottom of the card and nothing more, so its top is what travels. */
+.bd-edge {
+  position: absolute;
   inset: auto 0 0;
-  height: 0.1%;
+  height: 0;
 }
 .bd-edge::before {
   content: "";
   position: absolute;
   inset: auto 0 0;
-  /* The whole card, and as far as the edge can be seen below it on its way.
-     What is above the card is cut off. */
-  height: calc(100000% + 100vh);
+  /* It reaches the top from wherever the edge is. What is above is cut off. */
+  height: calc(100cqh + var(--reach));
   border: 1px solid var(--hairline);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: var(--paper);

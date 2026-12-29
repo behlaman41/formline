@@ -119,6 +119,30 @@ describe("names", () => {
     expect(nameDay(d, ids(d)[1], "   ", false)).toBe(d);
   });
 
+  it("keeps a number that someone typed, wherever the day goes", () => {
+    let d = createDraft(4, null);
+    const [first, second] = ids(d);
+    d = nameDay(d, first, " Day 5 ", false);
+    expect(names(d)).toEqual(["Day 5", "Day 2", "Day 3", "Day 4"]);
+    expect(isUnnamed(d, d.plan.days[0])).toBe(false);
+    d = moveDraftDay(d, first, 2);
+    expect(names(d)).toEqual(["Day 1", "Day 2", "Day 5", "Day 4"]);
+    // Also one that is the number of its place by now.
+    d = nameDay(d, second, "Day 1", false);
+    d = moveDraftDay(d, second, 3);
+    expect(names(d)).toEqual(["Day 1", "Day 5", "Day 3", "Day 1"]);
+    d = removeDraftDay(d, ids(d)[0]);
+    expect(names(d)).toEqual(["Day 5", "Day 2", "Day 1"]);
+    // Another name takes its place, and a typed one can again.
+    d = nameDay(d, first, "Upper", true);
+    expect(d.shapes[first]).toBe("Upper");
+    d = nameDay(d, first, "Day 9", false);
+    d = nameDay(d, first, "Day 7", false);
+    expect(names(d)).toEqual(["Day 7", "Day 2", "Day 1"]);
+    d = nameDay(d, first, "Legs, heavy", false);
+    expect(Object.hasOwn(d.shapes, first)).toBe(false);
+  });
+
   it("numbers unnamed days by place, and a letter moves with its day", () => {
     let d = createDraft(4, null);
     d = nameDay(d, ids(d)[1], "Upper", true);
@@ -161,6 +185,15 @@ describe("copying a day", () => {
     expect(copyDay(d, a, a)).toBe(d);
     const two = copyDay(d, a, b);
     expect(copyDay(two, a, b)).toBe(two);
+  });
+
+  it("keeps a number typed for the empty day", () => {
+    let d = nameDay(full(3), "none", "x", true);
+    d = nameDay(d, ids(d)[0], "Upper", true);
+    d = addDraftDay(d)!;
+    d = nameDay(d, ids(d)[3], "Day 9", false);
+    d = copyDay(d, ids(d)[0], ids(d)[3]);
+    expect(names(d)).toEqual(["Upper", "Day 2", "Day 3", "Day 9"]);
   });
 
   it("keeps a name typed for the empty day", () => {

@@ -52,7 +52,8 @@ export type Draft = {
   alsoOpen?: boolean;
   /**
    * By day ID: the name Formline supplied, without its letter. Empty for a name
-   * that only looks supplied, such as a copied Day 3 that comes first.
+   * that only looks supplied, such as a typed Day 3 or a copied one that comes
+   * first.
    */
   shapes: Record<string, string>;
   /**
@@ -112,9 +113,11 @@ const hasLift = (day: Day, exerciseId: string) =>
 
 /* Names */
 
+const isNumber = (name: string) => /^Day \d+$/.test(name);
+
 /** Neither Formline nor the lifter has named this day yet. */
 export const isUnnamed = (d: Draft, day: Day): boolean =>
-  !Object.hasOwn(d.shapes, day.id) && /^Day \d+$/.test(day.name);
+  !Object.hasOwn(d.shapes, day.id) && isNumber(day.name);
 
 /**
  * Numbers the unnamed days by position and letters the supplied names that
@@ -176,6 +179,8 @@ export function nameDay(
   if (!clean || !d.plan.days.some((day) => day.id === id)) return d;
   const { [id]: _, ...shapes } = d.shapes;
   if (automatic) shapes[id] = clean;
+  // Without this it would be taken for the number of a place.
+  else if (isNumber(clean)) shapes[id] = "";
   return relabel({
     ...d,
     shapes,

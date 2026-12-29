@@ -16,6 +16,8 @@ import {
   addUnknown,
   createDraft,
   finalPlan,
+  moveDraftDay,
+  nameDay,
   openDay,
   saveProblem,
   startWeekdays,
@@ -86,6 +88,18 @@ describe("a stored draft", () => {
       base: "mark",
       saved: true,
     });
+  });
+
+  it("tells a number someone typed from one that Formline gave", async () => {
+    const days = (draft: Draft) => draft.plan.days.map((day) => day.name);
+    const start = createDraft(3, null);
+    const typed = nameDay(start, start.plan.days[0].id, "Day 5", false);
+    (await opened()).putDraft("a", typed, null);
+    const back = draftIn(await opened(), "a")!;
+    expect(days(back)).toEqual(["Day 5", "Day 2", "Day 3"]);
+    const moved = moveDraftDay(back, back.plan.days[0].id, 2);
+    expect(days(moved)).toEqual(["Day 1", "Day 2", "Day 5"]);
+    expect(finalPlan(moved).days[2].name).toBe("Day 5");
   });
 
   it("belongs to one person", async () => {

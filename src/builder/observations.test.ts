@@ -202,6 +202,22 @@ describe("what is worth a look", () => {
       expect(equipmentForDirect(avoids, "biceps")).toBeNull();
     });
 
+    it("names what a lift of another muscle needs", () => {
+      const without = (item: string, ...keep: string[]) => ({
+        ...profile,
+        accessories: profile.accessories!.filter((x) => x !== item),
+        excluded: exercises
+          .filter(({ id }) => directMuscles(id).includes("chest"))
+          .map(({ id }) => id)
+          .filter((id) => !keep.includes(id)),
+      });
+      expect(equipmentForDirect(without("dip_bars", "dip"), "chest")).toBe(
+        "dip bars",
+      );
+      const bench = { ...without("", "close-grip-bench"), equipment: [] };
+      expect(equipmentForDirect(bench, "chest")).toMatch(/barbell/);
+    });
+
     it("never takes a deadlift for back work", () => {
       const only = without("back", "deadlift");
       expect(gapOf("back", only)).toMatchObject({

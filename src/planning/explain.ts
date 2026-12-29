@@ -3,6 +3,7 @@ import type { Accessory, Day, Muscle, Plan, Profile, Slot } from "../model";
 import {
   isCompound,
   directMuscles,
+  isFor,
   missing,
   mustPrecede,
   overlaps,
@@ -31,11 +32,13 @@ import {
   label,
   list,
   muscleOf,
+  optionsBy,
   plural,
   priorityOf,
   recentOf,
   setMinutes,
   setsByMuscle,
+  setsFor,
   shortfall,
   sum,
   targetSets,
@@ -75,6 +78,20 @@ const known = (day: Day) =>
   day.slots.filter((s) => validSets(s) > 0 && byId.has(s.exerciseId));
 const trains = (day: Day, m: Muscle) =>
   known(day).some((s) => muscleOf(s.exerciseId) === m);
+
+/**
+ * What a lift is there for. In someone's own week that is what it trains
+ * directly, without a muscle they left Off when it trains another one too.
+ */
+function purposes(plan: Plan, { exerciseId }: Slot): Muscle[] {
+  if (countFor(plan) === setsByMuscle) return [muscleOf(exerciseId)!];
+  const all = directMuscles(exerciseId).filter((m) => isFor({ exerciseId }, m));
+  const wanted = all.filter((m) => priorityOf(plan.profile, m) !== "off");
+  return wanted.length ? wanted : all;
+}
+/** The same as `trains`, by what the lifts are there for. */
+const serves = (plan: Plan, day: Day, m: Muscle) =>
+  known(day).some((s) => purposes(plan, s).includes(m));
 
 export { isFocused };
 
@@ -189,9 +206,11 @@ export function nameDays(profile: Profile, days: Day[]): Day[] {
 // --- Warnings --------------------------------------------------------------
 
 /** The smallest confirmed changes that would give a muscle something to do. */
-function restore(profile: Profile, muscle: Muscle): string {
+function restore(plan: Plan, muscle: Muscle): string {
+  const { profile } = plan;
+  const count = countFor(plan);
   const main = MAIN_PATTERNS[muscle] ?? [];
-  const options = eligibleExercises(
+  const options = optionsBy(count)(
     {
       ...profile,
       equipment: [...new Set([...byId.values()].map((x) => x.type))],
@@ -228,7 +247,9 @@ function restore(profile: Profile, muscle: Muscle): string {
     })
     .sort((a, b) => a.cost - b.cost);
   if (!options.length)
-    return `Every ${label(muscle)} exercise is on your avoid list.`;
+    return count === setsByMuscle
+      ? `Every ${label(muscle)} exercise is on your avoid list.`
+      : `Every lift that trains ${label(muscle)} directly is on your avoid list.`;
   const best = options[0];
   // A focus is worth a second way out.
   const second =
@@ -281,7 +302,9 @@ function tightDays(plan: Plan): string[] {
   const drop = known(sample).findLast(
     (s) =>
       !isCompound(s.exerciseId) &&
-      priorityOf(plan.profile, muscleOf(s.exerciseId)!) !== "emphasize",
+      purposes(plan, s).every(
+        (m) => priorityOf(plan.profile, m) !== "emphasize",
+      ),
   );
   const shorter =
     drop && known(sample).length > 1
@@ -303,7 +326,7 @@ function hasRoom(plan: Plan, day: Day, id: string, m: Muscle): boolean {
   const count = countFor(plan);
   const sets = count([day])[m] ?? 0;
   // Curls do not suit a push day, or triceps a pull day.
-  const [press, pull] = [trains(day, "chest"), trains(day, "back")];
+  const [press, pull] = [serves(plan, day, "chest"), serves(plan, day, "back")];
   if (
     press !== pull &&
     !(press ? PUSH : PULL).includes(m) &&
@@ -323,18 +346,11 @@ function hasRoom(plan: Plan, day: Day, id: string, m: Muscle): boolean {
 function legGuests(plan: Plan): string[] {
   const { profile, days } = plan;
   if (!profile.volume) return [];
-  const legs = (day: Day) => THIGHS.some((m) => trains(day, m));
+  const legs = (day: Day) => THIGHS.some((m) => serves(plan, day, m));
   const others = days.filter((d) => !legs(d));
   const small = [...ARMS, ...DELTS];
-  const chosen = countFor(plan) !== setsByMuscle;
-  /** What a lift is there for. On someone's own day, not a muscle they left Off. */
-  const purpose = ({ exerciseId }: Slot): Muscle[] => {
-    if (!chosen)
-      return [muscleOf(exerciseId)!].filter((m) => small.includes(m));
-    const all = directMuscles(exerciseId).filter((m) => small.includes(m));
-    const wanted = all.filter((m) => priorityOf(profile, m) !== "off");
-    return wanted.length ? wanted : all;
-  };
+  const purpose = (slot: Slot) =>
+    purposes(plan, slot).filter((m) => small.includes(m));
   return days.filter(legs).flatMap((day) => {
     const slots = known(day).filter((s) => purpose(s).length);
     if (!slots.length) return [];
@@ -358,7 +374,7 @@ function focusedCompromises(plan: Plan): string[] {
   const { profile, days } = plan;
   const warnings = days.flatMap((day) => {
     const slots = known(day);
-    const today = ORDER.filter((m) => trains(day, m));
+    const today = ORDER.filter((m) => serves(plan, day, m));
     const job = (group: Muscle[]) => today.some((m) => group.includes(m));
     const mixed =
       today.length > FOCUSED_DAY_MUSCLES ||
@@ -392,7 +408,7 @@ function focusedCompromises(plan: Plan): string[] {
   });
   warnings.push(...legGuests(plan));
   const all = (group: Muscle[]) =>
-    days.some((day) => group.some((m) => trains(day, m)));
+    days.some((day) => group.some((m) => serves(plan, day, m)));
   if (days.length === 2 && all(["chest"]) && all(["back"]) && all(THIGHS))
     warnings.push(
       "Two days can’t give push, pull and legs a day each, so some work shares a day. A third day would separate them.",
@@ -473,9 +489,10 @@ export function planWarnings(plan: Plan): string[] {
   const warnings: string[] = [];
   const count = countFor(plan);
   const totals = count(days);
+  const options = optionsBy(count);
   const wanted = ORDER.filter((m) => targetSets(profile, m) > 0);
   const blocked = wanted.filter(
-    (m) => !totals[m] && !eligibleExercises(profile, m).length,
+    (m) => !totals[m] && !options(profile, m).length,
   );
   const short = profile.volume
     ? shortfall(profile, days, count).map((x) => x.muscle)
@@ -484,6 +501,9 @@ export function planWarnings(plan: Plan): string[] {
           !blocked.includes(m) && (totals[m] ?? 0) < targetSets(profile, m),
       );
   const focus = withPriority(profile, "emphasize");
+  /** What makes a day too full. The note has all direct sets, as the builder. */
+  const tooMuch = (day: Day, m: Muscle) =>
+    count === setsByMuscle ? (count([day])[m] ?? 0) : setsFor([day], m);
 
   if (!wanted.length)
     warnings.push(
@@ -493,7 +513,7 @@ export function planWarnings(plan: Plan): string[] {
     warnings.push(
       `No available exercise for ${list(blocked.map(label))}. Add equipment, allow an exercise, or choose no direct work.`,
     );
-  warnings.push(...blocked.map((m) => restore(profile, m)));
+  warnings.push(...blocked.map((m) => restore(plan, m)));
   if (profile.volume) warnings.push(...shortNote(plan));
   // Plans from before volume levels keep the note they were saved with.
   else if (short.length) {
@@ -501,7 +521,7 @@ export function planWarnings(plan: Plan): string[] {
       short.map(
         (m) =>
           (targetSets(profile, m) - (totals[m] ?? 0)) *
-          setMinutes(eligibleExercises(profile, m)[0]?.id ?? ""),
+          setMinutes(options(profile, m)[0]?.id ?? ""),
       ),
     );
     const amounts = short.map(
@@ -523,7 +543,7 @@ export function planWarnings(plan: Plan): string[] {
       );
     const today = count([day]);
     for (const m of ORDER)
-      if ((today[m] ?? 0) > dayCap(profile))
+      if (tooMuch(day, m) > dayCap(profile))
         warnings.push(
           `${day.name} has ${today[m]} ${label(m)} sets. Consider moving some to another day.`,
         );

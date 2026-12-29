@@ -8,7 +8,7 @@ import type {
   Profile,
   Slot,
 } from "../model";
-import { available, directMuscles } from "../movements";
+import { available, directMuscles, isFor } from "../movements";
 import {
   EXPERIENCE,
   VOLUME,
@@ -328,6 +328,15 @@ export function directSets(days: Day[]): Partial<Record<Muscle, number>> {
   return totals;
 }
 
+/** The sets of lifts that are for the muscle. What makes it too much of one. */
+export const setsFor = (days: Day[], muscle: Muscle): number =>
+  sum(
+    days
+      .flatMap((d) => d.slots)
+      .filter((s) => isFor(s, muscle))
+      .map(validSets),
+  );
+
 /** The reason that a plan keeps for as long as its workouts are someone's own. */
 export const CHOSEN_REASON = "You chose these workouts.";
 
@@ -338,6 +347,23 @@ export const CHOSEN_REASON = "You chose these workouts.";
  */
 export const countFor = (plan: Pick<Plan, "reasons">): typeof directSets =>
   plan.reasons.includes(CHOSEN_REASON) ? directSets : setsByMuscle;
+
+/**
+ * The lifts someone can use that train a muscle directly, those of its own group
+ * first. The list of lifts has each under one muscle, and some train another one
+ * directly too.
+ */
+export function directOptions(profile: Profile, muscle: Muscle): Exercise[] {
+  const direct = eligibleExercises(profile).filter(({ id }) =>
+    directMuscles(id).includes(muscle),
+  );
+  const own = (x: Exercise) => x.muscleGroup === muscle;
+  return [...direct.filter(own), ...direct.filter((x) => !own(x))];
+}
+
+/** The usable lifts whose sets this way of counting gives to a muscle. */
+export const optionsBy = (count: typeof directSets): typeof directOptions =>
+  count === directSets ? directOptions : eligibleExercises;
 
 export function priorityOf(profile: Profile, muscle: Muscle): Priority {
   const chosen = profile.priorities[muscle] ?? "off";
@@ -461,12 +487,13 @@ export function shortfall(
   count = setsByMuscle,
 ): Shortfall[] {
   const totals = count(days);
+  const options = optionsBy(count);
   return ORDER.flatMap((muscle) => {
     if (!targetSets(profile, muscle)) return [];
     const planned = totals[muscle] ?? 0;
     const on = days.filter((d) => count([d])[muscle]).length;
     const target = askedSets(profile, muscle, on);
-    return planned < target && eligibleExercises(profile, muscle).length
+    return planned < target && options(profile, muscle).length
       ? [{ muscle, planned, target }]
       : [];
   });

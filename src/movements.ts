@@ -287,6 +287,15 @@ const helpedById = new Map<string, readonly Muscle[]>(
 /** Muscles that get a direct set from each set. Usually one, never the helpers. */
 export const directMuscles = (id: string): readonly Muscle[] =>
   directById.get(id) ?? [];
+/**
+ * Whether someone would call this a lift for the muscle. A dip or a close-grip
+ * bench is there for the triceps, so it makes no day too full of chest work.
+ * Every "too much" about a week built by hand counts by this. What a screen
+ * shows as the sets of a muscle still has them all, from `directSets`.
+ */
+export const isFor = ({ exerciseId }: { exerciseId: string }, muscle: Muscle) =>
+  directMuscles(exerciseId).includes(muscle) &&
+  !(muscle === "chest" && muscleOf(exerciseId) === "triceps");
 /** Muscles that also work, without a direct set. */
 export const helpedMuscles = (id: string): readonly Muscle[] =>
   helpedById.get(id) ?? [];

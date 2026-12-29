@@ -1,6 +1,5 @@
 import {
   exercise,
-  exercises,
   hasExercise,
   type Day,
   type Exercise,
@@ -9,14 +8,22 @@ import {
   type Profile,
   type Slot,
 } from "../model";
-import { available, directMuscles, missing, pattern } from "../movements";
+import {
+  available,
+  directMuscles,
+  isFor,
+  missing,
+  pattern,
+} from "../movements";
 import { neighbours, readSchedule } from "../planning/calendar";
 import {
   MAX_SLOT_SETS,
   dayMinutes,
+  directOptions,
   directSets,
   eligibleExercises,
   priorityOf,
+  setsFor,
   targetSets,
 } from "../planning/dose";
 import {
@@ -44,7 +51,6 @@ import {
 import { muscleNames } from "../setup/edit";
 import { cheapestCut } from "./cheapest-cut";
 import { counted } from "./model";
-import { isFor } from "./review";
 
 export { cheapestCut };
 
@@ -194,33 +200,11 @@ function tiring(plan: Plan): Ranked[] {
   });
 }
 
-/**
- * The lifts someone can use that train a muscle directly, those of its own group
- * first. The list of lifts has each under one muscle, and some train another one
- * directly too.
- */
-export function directOptions(profile: Profile, muscle: Muscle): Exercise[] {
-  const direct = eligibleExercises(profile).filter(({ id }) =>
-    directMuscles(id).includes(muscle),
-  );
-  const own = (x: Exercise) => x.muscleGroup === muscle;
-  return [...direct.filter(own), ...direct.filter((x) => !own(x))];
-}
+export { directOptions };
 
 /** What to add for direct work. A lift that gives its own muscle none is no answer. */
 export const equipmentForDirect = (profile: Profile, muscle: Muscle) =>
-  restores(
-    {
-      ...profile,
-      excluded: [
-        ...profile.excluded,
-        ...exercises
-          .filter(({ id }) => !directMuscles(id).includes(muscle))
-          .map(({ id }) => id),
-      ],
-    },
-    muscle,
-  );
+  restores(profile, muscle, directOptions);
 
 function volume(plan: Plan, complete: boolean): Ranked[] {
   const { profile } = plan;
@@ -231,7 +215,8 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
     const focus = priorityOf(profile, muscle) === "emphasize";
     const about = { place: muscleNames[muscle], muscle };
     const high = guide.range?.[1] ?? Infinity;
-    if (sets > high)
+    // The same week as `ceiling` in ./review.
+    if (setsFor(plan.days, muscle) > high)
       return [
         {
           ...about,

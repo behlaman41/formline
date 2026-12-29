@@ -156,24 +156,48 @@ test.describe("with motion", () => {
     await setup.next("Set muscle priorities");
     await setup.next("Plan your time");
     const group = page.getByRole("radiogroup", { name: "Days per week" });
-    const frames = await group.evaluate(async (node) => {
-      const seen: { away: number; outline: number; plate: string }[] = [];
+    // The two animations are held and set to one moment at a time. Watching them
+    // run would measure how busy the machine is as well.
+    const { late, frames } = await group.evaluate(async (node) => {
       const plate = node.querySelector(".ui-plate")!;
-      const cells = node.querySelectorAll("label");
-      cells[4].click();
-      const until = performance.now() + 500;
-      while (performance.now() < until) {
-        await new Promise((done) => requestAnimationFrame(done));
+      const cell = node.querySelectorAll("label")[4];
+      cell.click();
+      const all = node.getAnimations({ subtree: true });
+      const move = all.find(
+        (a) =>
+          a instanceof CSSTransition && a.transitionProperty === "transform",
+      );
+      const ring = all.find(
+        (a) =>
+          a instanceof CSSAnimation &&
+          a.animationName === "ui-ring" &&
+          // WebKit has one for the other cells as well.
+          (a.effect as KeyframeEffect).target === cell,
+      );
+      if (!move || !ring) throw new Error("The plate or the outline jumped");
+      await Promise.all([move.ready, ring.ready]);
+      // How much later than the plate the browser really started the outline.
+      const late = Number(ring.startTime) - Number(move.startTime);
+      move.pause();
+      ring.pause();
+      const seen: { away: number; outline: number; plate: string }[] = [];
+      for (let time = 0; time <= 300; time += 5) {
+        move.currentTime = time;
+        ring.currentTime = time - late;
         const a = plate.getBoundingClientRect();
-        const b = cells[4].getBoundingClientRect();
+        const b = cell.getBoundingClientRect();
+        const outline = getComputedStyle(cell, "::before");
+        // One that is not there has an opacity of 1 too.
+        if (outline.content === "none") throw new Error("There is no outline");
         seen.push({
           away: Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)),
-          outline: Number(getComputedStyle(cells[4], "::before").opacity),
+          outline: Number(outline.opacity),
           plate: getComputedStyle(plate, "::before").boxShadow,
         });
       }
-      return seen;
+      return { late, frames: seen };
     });
+    expect(Math.abs(late)).toBeLessThan(17);
     expect(new Set(frames.map(({ plate }) => plate))).toEqual(
       new Set(["none"]),
     );

@@ -1,6 +1,12 @@
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
-import { connect, type Socket } from "node:net";
+import {
+  connect,
+  createServer,
+  type Server as SocketServer,
+  type Socket,
+} from "node:net";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { reusableBytes } from "./db.ts";
 import {
@@ -798,6 +804,14 @@ describe("room", () => {
 describe("someone who stalls", () => {
   let big: Harness;
   let other: Device;
+  /**
+   * A second way into the same server, through a Unix socket. Over TCP, Linux
+   * lets its buffers grow until they can hold all of a large download. The
+   * server is then done with it at once, however little the client reads, and
+   * nothing stalls. The buffers of a Unix socket stay small.
+   */
+  let door: SocketServer;
+  let doorPath: string;
   const sockets: Socket[] = [];
   const LARGE = { version: 1, notes: "x".repeat(6_000_000) };
 
@@ -805,16 +819,20 @@ describe("someone who stalls", () => {
     big = new Harness();
     big.transferMs = 1_500;
     await big.start();
+    door = createServer((socket) => big.server.emit("connection", socket));
+    doorPath = join(big.dir, "door");
+    await new Promise<void>((done) => door.listen(doorPath, done));
     other = await big.owner();
   });
   afterEach(async () => {
     for (const socket of sockets.splice(0)) socket.destroy();
+    door.close();
     await big.destroy();
   });
 
   /** Sends a request by hand. Nobody reads the answer unless a test does. */
   function begin(device: Device, method: string, more = "") {
-    const socket = connect(Number(new URL(big.url).port), "127.0.0.1");
+    const socket = connect(doorPath);
     socket.on("error", () => {});
     socket.pause();
     socket.write(
@@ -867,10 +885,23 @@ describe("someone who stalls", () => {
     }, 50);
     const started = performance.now();
     const first = await served;
-    if (!slow[first].destroyed)
-      await new Promise((done) => slow[first].on("close", done));
+    // A download that is not cut off ends as well, but leaves its connection
+    // open, so waiting for "close" alone would say nothing but "timed out".
+    await new Promise<void>((done) => {
+      if (slow[first].destroyed) return done();
+      slow[first].on("close", () => done());
+      slow[first].on("data", () => {
+        if (read[first] >= LARGE.notes.length) done();
+      });
+    });
     clearInterval(trickle);
     expect(read[first]).toBeLessThan(LARGE.notes.length);
+    // The server gave up on it. The only one it finished is the other account's.
+    const downloads = big.lines.filter((line) =>
+      line.startsWith("GET /api/sync "),
+    );
+    expect(downloads).toContainEqual(expect.stringContaining(" aborted "));
+    expect(downloads.filter((line) => line.includes(" 200 "))).toHaveLength(1);
     expect(performance.now() - started).toBeLessThan(10_000);
   }, 20_000);
 

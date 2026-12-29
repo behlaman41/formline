@@ -357,19 +357,17 @@ describe("what is worth a look", () => {
         ),
       ).find(({ id }) => id.startsWith("day:d0:quads"));
     for (const [patch, most] of [
-      [{ experience: "beginner", volume: "standard" }, 8],
-      [{ experience: "beginner", volume: "high" }, 10],
+      [{ experience: "beginner", volume: "lean" }, 8],
+      [{ experience: "beginner", volume: "standard" }, 10],
+      [{ experience: "beginner", volume: "high" }, 12],
+      [{ experience: "intermediate", volume: "lean" }, 8],
       [{ experience: "intermediate", volume: "standard" }, 10],
       [{ experience: "intermediate", volume: "high" }, 12],
     ] as const) {
       expect(crowd(most, patch)).toBeUndefined();
       expect(crowd(most + 1, patch)).toMatchObject({
         text: `${most + 1} quads sets in one workout.`,
-        detail: `${
-          patch.experience === "beginner"
-            ? `For a beginner, up to ${most} is enough.`
-            : `Formline plans up to ${most}.`
-        } Another day could take Leg Press.`,
+        detail: `Formline plans up to ${most}. Another day could take Leg Press.`,
       });
     }
   });
@@ -438,18 +436,25 @@ describe("what is worth a look", () => {
         );
         const draft = { ...createDraft(2, null), plan };
         const { findings } = review(draft);
-        const said = findings
-          .filter(({ kind }) => kind === "crowded")
-          .map(({ dayIds, muscle }) => `${dayIds}:${muscle}`);
+        const crowds = findings.filter(({ kind }) => kind === "crowded");
+        const said = crowds.map(({ dayIds, muscle }) => `${dayIds}:${muscle}`);
         // The review leaves out what two lifts with one job say already.
         const joined = findings
           .filter(({ kind }) => kind === "same-job")
           .map(({ dayIds, muscle }) => `${dayIds}:${muscle}`);
-        const here = observe(plan)
-          .filter((x) => x.id.startsWith("day:"))
+        const hints = observe(plan).filter((x) => x.id.startsWith("day:"));
+        const here = hints
           .map(({ dayIds, muscle }) => `${dayIds}:${muscle}`)
           .filter((x) => !joined.includes(x));
         expect(here, `${other} and ${id}`).toEqual(said);
+        // Both name every direct set, and the same limit.
+        for (const { muscle, text } of crowds) {
+          const hint = hints.find((x) => x.muscle === muscle)!;
+          const [sets] = /^\d+/.exec(hint.text)!;
+          const [limit] = /^Formline plans up to \d+\./.exec(hint.detail!)!;
+          expect(text).toContain(` has ${sets} direct sets for `);
+          expect(text).toContain(limit);
+        }
         found += said.length;
       }
     expect(found).toBeGreaterThan(10);

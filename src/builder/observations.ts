@@ -44,6 +44,7 @@ import {
 import { muscleNames } from "../setup/edit";
 import { cheapestCut } from "./cheapest-cut";
 import { counted } from "./model";
+import { isFor } from "./review";
 
 export { cheapestCut };
 
@@ -295,25 +296,17 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
 
 /**
  * A lot of one thing in one workout, on the same days as `crowded` in ./review.
- * A dip or a close-grip bench counts for the chest, but it is there for the
- * triceps, so it makes no day too full of chest work.
+ * Only lifts that are for the muscle make a day too full of it. The text has all
+ * its direct sets, as the review does.
  */
 function crowded(plan: Plan): Ranked[] {
   const cap = dayMost(plan.profile);
-  const most =
-    plan.profile.experience === "beginner"
-      ? `For a beginner, up to ${cap} is enough.`
-      : `Formline plans up to ${cap}.`;
   return plan.days.flatMap((day): Ranked[] => [
     ...muscleFacts({ ...plan, days: [day] })
       .filter(({ sets }) => sets > cap)
       .map((fact) => ({
         ...fact,
-        main: fact.work.filter(
-          ({ exerciseId }) =>
-            fact.muscle !== "chest" ||
-            exercise(exerciseId).muscleGroup !== "triceps",
-        ),
+        main: fact.work.filter((x) => isFor(x, fact.muscle)),
       }))
       .filter(({ main }) => main.reduce((sum, x) => sum + x.sets, 0) > cap)
       .map(({ muscle, sets, main }): Ranked => {
@@ -331,7 +324,7 @@ function crowded(plan: Plan): Ranked[] {
           dayIds: [day.id],
           muscle,
           text: `${sets} ${lower(muscle)} sets in one workout.`,
-          detail: `${most} Another day could take ${moves ? exercise(last.exerciseId).name : "some"}.`,
+          detail: `Formline plans up to ${cap}. Another day could take ${moves ? exercise(last.exerciseId).name : "some"}.`,
           fix: moves
             ? { kind: "lift", dayId: day.id, slotId: last.slotId, move: true }
             : { kind: "muscle", muscle },

@@ -22,6 +22,7 @@ import { counted, saveProblem, type Draft } from "./model";
 import { observe } from "./observations";
 import {
   applyFinding,
+  isFor,
   keepFinding,
   review,
   unkeepFinding,
@@ -271,8 +272,19 @@ describe("each check", () => {
     const [x] = of(week(days, at([0, 2, 4])), "second-day");
     expect(x.dayIds).toEqual(["d3"]);
     // Sunday is next to Monday.
-    const [near] = of(week(days, at([0, 3, 6])), "second-day");
-    expect(near.change).toBeUndefined();
+    expect(of(week(days, at([0, 3, 6])), "second-day")).toEqual([]);
+    // Only a muscle with nothing at all is said without a change.
+    const none = days.map((x) => x.replace(", cable-curl 4", ""));
+    const tight = { ...at([0, 3, 6]), minutes: 27 };
+    const [advice] = of(
+      week(none, {
+        ...tight,
+        schedule: tight.schedule.map((x) => ({ ...x, minutes: 27 })),
+      }),
+      "second-day",
+    );
+    expect(advice.change).toBeUndefined();
+    expect(advice.text).toContain("Biceps have no direct sets");
   });
 
   it("offers to drop work for a muscle that is off only when time is needed", () => {
@@ -541,6 +553,21 @@ function checkWeek(start: Draft, seed: number): number {
   return offers.length;
 }
 
+it("tells a lift for the chest from one that only helps it", () => {
+  const counts = (exerciseId: string, muscle: Muscle) =>
+    isFor({ exerciseId }, muscle);
+  expect(counts("barbell-bench-press", "chest")).toBe(true);
+  for (const id of ["dip", "close-grip-bench"]) {
+    expect(counts(id, "chest")).toBe(false);
+    expect(counts(id, "triceps")).toBe(true);
+  }
+  expect(counts("bulgarian-split-squat", "quads")).toBe(true);
+  // So triceps work leaves a day of six chest sets as it is.
+  const day = "barbell-bench-press 6, dip 4, close-grip-bench 4";
+  const said = review(week([day], { experience: "beginner" })).findings;
+  expect(said.map((x) => x.id)).not.toContain("crowded:d1:chest");
+});
+
 describe("on any week", () => {
   const seeds = Array.from({ length: 80 }, (_, i) => i + 1);
 
@@ -564,9 +591,14 @@ describe("on any week", () => {
     for (const seed of seeds.slice(0, 40)) {
       const draft = anyWeek(seed);
       const findings = all(draft);
-      // How to shorten a day, or make room on it, depends on what stays.
+      // How to shorten a day, or make room on it, depends on what stays. So does
+      // whether a swap already covers a lift for an Off muscle.
       const fixed = (list: Finding[]) =>
-        list.filter((x) => !["time", "second-day"].includes(x.kind));
+        list.filter(
+          (x) =>
+            !["time", "second-day"].includes(x.kind) &&
+            (x.kind !== "off-muscle" || x.change),
+        );
       for (const { id } of findings) {
         const left = all(keepFinding(draft, id));
         const others = findings.filter((x) => x.id !== id);

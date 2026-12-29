@@ -2,18 +2,27 @@ import { describe, expect, it } from "vitest";
 import {
   dayLimit,
   equipment,
+  exercise,
   muscles,
   type Muscle,
   type Priority,
   type Profile,
 } from "../model";
-import { defaultProfile, directSets, dayMinutes } from "../planning/dose";
+import { isCompound } from "../movements";
+import {
+  dayMinutes,
+  defaultProfile,
+  directSets,
+  targetSets,
+} from "../planning/dose";
 import weeks from "./coached-weeks.json";
-import type { Draft } from "./model";
+import { saveProblem, type Draft } from "./model";
+import { observe } from "./observations";
 import { applyFinding, review, type Finding } from "./review";
 
-/* Sixteen weeks that a coach marked without seeing what the review says. What
-   it must not say, what it must catch, and where any order of taps may end. */
+/* Twenty-four weeks that a coach marked without seeing what the review says:
+   what it must not say, what it must catch, and where any order of taps may end.
+   N01 to N08 have the coach's own list with them. */
 
 const levels: Record<string, Priority> = {
   focus: "emphasize",
@@ -141,8 +150,9 @@ describe("what the coach called wrong is never said, in any order", () => {
   it("W01: rear delts stay off the push day before a pull day", () => {
     expect(placed("W01").length).toBeGreaterThan(0);
     for (const x of placed("W01")) expect(x).toMatch(/ on d[25]$/);
-    for (const { rear_delts } of ends("W01"))
-      expect(rear_delts).toBeGreaterThan(3);
+    const [a, b, c] = ends("W01");
+    expect([b, c]).toEqual([a, a]);
+    expect(a.rear_delts).toBeGreaterThan(4);
   });
 
   it.each(["W03", "W05", "W06"])(
@@ -178,12 +188,12 @@ describe("what the coach called wrong is never said, in any order", () => {
 
   it("W09: the headline names only what the list says is short", () => {
     expect(first("W09").headline).toBe(
-      "Triceps, abs, side delts and rear delts are short on sets.",
+      "Triceps, abs and side delts are short on sets.",
     );
   });
 
-  it("leaves three good weeks alone", () => {
-    for (const id of ["W07", "W15", "W16"])
+  it("leaves six good weeks alone", () => {
+    for (const id of ["W07", "W15", "W16", "N01", "N02", "N07"])
       expect(first(id), id).toEqual({ headline: null, findings: [], kept: [] });
   });
 
@@ -240,11 +250,28 @@ describe("what the coach saw is caught", () => {
         "same-job:d1:barbell-bench-press,machine-chest-press",
         "same-job:d1:cable-fly,pec-deck",
         "same-job:d3:db-shoulder-press,overhead-press",
-        "same-job:d3:cable-lateral-raise,db-lateral-raise",
         "second-day:calves",
-        "second-day:rear_delts",
-        "second-day:traps",
       ]),
+    );
+    // Two lateral raises share seven sets, as the planner does it. Four sets for
+    // rear delts and three for traps have no better day, so nothing is said.
+    for (const quiet of [
+      "same-job:d3:cable",
+      "second-day:rear",
+      "second-day:t",
+    ])
+      expect(ids("W03").filter((x) => x.startsWith(quiet))).toEqual([]);
+    const [a, b, c] = ends("W03");
+    expect([b, c]).toEqual([a, a]);
+  });
+
+  it("W03: both numbers with what they are about", () => {
+    const x = find(
+      "W03",
+      "same-job:d1:barbell-bench-press,machine-chest-press",
+    )!;
+    expect(x.text).toContain(
+      "chest goes from 17 to 14 direct sets that day and from 20 to 17 in the week",
     );
   });
 
@@ -253,44 +280,57 @@ describe("what the coach saw is caught", () => {
       "Rear delts and calves are short on sets.",
     );
     expect(find("W04", "second-day:rear_delts")!.change).toBeDefined();
-    // Whatever takes the last minutes, the other one is still said.
-    for (const { reviews } of runsOf("W04"))
-      expect(reviews[reviews.length - 1].headline).toMatch(/short/);
+    expect(find("W04", "second-day:calves")!.change).toBeDefined();
+    // Whatever takes the last minutes, a muscle with nothing is still said.
+    for (const { reviews, end } of runsOf("W04"))
+      expect(reviews[reviews.length - 1].findings.map((x) => x.id)).toEqual(
+        directSets(end.plan.days).rear_delts ? [] : ["second-day:rear_delts"],
+      );
   });
 
   it("W05: one small session for the forearms", () => {
     expect(find("W05", "second-day:forearms")!.change).toBeDefined();
   });
 
-  it("W06: no order ends on leg extensions alone, or with a silent back", () => {
-    for (const { reviews, end } of runsOf("W06")) {
-      expect(directSets(end.plan.days).quads).toBeGreaterThanOrEqual(6);
+  it("W06: every order ends with a leg press, leg curls and more back", () => {
+    for (const { end } of runsOf("W06")) {
+      const sets = directSets(end.plan.days);
+      expect(sets.quads).toBeGreaterThanOrEqual(6);
+      expect(sets.hamstrings).toBeGreaterThanOrEqual(4);
+      expect(sets.back).toBeGreaterThan(6);
       expect(end.plan.days[3].slots.map((s) => s.exerciseId)).toContain(
         "leg-press",
       );
-      const last = reviews[reviews.length - 1];
-      expect(last.findings.map((x) => x.id)).toContain("second-day:back");
-      expect(last.headline).toMatch(/back (is|are) short/);
     }
   });
 
   it("W08: a second day of the usual lift for small muscles", () => {
     expect(new Set(placed("W08").map((x) => x.split(" ")[0]))).toEqual(
-      new Set(["cable-curl", "cable-crunch", "db-lateral-raise"]),
+      new Set([
+        "cable-curl",
+        "cable-crunch",
+        "db-lateral-raise",
+        "reverse-pec-deck",
+      ]),
     );
   });
 
   it("W09 and W10: a lift for an Off muscle can make way", () => {
     expect(ids("W09")).toEqual(
       expect.arrayContaining(
-        ["triceps", "side_delts", "rear_delts", "abs"].map(
-          (m) => `second-day:${m}`,
-        ),
+        ["triceps", "side_delts", "abs"].map((m) => `second-day:${m}`),
       ),
     );
     const x = find("W10", "second-day:side_delts")!;
     expect(x.change!.edits).toEqual([
-      { kind: "swap", slotId: "d2s5", exerciseId: "db-lateral-raise" },
+      { kind: "remove", slotId: "d2s5" },
+      {
+        kind: "add",
+        dayId: "d2",
+        exerciseId: "db-lateral-raise",
+        sets: 4,
+        at: 6,
+      },
     ]);
     // Only what this home gym has.
     for (const x of placed("W09")) expect(x).toMatch(/^(db|hanging)-/);
@@ -319,16 +359,129 @@ describe("what the coach saw is caught", () => {
       "Do 2 fewer sets",
     ]);
   });
+
+  it("N03: hamstrings with nothing, and no lift of theirs undone", () => {
+    expect(ids("N03")).toEqual(
+      expect.arrayContaining([
+        "same-job:d1:barbell-bench-press,dumbbell-bench-press",
+        "second-day:hamstrings",
+        "second-day:side_delts",
+      ]),
+    );
+    for (const { hamstrings } of ends("N03"))
+      expect(hamstrings).toBeGreaterThan(1);
+  });
+
+  it("N04: a squat to outgrow, when split squats can take weight", () => {
+    expect(ids("N04")).toEqual(
+      expect.arrayContaining([
+        "hard-to-load:bodyweight-squat",
+        "hard-to-load:bodyweight-glute-bridge",
+        "second-day:triceps",
+        "second-day:rear_delts",
+        "second-day:side_delts",
+        "time:d1",
+      ]),
+    );
+    // Only dumbbells and a bench.
+    for (const x of placed("N04")) expect(x).toMatch(/^db-/);
+  });
+
+  it("N05: the second day for triceps, and not a word on the focus", () => {
+    expect(ids("N05")).toEqual(["second-day:triceps"]);
+  });
+
+  it("N06: the gaps, and never glutes after the deadlift", () => {
+    expect(ids("N06")).toEqual([
+      "second-day:glutes",
+      "second-day:side_delts",
+      "second-day:biceps",
+    ]);
+    for (const x of placed("N06")) expect(x).not.toMatch(/glute.* on d[34]$/);
+    expect(said("N06").filter((x) => x.kind === "hinge")).toEqual([]);
+  });
+
+  it("N08: a lift to load for the bodyweight squat, with one card for it", () => {
+    const x = find("N08", "same-job:d3:back-squat,bodyweight-squat")!;
+    expect(x.change!.action).toBe("Swap for Leg Press");
+    for (const r of runsOf("N08").flatMap((run) => run.reviews)) {
+      const about = r.findings.filter((x) =>
+        x.exerciseIds.includes("bodyweight-squat"),
+      );
+      expect(about.length).toBeLessThan(2);
+    }
+    for (const { lifts, ...sets } of ends("N08")) {
+      expect(lifts[2]).not.toContain("bodyweight-squat");
+      for (const m of ["hamstrings", "rear_delts", "abs"] as const)
+        expect(sets[m], m).toBeGreaterThan(1);
+    }
+  });
 });
 
-it("never leaves a day longer than it was, or over a limit it kept", () => {
-  for (const week of weeks) {
-    const { plan } = draftOf(week);
-    for (const { end } of runsOf(week.id))
-      end.plan.days.forEach((day, i) =>
-        expect(dayMinutes(day), week.id).toBeLessThanOrEqual(
-          Math.max(dayMinutes(plan.days[i]), dayLimit(plan, day)),
-        ),
+/** The app's own measures, as in research/review/check.mjs. */
+function measure({ plan }: Draft) {
+  const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+  const sets = directSets(plan.days);
+  const said = observe(plan).map((x) => x.id.split(":")[0]);
+  const count = (kind: string) => said.filter((x) => x === kind).length;
+  return {
+    short: sum(
+      muscles.map((m) =>
+        Math.max(0, targetSets(plan.profile, m) - (sets[m] ?? 0)),
+      ),
+    ),
+    over: sum(
+      plan.days.map((d) => Math.max(0, dayMinutes(d) - dayLimit(plan, d))),
+    ),
+    crowded: count("day"),
+    most: count("most"),
+    order: count("order"),
+    low: count("low") + count("gap"),
+    equipment: count("equipment"),
+  };
+}
+
+describe.each(weeks.map((week) => week.id))(
+  "%s, in any order of taps",
+  (id) => {
+    const start = draftOf(weeks.find((w) => w.id === id)!);
+
+    it("ends no worse by any measure of the app", () => {
+      const was = measure(start);
+      for (const { end } of runsOf(id)) {
+        const now = measure(end);
+        for (const key of Object.keys(was) as (keyof typeof was)[])
+          expect(now[key], key).toBeLessThanOrEqual(was[key]);
+        expect(saveProblem(end)).toBe(saveProblem(start));
+      }
+    });
+
+    it("never leaves a day longer than it was, or over a limit it kept", () => {
+      const { plan } = start;
+      for (const { end } of runsOf(id))
+        end.plan.days.forEach((day, i) =>
+          expect(dayMinutes(day), day.name).toBeLessThanOrEqual(
+            Math.max(dayMinutes(plan.days[i]), dayLimit(plan, day)),
+          ),
+        );
+    });
+
+    it("puts no new isolation lift ahead of a compound", () => {
+      const old = new Set(
+        start.plan.days.flatMap((d) => d.slots.map((s) => s.id)),
       );
-  }
-});
+      for (const { end } of runsOf(id))
+        for (const { name, slots } of end.plan.days)
+          slots.forEach((slot, i) => {
+            if (old.has(slot.id) || isCompound(slot.exerciseId)) return;
+            const after = slots
+              .slice(i + 1)
+              .filter((s) => isCompound(s.exerciseId));
+            expect(
+              after.map((s) => exercise(s.exerciseId).name),
+              `${slot.exerciseId} on ${name}`,
+            ).toEqual([]);
+          });
+    });
+  },
+);

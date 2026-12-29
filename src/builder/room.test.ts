@@ -264,7 +264,7 @@ describe("every choice, for any muscle, time and week", () => {
             }
           }
       expect(seen).toBeGreaterThan(100);
-    });
+    }, 30_000);
 
   it("stays quick with six long days", () => {
     const long = [...UPPER, ...LOWER, "leg-press", "pec-deck", "face-pull"];

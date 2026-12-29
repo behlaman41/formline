@@ -619,7 +619,7 @@ export default function Setup({
           }
           leaveLabel={plan ? "Back to plan" : "Cancel"}
           onRestore={plan ? undefined : onRestore}
-          own={plan ? undefined : <BuildOwn />}
+          own={plan ? undefined : (restore) => <BuildOwn restore={restore} />}
         />
       )}
       {choosing && plan && (

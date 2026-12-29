@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { Context } from "../app/context";
 import { go, here } from "../app/route";
 import type { State } from "../model";
@@ -210,8 +210,11 @@ function useStart(state: State | null, onClose?: () => void) {
 const resumeLabel = (shelf: Shelf & { kind: "draft" }) =>
   `Resume split · ${progress(shelf.draft)}`;
 
-/** On the first setup screen, below the way to a suggested plan. */
-export function BuildOwn() {
+/**
+ * On the first setup screen, below the way to a suggested plan. `restore`, the
+ * other way on from there, keeps its place at the edge until there is a draft.
+ */
+export function BuildOwn({ restore }: { restore: ReactNode }) {
   const state = useContext(Context)?.state ?? null;
   const { shelf, ready, begin, sheet } = useStart(state);
   return (
@@ -228,16 +231,20 @@ export function BuildOwn() {
           <button type="button" className="ui-quiet" onClick={begin}>
             Start over
           </button>
+          {restore}
         </>
       ) : (
-        <button
-          type="button"
-          className="ui-quiet"
-          disabled={!ready}
-          onClick={begin}
-        >
-          Build my own
-        </button>
+        <>
+          {restore}
+          <button
+            type="button"
+            className="ui-quiet"
+            disabled={!ready}
+            onClick={begin}
+          >
+            Build my own
+          </button>
+        </>
       )}
       {sheet}
     </>

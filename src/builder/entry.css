@@ -5,13 +5,14 @@
   margin-top: 16px;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 4px 24px;
 }
+/* Their words start where the title does, also one below the other. */
 .fs .fs-other-ways > .ui-quiet,
 .fs .fs-other-ways > .fs-quiet {
   width: auto;
   margin: 0;
-  flex: 1 1 auto;
+  padding-inline: 0;
 }
 .be-resume {
   flex: 1 0 100%;

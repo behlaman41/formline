@@ -80,7 +80,14 @@ async function watchPlaces(page: Page) {
       requestAnimationFrame(look);
     };
     look();
-    return { stop: () => ((on = false), { most, frames }) };
+    const stop = async () => {
+      // Quick input can end within a few frames, so what follows is seen too.
+      for (let left = 6; left > 0; left--)
+        await new Promise(requestAnimationFrame);
+      on = false;
+      return { most, frames };
+    };
+    return { stop };
   });
   return () => watch.evaluate((watch) => watch.stop());
 }

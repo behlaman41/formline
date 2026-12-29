@@ -141,6 +141,29 @@
   color: var(--ink);
 }
 
+/* An offer, as quiet as the advice below the days. Save plan stays the primary.
+   The heading of the days gives up most of the height it takes. */
+
+.bw-ask.bw-row {
+  --press-radius: var(--radius-card);
+  min-height: 48px;
+  margin-top: 8px;
+  border-radius: var(--radius-card);
+  background: var(--moss-wash);
+  font: var(--type-row);
+  color: var(--moss-ink);
+}
+.bw-ask + .bw-section {
+  margin-top: 4px;
+}
+.bw-ask > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bw-ask.bw-row > svg {
+  color: inherit;
+}
+
 /* Days */
 
 .bw-days {
@@ -536,6 +559,7 @@
   font: var(--type-section);
 }
 /* What travels over something else needs a ground of its own. */
+.bw [data-moves="days"],
 .bw [data-moves="direct"],
 .bw-weights {
   background: var(--pearl);
@@ -578,6 +602,9 @@
   font: var(--type-support);
   color: var(--ink-secondary);
   text-wrap: pretty;
+}
+.bw-counts {
+  margin: 8px 12px 0;
 }
 .bw-sub {
   margin: 20px 0 0;

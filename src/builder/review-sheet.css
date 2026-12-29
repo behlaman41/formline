@@ -1,0 +1,168 @@
+/* The review of a whole week (rv). See ReviewSheet.tsx. */
+
+/* Marks the top edge of what is in sight, and takes no room. */
+.rv-edge {
+  position: sticky;
+  top: 0;
+  height: 8px;
+  margin-bottom: -8px;
+  display: block;
+  pointer-events: none;
+}
+.rv-headline {
+  margin: 0;
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.rv-note {
+  margin: 4px 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+
+/* What is below a fold travels over what it opens, so all have a ground. */
+.rv :is(.rv-row, .rv-actions, .rv-said, .rv-fold, .rv-next) {
+  background: var(--paper);
+}
+.rv-row {
+  padding: 16px 0 12px;
+}
+.rv-row ~ .rv-row,
+.rv-fold {
+  border-top: 1px solid var(--hairline-soft);
+}
+.rv-row > h3 {
+  margin: 0;
+  font: var(--type-unit);
+  color: var(--moss-ink);
+  overflow-wrap: anywhere;
+}
+/* It gets the focus when the row before it goes. It is not a control. */
+.rv-row > h3:focus {
+  outline: none;
+}
+.rv-text {
+  margin: 2px 0 0;
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.rv summary {
+  display: flex;
+  align-items: center;
+  list-style: none;
+  cursor: pointer;
+}
+.rv summary::-webkit-details-marker {
+  display: none;
+}
+.rv summary > svg {
+  flex: none;
+  color: var(--ink-rest);
+  transition: transform var(--t-select) var(--e-out);
+}
+.rv [open] > summary > svg {
+  transform: rotate(90deg);
+}
+
+.rv-why > summary {
+  --press-radius: var(--radius-inner);
+  width: fit-content;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: -8px;
+  padding: 0 8px;
+  gap: 4px;
+  font: var(--type-segment);
+  color: var(--ink-secondary);
+}
+.rv-why > p {
+  margin: 0 0 12px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.rv-why b {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* Both answers share a line for as long as their words fit. */
+.rv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.rv-actions > button {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.rv-actions > .ui-quiet {
+  font: var(--type-segment);
+  color: var(--ink-secondary);
+}
+/* An answer by itself starts where the words do. */
+.rv-actions > .ui-quiet:only-child {
+  flex-grow: 0;
+  margin-left: -8px;
+}
+.rv-actions > [aria-disabled="true"] {
+  cursor: default;
+}
+
+.rv-said > .ui-status {
+  margin: 12px 0;
+}
+
+.rv-fold > summary {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  min-height: 52px;
+  padding: 8px 0;
+  gap: 8px;
+  font: var(--type-row);
+}
+.rv-fold > summary > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.rv-fold > summary > b {
+  flex: none;
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+}
+.rv-fold > .rv-rows > .rv-row:first-child {
+  padding-top: 4px;
+}
+.rv-next {
+  width: 100%;
+  font: var(--type-segment);
+}
+
+/* As in Week: with large text, Try again goes below the words. */
+.rv-error {
+  margin: 0;
+  flex-wrap: wrap;
+}
+.rv-error > span {
+  flex: 1 1 8rem;
+  overflow-wrap: anywhere;
+}
+.rv-error > .ui-quiet {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rv summary > svg {
+    transition: none;
+  }
+}

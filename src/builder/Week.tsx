@@ -15,6 +15,7 @@ import { onLeave } from "../app/route";
 import { Page, Section } from "../app/ui";
 import { unfold } from "../app/unfold";
 import { exercise, type Day, type Muscle, type Slot } from "../model";
+import { directMuscles } from "../movements";
 import { priorityOf } from "../planning/dose";
 import { MAX_DAYS, muscleNames } from "../setup/edit";
 import { MIN_DAYS, weekdays } from "../setup/schedule";
@@ -52,6 +53,8 @@ import {
 } from "./model";
 import type { Fix } from "./observations";
 import Repeats from "./Repeats";
+import ReviewSheet from "./ReviewSheet";
+import { shareAnswers } from "./same-fact";
 import Settings from "./Settings";
 import {
   changeOf,
@@ -83,6 +86,8 @@ import "./week-view.css";
 type View =
   | { kind: "name" }
   | { kind: "settings"; nested?: boolean }
+  /** Suggestions for the whole week, for when someone asks. */
+  | { kind: "review" }
   | { kind: "all" }
   | { kind: "gap" }
   /** What stops a save, while the place for it says that the draft is unsaved. */
@@ -152,12 +157,16 @@ function useLeft(
     if (saving) return;
     if (!restoring.current && pane.current)
       known.current = Math.max(0, Math.round(pane.current.scrollTop));
+    const looks = reviewWeek(next);
+    // First, because this can change what is away.
+    const kept = shareAnswers(draft, next, looks, away.current);
     const left: Draft = {
       ...next,
       weekScroll: known.current,
       dismissed: away.current.size
-        ? stillAway(next.plan, reviewWeek(next), away.current)
+        ? stillAway(next.plan, looks, away.current)
         : undefined,
+      kept,
       alsoOpen: open.current ?? draft.alsoOpen,
     };
     open.current = undefined;
@@ -249,6 +258,9 @@ function useLeft(
     put,
     keep,
     putAway,
+    /** What the review leaves out by now, for an Undo that puts an older draft
+        back. */
+    kept: () => latest.current.draft.kept,
     toggleAlso,
     isAway: (id: string) => away.current.has(id),
     alsoOpen: open.current ?? draft.alsoOpen ?? false,
@@ -448,6 +460,8 @@ export default function Week({
       ? plan.days.find((day) => day.id === view.dayId)
       : undefined;
   if (view?.kind === "order" && !ordered) setView(null);
+  // Or empty one, and a week with a gap in it is not ready for a review.
+  if (view?.kind === "review" && !complete) setView(null);
   // Or end a repeat, which would open here by itself once it is there again.
   if (
     view?.kind === "repeat" &&
@@ -460,6 +474,10 @@ export default function Week({
     0,
   );
   const total = days.reduce((sum, day) => sum + day.sets, 0);
+  /** Lifts whose sets are not simply one muscle's, so the sums can differ. */
+  const special = [
+    ...new Set(known.days.flatMap((day) => day.slots.map((s) => s.exerciseId))),
+  ].filter((id) => directMuscles(id).length !== 1);
   const minutes = days.reduce((sum, day) => sum + day.minutes, 0);
   const lifts = days.reduce((sum, day) => sum + day.lifts, 0);
   const also = facts
@@ -485,7 +503,7 @@ export default function Week({
           );
           setSaid(null);
           setMoving(null);
-          update(draft);
+          update({ ...draft, kept: left.kept() });
           // The day comes up where Undo was, with Remove at the same edge.
           coverTap();
         },
@@ -694,10 +712,6 @@ export default function Week({
                 ...(uncounted
                   ? [<strong>{plural(uncounted, "lift")} uncounted</strong>]
                   : []),
-                // The advice is below the days, which can fill the screen.
-                ...(complete && waiting.length
-                  ? [`${waiting.length} to check`]
-                  : []),
               ]}
             />
           </span>
@@ -744,8 +758,22 @@ export default function Week({
         }
       >
         <div ref={list}>
+          {/* Above the days, which can fill the screen. It stays while they are
+              put in order, so nothing moves under the thumb. */}
+          {complete && (
+            <button
+              type="button"
+              className="bw-row bw-ask"
+              data-moves="ask"
+              onClick={() => setView({ kind: "review" })}
+            >
+              <span>Review my week</span>
+              <Chevron />
+            </button>
+          )}
+
           <section className="bw-section" aria-labelledby="bw-days">
-            <div className="bw-head">
+            <div className="bw-head" data-moves="days">
               <h2 id="bw-days">Days</h2>
               {!editing && done > 0 && (
                 <span className="bw-count bw-progress">
@@ -916,7 +944,7 @@ export default function Week({
             <div className="bw-head">
               <h2 id="bw-direct">Direct sets per week</h2>
               <span className="bw-count">
-                <b>{total}</b> total
+                Weekly total <b>{total}</b>
               </span>
             </div>
             <div className="fl-card bw-muscles">
@@ -948,6 +976,11 @@ export default function Week({
                 })}
               </div>
             </div>
+            {special.length > 0 && (
+              <p className="bw-guide bw-counts">
+                {special.map(countsFor).join(" ")}
+              </p>
+            )}
             <LiftStatus
               draft={draft}
               update={shared.update}
@@ -963,7 +996,7 @@ export default function Week({
                 <summary onClick={left.toggleAlso}>
                   <span className="ui-row-text">
                     <b>Also trained</b>
-                    <small>Already counted for another muscle</small>
+                    <small>Not counted as direct sets</small>
                   </span>
                   <Chevron />
                 </summary>
@@ -1035,6 +1068,16 @@ export default function Week({
           {...shared}
           onClose={close}
           onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
+        />
+      )}
+      {view?.kind === "review" && complete && (
+        <ReviewSheet
+          draft={draft}
+          update={shared.update}
+          saving={saving}
+          error={error}
+          retry={retry}
+          onClose={close}
         />
       )}
       {view?.kind === "lift" && (
@@ -1200,6 +1243,15 @@ export default function Week({
   );
 }
 
+/** What a lift counts towards, when that is not exactly one muscle. */
+const countsFor = (id: string) => {
+  const direct = directMuscles(id);
+  const { name } = exercise(id);
+  return direct.length
+    ? `Each ${name} set counts once in your weekly total and once each for ${listed(direct.map(lower))}.`
+    : `${name} sets count toward your weekly total. They don’t count as direct sets for any one muscle.`;
+};
+
 const alsoNames = ({ also }: MuscleFact) => {
   const names = [...new Set(also.map((x) => exercise(x.exerciseId).name))];
   return names.length > 3
@@ -1275,7 +1327,7 @@ function MuscleSheet({
         <>
           <h3 className="bw-sub">Also trained by</h3>
           <p className="bw-guide">
-            These sets already count for another muscle.
+            These sets don’t count as direct sets for {lower(muscle)}.
           </p>
           <WorkRows work={also} onOpen={onOpen} />
         </>

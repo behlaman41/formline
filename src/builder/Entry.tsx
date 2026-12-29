@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { message, totalPasses } from "../app/data";
 import { leave } from "../app/route";
 import type { Plan, State } from "../model";
-import { Dialog } from "../ui/Dialog";
 import { idbStore } from "../sync/store";
+import { Dialog } from "../ui/Dialog";
 import Builder from "./Builder";
 import { finalPlan, saveProblem, settle, type Draft } from "./model";
-import { holds, useOwner, useShelf } from "./owner";
+import { refusalOf, useOwner, useShelf } from "./owner";
 import {
   blockMark,
   clearDraft,
@@ -20,13 +20,13 @@ import "./entry.css";
  * Makes a finished split the plan. Resolves once it is stored on the device,
  * after calling `stored`. Resolves to false, with nothing changed, if the log
  * was newer than what this window had: `state` is that newer one from then on.
- * Rejects with words to show when it could not be saved, or when `mine` says
- * that the log here is no longer that of whoever made the split.
+ * Rejects with words to show when it could not be saved, or when the log here
+ * is not known to be that of `owner` at that very moment.
  */
 export type Activate = (
   plan: Plan,
   reuseWeights: boolean,
-  draft: { mine: () => Promise<boolean>; stored: () => void },
+  draft: { owner: string; stored: () => void },
 ) => Promise<boolean>;
 
 const UNSAVED = "Draft hasn’t saved. Keep this open and retry.";
@@ -38,16 +38,30 @@ interface Props {
 
 /** The builder, with the draft of whoever's log is on this device. */
 export default function Entry({ state, onActivate }: Props) {
-  const owner = useOwner();
+  const { owner, doubt } = useOwner();
   const shelf = useShelf(owner, state);
   const parent = state ? "plan" : "today";
   const gone = owner !== null && shelf.kind !== "draft";
+  // It would show a split beside a plan that may be someone else's.
+  const barred = state !== null && doubt !== null;
   useEffect(() => {
     // An address without a draft, or one that another window finished with. One
     // that came along with the log this very moment counts.
-    if (gone && shelfOf(owner).kind !== "draft") leave(parent);
-  }, [gone, owner, parent]);
-  if (owner === null || shelf.kind !== "draft") return null;
+    if (!barred) {
+      if (gone && shelfOf(owner).kind !== "draft") leave(parent);
+      return;
+    }
+    // They may have said this very moment, elsewhere, that the log is theirs.
+    let current = true;
+    const out = () => current && leave(parent);
+    void idbStore
+      .link()
+      .then((link) => owner !== null && refusalOf(owner, link) && out(), out);
+    return () => {
+      current = false;
+    };
+  }, [barred, gone, owner, parent]);
+  if (owner === null || barred || shelf.kind !== "draft") return null;
   return (
     <Open
       key={owner}
@@ -106,7 +120,7 @@ function Open({
     setSaving(true);
     try {
       const done = await onActivate(finalPlan(draft), draft.reuseWeights, {
-        mine: async () => holds(owner, await idbStore.link()),
+        owner,
         stored: () => clearDraft(owner),
       });
       // The newer plan has to be seen before it is replaced.

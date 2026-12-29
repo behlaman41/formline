@@ -37,6 +37,7 @@ import type { Route } from "./app/route";
 import { createSaver } from "./app/saver";
 import type { SaveStatus } from "./app/saver";
 import type { Activate } from "./builder/Entry";
+import { refusalOf } from "./builder/owner";
 import { draftsAtRisk, tieToFirstPlan } from "./builder/storage";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
@@ -44,14 +45,18 @@ import type { Plan, Session, State } from "./model";
 import {
   StorageError,
   acceptVersion,
+  changeRecords,
   exportData,
   holdsVersion,
   importData,
   loadState,
+  nextRevision,
   peekState,
+  readLink,
   replaceState,
   saveState,
 } from "./storage";
+import type { SaveVersion, StoredLog } from "./storage";
 import { dropOtherDrafts, forgetSetup } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
@@ -648,49 +653,68 @@ export default function App() {
    * block and the draft as they were.
    */
   const startSplit: Activate = async (plan, reuseWeights, draft) => {
-    /** Shows a log that another window or sync stored since this one opened. */
-    const newer = async () => {
-      const log = await peekState();
-      // Another window can have signed someone else in, before this one knows.
-      if (!(await draft.mine()))
-        throw new Error(
-          "Someone else signed in here. Your split wasn’t saved.",
-        );
-      const version = log?.version ?? null;
-      if (holdsVersion(version)) return false;
+    /** Shows what is stored now. */
+    const show = (state: State | null, version: SaveVersion | null) => {
       acceptVersion(version);
-      latest.current = log?.state ?? null;
-      setState(latest.current);
-      return true;
+      latest.current = state;
+      setState(state);
     };
     activating.current = true;
     try {
+      if (latest.current?.active)
+        throw new Error("Finish your workout before changing the plan.");
       if (!saver.idle())
         throw new Error("An earlier change hasn’t saved yet. Try again.");
       const { fresh } = await import("./session");
-      // What could not be opened is about to be replaced, not read.
-      if (!startingOver && (await newer())) return false;
-      const current = latest.current;
-      if (current?.active)
-        throw new Error("Finish your workout before changing the plan.");
-      const next = fresh(plan, Date.now(), current ?? undefined, reuseWeights);
-      try {
-        await (startingOver ? replaceState : saveState)(next, {
-          immutable: true,
+      if (startingOver) {
+        // What could not be opened is about to be replaced, not read. Nobody can
+        // sign in beside it either, so this still holds when it is saved.
+        const refusal = refusalOf(draft.owner, await readLink(), true);
+        if (refusal) throw new Error(refusal);
+        const next = fresh(plan, Date.now(), undefined, reuseWeights);
+        await replaceState(next, { immutable: true });
+        draft.stored();
+        latest.current = next;
+        setState(next);
+      } else {
+        const result = await changeRecords<
+          | { kind: "refused"; why: string }
+          | { kind: "other"; log: StoredLog | null }
+          | { kind: "stored"; next: State; version: SaveVersion }
+        >(({ log, link, nextSaveId }) => {
+          // All of this is checked in the transaction that writes, because
+          // another window can sign someone in or save until then.
+          const why = refusalOf(draft.owner, link);
+          if (why) return { value: { kind: "refused", why } };
+          if (!holdsVersion(log?.version ?? null))
+            return { value: { kind: "other", log } };
+          const next = fresh(plan, Date.now(), log?.state, reuseWeights);
+          const version = { revision: nextRevision(log), saveId: nextSaveId };
+          return {
+            changes: { state: next },
+            value: { kind: "stored", next, version },
+          };
+        }).catch((error: unknown) => {
+          if (!(error instanceof StorageError) || error.code !== "unavailable")
+            throw error;
+          const full =
+            (error.cause as DOMException)?.name === "QuotaExceededError";
+          throw new Error(
+            `Your plan wasn’t saved.${full ? " This device is out of storage." : ""}`,
+          );
         });
-      } catch (error) {
-        if (
-          !startingOver &&
-          error instanceof StorageError &&
-          error.code === "conflict" &&
-          (await newer())
-        )
+        if (result.kind === "refused") throw new Error(result.why);
+        if (result.kind === "other") {
+          // Another window or sync stored it since this one opened.
+          const { log } = result;
+          show(log?.state ?? null, log?.version ?? null);
           return false;
-        throw error;
+        }
+        draft.stored();
+        show(result.next, result.version);
+        // As any other save does: this may be the only copy.
+        void navigator.storage?.persist?.().catch(() => {});
       }
-      draft.stored();
-      latest.current = next;
-      setState(next);
       setLoad({ kind: "ready" });
       setStartingOver(false);
       // Today shows the new plan by itself. A message would cover its lifts.

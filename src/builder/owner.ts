@@ -41,7 +41,46 @@ export const visitorOf = (
   link: Pick<Link, "accountId" | "unclaimed" | "signedIn" | "endedByServer">,
 ): string => (link.signedIn || link.endedByServer ? readerOf(link) : DEVICE);
 
-/** Whether the split of `owner` may become the plan of the log that is here. */
+/**
+ * Why the log that is here may not lend anything to a split, or be replaced by
+ * one. `claim`: nobody has said yet whose it is. `account`: it is someone
+ * else's, as earlier versions left it until the next sync.
+ */
+export type Doubt = "claim" | "account";
+
+const doubtOf = (
+  link: Pick<Link, "accountId" | "unclaimed" | "signedIn">,
+): Doubt | null =>
+  readerOf(link) === ownerOf(link)
+    ? null
+    : link.unclaimed
+      ? "claim"
+      : "account";
+
+/**
+ * What to say if a split of `owner` may not become the plan here, or null.
+ * `stored` is the sync record at the moment of saving. `damaged`: the log does
+ * not open, so nobody can be asked whose it is.
+ */
+export function refusalOf(
+  owner: string,
+  stored: unknown,
+  damaged = false,
+): string | null {
+  const link: Link = { ...NO_LINK, ...(stored as Partial<Link> | undefined) };
+  const doubt = doubtOf(link);
+  if (doubt === null && owner === ownerOf(link)) return null;
+  if (damaged)
+    return "The data on this device may be someone else’s, so a split can’t replace it. Your draft is kept.";
+  if (doubt === "claim")
+    return "Someone signed in here. Answer “Is this training yours?” first. Your split is kept as a draft.";
+  return "Someone else signed in here. Your split wasn’t saved.";
+}
+
+/**
+ * Not used by the app: `refusalOf` decides, and is stricter. storage.test.ts
+ * still describes this one, and both can go together.
+ */
 export const holds = (
   owner: string,
   link: Pick<Link, "accountId" | "unclaimed" | "signedIn">,
@@ -49,9 +88,9 @@ export const holds = (
 
 /**
  * Null until it is known, so one person's split never shows for another, not
- * even for a moment.
+ * even for a moment. With a `doubt`, their splits are not for the log here.
  */
-export function useOwner(): string | null {
+export function useOwner(): { owner: string | null; doubt: Doubt | null } {
   const { ready, sync } = useAccounts().view;
   const building = here().page === "build";
   // Accounts wait for a log that opens. The sync record opens without one. If
@@ -120,7 +159,11 @@ export function useOwner(): string | null {
       setLooked(false);
     };
   }, [waiting]);
-  return waiting && !looked ? null : owner;
+  return {
+    owner: waiting && !looked ? null : owner,
+    // A split that is open beside its own log goes on. Saving it checks again.
+    doubt: link && owner !== ownerOf(link) ? doubtOf(link) : null,
+  };
 }
 
 /** The log on screen is no evidence of whose a draft is, so it is not used. */

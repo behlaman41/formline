@@ -1,0 +1,283 @@
+// What happens to Save plan when another window got there first: with a workout,
+// a plan, another person or another version of the same split.
+import type { BrowserContext, Page } from "@playwright/test";
+import type { Priority, State } from "../src/model";
+import { fresh } from "../src/session";
+import { handPlan } from "../src/simulation/driver";
+import { exportData } from "../src/storage";
+import { App } from "./support/app";
+import { BuilderScreen, LOWER, UPPER, liftsOf } from "./support/builder";
+import { expect, test } from "./support/test";
+
+const [BENCH, ROW] = UPPER;
+const [SQUAT] = LOWER;
+const KEY = "formline-builder:";
+const DRAFT = `${KEY}device`;
+
+/** A record as it is stored, whatever any window shows. */
+const record = (page: Page, key: string) =>
+  page.evaluate(
+    (key) =>
+      new Promise<any>((resolve, reject) => {
+        const open = indexedDB.open("formline");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const get = db
+            .transaction("snapshots")
+            .objectStore("snapshots")
+            .get(key);
+          get.onsuccess = () => resolve(get.result ?? null);
+          get.onerror = () => reject(get.error);
+          db.close();
+        };
+      }),
+    key,
+  );
+const log = async (page: Page): Promise<State | null> =>
+  (await record(page, "current"))?.state ?? null;
+/** Writes one, or removes it, as another window could. */
+const put = (page: Page, key: string, value: object | null) =>
+  page.evaluate(
+    ([key, value]) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("formline");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction("snapshots", "readwrite");
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+          const store = tx.objectStore("snapshots");
+          if (value) store.put(value, key as string);
+          else store.delete(key as string);
+          db.close();
+        };
+      }),
+    [key, value] as const,
+  );
+const stored = (page: Page, key = DRAFT) =>
+  page.evaluate((key) => localStorage.getItem(key), key);
+
+const bob = { id: "bob", displayName: "Bob", isAdmin: false, createdAt: "" };
+/** Bob signed in beside training that nobody has said is his. */
+const UNCLAIMED = {
+  accountId: "bob",
+  unclaimed: true,
+  signedIn: bob,
+  paused: { kind: "claim", account: bob },
+};
+/** How versions before the log was put away left a second person. */
+const ANNS = {
+  accountId: "ann",
+  signedIn: bob,
+  paused: { kind: "account", account: bob },
+};
+const DAMAGED = { version: 1, revision: 12, state: { history: "damaged" } };
+
+/** A plan in use that no split here would make. */
+const backup = (priority?: Priority) => ({
+  name: "plan.json",
+  content: exportData(
+    fresh(
+      handPlan(
+        { A: [["leg-press", 2]], B: [["seated-cable-row", 2]] },
+        { days: 2 },
+        priority,
+      ),
+      1000,
+    ),
+  ),
+});
+async function planned(app: App, priority?: Priority) {
+  await app.open();
+  await app.chooseBackup(backup(priority));
+  await expect(app.button("Start Day A")).toBeVisible();
+}
+/** Two days, open in Week. The first also has a row, which trains the back. */
+async function shortWeek(builder: BuilderScreen) {
+  await builder.open(2);
+  await builder.pick([BENCH, ROW]);
+  await builder.tap(builder.day(2));
+  await builder.pick([SQUAT]);
+  await builder.tap(builder.week);
+  await expect(builder.save).toBeVisible();
+  await builder.kept();
+}
+const SPLIT = [
+  [
+    "Day 1",
+    [
+      ["barbell-bench-press", 3],
+      ["seated-cable-row", 3],
+    ],
+  ],
+  ["Day 2", [["back-squat", 3]]],
+];
+const replacing = (app: App) => app.sheet("Replace your plan?");
+const confirm = (app: App) =>
+  replacing(app).getByRole("button", { name: "Replace plan" });
+const second = async (context: BrowserContext, app: App) =>
+  new App(await context.newPage(), app.url);
+async function expectSaved(app: App) {
+  await expect(app.button("Start Day 1")).toBeVisible();
+  await app.reload();
+  await expect(app.button("Start Day 1")).toBeVisible();
+  expect(liftsOf((await log(app.page))!.plan)).toEqual(SPLIT);
+  expect(await stored(app.page)).toBeNull();
+}
+
+test("a first plan from a split asks the browser to keep it", async ({
+  app,
+}) => {
+  await app.page.addInitScript(() => {
+    Object.assign(window, { asked: 0 });
+    StorageManager.prototype.persist = async () => {
+      (window as unknown as { asked: number }).asked++;
+      return true;
+    };
+  });
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await shortWeek(builder);
+  const asked = () => app.page.evaluate(() => Reflect.get(window, "asked"));
+  expect(await asked()).toBe(0);
+  await builder.tap(builder.save);
+  await expect(app.button("Start Day 1")).toBeVisible();
+  await expect.poll(asked).toBeGreaterThan(0);
+  await expectSaved(app);
+});
+
+test.describe("training that may be someone else's", () => {
+  /** Bob's own draft, from before this was asked, beside someone's plan. */
+  async function bobsDraft(app: App, link: object) {
+    const { page } = app;
+    const builder = new BuilderScreen(app);
+    await planned(app);
+    await builder.askForPlan();
+    await shortWeek(builder);
+    await page.evaluate((key) => {
+      localStorage.setItem(`${key}bob`, localStorage.getItem(`${key}device`)!);
+      localStorage.removeItem(`${key}device`);
+    }, KEY);
+    await expect(page).toHaveURL(/#\/build$/);
+    const before = await log(page);
+    await put(page, "sync", link);
+    await page.goto(`${app.url}#/today`);
+    await app.reload();
+    return { builder, before, draft: await stored(page, `${KEY}bob`) };
+  }
+
+  test("a log that nobody has claimed lends nothing to a split and is not replaced", async ({
+    app,
+  }) => {
+    const { page } = app;
+    const { builder, before, draft } = await bobsDraft(app, UNCLAIMED);
+    await app
+      .sheet("Is this training yours?")
+      .getByRole("button", { name: "Not now" })
+      .click();
+
+    // Neither the address nor the button opens it beside that log.
+    await page.evaluate(() => (location.hash = "#/build"));
+    await expect(page).toHaveURL(/#\/plan$/);
+    await expect(builder.save).toHaveCount(0);
+    await app.button("New plan").click();
+    await app.button("Resume split · 2 of 2 days").click();
+    const why = app.sheet("Whose training is this?");
+    await expect(why).toBeVisible();
+    await expect(builder.save).toHaveCount(0);
+    await why.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // Nor does a new one start from it.
+    await app.button("New plan").click();
+    await app.button("Start over").click();
+    await expect(why).toBeVisible();
+    await expect(app.button("Copy current plan")).toHaveCount(0);
+    expect(await log(page)).toEqual(before);
+    expect(await stored(page, `${KEY}bob`)).toBe(draft);
+  });
+
+  test("a log that an earlier version left for its owner is put away before a split is saved", async ({
+    app,
+  }) => {
+    const { page } = app;
+    const { builder, before, draft } = await bobsDraft(app, ANNS);
+    await expect(app.heading("Choose your goal")).toBeVisible();
+    expect(await log(page)).toBeNull();
+    expect(await stored(page, `${KEY}bob`)).toBe(draft);
+    await builder.resume("2 of 2 days");
+    await builder.tap(builder.save);
+    await expect(app.button("Start Day 1")).toBeVisible();
+    expect(liftsOf((await log(page))!.plan)).toEqual(SPLIT);
+    expect(await record(page, "kept")).toMatchObject([
+      { accountId: "ann", state: before! },
+    ]);
+  });
+
+  for (const [name, link, says] of [
+    ["someone signs in", UNCLAIMED, "Answer “Is this training yours?” first"],
+    [
+      "the log turns out to be someone else's",
+      ANNS,
+      "Someone else signed in here. Your split wasn’t saved.",
+    ],
+  ] as const)
+    test(`a save stops if ${name} at the last moment`, async ({ app }) => {
+      const { page } = app;
+      await page.addInitScript((link) => {
+        const { transaction } = IDBDatabase.prototype;
+        IDBDatabase.prototype.transaction = function (names, mode, options) {
+          // Just before the transaction that would store the plan.
+          if (mode === "readwrite" && "armed" in window) {
+            Reflect.deleteProperty(window, "armed");
+            transaction
+              .call(this, names, mode, options)
+              .objectStore("snapshots")
+              .put(link, "sync");
+          }
+          return transaction.call(this, names, mode, options);
+        };
+      }, link);
+      const builder = new BuilderScreen(app);
+      await planned(app);
+      await builder.askForPlan();
+      await shortWeek(builder);
+      const before = [await log(page), await stored(page)];
+      await builder.tap(builder.save);
+      await page.evaluate(() => Object.assign(window, { armed: true }));
+      await confirm(app).tap();
+      await expect(page.getByRole("alert")).toContainText(says);
+      expect([await log(page), await stored(page)]).toEqual(before);
+    });
+
+  for (const [name, link, owner] of [
+    ["nobody has claimed", UNCLAIMED, "bob"],
+    ["belongs to someone who signed out", { accountId: "ann" }, "device"],
+  ] as const)
+    test(`damaged data that ${name} is not replaced by a split`, async ({
+      app,
+    }) => {
+      const { page } = app;
+      const builder = new BuilderScreen(app);
+      await planned(app);
+      await put(page, "current", DAMAGED);
+      await put(page, "sync", link);
+      await app.reload();
+      await app.button("Start with a new plan").click();
+      await app
+        .sheet("Start with a new plan?")
+        .getByRole("button", { name: "Build a new plan" })
+        .click();
+      await shortWeek(builder);
+      const before = await stored(page, KEY + owner);
+      expect(before).not.toBeNull();
+      await builder.tap(builder.save);
+      await expect(page.getByRole("alert")).toContainText(
+        "may be someone else’s",
+      );
+      expect(await record(page, "current")).toEqual(DAMAGED);
+      expect(await stored(page, KEY + owner)).toBe(before);
+    });
+});

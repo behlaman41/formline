@@ -1,4 +1,5 @@
 import { useContext, useState, type ReactNode } from "react";
+import { useAccounts } from "../account/context";
 import { Context } from "../app/context";
 import { go, here } from "../app/route";
 import type { State } from "../model";
@@ -7,7 +8,7 @@ import { MIN_DAYS } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
 import { Sheet } from "../ui/Sheet";
 import { createDraft, type Draft } from "./model";
-import { progress, useOwner, useShelf } from "./owner";
+import { progress, useOwner, useShelf, type Doubt } from "./owner";
 import {
   copyPlan,
   copyProblem,
@@ -172,14 +173,71 @@ function OverDialog({
   );
 }
 
-type Step = "count" | "over" | null;
+/** Before a split takes anything from a log that may be someone else's. */
+function DoubtDialog({
+  doubt,
+  onClose,
+}: {
+  doubt: Doubt;
+  onClose: () => void;
+}) {
+  const { view, decide } = useAccounts();
+  // Without a connection the question has yet to come.
+  const asked = view.sync.link.paused?.kind === "claim";
+  return (
+    <Dialog
+      title="Whose training is this?"
+      body={
+        doubt === "account"
+          ? "The training here belongs to another account. Close Formline’s other windows to open your own, then build your split."
+          : `This device had training on it before you signed in. ${asked ? "Say whether it’s yours" : "Connect to the internet and say whether it’s yours"} before you build a split.`
+      }
+      onClose={onClose}
+      actions={
+        <>
+          {asked && (
+            <button
+              type="button"
+              className="ui-primary"
+              onClick={() => {
+                onClose();
+                decide();
+              }}
+            >
+              Answer now
+            </button>
+          )}
+          <button type="button" className="ui-secondary" onClick={onClose}>
+            {asked ? "Cancel" : "OK"}
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+type Step = "count" | "over" | "doubt";
 
 function useStart(state: State | null, onClose?: () => void) {
-  const owner = useOwner();
+  const found = useOwner();
+  const { owner } = found;
+  // Without a log there is nothing to take. Saving checks whose place it is.
+  const doubt = state && found.doubt;
   const shelf = useShelf(owner, state);
-  const [step, setStep] = useState<Step>(null);
+  const [opened, setOpened] = useState<{ step: Step; owner: string } | null>(
+    null,
+  );
+  // What was opened for one person closes when the device goes to another.
+  const step =
+    opened &&
+    opened.owner === owner &&
+    (opened.step === "doubt") === (doubt !== null)
+      ? opened.step
+      : null;
+  const open = (step: Step) =>
+    owner !== null && setOpened({ step: doubt ? "doubt" : step, owner });
   const close = () => {
-    setStep(null);
+    setOpened(null);
     onClose?.();
   };
   return {
@@ -187,9 +245,16 @@ function useStart(state: State | null, onClose?: () => void) {
     step,
     ready: owner !== null,
     /** Nothing that is there is ever replaced without asking. */
-    begin: () => setStep(shelf.kind === "empty" ? "count" : "over"),
+    begin: () => open(shelf.kind === "empty" ? "count" : "over"),
+    resume: () => {
+      if (doubt) return open("doubt");
+      onClose?.();
+      openBuilder();
+    },
     sheet:
-      owner === null || step === null ? null : step === "count" ? (
+      owner === null || step === null ? null : step === "doubt" ? (
+        <DoubtDialog doubt={doubt!} onClose={close} />
+      ) : step === "count" ? (
         <StartSheet
           owner={owner}
           state={state}
@@ -200,7 +265,7 @@ function useStart(state: State | null, onClose?: () => void) {
         <OverDialog
           owner={owner}
           shelf={shelf}
-          onReplace={() => setStep("count")}
+          onReplace={() => open("count")}
           onClose={close}
         />
       ),
@@ -216,7 +281,7 @@ const resumeLabel = (shelf: Shelf & { kind: "draft" }) =>
  */
 export function BuildOwn({ restore }: { restore: ReactNode }) {
   const state = useContext(Context)?.state ?? null;
-  const { shelf, ready, begin, sheet } = useStart(state);
+  const { shelf, ready, begin, resume, sheet } = useStart(state);
   return (
     <>
       {shelf.kind === "draft" ? (
@@ -224,7 +289,7 @@ export function BuildOwn({ restore }: { restore: ReactNode }) {
           <button
             type="button"
             className="ui-secondary be-resume"
-            onClick={openBuilder}
+            onClick={resume}
           >
             {resumeLabel(shelf)}
           </button>
@@ -261,7 +326,7 @@ export function NewPlan({
   body: string;
   onClose: () => void;
 }) {
-  const { shelf, step, ready, begin, sheet } = useStart(state, onClose);
+  const { shelf, step, ready, begin, resume, sheet } = useStart(state, onClose);
   if (step) return sheet;
   return (
     <Dialog
@@ -284,11 +349,7 @@ export function NewPlan({
             type="button"
             className="ui-secondary"
             disabled={!ready}
-            onClick={() => {
-              if (shelf.kind !== "draft") return begin();
-              onClose();
-              openBuilder();
-            }}
+            onClick={shelf.kind === "draft" ? resume : begin}
           >
             {shelf.kind === "draft" ? resumeLabel(shelf) : "Build my own"}
           </button>

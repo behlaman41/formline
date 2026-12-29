@@ -352,6 +352,7 @@ export default function LiftEditor({
         title={name}
         view="match"
         onClose={onClose}
+        onBack={onBack}
         footer={
           <button
             type="button"
@@ -551,6 +552,7 @@ export default function LiftEditor({
       title={name}
       view="lift"
       onClose={onClose}
+      onBack={onBack}
       footer={
         <button type="button" className="ui-primary" onClick={done}>
           Done

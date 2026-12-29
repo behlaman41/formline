@@ -472,3 +472,68 @@ test.describe("a sheet that is named after something long, with large text", () 
     await expect(app.sheet("Replace your plan?")).toBeVisible();
   });
 });
+
+test("settings opened from Worth checking lead back to the list", async ({
+  app,
+}) => {
+  const { page } = app;
+  const builder = await weekOf(app, {
+    A: [["back-squat", 8]],
+    B: [["leg-press", 3]],
+  });
+  const more = app.button(/more to check$/);
+  const list = app.sheet("Worth checking");
+  const settings = app.sheet("Training settings");
+  const back = settings.getByRole("button", { name: "Back", exact: true });
+  const close = settings.getByRole("button", { name: "Close", exact: true });
+  const open = async () => {
+    await builder.tap(
+      list.getByRole("button", { name: "Choose weekdays: Rest days" }),
+    );
+    await expect(settings).toBeVisible();
+    await expect(dialogs(page)).toHaveCount(1);
+  };
+  const listed = async () => {
+    await expect(list).toBeVisible();
+    await expect(settings).toHaveCount(0);
+    await expect(list.getByRole("heading", { level: 2 })).toBeFocused();
+  };
+
+  await builder.tap(more);
+  await open();
+  await builder.tap(back);
+  await listed();
+  await open();
+  await page.goBack();
+  await listed();
+  await open();
+  await page.keyboard.press("Escape");
+  await listed();
+
+  // A step further in, each Back is one step.
+  await open();
+  await builder.tap(settings.getByRole("button", { name: /^Lifts to avoid/ }));
+  await expect(app.sheet("Lifts to avoid")).toBeVisible();
+  await page.goBack();
+  await expect(settings).toBeVisible();
+  await page.goBack();
+  await listed();
+
+  // Close leaves the list as well, for the control that opened it.
+  await open();
+  await builder.tap(close);
+  await expect(dialogs(page)).toHaveCount(0);
+  await expect(more).toBeFocused();
+
+  // From Week itself there is no list to go back to.
+  const row = app.button(/^Training settings/);
+  await builder.tap(row);
+  await expect(settings).toBeVisible();
+  await expect(back).toHaveCount(0);
+  await page.goBack();
+  await expect(dialogs(page)).toHaveCount(0);
+  await expect(row).toBeFocused();
+  await builder.kept();
+  await page.goBack();
+  await expect(app.button("New plan")).toBeVisible();
+});

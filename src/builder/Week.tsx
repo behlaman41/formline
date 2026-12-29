@@ -80,7 +80,7 @@ import "./week-view.css";
 
 type View =
   | { kind: "name" }
-  | { kind: "settings" }
+  | { kind: "settings"; nested?: boolean }
   | { kind: "all" }
   | { kind: "gap" }
   /** What stops a save, while the place for it says that the draft is unsaved. */
@@ -495,7 +495,7 @@ export default function Week({
       case "repeat":
         return setView({ kind: "repeat", id: fix.id, nested });
       case "settings":
-        return setView({ kind: "settings" });
+        return setView({ kind: "settings", nested });
     }
   };
 
@@ -963,7 +963,13 @@ export default function Week({
           onClose={close}
         />
       )}
-      {view?.kind === "settings" && <Settings {...shared} onClose={close} />}
+      {view?.kind === "settings" && (
+        <Settings
+          {...shared}
+          onClose={close}
+          onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
+        />
+      )}
       {view?.kind === "lift" && (
         <LiftEditor
           {...shared}

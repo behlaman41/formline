@@ -196,7 +196,12 @@ export default function Settings({
   draft,
   update,
   onClose,
-}: BuilderProps & { onClose: () => void }) {
+  onBack,
+}: BuilderProps & {
+  onClose: () => void;
+  /** Set when it was opened from another sheet. */
+  onBack?: () => void;
+}) {
   const [view, setView] = useState<View>("main");
   const { plan } = draft;
   const { profile } = plan;
@@ -296,6 +301,7 @@ export default function Settings({
       title="Training settings"
       view="main"
       onClose={onClose}
+      onBack={onBack}
       footer={done}
     >
       <p className="bs-note">These change the advice. Your lifts stay.</p>

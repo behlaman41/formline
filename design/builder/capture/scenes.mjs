@@ -23,13 +23,19 @@ export const ui = {
       (role) => (p) => p.getByRole(role, { name }),
     );
   },
-  week: button(/^Week\b/),
-  seeDay: button("See day"),
-  addLifts: button("Add lifts"),
+  week: button(/^View week\b/),
+  // Out of the lifts. It asks for a review once the day has one.
+  seeDay: button(/^(Review|See) day$/),
+  // Whole, because an empty day in Week says it too.
+  addLifts: button(/^Add lifts$/),
+  // The one way on from a day: first it is finished, later only left.
+  finish: button(/^Finish (and go to Day \d+|& review week)$/),
+  goOn: button(/^(Go to Day \d+|Review week)$/),
   save: button("Save plan"),
   shape: (name) => (p) => p.getByRole("button", { name, exact: true }),
-  copyDay: button(/^Copy day/),
-  copyFrom: (name) => sheetButton(new RegExp(`\\b${esc(name)}\\b`)),
+  copyDay: button(/^Copy from/),
+  // By its number and name. Below them a row says what other days become.
+  copyFrom: (name) => sheetButton(new RegExp(`^\\d+\\s*${esc(name)}\\b`)),
   filter: (name) =>
     ["button", "radio", "tab", "link"].map(
       (role) => (p) => p.getByRole(role, { name, exact: true }),
@@ -139,7 +145,7 @@ async function shape(t, name) {
   await t.find(ui.heading(new RegExp(`^${name}`)));
 }
 async function copy(t, name) {
-  await t.tap(ui.copyDay, "Copy day");
+  await t.tap(ui.copyDay, "Copy from…");
   await t.tap(ui.copyFrom(name), `Copy ${name}`);
   await gone(t);
   await t.find(ui.addLifts);
@@ -359,6 +365,9 @@ export const scenes = [
       await t.still("day-empty", "Day view, nothing picked");
       await toWeek(t);
       await t.still("week-empty", "Week with four empty days");
+      await t.tap(button(/^2\s*Day 2\b/), "Day 2 in Week");
+      await t.find(ui.seeDay);
+      t.check("an empty day in Week opens its lifts", await chosen(t, 2));
     },
   },
   {
@@ -1030,6 +1039,94 @@ export const scenes = [
     },
   },
   {
+    id: "finish",
+    group: "3 Day",
+    title: "Reviewed, finished, on to a fresh day",
+    from: "picked",
+    async play(t, storage) {
+      await resume(t, storage);
+      await reads(t, ui.seeDay, "Review day");
+      await t.record("finish-review", "Review day", () => t.tap(ui.seeDay), {
+        done: ui.finish,
+        still: shell,
+      });
+      await reads(t, ui.finish, "Finish and go to Day 2");
+      t.check("lifts can still be added", await t.has(ui.addLifts));
+      await t.still("finish-day", "Six lifts, one way on");
+      await t.record(
+        "finish-next",
+        "Finished, Day 2 opens",
+        () => t.tap(ui.finish, "Finish"),
+        { done: ui.seeDay, still: { "day 1": ui.day(1), Week: ui.week } },
+      );
+      await reads(t, ui.seeDay, "See day");
+      t.check("Day 2 is chosen", await chosen(t, 2));
+      t.check("Day 1 is ticked", await ticked(t, 1));
+      t.check("Day 2 is not ticked", !(await ticked(t, 2)));
+      const top = await listTop(t);
+      t.check("the fresh day starts at the top", top === 0, `${top} px`);
+      await t.still("finish-fresh", "Day 2, fresh, Day 1 ticked");
+      await t.tap(ui.seeDay, "See day");
+      await t.find(ui.addLifts);
+      t.check("an empty day cannot be finished", !(await t.has(ui.finish)));
+      await toDay(t, 1);
+      await reads(t, ui.goOn, "Go to Day 2");
+      await t.still("finish-done", "Day 1 again, already finished");
+      await toLifts(t, 1);
+      await pick(t, PRESSES.slice(0, 1));
+      t.check("another lift takes the tick away", !(await ticked(t, 1)));
+      await toDay(t, 1);
+      await reads(t, ui.finish, "Finish and go to Day 2");
+      await t.still("finish-changed", "Changed, to be finished again");
+    },
+  },
+  {
+    id: "finish-last",
+    group: "3 Day",
+    title: "The last day finished, then Week",
+    from: "week",
+    async play(t, storage) {
+      await resume(t, storage);
+      await finishUpTo(t, 4);
+      await t.still("finish-last", "Three days ticked, the last one open");
+      await t.record(
+        "finish-week",
+        "Finished, Week opens",
+        () => t.tap(ui.finish, "Finish"),
+        { done: ui.save },
+      );
+      const days = await t.find((p) => p.getByRole("region", { name: "Days" }));
+      const rows = (await days.innerText()).replace(/\s+/g, " ");
+      t.check(
+        "Week says every day is done",
+        /\b4 of 4 done\b/.test(rows),
+        rows,
+      );
+      await t.still("finish-all", "Week with every day finished");
+      await t.tap(button(/^4\s*Lower B\b/), "Lower B");
+      await reads(t, ui.goOn, "Review week");
+      for (let n = 1; n <= 4; n++)
+        t.check(`Day ${n} is ticked`, await ticked(t, n));
+      await t.still("finish-all-day", "The last day, with every tick");
+    },
+  },
+  {
+    id: "finish-large",
+    group: "6 Extremes",
+    title: "Finishing days at 200 %",
+    from: "week",
+    async play(t, storage) {
+      await resume(t, storage, { scale: 2 });
+      await toDay(t, 1);
+      await t.still("finish-large", "The way on at 200 %");
+      await finishUpTo(t, 4);
+      await t.still("finish-large-last", "The last day at 200 %");
+      await t.tap(ui.finish, "Finish");
+      await t.find(ui.save);
+      await t.still("finish-large-week", "Week, all finished, at 200 %");
+    },
+  },
+  {
     id: "copy",
     group: "3 Day",
     title: "Copying a day into an empty one",
@@ -1037,7 +1134,7 @@ export const scenes = [
     async play(t, storage) {
       await resume(t, storage);
       await day(t, 2);
-      await t.record("copy-open", "Copy day opens", () => t.tap(ui.copyDay), {
+      await t.record("copy-open", "Copy from… opens", () => t.tap(ui.copyDay), {
         done: ui.anySheet,
         still: shell,
       });
@@ -1900,9 +1997,9 @@ export const scenes = [
       await rename(t, LONG);
       await t.still("long-lifts", "Lifts");
       await day(t, 2);
-      await t.tap(ui.copyDay, "Copy day");
+      await t.tap(ui.copyDay, "Copy from…");
       await t.find(ui.anySheet);
-      await t.still("long-copy", "Copy day");
+      await t.still("long-copy", "Copy a day");
       await t.page.keyboard.press("Escape");
       await gone(t);
       await toDay(t, 1);
@@ -2041,6 +2138,32 @@ async function pressed(t, name) {
   const row = await t.has(ui.row(name));
   return row && (await row.getAttribute("aria-pressed")) === "true";
 }
+/** What a button says, to the word. */
+async function reads(t, ways, words) {
+  const text = await (await t.find(ways)).innerText();
+  t.check(`it says ${words}`, text.trim() === words, text);
+}
+const dayName = async (t, n) =>
+  (await (await t.find(ui.day(n))).getAttribute("aria-label")) ?? "";
+const chosen = async (t, n) => /\bselected\b/.test(await dayName(t, n));
+const ticked = async (t, n) => /\b(done|finished)\b/.test(await dayName(t, n));
+/** How far the lifts are scrolled. */
+const listTop = (t) =>
+  t.page.evaluate(
+    () => document.querySelector(".sb [data-pane]")?.scrollTop ?? -1,
+  );
+/** Finishes every day before this one, in order, and stays on it. */
+async function finishUpTo(t, n) {
+  await toDay(t, 1);
+  for (let day = 2; day <= n; day++) {
+    await reads(t, ui.finish, `Finish and go to Day ${day}`);
+    await t.tap(ui.finish, `Finish Day ${day - 1}`);
+    await t.find(ui.heading(DAYS[day - 1]));
+    await t.settle();
+  }
+  await reads(t, ui.finish, "Finish & review week");
+}
+const DAYS = ["Upper A", "Lower A", "Upper B", "Lower B"];
 /** The lifts of the day in training order. */
 const order = (t) =>
   t.page

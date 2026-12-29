@@ -52,7 +52,6 @@ import {
 } from "./model";
 import type { Fix } from "./observations";
 import Repeats from "./Repeats";
-import { reviewWeek, type Finding } from "./review";
 import Settings from "./Settings";
 import {
   changeOf,
@@ -78,6 +77,7 @@ import {
   type MuscleFact,
   type Work,
 } from "./week-facts";
+import { reviewWeek, type WeekObservation } from "./week-observations";
 import "./week-view.css";
 
 type View =
@@ -303,7 +303,7 @@ function DayFigures({
   );
 }
 
-function ObservationText({ item }: { item: Finding }) {
+function ObservationText({ item }: { item: WeekObservation }) {
   return (
     <>
       <p className="bw-look-text">{item.text}</p>
@@ -437,7 +437,7 @@ export default function Week({
   const states = plan.days.map((day) => dayState(draft, day));
   const done = states.filter((is) => is === "done").length;
   const next = states.indexOf("empty");
-  const lead = waiting[0] as Finding | undefined;
+  const lead = waiting[0] as WeekObservation | undefined;
   const problem = saveProblem(draft);
   if (!problem && tried) setTried(false);
   // Put right elsewhere, so the next problem does not open it by itself.
@@ -1221,7 +1221,7 @@ function MuscleSheet({
 }: {
   fact: MuscleFact;
   draft: Draft;
-  looks: Finding[];
+  looks: WeekObservation[];
   addTo: Day;
   onOpen: (work: Work) => void;
   onAdd: (dayId: string) => void;

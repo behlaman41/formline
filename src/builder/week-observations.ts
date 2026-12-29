@@ -15,10 +15,11 @@ import { observe, type Observation } from "./observations";
  * `text` is the message. `fix` is a place that Week can open already, and
  * `action` is what its button says. Nothing changes until someone acts there.
  */
-export type Finding = Observation;
+export type WeekObservation = Observation;
 
 /** Everything worth a look, the most useful first. */
 export const reviewWeek = ({
   plan,
   unknown,
-}: Pick<Draft, "plan" | "unknown">): Finding[] => observe(plan, unknown);
+}: Pick<Draft, "plan" | "unknown">): WeekObservation[] =>
+  observe(plan, unknown);

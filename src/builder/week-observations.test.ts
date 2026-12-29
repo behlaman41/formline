@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addLift, addUnknown, createDraft, openDay, type Draft } from "./model";
 import { observe } from "./observations";
-import { reviewWeek } from "./review";
+import { reviewWeek } from "./week-observations";
 
 /** Fills the days in order. Those without lifts stay empty. */
 const build = (count: number, days: string[][]): Draft =>

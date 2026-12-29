@@ -809,11 +809,11 @@ export default function Builder(props: BuilderProps) {
             >
               <span>View week</span>{" "}
               <span className="sb-week-sets">
-                <b>{facts.sets}</b> {facts.sets === 1 ? "set" : "sets"}{" "}
-                {facts.uncounted > 0 && (
-                  <small>{plural(facts.uncounted, "lift")} uncounted</small>
-                )}
-              </span>
+                <b>{facts.sets}</b> {facts.sets === 1 ? "set" : "sets"}
+              </span>{" "}
+              {facts.uncounted > 0 && (
+                <small>{plural(facts.uncounted, "lift")} uncounted</small>
+              )}
               <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
             </button>
           </div>

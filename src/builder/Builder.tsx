@@ -137,6 +137,8 @@ export default function Builder(props: BuilderProps) {
   const wash = useRef<HTMLDivElement>(null);
   const keyboard = useKeyboard(root, input);
   const [panel, setPanel] = useState<Panel | null>(null);
+  // Another window can go to Week. A sheet left open here would wait behind it.
+  if (view === "week" && panel) setPanel(null);
   const [said, setSaid] = useState("");
 
   /* Two quick taps can come before the next render, so handlers read this. */

@@ -257,3 +257,50 @@ test("the order of a day closes when another window removes the day", async ({
   await builder.tap(app.button("See suggested order"));
   await expect(order).toBeVisible();
 });
+
+test("a sheet does not wait behind Week when another window goes there", async ({
+  app,
+  context,
+}) => {
+  const { page } = app;
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await builder.open(2);
+  await builder.pick(["Barbell Bench Press"]);
+  await builder.kept();
+  const other = await second(context, app);
+  await expect(other.week).toBeVisible();
+  for (const [open, title] of [
+    [app.button("Day options"), "Day options"],
+    [app.button("Rename Day 1"), "Name this day"],
+  ] as const) {
+    await page.bringToFront();
+    await builder.tap(open);
+    await expect(app.sheet(title)).toBeVisible();
+
+    await other.page.bringToFront();
+    await other.tap(other.week);
+    await expect(other.save).toBeVisible();
+    await other.kept();
+    await page.bringToFront();
+    await expect(builder.save).toBeVisible();
+    await expect(dialogs(page)).toHaveCount(0);
+
+    await builder.tap(toDay(app));
+    await expect(app.heading("Day 1")).toBeVisible();
+    // Two frames, in which it would have been drawn.
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+    await expect(dialogs(page)).toHaveCount(0);
+    await expect(app.heading("Day 1")).toBeFocused();
+    await builder.kept();
+    await expect(other.week).toBeVisible();
+  }
+  // Nor is a step of it left in the history.
+  await page.goBack();
+  await expect(app.button("Resume split · 1 of 2 days")).toBeVisible();
+});

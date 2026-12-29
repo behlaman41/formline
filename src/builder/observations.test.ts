@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { exercises, type Plan, type Profile } from "../model";
+import { exercises, type Muscle, type Plan, type Profile } from "../model";
 import { pattern } from "../movements";
 import { defaultProfile } from "../planning/dose";
 import { applySetup } from "../setup/equipment";
+import { createDraft } from "./model";
 import { cheapestCut, observe, repeats, sideEffects } from "./observations";
+import { review } from "./review";
 
 const UPPER = [
   "barbell-bench-press",
@@ -231,6 +233,202 @@ describe("what is worth a look", () => {
     expect(kinds(week([UPPER, LOWER, UPPER, LOWER]))).not.toContain("undated");
   });
 
+  it("spares a lift whose second muscle is the focus", () => {
+    const cutOn = (lifts: string[], focus: Muscle) =>
+      observe(
+        week([lifts.map((id) => [id, 5]), LOWER], {
+          minutes: 20,
+          goal: "specialize",
+          priorities: { ...profile.priorities, [focus]: "emphasize" },
+        }),
+      ).find(({ id }) => id.startsWith("time:d0"))!.fix;
+    const cuts = (slotId: string) => ({ kind: "lift", dayId: "d0", slotId });
+    // The later one of two that save the same goes first, unless it is spared.
+    const arms = ["reverse-curl", "hammer-curl"];
+    expect(cutOn(arms, "quads")).toEqual(cuts("d0s1"));
+    expect(cutOn(arms, "biceps")).toEqual(cuts("d0s0"));
+    for (const press of ["dip", "close-grip-bench"]) {
+      const lifts = ["overhead-press", press];
+      expect(cutOn(lifts, "chest")).toEqual(cuts("d0s0"));
+      expect(cutOn(lifts, "triceps")).toEqual(cuts("d0s0"));
+    }
+    // A deadlift is no back work, so a focus on the back does not spare it.
+    expect(cutOn(["seated-cable-row", "deadlift"], "back")).toEqual(
+      cuts("d0s1"),
+    );
+  });
+
+  it("calls a workout crowded from the same number as the review", () => {
+    const crowd = (sets: number, patch: Partial<Profile>) =>
+      observe(
+        week(
+          [
+            [
+              ["leg-extension", 6],
+              ["leg-press", sets - 6],
+            ],
+            UPPER,
+          ],
+          patch,
+        ),
+      ).find(({ id }) => id.startsWith("day:d0:quads"));
+    for (const [patch, most] of [
+      [{ experience: "beginner", volume: "standard" }, 8],
+      [{ experience: "beginner", volume: "high" }, 10],
+      [{ experience: "intermediate", volume: "standard" }, 10],
+      [{ experience: "intermediate", volume: "high" }, 12],
+    ] as const) {
+      expect(crowd(most, patch)).toBeUndefined();
+      expect(crowd(most + 1, patch)).toMatchObject({
+        text: `${most + 1} quads sets in one workout.`,
+        detail: `${
+          patch.experience === "beginner"
+            ? `For a beginner, up to ${most} is enough.`
+            : `Formline plans up to ${most}.`
+        } Another day could take Leg Press.`,
+      });
+    }
+  });
+
+  it("counts a dip for the chest, and never crowds a chest day with it", () => {
+    const chest = (lifts: [string, number][]) =>
+      observe(week([lifts, LOWER])).find(({ id }) =>
+        id.startsWith("day:d0:chest"),
+      );
+    for (const press of ["dip", "close-grip-bench"]) {
+      expect(
+        chest([
+          ["barbell-bench-press", 6],
+          [press, 6],
+        ]),
+      ).toBeUndefined();
+      // Its sets are in the total, but another lift is the one to move.
+      expect(
+        chest([
+          ["barbell-bench-press", 6],
+          ["cable-fly", 5],
+          [press, 3],
+        ]),
+      ).toMatchObject({
+        text: "14 chest sets in one workout.",
+        detail: expect.stringMatching(/could take Cable Fly\.$/),
+        fix: { slotId: "d0s1", move: true },
+      });
+    }
+  });
+
+  it("finds the crowded days that the review finds", () => {
+    // Every lift that counts for more or less than its own muscle, and some
+    // that do not, next to one it could crowd a day with.
+    const pairs = [
+      "deadlift",
+      "bulgarian-split-squat",
+      "hammer-curl",
+      "close-grip-bench",
+      "dip",
+      "cable-fly",
+      "seated-cable-row",
+    ].flatMap((id) =>
+      [
+        "barbell-bench-press",
+        "triceps-pushdown",
+        "cable-curl",
+        "reverse-curl",
+        "leg-press",
+        "hip-thrust",
+        "lat-pulldown",
+      ].flatMap((other) => [3, 6].map((sets) => ({ id, other, sets }))),
+    );
+    let found = 0;
+    for (const experience of ["beginner", "intermediate"] as const)
+      for (const { id, other, sets } of pairs) {
+        const plan = week(
+          [
+            [
+              [other, 6],
+              [id, sets],
+            ],
+            LOWER,
+          ],
+          { experience },
+        );
+        const draft = { ...createDraft(2, null), plan };
+        const { findings } = review(draft);
+        const said = findings
+          .filter(({ kind }) => kind === "crowded")
+          .map(({ dayIds, muscle }) => `${dayIds}:${muscle}`);
+        // The review leaves out what two lifts with one job say already.
+        const joined = findings
+          .filter(({ kind }) => kind === "same-job")
+          .map(({ dayIds, muscle }) => `${dayIds}:${muscle}`);
+        const here = observe(plan)
+          .filter((x) => x.id.startsWith("day:"))
+          .map(({ dayIds, muscle }) => `${dayIds}:${muscle}`)
+          .filter((x) => !joined.includes(x));
+        expect(here, `${other} and ${id}`).toEqual(said);
+        found += said.length;
+      }
+    expect(found).toBeGreaterThan(10);
+  });
+
+  describe("days in a row", () => {
+    const schedule = at([0, 1, 4]);
+    const dated = (a: string[], b: string[]) =>
+      observe(week([a, b, ["leg-extension"]], { schedule }))
+        .filter(({ id }) => id.startsWith("dated"))
+        .map(({ text }) => text);
+
+    it("go by every muscle that a lift trains directly", () => {
+      expect(dated(["hammer-curl"], ["cable-curl"])).toEqual([
+        "Biceps on Monday and Tuesday.",
+      ]);
+      for (const press of ["dip", "close-grip-bench"]) {
+        expect(dated([press], ["pec-deck"])).toEqual([
+          "Chest on Monday and Tuesday.",
+        ]);
+        expect(dated([press], ["triceps-pushdown"])).toEqual([
+          "Triceps on Monday and Tuesday.",
+        ]);
+      }
+      expect(dated(["bulgarian-split-squat"], ["hip-thrust"])).toEqual([
+        "Glutes on Monday and Tuesday.",
+      ]);
+    });
+
+    it("take a deadlift for a hinge and never for back work", () => {
+      const text = "Hip hinges on Monday and Tuesday.";
+      expect(dated(["deadlift"], ["seated-cable-row"])).toEqual([]);
+      expect(dated(["lat-pulldown"], ["deadlift"])).toEqual([]);
+      expect(dated(["deadlift"], ["romanian-deadlift"])).toEqual([text]);
+      expect(dated(["db-romanian-deadlift"], ["deadlift"])).toEqual([text]);
+      expect(dated(["deadlift"], ["deadlift"])).toEqual([text]);
+      // Two that train the hamstrings say so, and it is said once.
+      for (const more of [[], ["deadlift"]])
+        expect(
+          dated(["romanian-deadlift", ...more], ["stiff-leg-deadlift"]),
+        ).toEqual(["Hamstrings on Monday and Tuesday."]);
+    });
+
+    it("say the same without weekdays", () => {
+      const rest = (a: string[], b: string[]) =>
+        observe(week([a, b])).find(({ id }) => id.startsWith("undated"))?.text;
+      expect(rest(["deadlift"], ["seated-cable-row"])).toBeUndefined();
+      expect(rest(["deadlift"], ["romanian-deadlift"])).toBe(
+        "Days 1 and 2 both train hip hinges.",
+      );
+      expect(rest(["hammer-curl"], ["cable-curl"])).toBe(
+        "Days 1 and 2 both train biceps.",
+      );
+    });
+
+    it("keep the ID that an answer was stored under", () => {
+      const plan = week([UPPER, UPPER, LOWER], { schedule });
+      expect(observe(plan).map(({ id }) => id)).toContain(
+        "dated:Monday:Tuesday:chest,back,side delts,biceps,triceps",
+      );
+    });
+  });
+
   it("copes with a week that has nothing in it", () => {
     expect(observe(week([[], []]))).toEqual([]);
   });
@@ -380,5 +578,35 @@ describe("what more work on a day would add", () => {
       schedule,
     });
     expect(more(after, both)).toEqual([]);
+  });
+
+  it("tells of days in a row for all that the new lift trains", () => {
+    const schedule = at([0, 1, 4]);
+    const adds = (there: string, lift: string, muscle: Muscle) =>
+      sideEffects(
+        week([[there], LEGS, LEGS], { schedule }),
+        week([[there], [...LEGS, lift], LEGS], { schedule }),
+        "d1",
+        muscle,
+      );
+    // The muscle is the one in the library, as Move to day asks for it.
+    expect(adds("cable-curl", "hammer-curl", "forearms")).toEqual([
+      "Biceps on Monday and Tuesday.",
+    ]);
+    expect(adds("pec-deck", "dip", "triceps")).toEqual([
+      "Chest on Monday and Tuesday.",
+    ]);
+    expect(adds("romanian-deadlift", "deadlift", "back")).toEqual([
+      "Hip hinges on Monday and Tuesday.",
+    ]);
+    expect(adds("seated-cable-row", "deadlift", "back")).toEqual([]);
+  });
+
+  it("stays quiet when two days in a row only share less", () => {
+    const schedule = at([0, 1, 4]);
+    const both = [PRESSES[0], "cable-curl"];
+    const before = week([both, both, LEGS], { schedule });
+    const after = week([both, [PRESSES[0], "pec-deck"], LEGS], { schedule });
+    expect(more(before, after)).toEqual([]);
   });
 });

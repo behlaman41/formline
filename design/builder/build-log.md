@@ -124,3 +124,10 @@ Local verification complete. The [results and commit list](validation.md) cover 
 - R2 and R3, db44f12. Four failures in each engine before the change. Today now explains why a workout took precedence and offers Resume workout. If another tab saved a plan first, the same builder stays mounted and asks about replacing that plan. A cleared plan needs a new decision.
 - R11 item 3, 418aac8. Nine failures in each engine before the change. A changed split cancels the old confirmation. Retry checks the reviewed split too. The focused ownership and activation run passed 51 with three skips. Source unit tests passed 1,835. Types, build and PWA passed. No timeouts.
 - Reviewed the ownership, active workout, new plan and cleared plan captures in round-10-activation. Enlarging text while the ownership question is already open clips Cancel at 320 px. This is in the UI pass along with R8, R9, reopening a typed name and R11 items 1–2. A separate follow-up checks delayed storage events, explicit sign-out and cleanup after activation.
+
+## Save follow-up
+
+- R1, a68bdd2. A stale window can no longer activate a split after an explicit sign-out. A session ended by the server still allows local access. One failing case before the fix.
+- R11 item 3, 875d91f. Eleven failures before the fix. Save reads the stored draft even when the browser has yet to deliver a change event. A new or edited draft that arrives during activation is kept. Accepting a focus gap changes the decision. Scrolling does not.
+- R5, e637cb1. Three failures before the fix. Scrolling a carried draft no longer prevents Retry. A different draft in the account gets its own explanation. The two focused unit files passed 103 tests together.
+- These checks cover activation. Ordinary edits, Retry and Start over can still race an unseen change. Local storage offers no atomic compare and remove. Keep a window with conflicting unsaved edits open. Remaining work is the UI review followed by the full merged checks.

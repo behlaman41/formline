@@ -669,6 +669,7 @@ export default function App() {
         // sign in beside it either, so this still holds when it is saved.
         const refusal = refusalOf(draft.owner, await readLink(), true);
         if (refusal) throw new Error(refusal);
+        if (!draft.same()) return "changed";
         const next = fresh(plan, Date.now(), undefined, reuseWeights);
         await replaceState(next, { immutable: true });
         draft.stored();
@@ -678,6 +679,7 @@ export default function App() {
         const result = await changeRecords<
           | { kind: "refused"; why: string }
           | { kind: "other"; log: StoredLog | null }
+          | { kind: "changed" }
           | { kind: "stored"; next: State; version: SaveVersion }
         >(({ log, link, nextSaveId }) => {
           // All of this is checked in the transaction that writes, because
@@ -686,6 +688,7 @@ export default function App() {
           if (why) return { value: { kind: "refused", why } };
           if (!holdsVersion(log?.version ?? null) || log?.state.active)
             return { value: { kind: "other", log } };
+          if (!draft.same()) return { value: { kind: "changed" } };
           const next = fresh(plan, Date.now(), log?.state, reuseWeights);
           const version = { revision: nextRevision(log), saveId: nextSaveId };
           return {
@@ -702,6 +705,7 @@ export default function App() {
           );
         });
         if (result.kind === "refused") throw new Error(result.why);
+        if (result.kind === "changed") return "changed";
         if (result.kind === "other") {
           // Another window or sync stored it since this one opened.
           const { log } = result;

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { message, totalPasses } from "../app/data";
 import { leave } from "../app/route";
 import type { Plan, State } from "../model";
@@ -18,21 +18,29 @@ import "./entry.css";
 
 /**
  * Makes a finished split the plan. It is `stored` once it is on the device, and
- * only if the log there is that of `owner`, is what this window shows and has no
- * workout in progress at that very moment. Otherwise nothing is written, and
- * this says why:
+ * only if the log there is that of `owner`, is what this window shows, has no
+ * workout in progress, and `same` still says yes at that very moment. Otherwise
+ * nothing is written, and this says why:
  * - `newer`: another plan than this window had. `state` is that one from now on.
  * - `cleared`: there is no plan any more, and `state` is null from now on.
+ * - `changed`: `same` said no.
  * - `workout`: one is in progress, which the app shows and explains by itself.
  * Rejects with words to show if it is someone else's log or could not be saved.
  */
 export type Activate = (
   plan: Plan,
   reuseWeights: boolean,
-  draft: { owner: string; stored: () => void },
-) => Promise<"stored" | "newer" | "cleared" | "workout">;
+  draft: { owner: string; same: () => boolean; stored: () => void },
+) => Promise<"stored" | "newer" | "cleared" | "changed" | "workout">;
 
 const UNSAVED = "Draft hasn’t saved. Keep this open and retry.";
+
+/** Whether two drafts would become the same plan. Places in it do not count. */
+const sameSplit = (a: Draft, b: Draft) => {
+  const what = ({ plan, unknown, reuseWeights, acceptedFor }: Draft) =>
+    JSON.stringify([plan, unknown, reuseWeights, acceptedFor]);
+  return a === b || what(a) === what(b);
+};
 
 interface Props {
   state: State | null;
@@ -91,7 +99,8 @@ function Open({
   base: string | null;
   saved: boolean;
 }) {
-  const [asking, setAsking] = useState(false);
+  /** The split that the question is about, as it was then. */
+  const [asking, setAsking] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const running = useRef(false);
   const [failed, setFailed] = useState<{
@@ -115,25 +124,60 @@ function Open({
     setFailed(null);
   };
 
-  const activate = async () => {
+  /** An answer was about another split than there is now. Nothing is saved. */
+  const recheck = useCallback(
+    (now: Draft) => {
+      setAsking(null);
+      setFailed({
+        text: `Your split changed in another window. ${saveProblem(now) ?? "Check it, then save again."}`,
+        again: () => {
+          setFailed(null);
+          const shelf = shelfOf(owner);
+          if (shelf.kind === "draft" && shelf.draft.view !== "week")
+            putDraft(owner, { ...shelf.draft, view: "week" }, shelf.base);
+        },
+      });
+    },
+    [owner],
+  );
+  useEffect(() => {
+    if (asking && !sameSplit(asking, draft)) recheck(draft);
+  }, [asking, draft, recheck]);
+
+  /** `reviewed` had no problem when it was said to be saved. */
+  const activate = async (reviewed: Draft) => {
     if (running.current) return;
     running.current = true;
-    setAsking(false);
+    setAsking(null);
     setFailed(null);
     setSaving(true);
-    const again = () => void latest.current();
+    const now = () => {
+      const shelf = shelfOf(owner);
+      return shelf.kind === "draft" ? shelf.draft : null;
+    };
+    const same = () => {
+      const current = now();
+      return current !== null && sameSplit(reviewed, current);
+    };
+    const again = () => void latest.current(reviewed);
     try {
-      const result = await onActivate(finalPlan(draft), draft.reuseWeights, {
-        owner,
-        stored: () => clearDraft(owner),
-      });
+      const result = same()
+        ? await onActivate(finalPlan(reviewed), reviewed.reuseWeights, {
+            owner,
+            same,
+            stored: () => clearDraft(owner),
+          })
+        : "changed";
+      const current = now();
       // The newer plan has to be seen before it is replaced.
-      if (result === "newer") setAsking(true);
+      if (result === "newer") setAsking(reviewed);
       else if (result === "cleared")
         setFailed({
           text: "Your plan was cleared in another window. Save again to start this split.",
           again,
         });
+      // Without a draft this screen closes by itself.
+      else if (result === "changed" && current) recheck(current);
     } catch (error) {
       setFailed({ text: message(error), again });
     } finally {
@@ -149,8 +193,8 @@ function Open({
     if (running.current) return;
     const problem = saveProblem(draft);
     if (problem) setFailed({ text: problem, again: () => setFailed(null) });
-    else if (state) setAsking(true);
-    else void activate();
+    else if (state) setAsking(draft);
+    else void activate(draft);
   };
 
   return (
@@ -167,11 +211,11 @@ function Open({
       />
       {asking && state && (
         <Replace
-          first={finalPlan(draft).days[0].name}
+          first={finalPlan(asking).days[0].name}
           state={state}
           newer={base !== blockMark(state)}
-          onReplace={() => void activate()}
-          onClose={() => setAsking(false)}
+          onReplace={() => void activate(asking)}
+          onClose={() => setAsking(null)}
         />
       )}
     </>

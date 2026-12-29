@@ -1,5 +1,5 @@
 import { dayLimit } from "../model";
-import type { Accessory, Day, Muscle, Plan, Profile } from "../model";
+import type { Accessory, Day, Muscle, Plan, Profile, Slot } from "../model";
 import {
   isCompound,
   directMuscles,
@@ -299,9 +299,9 @@ const ONE_EXERCISE: [string, string][] = [
 ];
 
 /** Whether a day could hold two more sets of a lift it may already have. */
-function hasRoom(plan: Plan, day: Day, id: string): boolean {
-  const m = muscleOf(id)!;
-  const sets = setsByMuscle([day])[m] ?? 0;
+function hasRoom(plan: Plan, day: Day, id: string, m: Muscle): boolean {
+  const count = countFor(plan);
+  const sets = count([day])[m] ?? 0;
   // Curls do not suit a push day, or triceps a pull day.
   const [press, pull] = [trains(day, "chest"), trains(day, "back")];
   if (
@@ -312,7 +312,7 @@ function hasRoom(plan: Plan, day: Day, id: string): boolean {
     return false;
   const small = [...ARMS, ...DELTS].includes(m);
   const most = small ? MAX_SLOT_SETS : dayCap(plan.profile);
-  const change = known(day).some((s) => muscleOf(s.exerciseId) === m) ? 0 : 1;
+  const change = sets ? 0 : 1;
   return (
     sets + 2 <= most &&
     dayMinutes(day) + change + 2 * setMinutes(id) <= dayLimit(plan, day)
@@ -325,16 +325,24 @@ function legGuests(plan: Plan): string[] {
   if (!profile.volume) return [];
   const legs = (day: Day) => THIGHS.some((m) => trains(day, m));
   const others = days.filter((d) => !legs(d));
+  const small = [...ARMS, ...DELTS];
+  const chosen = countFor(plan) !== setsByMuscle;
+  /** What a lift is there for. On someone's own day, not a muscle they left Off. */
+  const purpose = ({ exerciseId }: Slot): Muscle[] => {
+    if (!chosen)
+      return [muscleOf(exerciseId)!].filter((m) => small.includes(m));
+    const all = directMuscles(exerciseId).filter((m) => small.includes(m));
+    const wanted = all.filter((m) => priorityOf(profile, m) !== "off");
+    return wanted.length ? wanted : all;
+  };
   return days.filter(legs).flatMap((day) => {
-    const slots = known(day).filter((s) =>
-      [...ARMS, ...DELTS].includes(muscleOf(s.exerciseId)!),
-    );
+    const slots = known(day).filter((s) => purpose(s).length);
     if (!slots.length) return [];
-    const names = [
-      ...new Set(slots.map((s) => label(muscleOf(s.exerciseId)!))),
-    ];
+    const names = [...new Set(slots.flatMap(purpose).map(label))];
     const free = others.filter((d) =>
-      slots.some((s) => hasRoom(plan, d, s.exerciseId)),
+      slots.some((s) =>
+        purpose(s).some((m) => hasRoom(plan, d, s.exerciseId, m)),
+      ),
     );
     const why = !others.length
       ? "Every day this week trains legs."

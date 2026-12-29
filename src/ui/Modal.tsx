@@ -2,6 +2,7 @@ import { ChevronLeft, X } from "lucide-react";
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { openOverlay } from "../app/route";
 import { focusQuietly, lastControl } from "./focus";
+import { atFrame, inPace } from "./frame";
 import { play, presentY, remaining, still } from "./motion";
 import { fit } from "./pane";
 import { coverTap } from "./tap";
@@ -36,6 +37,9 @@ interface Leaving {
 let handover: Leaving | null = null;
 /** On its way out. It takes no part in anything any more. */
 let ghost: { shell: HTMLElement; height: number } | null = null;
+
+/** Whether a sheet is on its way out, from the commit that closes it on. */
+export const sheetLeaves = () => !!handover || !!ghost;
 
 /** One view of the stack that is open, the last one on top. */
 interface Layer {
@@ -321,6 +325,7 @@ export function Modal({
       // focus something on the screen below and lay that screen out for it.
       const { parentNode, nextSibling } = node;
       handover = left;
+      const paced = inPace();
       queueMicrotask(() => {
         // Another sheet took over within the same commit.
         if (handover !== left) return;
@@ -328,7 +333,12 @@ export function Modal({
         // Focus comes last: it lays the page out, and that has to be once.
         depart(left, parentNode, nextSibling);
         coverTap();
-        returnFocus(opener);
+        const back = () => {
+          // Meanwhile something else can have opened.
+          if (document.activeElement === document.body) returnFocus(opener);
+        };
+        if (paced) atFrame(back);
+        else returnFocus(opener);
       });
     };
     // Mounting is opening. Everything it calls is read from `latest`.

@@ -769,6 +769,13 @@ details[open] > summary > .fl-disclosure-chevron {
   contain: layout style;
 }
 
+/* Years of workouts. Back does not wait for the rows that are out of sight.
+   Each is as tall as its two lines, so what is above does not move later. */
+.fl-history-list > .fl-history-far {
+  content-visibility: auto;
+  contain-intrinsic-height: auto max(62px, 2.42125rem + 22px);
+}
+
 .fl-history-row::before {
   content: "";
   order: 99;

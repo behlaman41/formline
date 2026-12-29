@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { exercise } from "../model";
 import type { Session } from "../model";
 import { SegmentLinks } from "../ui/Segmented";
@@ -128,6 +128,10 @@ function countBlocks(history: Session[]): number {
   return seen.size;
 }
 
+/** Rows are only known to be equally tall while their text has its usual size. */
+const usualText = () =>
+  parseFloat(getComputedStyle(document.documentElement).fontSize) <= 17;
+
 export function History({ tab }: { tab: "sessions" | "exercises" }) {
   const { state } = useApp();
   const { history } = state;
@@ -215,6 +219,7 @@ const Sessions = memo(function Sessions({
   blockComplete: boolean;
 }) {
   const grouped = useMemo(() => getSessionGroups(history), [history]);
+  const [far] = useState(() => (usualText() ? "fl-history-far" : undefined));
 
   return grouped.map(({ blockId, firstStartedAt, sessions }) => {
     const current = blockId === activeBlockId && !blockComplete;
@@ -228,7 +233,7 @@ const Sessions = memo(function Sessions({
       >
         <ul className="fl-card fl-list fl-history-list">
           {sessions.map(({ session, date, detail }) => (
-            <li key={session.id} data-item={session.id}>
+            <li key={session.id} className={far} data-item={session.id}>
               <button
                 className="fl-row fl-history-row"
                 onClick={() => go("session", session.id)}

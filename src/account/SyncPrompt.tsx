@@ -1,10 +1,12 @@
 import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { downloadJson } from "../app/Backup";
 import { dateText, plural } from "../app/data";
 import { Sheet } from "../app/ui";
 import { exportData } from "../storage";
 import type { Shown } from "../sync/engine";
+import { afterFrame } from "../ui/frame";
 import type { Account, Link, Pause } from "../sync/link";
 import "./account.css";
 import type { Accounts } from "./client";
@@ -170,7 +172,10 @@ const Later = ({
   onClose: () => void;
   children: string;
 }) => (
-  <button className="ui-secondary" onClick={onClose}>
+  <button
+    className="ui-secondary"
+    onClick={() => void afterFrame(() => flushSync(onClose))}
+  >
     {children}
   </button>
 );

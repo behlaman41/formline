@@ -1,5 +1,6 @@
 import { TriangleAlert } from "lucide-react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
 import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
@@ -35,6 +36,7 @@ import {
 import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
 import { withoutSchedule } from "./setup/schedule";
+import { afterFrame } from "./ui/frame";
 import { Whole } from "./ui/Whole";
 import {
   backTrail,
@@ -409,10 +411,16 @@ export default function Setup({
           })),
         }));
       }
-      setChoosing(false);
-      setBuilding(false);
-      if (unmet(next).length) setGap({ plan: next, saving: false });
-      else show(next);
+      // It comes at any moment of a frame, and its screen takes most of one.
+      afterFrame(() => {
+        if (reqId !== buildReqRef.current) return;
+        flushSync(() => {
+          setChoosing(false);
+          setBuilding(false);
+          if (unmet(next).length) setGap({ plan: next, saving: false });
+          else show(next);
+        });
+      });
     } catch {
       if (reqId !== buildReqRef.current) return;
       setChoosing(false);

@@ -1,7 +1,9 @@
 import { Component, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Question } from "../app/context";
 import { loadable } from "../app/loadable";
+import { afterFrame } from "../ui/frame";
 import type { Accounts } from "./client";
 import { glanceAt } from "./glance";
 import { AccountsContext, DecidingContext, useAccounts } from "./context";
@@ -33,7 +35,11 @@ export function AccountLayer({
 }) {
   const [deciding, setDeciding] = useState(false);
   const context = useMemo(
-    () => ({ accounts, ask, decide: () => setDeciding(true) }),
+    () => ({
+      accounts,
+      ask,
+      decide: () => void afterFrame(() => flushSync(() => setDeciding(true))),
+    }),
     [accounts, ask],
   );
   return (

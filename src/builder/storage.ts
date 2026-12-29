@@ -214,6 +214,8 @@ function readDraft(value: unknown): Draft {
   }
   if (!Array.isArray(value.dismissed) || !value.dismissed.every(isText))
     delete draft.dismissed;
+  if (!Array.isArray(value.kept) || !value.kept.every(isText))
+    delete draft.kept;
   if (typeof value.alsoOpen !== "boolean") delete draft.alsoOpen;
   if (!isText(value.shortlist) || !shapeOf(value.shortlist))
     delete draft.shortlist;

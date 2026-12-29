@@ -48,6 +48,8 @@ export type Draft = {
   /* How Week was left. */
   /** The observations someone put away. */
   dismissed?: string[];
+  /** The findings of `review` that someone keeps as they are, by ID. */
+  kept?: string[];
   /** Whether "Also trained" is open. */
   alsoOpen?: boolean;
   /**

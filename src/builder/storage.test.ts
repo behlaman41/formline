@@ -211,6 +211,38 @@ describe("when the log gets another owner", () => {
     expect(readerOf({ ...link, signedIn: person("b") })).toBe("b");
   });
 
+  it("shows no split of someone who left, where nobody checks who is here", async () => {
+    const { DEVICE } = await opened();
+    vi.stubGlobal("window", globalThis);
+    const { visitorOf } = await import("./owner");
+    const link = { ...NO_LINK, accountId: "a" };
+    expect(visitorOf(NO_LINK)).toBe(DEVICE);
+    expect(visitorOf(link)).toBe(DEVICE);
+    expect(visitorOf({ ...link, signedIn: person("a") })).toBe("a");
+    expect(visitorOf({ ...link, signedIn: person("b") })).toBe("b");
+    // The server ended the session, which locks nobody out of their log.
+    expect(visitorOf({ ...link, endedByServer: true })).toBe("a");
+  });
+
+  it("becomes the plan only of the log it was made beside", async () => {
+    const { DEVICE } = await opened();
+    vi.stubGlobal("window", globalThis);
+    const { holds } = await import("./owner");
+    const asked = {
+      ...NO_LINK,
+      accountId: "b",
+      unclaimed: true,
+      signedIn: person("b"),
+    };
+    expect(holds(DEVICE, NO_LINK)).toBe(true);
+    // Until they answer, the log is still the device's, and their split theirs.
+    expect(holds(DEVICE, asked)).toBe(true);
+    expect(holds("b", asked)).toBe(true);
+    expect(holds("a", asked)).toBe(false);
+    expect(holds(DEVICE, { ...asked, unclaimed: false })).toBe(false);
+    expect(holds("a", { ...asked, unclaimed: false })).toBe(false);
+  });
+
   it("goes with the same log to its account", async () => {
     const m = await opened();
     const state = fresh(plan(), 1000);

@@ -6,7 +6,6 @@ import { Dialog } from "../ui/Dialog";
 import { idbStore } from "../sync/store";
 import Builder from "./Builder";
 import { finalPlan, saveProblem, settle, type Draft } from "./model";
-import { changesOf } from "./LiftStatus";
 import { holds, useOwner, useShelf } from "./owner";
 import {
   blockMark,
@@ -75,7 +74,6 @@ function Open({
   base: string | null;
   saved: boolean;
 }) {
-  changesOf(owner);
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
   const running = useRef(false);

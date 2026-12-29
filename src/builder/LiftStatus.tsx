@@ -8,7 +8,6 @@ import { undoChange, type Change } from "./slot-edits";
    makes it goes away, and so can the day it was made on. */
 
 let last: Change | null = null;
-let ownerOfLast: string | null = null;
 const watchers = new Set<() => void>();
 const subscribe = (watcher: () => void) => {
   watchers.add(watcher);
@@ -18,11 +17,6 @@ const subscribe = (watcher: () => void) => {
 export function tellChange(change: Change | null) {
   last = change;
   watchers.forEach((watcher) => watcher());
-}
-/** Before anything is drawn. One person's change is never told to another. */
-export function changesOf(owner: string) {
-  if (ownerOfLast !== owner) last = null;
-  ownerOfLast = owner;
 }
 export const useLastChange = () => useSyncExternalStore(subscribe, () => last);
 

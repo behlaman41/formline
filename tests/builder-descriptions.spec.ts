@@ -438,5 +438,5 @@ test("what no lift fits is kept uncounted, until a description finds the lift", 
   await sheet.getByRole("button", { name: new RegExp(`^${LIFT}`) }).tap();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await builder.expectLifts([LIFT]);
-  await expect(builder.week).toHaveText(/^View week\D*3 sets$/);
+  await expect(builder.week).toHaveText("View week 3 sets");
 });

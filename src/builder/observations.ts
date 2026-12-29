@@ -195,18 +195,20 @@ function tiring(plan: Plan): Ranked[] {
 }
 
 /**
- * A lift that can fill a gap, one from the muscle's own group first. The list of
- * lifts has each under one muscle, and some train another one directly too.
+ * The lifts someone can use that train a muscle directly, those of its own group
+ * first. The list of lifts has each under one muscle, and some train another one
+ * directly too.
  */
-function filler(profile: Profile, muscle: Muscle): Exercise | undefined {
+export function directOptions(profile: Profile, muscle: Muscle): Exercise[] {
   const direct = eligibleExercises(profile).filter(({ id }) =>
     directMuscles(id).includes(muscle),
   );
-  return direct.find((x) => x.muscleGroup === muscle) ?? direct[0];
+  const own = (x: Exercise) => x.muscleGroup === muscle;
+  return [...direct.filter(own), ...direct.filter((x) => !own(x))];
 }
 
 /** What to add for direct work. A lift that gives its own muscle none is no answer. */
-const toAdd = (profile: Profile, muscle: Muscle) =>
+export const equipmentForDirect = (profile: Profile, muscle: Muscle) =>
   restores(
     {
       ...profile,
@@ -243,11 +245,11 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
       ];
     if (!complete || !targetSets(profile, muscle)) return [];
     if (!sets) {
-      const lift = filler(profile, muscle);
+      const lift = directOptions(profile, muscle)[0];
       const usable = !!lift;
       const elsewhere = lift && lift.muscleGroup !== muscle ? lift : undefined;
       const day = dayFor(plan, muscle);
-      const need = usable ? null : toAdd(profile, muscle);
+      const need = usable ? null : equipmentForDirect(profile, muscle);
       const indirect = [
         ...new Set(also.map((x) => exercise(x.exerciseId).name)),
       ];

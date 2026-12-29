@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { exercises, type Muscle, type Plan, type Profile } from "../model";
 import { available, directMuscles, pattern } from "../movements";
-import { defaultProfile } from "../planning/dose";
+import { defaultProfile, eligibleExercises } from "../planning/dose";
 import { applySetup } from "../setup/equipment";
 import { createDraft } from "./model";
-import { cheapestCut, observe, repeats, sideEffects } from "./observations";
+import {
+  cheapestCut,
+  directOptions,
+  equipmentForDirect,
+  observe,
+  repeats,
+  sideEffects,
+} from "./observations";
 import { review } from "./review";
 
 const UPPER = [
@@ -162,6 +169,37 @@ describe("what is worth a look", () => {
         text: "No lift you can use trains it directly.",
         fix: { kind: "settings" },
       });
+    });
+
+    it("lists every usable lift that trains it, the own group first", () => {
+      const usable = eligibleExercises(profile).map(({ id }) => id);
+      for (const muscle of ["biceps", "chest", "quads", "back"] as const) {
+        const options = directOptions(profile, muscle);
+        const ids = options.map(({ id }) => id);
+        const own = options.map((x) => x.muscleGroup === muscle);
+        expect([...ids].sort()).toEqual(
+          usable.filter((id) => directMuscles(id).includes(muscle)).sort(),
+        );
+        // Each of the two parts keeps the order of the library.
+        const from = own.filter(Boolean).length;
+        expect(own.slice(0, from)).not.toContain(false);
+        for (const part of [ids.slice(0, from), ids.slice(from)])
+          expect(part).toEqual(usable.filter((id) => part.includes(id)));
+      }
+      const biceps = directOptions(profile, "biceps").map(({ id }) => id);
+      expect(biceps.indexOf("hammer-curl")).toBeGreaterThan(
+        biceps.indexOf("cable-curl"),
+      );
+      expect(directOptions(profile, "back").map(({ id }) => id)).not.toContain(
+        "deadlift",
+      );
+    });
+
+    it("has nothing to list or to get when only avoided lifts are left", () => {
+      const excluded = [...without("biceps"), "hammer-curl"];
+      const avoids = { ...profile, excluded };
+      expect(directOptions(avoids, "biceps")).toEqual([]);
+      expect(equipmentForDirect(avoids, "biceps")).toBeNull();
     });
 
     it("never takes a deadlift for back work", () => {

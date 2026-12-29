@@ -13,11 +13,17 @@ export function createSaver(
 ) {
   let waiting: { state: State; replace: boolean } | null = null;
   let running = false;
+  /** The write under way, or the last one. */
+  let writing = Promise.resolve();
   /** Goes up when what is held must not be written any more. */
   let dropped = 0;
 
-  async function drain() {
-    if (running || !waiting) return;
+  function drain() {
+    if (!running && waiting) writing = run();
+    return writing;
+  }
+
+  async function run() {
     running = true;
     report({ kind: "saving" });
     let failure: { error: unknown } | null = null;
@@ -42,7 +48,10 @@ export function createSaver(
   }
 
   return {
-    /** `replace` allows stored data that cannot be read to be overwritten. */
+    /**
+     * Resolves when this state, or a newer one, is stored or has failed.
+     * `replace` allows stored data that cannot be read to be overwritten.
+     */
     save(state: State, replace = false) {
       waiting = { state, replace: replace || (waiting?.replace ?? false) };
       return drain();

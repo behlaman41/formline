@@ -596,8 +596,23 @@ export default function App() {
         const current = latest.current;
         if (current?.active?.id !== session.id) return;
         finished.current = true;
-        commit(finish({ ...current, active: session }, Date.now()));
-        go("summary", session.id, true);
+        const next = finish({ ...current, active: session }, Date.now());
+        carryDrafts(current.active, next.active);
+        latest.current = next;
+        let shown = false;
+        // Stored first, then shown. The workout waits under its sheet.
+        const show = () => {
+          const log = latest.current;
+          if (shown || !log?.history.some(({ id }) => id === session.id))
+            return;
+          shown = true;
+          setState(log);
+          go("summary", session.id, true);
+        };
+        // A failed save resolves too. The summary comes with what is said then,
+        // and so it does if the device takes long.
+        void saver.save(next).then(show);
+        setTimeout(show, 500);
       }),
     );
 

@@ -152,6 +152,41 @@ test("the summary replaces the sheet and the workout in one step", async ({
   await expect(page.locator(".workout")).toHaveCount(0);
 });
 
+test("the workout is stored before its summary shows", async ({ app }) => {
+  const { page, setup, workout } = app;
+  const [day] = await setup.shortPlan(1);
+  await app.start(day.name);
+  await workout.log(1, { kg: "60", rir: "2" });
+  await app.button("Finish").click();
+  const sheet = app.sheet("Finish early?");
+  await expect(sheet).toBeVisible();
+  // The summary is drawn once ahead of time, and leaves nothing behind.
+  await page.waitForTimeout(700);
+  await expect(page.locator(".fl-summary")).toHaveCount(0);
+  await page.evaluate(() => {
+    const order: string[] = [];
+    Object.assign(window, { order });
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...args) {
+      this.transaction.addEventListener("complete", () => order.push("stored"));
+      return put.apply(this, args);
+    };
+    new MutationObserver((_, watch) => {
+      if (!document.querySelector(".fl-summary")) return;
+      order.push("shown");
+      watch.disconnect();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await sheet.getByRole("button", { name: /^Finish and skip/ }).click();
+  await expect(app.button("Done")).toBeVisible();
+  await expect(app.region("Best sets")).toBeVisible();
+  const order = await page.evaluate(
+    () => (window as unknown as { order: string[] }).order,
+  );
+  expect(order[0]).toBe("stored");
+  expect(order).toContain("shown");
+});
+
 test("the summary of a deload workout", async ({ app }) => {
   const { page } = app;
   await page.setViewportSize({ width: 320, height: 568 });

@@ -1,5 +1,13 @@
 import { AlertTriangle, Check, TrendingUp } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { exercise } from "../model";
 import type {
   Day,
@@ -15,7 +23,7 @@ import { Reason } from "../notes";
 import { Whole } from "../ui/Whole";
 import { dayMinutes } from "../planning/dose";
 import { prescribe } from "../progression";
-import { useApp } from "./context";
+import { Context, useApp } from "./context";
 import {
   at,
   change,
@@ -37,7 +45,7 @@ import {
   whenNext,
 } from "./data";
 import { Offers } from "./Offers";
-import { go, leave } from "./route";
+import { go, here, leave } from "./route";
 import {
   Fact,
   scheduledDay,
@@ -423,26 +431,9 @@ const NextTargets = memo(function NextTargets({
   );
 });
 
-/** Straight after a workout: what happened, what is next, then best sets and next targets. */
-export function Summary({ session }: { session: Session }) {
+/** The top set of every lift, and what changed since last time. */
+const BestSets = memo(function BestSets({ session }: { session: Session }) {
   const { state } = useApp();
-  const day = useMemo(
-    () => state.plan.days.find((d) => d.id === session.dayId),
-    [state.plan.days, session.dayId],
-  );
-  const later = useMemo(
-    () => (day ? whenNext(state, day) : null),
-    [state, day],
-  );
-  const next = useMemo(
-    () => state.plan.days.find((d) => d.id === state.nextDayId),
-    [state.plan.days, state.nextDayId],
-  );
-  const stats = useMemo(() => sessionStats(session), [session]);
-  const cautions = useMemo(
-    () => discomfortFlags(session, day, later),
-    [session, day, later],
-  );
   const bestRows = useMemo(() => {
     const ids = [
       ...new Set(session.entries.map((entry) => entry.slot.exerciseId)),
@@ -484,19 +475,92 @@ export function Summary({ session }: { session: Session }) {
       ? "Same as last time"
       : `${same} unchanged`;
 
-  // Keep the first paint after confirming Finish featherweight: defer the
-  // below-the-fold Next <day> prescriptions and closed disclosure trees by one
-  // animation frame so the accepted finished state paints immediately.
-  const deferBelowFold = !!(day && later && day.slots.length > 2);
-  const [showNext, setShowNext] = useState(!deferBelowFold);
+  return (
+    <>
+      <Section title="Best sets" hint={sameText}>
+        <ul className="fl-card fl-best">
+          {bestRows.map(
+            ({
+              id,
+              name,
+              now,
+              partialOnly,
+              hasComparison,
+              sameCtx,
+              rawDelta,
+            }) => (
+              <li key={id}>
+                <span className="fl-best-name">{name}</span>
+                <span className="fl-figures">
+                  {now ? (
+                    <SetFigures set={now.top} id={id} />
+                  ) : (
+                    <span
+                      className={`fl-none ${partialOnly ? "is-partial" : "is-skipped"}`}
+                    >
+                      {partialOnly ? "Partial" : "Skipped"}
+                    </span>
+                  )}
+                  {hasComparison && rawDelta !== "Same top set" && (
+                    <small
+                      className={
+                        !sameCtx
+                          ? "fl-delta-new"
+                          : rawDelta?.startsWith("+")
+                            ? "fl-delta-up"
+                            : undefined
+                      }
+                    >
+                      {sameCtx ? rawDelta : "New comparison"}
+                    </small>
+                  )}
+                </span>
+              </li>
+            ),
+          )}
+        </ul>
+      </Section>
+
+      <button
+        className="fl-line-link fl-summary-all"
+        onClick={() => go("session", session.id)}
+      >
+        <span>See every set</span>
+        <DisclosureChevron />
+      </button>
+    </>
+  );
+});
+
+/** Straight after a workout: what happened, what is next, then best sets and next targets. */
+export function Summary({ session }: { session: Session }) {
+  const { state } = useApp();
+  const day = useMemo(
+    () => state.plan.days.find((d) => d.id === session.dayId),
+    [state.plan.days, session.dayId],
+  );
+  const later = useMemo(
+    () => (day ? whenNext(state, day) : null),
+    [state, day],
+  );
+  const next = useMemo(
+    () => state.plan.days.find((d) => d.id === state.nextDayId),
+    [state.plan.days, state.nextDayId],
+  );
+  const stats = useMemo(() => sessionStats(session), [session]);
+  const cautions = useMemo(
+    () => discomfortFlags(session, day, later),
+    [session, day, later],
+  );
+  // The first frame after Finish says that it is finished, and what is next.
+  // The lists below that follow in the two frames after it, so that none of
+  // the three is late. Someone who comes back finds the best sets in place.
+  const [step, setStep] = useState(() => (here().move === "task" ? 0 : 1));
   useEffect(() => {
-    if (!deferBelowFold) {
-      setShowNext(true);
-      return;
-    }
-    const id = window.requestAnimationFrame(() => setShowNext(true));
-    return () => window.cancelAnimationFrame(id);
-  }, [deferBelowFold, session.id]);
+    if (step > 1) return;
+    const id = requestAnimationFrame(() => setStep(step + 1));
+    return () => cancelAnimationFrame(id);
+  }, [step]);
 
   const weekday =
     next && state.plan.profile.schedule?.[state.plan.days.indexOf(next)];
@@ -603,61 +667,55 @@ export function Summary({ session }: { session: Session }) {
 
       <Offers />
 
-      <Section title="Best sets" hint={sameText}>
-        <ul className="fl-card fl-best">
-          {bestRows.map(
-            ({
-              id,
-              name,
-              now,
-              partialOnly,
-              hasComparison,
-              sameCtx,
-              rawDelta,
-            }) => (
-              <li key={id}>
-                <span className="fl-best-name">{name}</span>
-                <span className="fl-figures">
-                  {now ? (
-                    <SetFigures set={now.top} id={id} />
-                  ) : (
-                    <span
-                      className={`fl-none ${partialOnly ? "is-partial" : "is-skipped"}`}
-                    >
-                      {partialOnly ? "Partial" : "Skipped"}
-                    </span>
-                  )}
-                  {hasComparison && rawDelta !== "Same top set" && (
-                    <small
-                      className={
-                        !sameCtx
-                          ? "fl-delta-new"
-                          : rawDelta?.startsWith("+")
-                            ? "fl-delta-up"
-                            : undefined
-                      }
-                    >
-                      {sameCtx ? rawDelta : "New comparison"}
-                    </small>
-                  )}
-                </span>
-              </li>
-            ),
-          )}
-        </ul>
-      </Section>
+      {step > 0 && <BestSets session={session} />}
 
-      <button
-        className="fl-line-link fl-summary-all"
-        onClick={() => go("session", session.id)}
-      >
-        <span>See every set</span>
-        <DisclosureChevron />
-      </button>
-
-      {day && later && showNext && (
+      {day && later && step > 1 && (
         <NextTargets session={session} day={day} later={later} />
       )}
     </Screen>
+  );
+}
+
+/**
+ * The summary, laid out where nobody sees or hears it, and gone again before
+ * the next frame. See `warmSummary`.
+ */
+export function Rehearsal({
+  state,
+  onDone,
+}: {
+  state: State;
+  onDone: () => void;
+}) {
+  const app = useApp();
+  const context = useMemo(() => ({ ...app, state }), [app, state]);
+  const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    void stage.current!.offsetHeight;
+    onDone();
+  }, [onDone]);
+  const session = state.history[state.history.length - 1];
+  const day = state.plan.days.find((d) => d.id === session.dayId);
+  const later = day && whenNext(state, day);
+  return createPortal(
+    <div
+      ref={stage}
+      aria-hidden
+      style={{
+        position: "fixed",
+        inset: 0,
+        visibility: "hidden",
+        contain: "strict",
+      }}
+    >
+      <Context.Provider value={context}>
+        <Summary session={session} />
+        <BestSets session={session} />
+        {day && later && (
+          <NextTargets session={session} day={day} later={later} />
+        )}
+      </Context.Provider>
+    </div>,
+    document.body,
   );
 }

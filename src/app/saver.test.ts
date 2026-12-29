@@ -43,3 +43,27 @@ it("does not take a write back that fails after it was dropped", async () => {
   await saver.save(state("bob"));
   expect(written).toEqual([state("ann"), state("bob")]);
 });
+
+it("says a change is saved only after it, also behind an earlier write", async () => {
+  const stored: State[] = [];
+  const release: (() => void)[] = [];
+  const saver = createSaver(
+    (next) =>
+      new Promise((resolve) =>
+        release.push(() => {
+          stored.push(next);
+          resolve();
+        }),
+      ),
+    () => {},
+  );
+  void saver.save(state("ann"));
+  let seen: State[] | undefined;
+  const second = saver.save(state("bob")).then(() => (seen = [...stored]));
+  release[0]();
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(seen).toBeUndefined();
+  release[1]();
+  await second;
+  expect(seen).toEqual([state("ann"), state("bob")]);
+});

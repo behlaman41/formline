@@ -9,6 +9,7 @@ import {
   Undo2,
 } from "lucide-react";
 import {
+  startTransition,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -18,7 +19,14 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import type { Entry, LoggedSet, Muscle, Session, WorkoutProps } from "./model";
+import type {
+  Entry,
+  LoggedSet,
+  Muscle,
+  Session,
+  State,
+  WorkoutProps,
+} from "./model";
 import {
   answerFeedback,
   answerRecovery,
@@ -68,7 +76,7 @@ import { isCaution, More, Notes, Reason, Rows, sentences } from "./notes";
 import { Mark } from "./ui/marks";
 import { play } from "./ui/motion";
 import { answerOverlay } from "./app/route";
-import { summaryTitle, warmSummary } from "./app/warm";
+import { warmSummary } from "./app/warm";
 import { StatusAt, useStatusPlace } from "./ui/InlineStatus";
 import { useFit } from "./ui/pane";
 import { Choice } from "./ui/Segmented";
@@ -456,6 +464,7 @@ function LiveWorkout({
 
   const finishSheet = open?.kind === "finish" && (
     <FinishSheet
+      state={state}
       session={session}
       onClose={() => setOpen(null)}
       onFinish={finish}
@@ -1456,19 +1465,33 @@ function TargetSheet({
 }
 
 function FinishSheet({
+  state,
   session,
   onClose,
   onFinish,
   onExit,
   onFeedback,
 }: {
+  state: State;
   session: Session;
   onClose: () => void;
   onFinish: () => void;
   onExit: () => void;
   onFeedback: (muscle: Muscle, patch: object) => void;
 }) {
-  useEffect(() => warmSummary(summaryTitle(session.name)), [session.name]);
+  const [rehearsal, setRehearsal] = useState<ReactNode>(null);
+  const [now] = useState({ state, session });
+  useEffect(
+    () =>
+      warmSummary(now.state, now.session, (Rehearsal, finished) =>
+        startTransition(() =>
+          setRehearsal(
+            <Rehearsal state={finished} onDone={() => setRehearsal(null)} />,
+          ),
+        ),
+      ),
+    [now],
+  );
   const { logged, open, total } = countSets(session);
   const unfinished = session.entries.filter((entry) => !isDone(entry));
   // Keep a muscle on screen after its first answer.
@@ -1527,6 +1550,7 @@ function FinishSheet({
           </More>
         </>
       )}
+      {rehearsal}
       {muscles.length > 0 && (
         <More title="Add feedback">
           {muscles.map((muscle) => (

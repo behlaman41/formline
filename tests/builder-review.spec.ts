@@ -41,6 +41,15 @@ async function second(context: BrowserContext, app: App) {
   return other;
 }
 const dialogs = (page: Page) => page.getByRole("dialog");
+/**
+ * The places that open sheets have in the browser's history. They follow the
+ * screen within a frame. A test that goes back sooner than any hand can would
+ * only take back the place of a sheet that has just closed.
+ */
+const placed = (page: Page, layers: number) =>
+  expect
+    .poll(() => page.evaluate(() => history.state?.formline?.layer))
+    .toBe(layers);
 const toDay = (app: App) => app.button(/^(Back to )?Day \d$/);
 /** Keeps a name that no library lift has, on this day. */
 async function keepUnknown(builder: BuilderScreen, day: string, name: string) {
@@ -89,6 +98,7 @@ test.describe("a lift opened from Worth checking", () => {
       );
       await listed();
       await open();
+      await placed(page, 2);
       await page.goBack();
       await listed();
       await open();
@@ -105,6 +115,7 @@ test.describe("a lift opened from Worth checking", () => {
       await expect(builder.save).toBeVisible();
       // No step of a sheet is left, so the next Back leaves the builder.
       await builder.kept();
+      await placed(page, 0);
       await page.goBack();
       await expect(page).toHaveURL(/#\/plan$/);
       await expect(app.button("New plan")).toBeVisible();

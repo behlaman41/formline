@@ -36,20 +36,27 @@ import {
 import type { Route } from "./app/route";
 import { createSaver } from "./app/saver";
 import type { SaveStatus } from "./app/saver";
+import type { Activate } from "./builder/Entry";
+import { refusalOf } from "./builder/owner";
+import { draftsAtRisk, tieToFirstPlan } from "./builder/storage";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
 import {
   StorageError,
   acceptVersion,
+  changeRecords,
   exportData,
   holdsVersion,
   importData,
   loadState,
+  nextRevision,
   peekState,
+  readLink,
   replaceState,
   saveState,
 } from "./storage";
+import type { SaveVersion, StoredLog } from "./storage";
 import { dropOtherDrafts, forgetSetup } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
@@ -59,6 +66,7 @@ import { Toast } from "./ui/Toast";
 import { carryDrafts, forgetWorkout } from "./workout/drafts";
 
 const Setup = loadable(() => import("./Setup"));
+const SplitBuilder = loadable(() => import("./builder/Entry"));
 const ActiveWorkout = loadable(() => import("./workout/ActiveWorkout"));
 const Today = loadable(() =>
   import("./app/Today").then((m) => ({ default: m.Today })),
@@ -118,7 +126,7 @@ interface Notice {
 }
 
 /** Where taking the log away would interrupt someone. */
-const EDITING = ["workout", "new", "edit"];
+const EDITING = ["workout", "new", "edit", "build"];
 /** Reached by a link or from Settings, with or without a training log. */
 const ACCOUNT_PAGES: readonly string[] = [...ENTER_PAGES, "account"];
 const isEnterPage = (page: string): page is EnterPage =>
@@ -136,9 +144,12 @@ export default function App() {
   );
   const [overAgreed, setStartingOver] = useState(false);
   const route = useRoute();
-  // A place of its own, so Back returns to what is said about the data.
+  // A place of its own, so Back returns to what is said about the data. A split
+  // of one's own is another way to the new plan.
   const startingOver =
-    overAgreed && load.kind === "failed" && route.page === "new";
+    overAgreed &&
+    load.kind === "failed" &&
+    ["new", "build"].includes(route.page);
   // What follows a workout is drawn between frames, while the workout stays on
   // screen as it was. Everything is saved before that.
   const wasWorkout = useDeferredValue(route.page === "workout");
@@ -148,6 +159,8 @@ export default function App() {
   const latest = useRef<State | null>(null);
   /** A workout was finished, which is backed up as soon as it is saved. */
   const finished = useRef(false);
+  /** A split is becoming the plan. Until it is stored, nothing else may be. */
+  const activating = useRef(false);
   const [saver] = useState(() =>
     createSaver(
       (next, replace) =>
@@ -168,6 +181,7 @@ export default function App() {
         {
           busy: () =>
             !saver.idle() ||
+            activating.current ||
             (latest.current !== null && EDITING.includes(here().page)),
           refresh: () => void refresh.current(),
         },
@@ -180,7 +194,7 @@ export default function App() {
       carryDrafts(latest.current?.active ?? null, next.active);
       latest.current = next;
       setState(next);
-      void saver.save(next, replace);
+      return saver.save(next, replace);
     },
     [saver],
   );
@@ -223,6 +237,7 @@ export default function App() {
     const version = stored?.version ?? null;
     if (holdsVersion(version) || latest.current !== before || !saver.idle())
       return;
+    if (activating.current) return;
     if (before && EDITING.includes(here().page)) return;
     acceptVersion(version);
     latest.current = stored?.state ?? null;
@@ -241,9 +256,9 @@ export default function App() {
         ? Enter.preload()
         : page === "account"
           ? AccountPage.preload()
-          : !saved
+          : !saved && page !== "build"
             ? Setup.preload()
-            : saved.active
+            : saved?.active
               ? ActiveWorkout.preload()
               : page === "history" || page === "exercises"
                 ? History.preload()
@@ -261,17 +276,20 @@ export default function App() {
                             ? PeoplePage.preload()
                             : page === "new" || page === "edit"
                               ? Setup.preload()
-                              : Today.preload();
+                              : page === "build"
+                                ? SplitBuilder.preload()
+                                : Today.preload();
       await landing.catch(() => {});
       latest.current = saved;
       setState(saved);
       setLoad({ kind: "ready" });
       if (ACCOUNT_PAGES.includes(page)) return;
       if (saved?.active) go("workout", undefined, true);
-      else if (!saved || page === "workout") go("today", undefined, true);
+      else if ((!saved && page !== "build") || page === "workout")
+        go("today", undefined, true);
     } catch (error) {
       setLoad({ kind: "failed", error });
-      if (here().page === "new") leave("today");
+      if (["new", "build"].includes(here().page)) leave("today");
     }
   }, []);
   useEffect(() => void open(), [open]);
@@ -319,6 +337,7 @@ export default function App() {
         PeoplePage,
         Enter,
         Setup,
+        SplitBuilder,
       ]) {
         void item.preload().catch(() => {});
       }
@@ -629,6 +648,92 @@ export default function App() {
       }),
     );
 
+  /**
+   * Stores the plan before showing it, so a failed save leaves the current
+   * block and the draft as they were.
+   */
+  const startSplit: Activate = async (plan, reuseWeights, draft) => {
+    /** Shows what is stored now. */
+    const show = (state: State | null, version: SaveVersion | null) => {
+      acceptVersion(version);
+      latest.current = state;
+      setState(state);
+    };
+    activating.current = true;
+    try {
+      if (!saver.idle())
+        throw new Error("An earlier change hasn’t saved yet. Try again.");
+      const { fresh } = await import("./session");
+      if (startingOver) {
+        // What could not be opened is about to be replaced, not read. Nobody can
+        // sign in beside it either, so this still holds when it is saved.
+        const refusal = refusalOf(draft.owner, await readLink(), true);
+        if (refusal) throw new Error(refusal);
+        if (!draft.same()) return "changed";
+        const next = fresh(plan, Date.now(), undefined, reuseWeights);
+        await replaceState(next, { immutable: true });
+        draft.stored();
+        latest.current = next;
+        setState(next);
+      } else {
+        const result = await changeRecords<
+          | { kind: "refused"; why: string }
+          | { kind: "other"; log: StoredLog | null }
+          | { kind: "changed" }
+          | { kind: "stored"; next: State; version: SaveVersion }
+        >(({ log, link, nextSaveId }) => {
+          // All of this is checked in the transaction that writes, because
+          // another window can sign someone in or save until then.
+          const why = refusalOf(draft.owner, link);
+          if (why) return { value: { kind: "refused", why } };
+          if (!holdsVersion(log?.version ?? null) || log?.state.active)
+            return { value: { kind: "other", log } };
+          if (!draft.same()) return { value: { kind: "changed" } };
+          const next = fresh(plan, Date.now(), log?.state, reuseWeights);
+          const version = { revision: nextRevision(log), saveId: nextSaveId };
+          return {
+            changes: { state: next },
+            value: { kind: "stored", next, version },
+          };
+        }).catch((error: unknown) => {
+          if (!(error instanceof StorageError) || error.code !== "unavailable")
+            throw error;
+          const full =
+            (error.cause as DOMException)?.name === "QuotaExceededError";
+          throw new Error(
+            `Your plan wasn’t saved.${full ? " This device is out of storage." : ""}`,
+          );
+        });
+        if (result.kind === "refused") throw new Error(result.why);
+        if (result.kind === "changed") return "changed";
+        if (result.kind === "other") {
+          // Another window or sync stored it since this one opened.
+          const { log } = result;
+          show(log?.state ?? null, log?.version ?? null);
+          if (!log) return "cleared";
+          if (!log.state.active) return "newer";
+          go("today", undefined, true);
+          setNotice({
+            text: "Finish your workout first. Your split is kept as a draft.",
+          });
+          return "workout";
+        }
+        draft.stored();
+        show(result.next, result.version);
+        // As any other save does: this may be the only copy.
+        void navigator.storage?.persist?.().catch(() => {});
+      }
+      setLoad({ kind: "ready" });
+      setStartingOver(false);
+      // Today shows the new plan by itself. A message would cover its lifts.
+      leave("today");
+    } finally {
+      activating.current = false;
+    }
+    accounts.engine.saved(false);
+    return "stored";
+  };
+
   const making = useSyncExternalStore(
     accounts.subscribe,
     () => accounts.view.entering,
@@ -638,6 +743,8 @@ export default function App() {
     load.kind === "ready"
       ? !entering &&
         !undecided &&
+        // A split in progress is stored as it is built.
+        route.page !== "build" &&
         (!state || (!state.active && ["new", "edit"].includes(route.page)))
       : startingOver;
   const update = (reload: () => Promise<void>) => {
@@ -647,7 +754,7 @@ export default function App() {
         await new Promise((resolve) => setTimeout(resolve, 50));
       if (saver.idle()) await reload();
     };
-    if (planning)
+    if (planning || draftsAtRisk())
       setQuestion({
         title: "Update now?",
         body: "What you’ve entered here isn’t saved yet, and updating clears it. You can finish first and update later.",
@@ -664,6 +771,9 @@ export default function App() {
     if (load.kind === "ready") dropOtherDrafts(hasPlan);
   }, [load.kind, hasPlan]);
 
+  /** A workout takes precedence, whatever the address says. */
+  const building = route.page === "build" && !state?.active;
+
   let view: ReactNode;
   /** Tells apart the kinds of screen that share an address. */
   const screen =
@@ -673,9 +783,11 @@ export default function App() {
         ? "failed"
         : entering
           ? "enter"
-          : context
-            ? "app"
-            : "setup";
+          : building
+            ? "build"
+            : context
+              ? "app"
+              : "setup";
   if (load.kind === "loading") view = <Loading />;
   else if (load.kind === "failed" && !startingOver)
     view = (
@@ -712,6 +824,16 @@ export default function App() {
     );
   } else if (undecided) view = <Loading />;
   else if (route.page === "account" && !context) view = <AccountPage />;
+  // In one place with and without a log, so it goes on as it is when another
+  // window's plan comes or goes.
+  else if (building)
+    view = (
+      <Context.Provider value={context}>
+        <StatusContext.Provider value={status}>
+          <SplitBuilder key="build" state={state} onActivate={startSplit} />
+        </StatusContext.Provider>
+      </Context.Provider>
+    );
   else if (!context)
     view = (
       <Setup
@@ -721,7 +843,10 @@ export default function App() {
         onSave={(plan) =>
           withSession(({ fresh }) =>
             attempt(() => {
-              commit(fresh(plan, Date.now()), startingOver);
+              const next = fresh(plan, Date.now());
+              const saved = commit(next, startingOver);
+              // What could not be opened may have been someone else's log.
+              if (!startingOver) void saved.then(() => tieToFirstPlan(next));
               setLoad({ kind: "ready" });
               setStartingOver(false);
               leave("today");
@@ -830,7 +955,11 @@ export default function App() {
                     ["ask", "account", "claim"].includes(
                       link.paused?.kind ?? "",
                     ),
-                  writing: running || !saver.idle(),
+                  writing:
+                    running ||
+                    !saver.idle() ||
+                    activating.current ||
+                    draftsAtRisk(),
                 };
               }}
               hidden={

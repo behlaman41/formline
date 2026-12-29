@@ -1,0 +1,593 @@
+/* The shell of the split builder and its lift list. The header, the days and
+   the action stay where they are. Only the list between them scrolls. */
+
+.ui-stage > .sb {
+  height: calc(100% - var(--keyboard, 0px));
+  /* Only with very large text: the header leaves, the bottom stays. */
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  background: var(--pearl);
+}
+
+/* Read aloud only. */
+.sb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── Header ─────────────────────────────────────────────── */
+
+.sb-top {
+  position: relative;
+  flex-shrink: 0;
+}
+.sb-bar {
+  display: flex;
+  align-items: flex-start;
+}
+.sb-back {
+  margin-left: -12px;
+}
+.sb-more {
+  margin-right: -11px;
+}
+/* Level with the name, which sits low to stay close to the line below it. */
+.sb-bar > .ui-icon {
+  margin-top: 7px;
+}
+.sb-names {
+  flex: 1;
+  min-width: 0;
+}
+.sb-title {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 45px;
+  padding: 10px 0 2px;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.sb-title h1 {
+  min-width: 0;
+  margin: 0;
+  font: var(--type-sheet);
+  letter-spacing: var(--track-section);
+  overflow-wrap: anywhere;
+}
+.sb-title h1:focus {
+  outline: none;
+}
+.sb-title svg {
+  flex: none;
+  margin-bottom: 0.3rem;
+  color: var(--ink-muted);
+}
+/* Over the name, so the heading stays a heading. */
+.sb-title button {
+  position: absolute;
+  /* Not to the left, where Back is. */
+  inset: 0 -8px 0 0;
+  --press-inset: 0 0 0 -8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+}
+.sb-setup {
+  --press-inset: 0 -8px 8px;
+  --press-radius: var(--radius-inner);
+  min-height: 44px;
+  padding: 2px 0 0;
+  display: flex;
+  align-items: flex-start;
+  border: 0;
+  background: none;
+  font: var(--type-support);
+  text-align: left;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.sb-filters {
+  padding-bottom: 8px;
+}
+
+.sb-search {
+  padding: 4px 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sb-field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.sb-field > svg {
+  position: absolute;
+  top: calc(50% - 9px);
+  left: 14px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+.sb-field .ui-input {
+  width: 100%;
+  height: auto;
+  min-height: 48px;
+  padding: 0 12px 0 40px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+/* Room for Clear, which is only there once something is typed. */
+.sb-field:has(> .sb-clear) .ui-input {
+  padding-right: 48px;
+}
+.sb-field input::-webkit-search-cancel-button,
+.sb-field input::-webkit-search-decoration {
+  -webkit-appearance: none;
+}
+.sb-clear {
+  position: absolute;
+  top: calc(50% - 22px);
+  right: 2px;
+}
+
+/* ── Shortcuts above the rows ───────────────────────────── */
+
+.sb-quick-place {
+  background: var(--pearl);
+}
+/* Only there to be measured: no room, no tap, no focus and nothing read. */
+.sb-quick-place[data-away] {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+/* While a day has no name they stay in view, and nothing may hide behind them. */
+[data-quick] .sb-quick-place {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+.sb-pane > [data-quick] {
+  scroll-padding-top: calc(var(--above, 56px) + 8px);
+}
+.sb-quick {
+  padding-bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sb-quick button {
+  flex: 1 1 auto;
+  /* Three or four in a line. Where four do not fit it is two, so that a day
+     without Copy has as many lines and its rows are at the same height. */
+  min-width: clamp(3.75rem, (17rem - 100%) * 999, 50% - 4px);
+  min-height: 48px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  font: var(--type-segment);
+  letter-spacing: -0.015em;
+  color: var(--moss);
+}
+/* Inside, because the list cuts off whatever is above its first line. */
+.sb-quick button:focus-visible {
+  outline-offset: -3px;
+}
+.sb-quick button[aria-pressed="true"],
+.sb-quick button[data-open] {
+  background: var(--moss-wash);
+  color: var(--moss-ink);
+}
+
+/* ── The list ───────────────────────────────────────────── */
+
+.sb-pane {
+  position: relative;
+  flex: 1 0 0;
+  min-height: 9rem;
+  display: flex;
+  flex-direction: column;
+}
+.sb-pane > .fl-scroll {
+  overscroll-behavior-y: auto;
+}
+.sb-list {
+  padding-bottom: 8px;
+}
+.sb-paper {
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--paper);
+}
+.sb-group h2,
+.sb-muscle-head h2 {
+  margin: 0;
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.sb-group h2 {
+  padding: 24px 0 8px;
+}
+.sb-group:first-of-type:not(:nth-child(n + 3)) h2 {
+  padding-top: 8px;
+}
+.sb-row {
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: 0;
+  background: var(--paper);
+  text-align: left;
+  color: var(--ink);
+}
+.sb-status > .ui-status {
+  margin: 0 8px 8px;
+}
+.sb-row:not(:first-child),
+.sb-blocked + .sb-blocked,
+.sb-blocked + .sb-link {
+  border-top: 1px solid var(--hairline-soft);
+}
+.sb-row:focus-visible,
+.sb-link:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius-card);
+}
+/* Already there when the list was opened. A tap opens it. */
+.sb-row[data-standing="in"] > .ui-mark {
+  border-color: var(--moss);
+}
+.sb-row[data-standing="in"] > .ui-mark > svg {
+  opacity: 1;
+  transform: none;
+}
+/* The figures go below a name that needs the room. */
+.sb-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 12px;
+}
+.sb-row-text > b,
+.sb-what {
+  flex: 999 1 9rem;
+  min-width: 0;
+}
+.sb-row-text b {
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+/* As wide as the figures beside a name, with "In day" below them. On a line of
+   its own there is room for both. Either way the row is as high as without. */
+.sb-row-text > small {
+  flex: 1 0 auto;
+  width: min-content;
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.sb-figures {
+  font: 600 1.125rem/1.1667 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sb-in {
+  font-weight: 600;
+  /* No taller than the figures, or the row would grow with it. */
+  line-height: 1.1;
+  white-space: nowrap;
+  color: var(--moss-ink);
+}
+/* What a lift looks like, in results. Below the name and beside the figures, so
+   there is room for "In day" and no row grows with it. */
+.sb-what > b {
+  display: block;
+}
+.sb-cue {
+  display: block;
+  margin-top: 2px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.sb-blocked > .sb-cue {
+  flex: 1 0 100%;
+  margin-top: -2px;
+}
+@media (max-width: 359px) {
+  .sb-row {
+    min-height: 60px;
+  }
+  .sb-row-text > b,
+  .sb-what,
+  .sb-row-text > small {
+    flex: 1 0 100%;
+  }
+}
+
+.sb-blocked {
+  min-height: 60px;
+  padding: 8px 4px 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.sb-blocked > .ui-row-text {
+  flex: 1 1 9rem;
+}
+.sb-blocked:not(:has(button)) {
+  padding-right: 12px;
+}
+.sb-link {
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font: var(--type-button);
+  text-align: left;
+  color: var(--moss);
+}
+.sb-muscles {
+  grid-template-columns: repeat(auto-fit, minmax(6.1rem, 1fr));
+}
+.sb-muscles .ui-chip {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 4px 10px;
+}
+.sb-muscle-head {
+  min-height: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.sb-muscle-head .ui-quiet {
+  margin-right: -8px;
+}
+.sb-note {
+  margin: 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.sb-hidden {
+  padding-top: 20px;
+}
+.sb-hidden .ui-quiet {
+  margin-left: -8px;
+}
+
+/* ── Days, totals and the action ────────────────────────── */
+
+.sb-foot {
+  position: sticky;
+  z-index: 4;
+  bottom: 0;
+  flex-shrink: 0;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--hairline);
+  background: var(--pearl);
+}
+.sb[data-keyboard] .sb-foot {
+  padding-bottom: 0;
+}
+.sb-days {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+}
+.sb-days button {
+  --press-inset: 4px 2px;
+  --press-radius: var(--radius-inner);
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: none;
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
+.sb-days button[data-chosen] {
+  color: var(--moss-ink);
+}
+.sb-days button:focus-visible {
+  outline-offset: -2px;
+}
+/* Open while the day is empty, filled once it has a lift. */
+.sb-days i {
+  position: relative;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--edge);
+  border-radius: 50%;
+}
+.sb-days i::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: 50%;
+  background: var(--moss);
+  opacity: 0;
+  transition: opacity var(--t-mark) var(--e-out);
+}
+.sb-days i[data-filled]::before {
+  opacity: 1;
+}
+.sb-line {
+  position: absolute;
+  bottom: 2px;
+  left: 0;
+  width: calc(100% / var(--days));
+  height: 3px;
+  pointer-events: none;
+  transition: transform var(--t-select) var(--e-out);
+}
+.sb-line::before {
+  content: "";
+  display: block;
+  width: 28px;
+  height: 3px;
+  margin: 0 auto;
+  border-radius: 2px;
+  background: var(--moss);
+}
+
+.sb-facts {
+  min-height: 48px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 8px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.sb-facts b {
+  font: 600 1.25rem/1.1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+/* Room for two figures, so that with large text one day does not need a line
+   more than another and move the days above it. */
+.sb-time {
+  min-width: 3.75rem;
+}
+.sb-time[data-over],
+.sb-time[data-over] b {
+  color: var(--warning);
+}
+.sb-week {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  margin-left: auto;
+  min-height: 48px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  border: 0;
+  background: none;
+  font: var(--type-segment);
+  text-align: right;
+  color: var(--moss-ink);
+}
+.sb-week small {
+  display: block;
+  font: var(--type-unit);
+  color: var(--warning);
+}
+.sb-week svg {
+  flex: none;
+  margin-right: -4px;
+}
+
+.sb-error {
+  margin-top: 8px;
+  padding: 2px 4px 2px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: var(--radius-inner);
+  background: var(--danger-wash);
+  font: var(--type-support);
+  color: var(--ink);
+}
+.sb-error > span {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+}
+.sb-error .ui-quiet {
+  flex: none;
+  color: var(--danger);
+}
+
+/* ── In sheets ──────────────────────────────────────────── */
+
+.sb-name {
+  margin-top: 20px;
+}
+.sb-name label {
+  display: block;
+  margin-bottom: 8px;
+  font: var(--type-segment);
+  color: var(--ink-secondary);
+}
+.sb-name .ui-input {
+  width: 100%;
+}
+.sb-rows > button {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--ink);
+}
+.sb-rows > button + button {
+  border-top: 1px solid var(--hairline-soft);
+}
+.sb-rows svg {
+  flex: none;
+  color: var(--ink-muted);
+}
+.sb-number {
+  min-width: 1.25rem;
+  font: var(--type-target);
+  color: var(--ink-secondary);
+}
+
+/* Three words that must not break, however large the text is. */
+.sb-filters .ui-cell {
+  font-size: min(0.875rem, 7vw);
+}
+.sb-filters .ui-rail {
+  --need: calc(var(--word) * min(0.862rem, 6.9vw));
+}

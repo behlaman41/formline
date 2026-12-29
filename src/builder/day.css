@@ -1,0 +1,562 @@
+/* One day of a hand-built split, and the sheet that edits one of its lifts. */
+
+.bd-head {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bd-head > p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: var(--type-support);
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+}
+.bd-head > .ui-quiet {
+  flex: none;
+  margin-right: -8px;
+  font: var(--type-segment);
+}
+
+/* The lifts: one paper list, with a fine line through its numbers.
+
+   When a message below a lift goes, the list is shorter at once and its rows
+   travel up. So the card is no box around them, which would cut off the last
+   one. Its paper hangs from an edge that travels as the rows do. The sides and
+   the top stay, and only they cut anything off. */
+
+.bd-card {
+  position: relative;
+  /* The line around it. */
+  padding: 1px;
+  /* How far below the card its edge can be seen on the way up. */
+  --reach: 100vh;
+  clip-path: inset(
+    0 0 calc(-1 * var(--reach)) round var(--radius-card) var(--radius-card) 0 0
+  );
+}
+.bd-card::before {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  inset: 0 0 auto;
+  height: var(--radius-card);
+  border: 1px solid var(--hairline);
+  border-bottom: 0;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  pointer-events: none;
+}
+/* As large as the card, only so that the paper can measure the card by it. */
+.bd-ground {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+}
+/* The bottom of the card and nothing more, so its top is what travels. */
+.bd-edge {
+  position: absolute;
+  inset: auto 0 0;
+  height: 0;
+}
+.bd-edge::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  /* It reaches the top from wherever the edge is. What is above is cut off. */
+  height: calc(100cqh + var(--reach));
+  border: 1px solid var(--hairline);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: var(--paper);
+}
+/* Safari before 16 cannot measure the card this way, and the paper would have no
+   height. There the layer itself is the paper, and it stays where it is. */
+@supports not (height: 1cqh) {
+  .bd-ground {
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-card);
+    background: var(--paper);
+  }
+  .bd-edge::before {
+    content: none;
+  }
+}
+
+.bd-lifts,
+.bd-preview {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Rows pass over each other and over a message, so each has its own ground. */
+.bd-lifts > li {
+  position: relative;
+  padding: 0 12px;
+  background: var(--paper);
+}
+/* It can be there before the card has made room for it. */
+.bd-lifts > li.bd-said {
+  background: none;
+}
+/* What is last stays within the corners of the card. The last lift has its
+   message after it, which has no ground and room for the ring of Undo. */
+.bd-lifts > :is([data-item]:nth-last-child(2), .bd-gone:last-child) {
+  border-radius: 0 0 calc(var(--radius-card) - 1px)
+    calc(var(--radius-card) - 1px);
+  overflow: clip;
+}
+/* While a lift passes others, messages go behind every lift. */
+.bd-lifts:has(> [data-front]) > [data-item] {
+  z-index: 2;
+}
+.bd-lifts > [data-item][data-front] {
+  z-index: 3;
+}
+.bd-lifts > li + li:not(.bd-said)::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: calc(12px + 1.75rem + 8px);
+  height: 1px;
+  background: var(--hairline-soft);
+}
+.bd-lift {
+  --press-inset: 0 -12px;
+  --press-radius: 0;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 0;
+  display: grid;
+  grid-template:
+    "node name dose turn" auto
+    "node muscle dose turn" auto / 1.75rem minmax(0, 1fr) auto 18px;
+  align-items: center;
+  align-content: center;
+  column-gap: 8px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--ink);
+}
+.bd-lift:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius-inner);
+}
+.bd-lift > b {
+  grid-area: name;
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+.bd-lift > small {
+  grid-area: muscle;
+  margin-top: 1px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+.bd-lift > small.is-uncounted {
+  font-weight: 600;
+  color: var(--warning);
+}
+.bd-dose {
+  grid-area: dose;
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bd-lift > svg {
+  grid-area: turn;
+  color: var(--ink-rest);
+}
+
+/* The line starts and ends at a number, however tall that row is. The last two
+   items are the last lift and its message. */
+.bd-lift::before,
+.bd-lifts > li:nth-last-child(n + 3)::before {
+  content: "";
+  position: absolute;
+  left: calc(0.875rem - 0.5px);
+  width: 1px;
+  background: var(--hairline);
+}
+.bd-lifts > li:nth-last-child(n + 3)::before {
+  top: 50%;
+  bottom: 0;
+  left: calc(12px + 0.875rem - 0.5px);
+}
+.bd-lifts > li.bd-said::before {
+  top: 0;
+}
+.bd-lift::before {
+  top: 0;
+  bottom: 50%;
+}
+.bd-lifts > li:first-child > .bd-lift::before {
+  display: none;
+}
+
+.bd-node {
+  grid-area: node;
+  position: relative;
+  z-index: 1;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1.5px var(--hairline);
+  font: 600 1.0625rem/1 var(--font-num);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
+
+/* Reorder. The rows stay exactly where they are and only their numbers turn
+   into targets, so the thumb finds what the eye chose. */
+.bd-lifts[data-mode] .bd-lift > svg {
+  visibility: hidden;
+}
+.bd-lifts[data-mode="pick"] .bd-node {
+  box-shadow: inset 0 0 0 1.5px var(--moss);
+  color: var(--moss-ink);
+}
+.bd-lifts[data-mode="place"] .bd-node {
+  background: var(--moss);
+  box-shadow: none;
+  color: #fff;
+}
+.bd-lifts[data-mode="place"] .bd-lift:not([aria-pressed="true"]) > b {
+  color: var(--ink-secondary);
+}
+.bd-lifts > li:has(> .bd-lift[aria-pressed="true"]) {
+  background: var(--moss-wash);
+}
+.bd-lifts[data-mode="place"] .bd-lift[aria-pressed="true"] > .bd-node {
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--moss);
+  color: var(--moss-ink);
+}
+
+.bd-status > .ui-status {
+  position: relative;
+  z-index: 1;
+  margin: 0 -4px 8px;
+}
+.bd-gone > .bd-status > .ui-status {
+  margin-block: 6px;
+}
+.bd-day > .bd-status > .ui-status {
+  margin: 12px 0 0;
+}
+
+.bd-empty {
+  margin: 12px 0 0;
+  font: var(--type-body);
+  color: var(--ink-secondary);
+}
+.bd-order {
+  margin-top: 12px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.bd-order > p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.bd-order > .ui-quiet {
+  margin-left: -8px;
+  font: var(--type-segment);
+}
+
+.bd-preview > li {
+  min-height: 48px;
+  padding: 6px 0;
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 8px;
+}
+.bd-preview > li + li {
+  border-top: 1px solid var(--hairline-soft);
+}
+.bd-preview .bd-node {
+  grid-area: auto;
+}
+.bd-preview b {
+  font: var(--type-row);
+  overflow-wrap: anywhere;
+}
+.bd-preview small {
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+
+/* The editor */
+
+.be-status > .ui-status {
+  margin: 0 0 12px;
+}
+
+/* What the lift looks like, right below its name. */
+.be-cue {
+  margin: 0;
+  display: block;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+p.be-cue {
+  padding-bottom: 12px;
+}
+/* There it would push Remove out of view. Search says it on every phone. */
+@media (max-height: 619px) {
+  p.be-cue {
+    display: none;
+  }
+}
+.be-row:disabled .be-cue {
+  color: var(--ink-muted);
+}
+
+/* Both numbers a set changes, side by side in rooms that never change size. */
+.be-facts {
+  padding: 0 0 12px;
+  display: grid;
+  /* Large text puts one below the other instead of breaking a muscle's name. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 16px;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.be-fact > * {
+  display: block;
+}
+.be-fact-title {
+  font: var(--type-segment);
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+}
+.be-fact-value {
+  margin-top: 2px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.be-fact-value > b {
+  font: var(--type-timer);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.be-fact > small {
+  font: var(--type-support);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+.be-fact > small.is-over {
+  font-weight: 600;
+  color: var(--warning);
+}
+
+.be-tune {
+  min-height: 60px;
+  padding: 6px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.be-tune.is-plain {
+  min-height: 44px;
+}
+.be-tune-text {
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+.be-tune b {
+  display: block;
+  font: var(--type-segment);
+}
+.be-tune small {
+  display: block;
+  margin-top: 1px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+.be-tune small.is-bad {
+  font-weight: 600;
+  color: var(--danger);
+}
+.be-reps {
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+}
+.be-kg {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: var(--type-support);
+  color: var(--ink-muted);
+}
+.be-kg > .ui-input {
+  width: 5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.be-note {
+  margin: 12px 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.be-note:first-child {
+  margin-top: 0;
+}
+.be-note.is-warning {
+  font-weight: 600;
+  color: var(--warning);
+}
+.be-actions {
+  padding: 12px 0 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+.be-actions > .be-remove {
+  grid-column: 1 / -1;
+}
+.ui-panel .be-remove {
+  color: var(--danger);
+}
+
+/* A row that acts at once */
+.be-label {
+  margin: 16px 0 2px;
+  font: var(--type-unit);
+  color: var(--ink-muted);
+}
+.be-row {
+  --press-inset: 0 -8px;
+  --press-radius: var(--radius-inner);
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--ink);
+}
+.be-row + .be-row {
+  border-top: 1px solid var(--hairline-soft);
+}
+.be-row > svg {
+  flex: none;
+  color: var(--moss);
+}
+.be-row:disabled {
+  cursor: default;
+}
+.be-row:disabled b {
+  color: var(--ink-muted);
+}
+.be-row em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--warning);
+}
+.be-day .ui-row-text > small {
+  font-variant-numeric: tabular-nums;
+}
+.be-day .ui-row-text > .be-pick {
+  font-weight: 600;
+  color: var(--moss);
+}
+.be-days {
+  margin-top: 8px;
+}
+/* Beside the name, however much is said below it. */
+.be-days .be-day-number {
+  align-self: flex-start;
+  margin-top: -0.1rem;
+}
+.be-day > svg {
+  color: var(--ink-rest);
+}
+.be-day-number {
+  flex: none;
+  width: 1.5rem;
+  font: var(--type-target);
+  text-align: center;
+  color: var(--ink-secondary);
+}
+
+.be-find {
+  margin-top: 12px;
+  display: grid;
+  /* Side by side for as long as the longest muscle fits its half. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.25rem), 1fr));
+  gap: 8px;
+}
+.be-find .ui-input {
+  width: 100%;
+}
+.be-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.be-select > select {
+  padding-right: 34px;
+  -webkit-appearance: none;
+  appearance: none;
+  text-overflow: ellipsis;
+}
+.be-select > svg {
+  position: absolute;
+  right: 11px;
+  pointer-events: none;
+  color: var(--ink-muted);
+}
+
+/* As tall as it gets, so the search field stays put while results come and go. */
+.ui-panel:has(> .ui-panel-body .be-find) {
+  height: 100%;
+}
+
+/* The numbers go below the name before anything shrinks. */
+@media (max-width: 370px) {
+  /* Room for the longest hint, or the stepper would move under the thumb. */
+  .be-sets {
+    min-height: 72px;
+  }
+  .bd-lift {
+    grid-template:
+      "node name name turn" auto
+      "node dose muscle turn" auto / 1.75rem auto minmax(0, 1fr) 18px;
+  }
+  .bd-lift > .is-uncounted {
+    grid-column: 2 / 4;
+  }
+}
+/* Large text does the same on any phone. Older ones wrap the name instead. */
+.bd-day {
+  container-type: inline-size;
+}
+@container (max-width: 16rem) {
+  .bd-lift {
+    grid-template:
+      "node name name turn" auto
+      "node dose dose turn" auto
+      "node muscle muscle turn" auto / 1.75rem auto minmax(0, 1fr) 18px;
+  }
+  .bd-dose {
+    white-space: normal;
+  }
+}

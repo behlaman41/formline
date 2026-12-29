@@ -629,6 +629,7 @@ export default function Goals({
   onLeave,
   leaveLabel,
   onRestore,
+  own,
 }: {
   step: number;
   onStep: (step: number) => void;
@@ -652,6 +653,8 @@ export default function Goals({
   onLeave?: () => void;
   leaveLabel: string;
   onRestore?: () => void;
+  /** Adds the way to a split of one's own beside the one to a backup. */
+  own?: (restore: ReactNode) => ReactNode;
 }) {
   const [tuning, setTuning] = useState(false);
   const [avoiding, setAvoiding] = useState(false);
@@ -850,6 +853,15 @@ export default function Goals({
         }
       : steps[step];
 
+  const restore = onRestore && (
+    <button
+      type="button"
+      className="fs-quiet fs-restore-in-pane"
+      onClick={onRestore}
+    >
+      Restore a backup
+    </button>
+  );
   return (
     <form
       className="fs-page"
@@ -947,14 +959,10 @@ export default function Goals({
                   />
                 )}
               </div>
-              {onRestore && (
-                <button
-                  type="button"
-                  className="fs-quiet fs-restore-in-pane"
-                  onClick={onRestore}
-                >
-                  Restore a backup
-                </button>
+              {own ? (
+                <div className="fs-other-ways">{own(restore)}</div>
+              ) : (
+                restore
               )}
             </>
           )}

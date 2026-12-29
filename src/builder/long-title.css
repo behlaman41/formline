@@ -1,0 +1,45 @@
+/* A long title, in the heading or in what scrolls below it. See LongTitle.tsx. */
+
+.be-long-title {
+  display: none;
+}
+.ui-panel:has(> .ui-panel-body .be-long-title) {
+  container: be-long-title / inline-size;
+  /* Under a tenth of a pixel. Chrome only asks again below when its container
+     changes size, so text that grows while the sheet is open has to do that. */
+  padding-right: 0.002rem;
+  /* The name comes back in the words and on a button. */
+  overflow-wrap: anywhere;
+}
+/* It is still the first line for anyone who sees the heading. */
+.be-long-title + .be-note {
+  margin-top: 0;
+}
+/* A phone whose text is about half as large again, or larger. */
+@container be-long-title (max-width: 15rem) {
+  /* It still names the sheet and takes the focus, between Back and Close. */
+  .ui-panel-head h2 {
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  /* A dialog has neither, so nothing is left of its head. */
+  .is-dialog > .ui-panel:has(.be-long-title) > .ui-panel-head {
+    min-height: 0;
+    padding: 12px 0 0;
+  }
+  /* As the heading is. */
+  .be-long-title {
+    display: block;
+    margin: 0;
+    padding-bottom: 9px;
+    font-family: var(--font-display);
+    font-size: 1.3125rem;
+    font-weight: 700;
+    line-height: 1.625rem;
+    letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
+    color: var(--ink);
+  }
+}

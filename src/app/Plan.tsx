@@ -8,6 +8,7 @@ import {
   type State,
 } from "../model";
 import { overlaps } from "../movements";
+import { NewPlan } from "../builder/Start";
 import { allowAgain } from "../plan-swap";
 import { Notes, Rows } from "../notes";
 import { isGeneratedName } from "../planning/explain";
@@ -264,10 +265,11 @@ function Usual({
 }
 
 export function PlanView() {
-  const { state, ask } = useApp();
+  const { state } = useApp();
   const { plan, baseline, active } = state;
   const warnings = usePlanWarnings(plan);
   const [swapping, setSwapping] = useState<string | null>(null);
+  const [replanning, setReplanning] = useState(false);
   const [expanded, setExpanded] = useKept(
     "days",
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
@@ -321,14 +323,7 @@ export function PlanView() {
         <button
           className="ui-secondary"
           disabled={!!active}
-          onClick={() =>
-            ask({
-              title: "Build a new plan?",
-              body: `Saving it ends this block and replaces upcoming workouts. Your ${plural(state.history.length, "logged workout")} will stay in history.`,
-              action: "Build a new plan",
-              onConfirm: () => go("new"),
-            })
-          }
+          onClick={() => setReplanning(true)}
         >
           New plan
         </button>
@@ -404,6 +399,13 @@ export function PlanView() {
         })}
       </section>
 
+      {replanning && !active && (
+        <NewPlan
+          state={state}
+          body={`Saving it ends this block and replaces upcoming workouts. Your ${plural(state.history.length, "logged workout")} will stay in history.`}
+          onClose={() => setReplanning(false)}
+        />
+      )}
       {swapping && (
         <SwapSheet
           slotId={swapping}

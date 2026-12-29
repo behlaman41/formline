@@ -1,0 +1,63 @@
+/* Find room: what is asked for, a few ways, and one of them in full. */
+
+/* Two answers side by side, for as long as their words fit. */
+.fr-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fr-pair > button {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: 100%;
+}
+.fr-minutes {
+  white-space: nowrap;
+}
+.fr-other {
+  flex: none;
+  font: var(--type-segment);
+  color: var(--moss);
+}
+.be-row[aria-pressed="true"] b {
+  color: var(--moss);
+}
+
+.fr-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fr-list > li {
+  padding: 8px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.fr-list > li + li {
+  border-top: 1px solid var(--hairline-soft);
+}
+.fr-list .ui-row-text {
+  flex-basis: 8rem;
+}
+.fr-list small {
+  font-variant-numeric: tabular-nums;
+}
+.fr-list em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--warning);
+}
+.fr-by {
+  flex: none;
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+}
+.fr-note {
+  margin: 4px 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}

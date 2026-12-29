@@ -3,6 +3,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
 import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
+import { BuildOwn } from "./builder/Start";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
 import { defaultProfile, targetSets } from "./planning/dose";
@@ -618,6 +619,7 @@ export default function Setup({
           }
           leaveLabel={plan ? "Back to plan" : "Cancel"}
           onRestore={plan ? undefined : onRestore}
+          own={plan ? undefined : (restore) => <BuildOwn restore={restore} />}
         />
       )}
       {choosing && plan && (

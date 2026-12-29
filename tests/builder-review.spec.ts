@@ -189,3 +189,31 @@ test.describe("Save plan while the draft cannot be stored", () => {
       await expect(app.sheet("Replace your plan?")).toBeVisible();
     });
 });
+
+test("a typed day number is there again when the name is opened", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await builder.open(3);
+  const sheet = app.sheet("Name this day");
+  const field = sheet.getByRole("textbox", { name: "Or your own name" });
+  // A number that only counts the days is no name yet.
+  await builder.tap(app.button("Rename Day 1"));
+  await expect(field).toHaveValue("");
+  await field.fill("Day 5");
+  await builder.tap(sheet.getByRole("button", { name: "Save name" }));
+  await expect(app.heading("Day 5")).toBeVisible();
+  for (const reloads of [false, true]) {
+    if (reloads) await app.reload();
+    await builder.tap(app.button("Rename Day 5"));
+    await expect(field).toHaveValue("Day 5");
+    await builder.tap(
+      sheet.getByRole("button", { name: "Close", exact: true }),
+    );
+    await expect(sheet).toHaveCount(0);
+  }
+  await builder.tap(builder.day(2));
+  await builder.tap(app.button("Rename Day 2"));
+  await expect(field).toHaveValue("");
+});

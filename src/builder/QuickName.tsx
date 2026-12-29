@@ -5,7 +5,7 @@ import { dayMinutes, plural } from "../planning/dose";
 import { Mark } from "../ui/marks";
 import { Sheet } from "../ui/Sheet";
 import { shapes, type Shape } from "./lifts";
-import { counted, type Draft } from "./model";
+import { counted, isUnnamed, type Draft } from "./model";
 
 /** Days whose lifts an empty day can take. */
 export const sourcesFor = (draft: Draft, target: Day): Day[] =>
@@ -116,8 +116,9 @@ export function NameSheet({
   onClose: () => void;
 }) {
   const supplied = draft.shapes[day.id];
-  const plain = /^Day \d+$/.test(day.name);
-  const [text, setText] = useState(supplied || plain ? "" : day.name);
+  const [text, setText] = useState(
+    supplied || isUnnamed(draft, day) ? "" : day.name,
+  );
   const name = text.trim();
   return (
     <Sheet

@@ -38,7 +38,7 @@ import {
 } from "../setup/edit";
 import { orderNote, suggestedOrder } from "../setup/order";
 import { counted, removeLift, swapLift, type Draft } from "./model";
-import { cheapestCut } from "./observations";
+import { cheapestCut } from "./cheapest-cut";
 import { placeSlot, suggestedSlots, withSlots } from "./slot-edits";
 import {
   capital,

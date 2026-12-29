@@ -1166,6 +1166,7 @@ export default function Week({
           saving={saving}
           error={error}
           retry={retry}
+          waiting={waiting.length}
           onClose={close}
         />
       )}

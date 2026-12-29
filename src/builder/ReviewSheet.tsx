@@ -120,8 +120,11 @@ export default function ReviewSheet({
   saving,
   error,
   retry,
+  waiting,
   onClose,
 }: Pick<BuilderProps, "draft" | "update" | "saving" | "error" | "retry"> & {
+  /** How many things Week itself still has to check. */
+  waiting: number;
   onClose: () => void;
 }) {
   const found = useMemo(() => review(draft), [draft]);
@@ -217,7 +220,8 @@ export default function ReviewSheet({
     tellChange(null);
     setChange(
       changeOf(draft, after, {
-        text: item.change.done,
+        // "Day 1" stays on one line.
+        text: item.change.done.replace(/\b(day) (?=\d)/i, "$1\u00a0"),
         at: item.id,
         dayId: item.dayIds[0] ?? draft.dayId,
       }),
@@ -461,6 +465,13 @@ export default function ReviewSheet({
           {told}
         </p>
         <p className="rv-headline">{summary}</p>
+        {/* Week also says what no change here can solve. */}
+        {!findings.length && waiting > 0 && (
+          <p className="rv-note">
+            Week still has {waiting} {waiting > 1 ? "things" : "thing"} to
+            check.
+          </p>
+        )}
         {(actions.length > 0 || spot) && (
           <p className="rv-note">
             Changes go into your draft. You can undo each one right after.

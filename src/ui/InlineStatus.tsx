@@ -222,6 +222,10 @@ if (typeof document !== "undefined") {
     document.addEventListener(type, () => (down = false), passive);
 }
 
+/** Not in a fold that is closed, where the focus would get lost. */
+export const canFocus = (node: HTMLElement | null | undefined) =>
+  !!node && (node.checkVisibility?.() ?? node.offsetParent !== null);
+
 interface LineProps {
   /** It took the place of something that is gone, so nothing makes room. */
   vacated?: boolean;
@@ -368,8 +372,11 @@ function Line({
     if (!undone && !leaving && inPace() && sheetLeaves()) return;
     if (undone || leaving) {
       const was = caller.current;
+      const back = returnTo
+        ? document.querySelector<HTMLElement>(returnTo)
+        : null;
       const next =
-        (returnTo && document.querySelector<HTMLElement>(returnTo)) ||
+        (canFocus(back) ? back : null) ||
         (was?.isConnected && was !== document.body
           ? (was as HTMLElement)
           : null) ||

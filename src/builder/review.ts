@@ -1,6 +1,7 @@
 import {
   exercise,
   type Day,
+  type Exercise,
   type Muscle,
   type Plan,
   type Slot,
@@ -9,13 +10,16 @@ import {
   available,
   directMuscles,
   helpedMuscles,
+  isCompound,
   movement,
   mustPrecede,
   pattern,
 } from "../movements";
-import { readSchedule } from "../planning/calendar";
+import { neighbours, readSchedule } from "../planning/calendar";
 import {
   LEGS,
+  PULL,
+  PUSH,
   TRANSITION,
   UNLOADED,
   askedSets,
@@ -25,7 +29,6 @@ import {
   priorityOf,
   targetSets,
 } from "../planning/dose";
-import { dayCap } from "../planning/levels";
 import {
   addSlot,
   exampleWeek,
@@ -35,11 +38,12 @@ import {
 } from "../setup/edit";
 import { orderNote, suggestedOrder } from "../setup/order";
 import { counted, removeLift, swapLift, type Draft } from "./model";
-import { cheapestCut, observe } from "./observations";
+import { cheapestCut } from "./observations";
 import { placeSlot, suggestedSlots, withSlots } from "./slot-edits";
 import {
   capital,
   dayFacts,
+  dayMost,
   guideFor,
   isComplete,
   listed,
@@ -47,6 +51,8 @@ import {
   muscleFacts,
   muscleOrder,
   plural,
+  type DayFact,
+  type MuscleFact,
 } from "./week-facts";
 
 /* A second opinion on a week someone built, for when they ask for one. Unlike
@@ -80,7 +86,10 @@ export type FindingKind =
   | "hinge"
   /** Two lifts with one job on one day. */
   | "same-job"
-  /** A growing muscle that is short and trained on one day at most. */
+  /**
+   * A growing muscle that is short and trained on one day at most. The change
+   * adds a lift, or swaps one that can go. Advice when neither is possible.
+   */
   | "second-day"
   | "off-muscle"
   | "time"
@@ -89,7 +98,9 @@ export type FindingKind =
   | "ceiling"
   | "stray"
   | "hard-to-load"
-  | "bent-knee";
+  | "bent-knee"
+  /** A day of mostly arms right before a day that presses and pulls. */
+  | "back-to-back";
 
 export interface Finding {
   /** The same for as long as it is about the same thing, whatever the counts. */
@@ -131,15 +142,15 @@ export interface Review {
 /*
  * The order of the list. Changes come before advice. Among them:
  *  1. a swap that feeds a short muscle and costs no time,
- *  2. what gives time back: first work they said they do not want, then work
- *     that repeats,
- *  3. what spends time on a growing muscle, the shortest first,
+ *  2. what gives time back: first work that repeats, then work they said they
+ *     do not want, because Off is often only the default,
+ *  3. what spends time on a growing muscle, the big ones first,
  *  4. what only tidies up. A long day waits, because 2 often solves it.
  */
 const RANK: Record<FindingKind, number> = {
   hinge: 0,
-  "off-muscle": 1,
-  "same-job": 2,
+  "same-job": 1,
+  "off-muscle": 2,
   "second-day": 3,
   time: 4,
   order: 5,
@@ -148,6 +159,7 @@ const RANK: Record<FindingKind, number> = {
   stray: 8,
   "hard-to-load": 9,
   "bent-knee": 10,
+  "back-to-back": 11,
 };
 
 /** Hard to make heavier for someone past the first months. */
@@ -168,6 +180,14 @@ const SPARE = 2;
 const [FEWEST, MOST] = [2, 4];
 /** Fewer sets than this solve a long day, or it needs another look. */
 const MOST_CUTS = 3;
+/** Movements that nobody needs while the muscle gets its main one. */
+const SECOND_CHOICE = new Set(["upright_row", "front_raise"]);
+/** This many pressing sets a week give the front delts all they need. */
+const PRESSING_SETS = 15;
+/** The share of their sets that the big muscles get in a week that is filled. */
+const MOSTLY_FILLED = 0.8;
+/** Sets for biceps and triceps that make an arm day. */
+const ARM_DAY = 12;
 const BIG: Muscle[] = ["chest", "back", "quads", "hamstrings"];
 
 const nameOf = (id: string) => exercise(id).name;
@@ -176,6 +196,13 @@ const setsOf = (days: Day[], muscle: Muscle) => directSets(days)[muscle] ?? 0;
 /** "chest keeps", but "quads keep". */
 const verb = (m: Muscle, one: string, many: string) =>
   m === "chest" || m === "back" ? one : many;
+/**
+ * Whether someone would call this a lift for the muscle. A dip or a close-grip
+ * bench is there for the triceps, so it makes no day too full of chest work.
+ */
+const isFor = ({ exerciseId }: { exerciseId: string }, muscle: Muscle) =>
+  directMuscles(exerciseId).includes(muscle) &&
+  !(muscle === "chest" && muscleOf(exerciseId) === "triceps");
 /** Lifts with one job can stand in for each other. An incline press is another. */
 const jobOf = (id: string) =>
   `${muscleOf(id)}:${pattern(id)}:${movement(id).variant ?? ""}`;
@@ -230,7 +257,7 @@ const isTiring = ({ profile }: Plan, day: Day) =>
 /** What nobody should get from a change they did not ask about. */
 function harms(before: Plan, after: Plan): boolean {
   const { profile } = before;
-  const cap = dayCap(profile);
+  const cap = dayMost(profile);
   const over = (plan: Plan) =>
     new Map(plan.days.map((d) => [d.id, dayMinutes(d)]));
   const was = over(before);
@@ -277,6 +304,8 @@ interface Week {
   plan: Plan;
   /** What is short can only be known once every day is filled in. */
   complete: boolean;
+  /** Changes on offer that give time back on a day. */
+  frees: Finding[];
 }
 type Check = (week: Week) => Finding[];
 
@@ -302,21 +331,42 @@ function safely(
     : { edits, action, done };
 }
 
+interface Short extends Pick<MuscleFact, "muscle" | "sets" | "days" | "work"> {
+  target: number;
+}
+
+/**
+ * What compound lifts do for a muscle that they help, in direct sets. Half a set
+ * for each fits the studies best. At most half of what a muscle needs, so that
+ * presses alone never pass for arm work. Front delts work in every press, so
+ * they have no such limit. Only decides what is short. No screen counts it.
+ */
+function helpFor({ muscle, also }: MuscleFact, target: number): number {
+  const sets = also
+    .filter((x) => isCompound(x.exerciseId))
+    .reduce((sum, x) => sum + x.sets, 0);
+  if (muscle === "front_delts") return sets < PRESSING_SETS ? sets / 2 : target;
+  return Math.min(sets, target) / 2;
+}
+
 /** Growing muscles below the sets this week is held to, the shortest first. */
-function shortMuscles({ plan, complete }: Week) {
+function shortMuscles({ plan, complete }: Pick<Week, "plan" | "complete">) {
   if (!complete) return [];
   return muscleFacts(plan)
     .filter(({ muscle }) => grows(plan, muscle))
-    .map(({ muscle, sets, days, work }) => ({
-      muscle,
-      sets,
-      days,
-      work,
-      target: askedSets(plan.profile, muscle, days),
-    }))
-    .filter(({ sets, target }) => sets < target)
+    .flatMap((fact): Short[] => {
+      const { muscle, sets, days, work } = fact;
+      const target = askedSets(plan.profile, muscle, days);
+      return sets + helpFor(fact, target) < target
+        ? [{ muscle, sets, days, work, target }]
+        : [];
+    })
     .sort((a, b) => a.sets / a.target - b.sets / b.target);
 }
+
+/** Nothing at all, or one small session. Nobody should have to find that. */
+const isGlaring = ({ sets, days, target }: Short) =>
+  days < 2 && sets * 2 <= target;
 
 const hinge: Check = (week) => {
   const { plan } = week;
@@ -362,12 +412,34 @@ const hinge: Check = (week) => {
   );
 };
 
+/**
+ * Lifts so close that one day hardly needs both, however few the sets are. Said
+ * by name, because no rule on pattern or equipment tells these from pairs that
+ * people combine on purpose, such as a barbell row with a cable row, or a squat
+ * with a leg press.
+ */
+const TWINS = [
+  ["barbell-bench-press", "dumbbell-bench-press"],
+  ["overhead-press", "db-shoulder-press"],
+  ["db-lateral-raise", "cable-lateral-raise"],
+];
+/** On high volume two of them can share this many sets. One lift would not. */
+const SHARED = 8;
+/** Alike as well, but only worth a word on a full day. */
+const SAME = [...TWINS, ["pull-up", "lat-pulldown"]];
+const pairIn = (pairs: string[][], group: Slot[]) =>
+  pairs.some((pair) =>
+    pair.every((id) => group.some((s) => s.exerciseId === id)),
+  );
+
 const sameJob: Check = (week) => {
   const { plan } = week;
   const { profile } = plan;
-  const enough = Math.max(FULL_DAY, dayCap(profile));
-  const outgrown = (s: Slot) =>
-    profile.experience !== "beginner" && HARD_TO_LOAD.has(s.exerciseId);
+  const beginner = profile.experience === "beginner";
+  const enough = beginner
+    ? dayMost(profile)
+    : Math.max(FULL_DAY, dayMost(profile));
+  const outgrown = (s: Slot) => !beginner && HARD_TO_LOAD.has(s.exerciseId);
   return plan.days.flatMap((day) => {
     const groups = new Map<string, Slot[]>();
     for (const slot of day.slots) {
@@ -377,6 +449,7 @@ const sameJob: Check = (week) => {
     return [...groups.values()].flatMap((group): Finding[] => {
       if (group.length < 2) return [];
       const muscle = muscleOf(group[0].exerciseId);
+      const today = setsOf([day], muscle);
       const elsewhere = (s: Slot) =>
         plan.days.some(
           (d) =>
@@ -390,38 +463,81 @@ const sameJob: Check = (week) => {
         (elsewhere(s) ? 0 : 1);
       const weak = group.reduce((a, b) => (rank(b) <= rank(a) ? b : a));
       const stays = group.filter((s) => s !== weak);
-      const full = setsOf([day], muscle) > enough;
+      const full = today > enough;
       const stuck = outgrown(weak) && !stays.every(outgrown);
-      if (!full && !stuck) return [];
+      // A focus can want a second one, because one lift only holds so many sets.
+      const work = group.reduce((sum, s) => sum + s.sets, 0);
+      const twins =
+        pairIn(TWINS, group) &&
+        priorityOf(profile, muscle) !== "emphasize" &&
+        (profile.volume !== "high" || work > SHARED);
+      if (!full && !stuck && !twins) return [];
 
       const name = nameOf(weak.exerciseId);
+      const n = numberOf(week, day);
       const left = setsOf(plan.days, muscle) - weak.sets;
-      const remove = safely(
-        week,
-        [{ kind: "remove", slotId: weak.id }],
-        `Remove ${name}`,
-        `${name} removed from day ${numberOf(week, day)}`,
-      );
+      const remove = () =>
+        safely(
+          week,
+          [{ kind: "remove", slotId: weak.id }],
+          `Remove ${name}`,
+          `${name} removed from day ${n}`,
+        );
       // Without it the muscle is short, so its sets go to another movement.
       const moves = new Set(day.slots.map((s) => pattern(s.exerciseId)));
-      const other = remove
-        ? undefined
-        : eligibleExercises(profile, muscle).find(
-            (x) =>
-              !moves.has(pattern(x.id)) &&
-              !HARD_TO_LOAD.has(x.id) &&
-              movement(x.id).demand < 3 &&
-              directMuscles(x.id).includes(muscle),
-          );
-      const change =
-        remove ??
-        (other &&
-          safely(
-            week,
-            [{ kind: "swap", slotId: weak.id, exerciseId: other.id }],
-            `Swap for ${other.name}`,
-            `${other.name} replaced ${name}`,
-          ));
+      const other = eligibleExercises(profile, muscle).find(
+        (x) =>
+          !moves.has(pattern(x.id)) &&
+          !HARD_TO_LOAD.has(x.id) &&
+          !SECOND_CHOICE.has(pattern(x.id)) &&
+          movement(x.id).demand < 3 &&
+          directMuscles(x.id).includes(muscle),
+      );
+      const swap = () =>
+        other &&
+        safely(
+          week,
+          [{ kind: "swap", slotId: weak.id, exerciseId: other.id }],
+          `Swap for ${other.name}`,
+          `${other.name} replaced ${name}`,
+        );
+      const extra = today - enough;
+      const trim = () =>
+        full && weak.sets - extra >= FEWEST
+          ? safely(
+              week,
+              [{ kind: "sets", slotId: weak.id, sets: weak.sets - extra }],
+              `Do ${plural(extra, "fewer set")}`,
+              `${plural(extra, "fewer set")} of ${name} on day ${n}`,
+            )
+          : undefined;
+      const same = pairIn(SAME, group) || !full;
+      // A focus wants the work, so there a day only comes down to a full one.
+      const gentle = !same && priorityOf(profile, muscle) === "emphasize";
+      const ways = [
+        {
+          make: remove,
+          says: `Without ${name}, ${lower(muscle)} ${verb(muscle, "keeps", "keep")} ${plural(left, "direct set")} a week.`,
+        },
+        {
+          make: swap,
+          says: `${other?.name} would work the ${lower(muscle)} another way for the same sets.`,
+        },
+        {
+          make: trim,
+          says: `${plural(extra, "fewer set")} of ${name} would bring that to ${enough}.`,
+        },
+      ];
+      if (gentle) ways.unshift(ways.pop()!);
+      let change: Finding["change"];
+      let says = "Keep both if that is your plan.";
+      for (const way of ways) {
+        change = way.make();
+        if (!change) continue;
+        says = way.says;
+        break;
+      }
+      const names = listed([...stays, weak].map((s) => nameOf(s.exerciseId)));
       return [
         {
           id: `same-job:${day.id}:${group.map((s) => s.exerciseId).sort()}`,
@@ -432,18 +548,17 @@ const sameJob: Check = (week) => {
           slotIds: group.map((s) => s.id),
           exerciseIds: group.map((s) => s.exerciseId),
           severity: full ? "medium" : "low",
-          text: [
-            `${listed([...stays, weak].map((s) => nameOf(s.exerciseId)))} do the same job on ${dayName(week, day)}${stuck ? `, and ${name} is hard to make heavier` : ""}.`,
-            remove
-              ? `Without ${name}, ${lower(muscle)} ${verb(muscle, "keeps", "keep")} ${plural(left, "direct set")} a week.`
-              : change
-                ? `${other!.name} would work the ${lower(muscle)} another way for the same sets.`
-                : "Keep both if that is your plan.",
-          ].join(" "),
+          text: `${
+            same
+              ? `${names} do the same job on ${dayName(week, day)}${stuck ? `, and ${name} is hard to make heavier` : ""}.`
+              : `${capital(dayName(week, day))} has ${plural(today, "direct set")} for ${lower(muscle)}, and ${names} are a similar movement.`
+          } ${says}`,
           sure: full ? "moderate" : "rule of thumb",
           why: full
-            ? `Each extra set adds less, and past about ${FULL_DAY} for one muscle in a workout more growth is hard to measure. That these lifts can replace each other is coaching judgment.`
-            : "Hard sets build muscle with any load, but a lift you can’t make heavier turns into very long sets.",
+            ? `Each extra set adds less, and past about ${enough} for one muscle in a workout more growth is hard to measure. That one of these lifts can go is coaching judgment.`
+            : stuck
+              ? "Hard sets build muscle with any load, but a lift you can’t make heavier turns into very long sets."
+              : "Two lifts that move the same way add time to set up and little else. If you like both, that is a good reason to keep them.",
           change,
         },
       ];
@@ -481,89 +596,277 @@ function placeFor(plan: Plan, day: Day, exerciseId: string): number {
   return first < 0 ? day.slots.length : first;
 }
 
-/** Room for more of a muscle on a day that does not train it, best first. */
-function roomFor(week: Week, muscle: Muscle, need: number) {
-  const { plan } = week;
-  const { profile } = plan;
-  const options = eligibleExercises(profile, muscle).filter(
-    ({ id }) =>
-      !HARD_TO_LOAD.has(id) &&
-      movement(id).demand < 2 &&
-      directMuscles(id).includes(muscle),
+/**
+ * What a muscle shares its work or its recovery with. Nothing is added for it
+ * on the day before or after one that trains any of these.
+ */
+const PRESSING: Muscle[] = ["chest", "front_delts", "triceps"];
+const THIGHS: Muscle[] = ["quads", "hamstrings", "glutes"];
+const CHAIN: Partial<Record<Muscle, Muscle[]>> = {
+  chest: PRESSING,
+  front_delts: PRESSING,
+  triceps: PRESSING,
+  back: ["back", "rear_delts", "traps", "biceps"],
+  rear_delts: ["back", "rear_delts"],
+  traps: ["back", "rear_delts", "traps"],
+  biceps: ["back", "biceps"],
+  forearms: ["back", "forearms"],
+  quads: THIGHS,
+  hamstrings: THIGHS,
+  glutes: THIGHS,
+};
+/** Has no direct set to show for it, but tires the whole back of the body. */
+const pullsHeavy = (day: Day) =>
+  day.slots.some((s) => s.exerciseId === "deadlift");
+
+/** Whether the day before or after this one trains what the muscle needs. */
+function crowdsIn(plan: Plan, at: number, muscle: Muscle): boolean {
+  const chain = CHAIN[muscle] ?? [muscle];
+  const hinged = chain === THIGHS || chain.includes("back");
+  return plan.days.some(
+    (day, i) =>
+      i !== at &&
+      apart(plan, at, i) < 2 &&
+      ((hinged && pullsHeavy(day)) || chain.some((m) => setsOf([day], m) > 0)),
   );
-  const facts = dayFacts(plan);
-  const trains = plan.days.flatMap((d, i) => (setsOf([d], muscle) ? [i] : []));
-  const jobs = new Set(
-    plan.days.flatMap((d) => d.slots.map((s) => jobOf(s.exerciseId))),
-  );
-  return facts
-    .flatMap(({ day, limit }, i) => {
-      if (trains.includes(i)) return [];
-      const gap = Math.min(7, ...trains.map((j) => apart(plan, i, j)));
-      if (gap < 2) return [];
-      // Legs can join any day, but arms and shoulders do not suit a leg day.
-      const legs = day.slots.filter((s) =>
-        LEGS.includes(muscleOf(s.exerciseId)),
-      );
-      if (!LEGS.includes(muscle) && legs.length * 2 > day.slots.length)
-        return [];
-      // A new movement when there is one, or else the usual first choice.
-      const lift = options.find((x) => !jobs.has(jobOf(x.id))) ?? options[0];
-      if (!lift || day.slots.some((s) => s.exerciseId === lift.id)) return [];
-      const at = placeFor(plan, day, lift.id);
-      for (let sets = need; sets >= FEWEST; sets--) {
-        const slots = [...day.slots, { id: "", exerciseId: lift.id, sets }];
-        const minutes = dayMinutes({ ...day, slots });
-        if (minutes <= limit - SPARE)
-          return [{ day, lift, at, sets, minutes, gap }];
-      }
-      return [];
-    })
-    .sort((a, b) => b.gap - a.gap || b.sets - a.sets || a.minutes - b.minutes);
 }
 
 /**
- * Only when there is a lift and a day for it. `observe` says what is low, and
- * its button finds room by moving other lifts.
+ * How well a day suits work for a muscle, 0 best. Pulling goes with pulling. A
+ * thigh lift goes with legs, or else on a pull day without a deadlift. Side
+ * delts, calves and abs are light enough for any day.
+ */
+function strangeOn(day: Day, muscle: Muscle): number {
+  const count = (group: Muscle[]) =>
+    day.slots.filter((s) => group.includes(muscleOf(s.exerciseId))).length;
+  const pulls = count(PULL) >= count(PUSH);
+  if (THIGHS.includes(muscle))
+    return count(LEGS) * 2 >= day.slots.length
+      ? 0
+      : pulls && !pullsHeavy(day)
+        ? 1
+        : 2;
+  if (PULL.includes(muscle)) return pulls ? 0 : 1;
+  if (PRESSING.includes(muscle)) return count(PUSH) >= count(PULL) ? 0 : 1;
+  return 0;
+}
+
+/** Arms and shoulders do not suit a leg day. A deadlift counts as legs here. */
+function isLegDay(day: Day): boolean {
+  const legs = day.slots.filter(
+    (s) => s.exerciseId === "deadlift" || LEGS.includes(muscleOf(s.exerciseId)),
+  );
+  return legs.length * 2 > day.slots.length;
+}
+
+const hasLift = (plan: Plan, is: (id: string) => boolean) =>
+  plan.days.some((d) => d.slots.some((s) => is(s.exerciseId)));
+
+/**
+ * The lifts to add for a muscle, best first: its main movement, even when
+ * another day has that too. A lesser movement is never offered for the sake of
+ * variety.
+ */
+function liftsFor(plan: Plan, muscle: Muscle): Exercise[] {
+  const all = eligibleExercises(plan.profile, muscle).filter(
+    ({ id }) => !HARD_TO_LOAD.has(id) && directMuscles(id).includes(muscle),
+  );
+  const light = all.filter(({ id }) => movement(id).demand < 2);
+  if (!BIG.includes(muscle)) {
+    const [first] = light;
+    return light.filter((x) => pattern(x.id) === pattern(first.id));
+  }
+  const curls = (id: string) => pattern(id) === "knee_flexion";
+  const hinges = (id: string) => pattern(id) === "hinge";
+  // Leg curls alone leave out the other half of what hamstrings do.
+  if (muscle === "hamstrings" && hasLift(plan, curls) && !hasLift(plan, hinges))
+    light.unshift(...all.filter((x) => hinges(x.id)).slice(0, 1));
+  else light.sort((a, b) => +isCompound(b.id) - +isCompound(a.id));
+  return light;
+}
+
+/** Room for more of a muscle, best day first. `spare` minutes stay free. */
+function roomFor(week: Week, short: Short, spare: number) {
+  const { plan } = week;
+  const { muscle, sets: now, target } = short;
+  const lifts = liftsFor(plan, muscle);
+  const [first] = lifts;
+  const facts = dayFacts(plan);
+  const trains = plan.days.flatMap((d, i) => (setsOf([d], muscle) ? [i] : []));
+  // Three sets of leg extensions want a leg press beside them first.
+  const alone =
+    BIG.includes(muscle) &&
+    isGlaring(short) &&
+    !short.work.some((x) => isCompound(x.exerciseId));
+  return facts
+    .flatMap(({ day, limit }, i) => {
+      const here = trains.includes(i);
+      if (here && !(alone && first && isCompound(first.id))) return [];
+      if (!here && crowdsIn(plan, i, muscle)) return [];
+      if (!LEGS.includes(muscle) && muscle !== "abs" && isLegDay(day))
+        return [];
+      const gap = Math.min(7, ...trains.map((j) => apart(plan, i, j)));
+      for (const lift of here ? [first] : lifts) {
+        if (day.slots.some((s) => s.exerciseId === lift.id)) continue;
+        // Two sets of a heavy lift are hardly worth the warm-up.
+        const least = movement(lift.id).demand > 1 ? FEWEST + 1 : FEWEST;
+        const need = Math.min(MOST, Math.max(least, Math.ceil(target - now)));
+        for (let sets = need; sets >= least; sets--) {
+          const slots = [...day.slots, { id: "", exerciseId: lift.id, sets }];
+          const minutes = dayMinutes({ ...day, slots });
+          if (minutes <= limit - spare)
+            return [
+              {
+                day,
+                lift,
+                at: placeFor(plan, day, lift.id),
+                sets,
+                minutes,
+                gap,
+                strange: here ? -1 : strangeOn(day, muscle),
+              },
+            ];
+        }
+      }
+      return [];
+    })
+    .sort(
+      (a, b) =>
+        a.strange - b.strange ||
+        b.gap - a.gap ||
+        b.sets - a.sets ||
+        a.minutes - b.minutes,
+    );
+}
+
+/**
+ * A lift that can make way when no day has room: a repeat that could go anyway,
+ * or work for a muscle that is off.
+ */
+function swapFor(week: Week, { muscle }: Short) {
+  const { plan } = week;
+  const { profile } = plan;
+  const repeats = new Set(
+    week.frees
+      .filter((x) => x.kind === "same-job")
+      .flatMap((x) => x.change!.edits)
+      .flatMap((x) => (x.kind === "remove" ? x.slotId : [])),
+  );
+  const isOff = (m: Muscle) => priorityOf(profile, m) === "off";
+  return plan.days.flatMap((day, i) => {
+    if (setsOf([day], muscle) || crowdsIn(plan, i, muscle)) return [];
+    if (!LEGS.includes(muscle) && muscle !== "abs" && isLegDay(day)) return [];
+    return day.slots
+      .filter(({ id, exerciseId }) => {
+        const direct = directMuscles(exerciseId);
+        return repeats.has(id) || (direct.length > 0 && direct.every(isOff));
+      })
+      .flatMap((slot) =>
+        liftsFor(plan, muscle)
+          .slice(0, 1)
+          .map((lift) => ({ day, slot, lift })),
+      );
+  });
+}
+
+/**
+ * Only when there is a lift and a day for it, or a lift that can make way.
+ * Without either, only a gap that nobody should miss is said, as advice.
  */
 const secondDay: Check = (week) => {
-  const { profile, days: all } = week.plan;
+  const { plan } = week;
+  const { profile, days: all } = plan;
   if (all.length < 2) return [];
   // The app adds nothing for someone in a deficit until they allow it.
   if (profile.cutting && !profile.allowCutAdditions) return [];
+  // Somewhere else there is work to spare, so this is a choice, not the time.
+  const lopsided = muscleFacts(plan).some(
+    ({ muscle, sets, days }) =>
+      sets > (guideFor(profile, muscle, days)?.range?.[1] ?? Infinity),
+  );
+  // When the big muscles are short as well, there is too little time for all of
+  // it. Then a small session here and there is the plan, and not an oversight.
+  const reached = BIG.filter((m) => grows(plan, m)).map((m) =>
+    Math.min(1, setsOf(all, m) / targetSets(profile, m)),
+  );
+  const filled =
+    reached.reduce((a, b) => a + b, 0) >= MOSTLY_FILLED * reached.length;
   return shortMuscles(week)
     .filter(({ days }) => days < 2)
-    .flatMap(({ muscle, sets: now, days, work, target }): Finding[] => {
-      const need = Math.min(MOST, Math.max(FEWEST, Math.ceil(target - now)));
+    .sort(
+      (a, b) =>
+        Number(!BIG.includes(a.muscle)) - Number(!BIG.includes(b.muscle)),
+    )
+    .flatMap((short): Finding[] => {
+      const { muscle, sets: now, days, work, target } = short;
       const level =
         priorityOf(profile, muscle) === "emphasize" ? "Focus" : "Grow";
-      return roomFor(week, muscle, need)
-        .flatMap(({ day, lift, at, sets, minutes }): Finding[] => {
-          const change = safely(
-            week,
-            [{ kind: "add", dayId: day.id, exerciseId: lift.id, sets, at }],
-            `Add ${plural(sets, "set")}`,
-            `${lift.name} added to day ${numberOf(week, day)}`,
-          );
-          if (!change) return [];
+      const about = {
+        id: `second-day:${muscle}`,
+        kind: "second-day" as const,
+        place: muscleNames[muscle],
+        muscle,
+        slotIds: work.map((x) => x.slotId),
+        severity: now * 2 < target ? ("high" as const) : ("medium" as const),
+        sure: "strong" as const,
+        why: "More weekly sets build more muscle on average, and each one adds less than the last. The exact number to start from is coaching judgment.",
+      };
+      const facts = `${muscleNames[muscle]} ${verb(muscle, "has", "have")} ${now ? `${plural(now, "direct set")} on ${days} day` : "no direct sets"}, set to ${level}. The usual start is ${target}.`;
+      const glaring = isGlaring(short);
+      // A gap that size is worth a day without a minute to spare.
+      const rooms = [
+        ...roomFor(week, short, SPARE),
+        ...(glaring ? roomFor(week, short, 0) : []),
+      ];
+      for (const { day, lift, at, sets, minutes } of rooms) {
+        const change = safely(
+          week,
+          [{ kind: "add", dayId: day.id, exerciseId: lift.id, sets, at }],
+          `Add ${plural(sets, "set")}`,
+          `${lift.name} added to day ${numberOf(week, day)}`,
+        );
+        if (change)
           return [
             {
-              id: `second-day:${muscle}`,
-              kind: "second-day",
-              place: muscleNames[muscle],
-              muscle,
+              ...about,
               dayIds: [day.id],
-              slotIds: work.map((x) => x.slotId),
               exerciseIds: [lift.id],
-              severity: now * 2 < target ? "high" : "medium",
-              text: `${muscleNames[muscle]} ${verb(muscle, "has", "have")} ${now ? `${plural(now, "direct set")} on ${days} day` : "no direct sets"}, set to ${level}. The usual start is ${target}. ${heading(week, day)} has room for ${plural(sets, "set")} of ${lift.name} and would take ~${minutes} min.`,
-              sure: "strong",
-              why: "More weekly sets build more muscle on average, and each one adds less than the last. The exact number to start from is coaching judgment.",
+              text: `${facts} ${heading(week, day)} has room for ${plural(sets, "set")} of ${lift.name} and would take ~${minutes} min.`,
               change,
             },
           ];
-        })
-        .slice(0, 1);
+      }
+      for (const { day, slot, lift } of glaring ? swapFor(week, short) : []) {
+        const name = nameOf(slot.exerciseId);
+        const change = safely(
+          week,
+          [{ kind: "swap", slotId: slot.id, exerciseId: lift.id }],
+          `Swap for ${lift.name}`,
+          `${lift.name} replaced ${name}`,
+        );
+        if (change)
+          return [
+            {
+              ...about,
+              dayIds: [day.id],
+              slotIds: [slot.id],
+              exerciseIds: [slot.exerciseId, lift.id],
+              text: `${facts} No day has room for more, but ${name} on ${dayName(week, day)} could make way for ${lift.name}.`,
+              change,
+            },
+          ];
+      }
+      const said = !now || (glaring && filled);
+      if (!liftsFor(plan, muscle).length) return [];
+      if (!said && !(lopsided && BIG.includes(muscle))) return [];
+      return [
+        {
+          ...about,
+          dayIds: [...new Set(work.map((x) => x.dayId))],
+          exerciseIds: [...new Set(work.map((x) => x.exerciseId))],
+          text: `${facts} No day has the time and the rest around it for more, so something else would have to make way.`,
+        },
+      ];
     });
 };
 
@@ -571,6 +874,9 @@ const offMuscle: Check = (week) => {
   const { plan } = week;
   const { profile } = plan;
   const short = shortMuscles(week).length > 0;
+  /** Removing something needs a reason: the day is long, or a muscle is short. */
+  const wanted = ({ minutes, limit }: DayFact) =>
+    minutes > limit || (short && minutes + ONE_LIFT > limit);
   const isOff = (m: Muscle) => priorityOf(profile, m) === "off";
   const found = new Map<Muscle, { day: Day; slot: Slot }[]>();
   for (const day of plan.days)
@@ -580,17 +886,15 @@ const offMuscle: Check = (week) => {
         found.set(direct[0], [...(found.get(direct[0]) ?? []), { day, slot }]);
     }
   return Array.from(found, ([muscle, all]): Finding => {
-    // Off can be only the default, so a change needs a reason: another muscle
-    // wants the time, and this lift does nothing for one that grows.
-    const pick = !short
-      ? undefined
-      : dayFacts(plan)
-          .filter(({ minutes, limit }) => minutes + ONE_LIFT > limit)
-          .flatMap(({ day }) => all.filter((x) => x.day === day))
-          .find(
-            ({ slot }) =>
-              !helpedMuscles(slot.exerciseId).some((m) => grows(plan, m)),
-          );
+    // Off can be only the default, so a change needs the time to be wanted, and
+    // a lift that does nothing for a muscle that grows.
+    const pick = dayFacts(plan)
+      .filter(wanted)
+      .flatMap(({ day }) => all.filter((x) => x.day === day))
+      .find(
+        ({ slot }) =>
+          !helpedMuscles(slot.exerciseId).some((m) => grows(plan, m)),
+      );
     const { day, slot } = pick ?? all[0];
     const name = nameOf(slot.exerciseId);
     const n = numberOf(week, day);
@@ -628,9 +932,24 @@ const offMuscle: Check = (week) => {
 const longDay: Check = (week) =>
   dayFacts(week.plan)
     .filter(({ over }) => over > 0)
-    .map(({ day, minutes, limit, over }): Finding => {
+    .flatMap(({ day, minutes, limit, over }): Finding[] => {
       const { profile } = week.plan;
       const label = dayName(week, day);
+      // A repeat or unwanted lift goes before sets of anything else. Then this
+      // day is looked at again, so the order of taps does not matter.
+      const freed = week.frees.filter((x) =>
+        x.change!.edits.some(
+          (e) => "slotId" in e && day.slots.some((s) => s.id === e.slotId),
+        ),
+      );
+      const after = Math.min(
+        minutes,
+        ...freed.map((x) => {
+          const { plan } = x.change!.edits.reduce(edit, week.draft);
+          return dayMinutes(counted(plan).days.find((d) => d.id === day.id)!);
+        }),
+      );
+      if (after <= limit) return [];
       /** One set at a time, never from a muscle that has none to spare. */
       let plan = week.plan;
       const today = () => plan.days.find((d) => d.id === day.id)!;
@@ -658,29 +977,35 @@ const longDay: Check = (week) =>
           .slots.filter((s, i) => s.sets !== day.slots[i].sets)
           .map((s) => nameOf(s.exerciseId)),
       );
-      const change = solved
-        ? safely(
-            week,
-            edits,
-            `Do ${plural(cuts, "fewer set")}`,
-            `${plural(cuts, "fewer set")} on day ${numberOf(week, day)}`,
-          )
-        : undefined;
-      return {
-        id: `time:${day.id}`,
-        kind: "time",
-        place: heading(week, day),
-        dayIds: [day.id],
-        slotIds: change
-          ? edits.flatMap((e) => ("slotId" in e ? e.slotId : []))
-          : [],
-        exerciseIds: [],
-        severity: "medium",
-        text: `${capital(label)} takes ~${minutes} min, ${over} over your limit. ${change ? `${plural(cuts, "fewer set")} of ${from} would bring it to ~${dayMinutes(today())}.` : "Move a lift to another day, or allow more time."}`,
-        sure: "your setting",
-        why: "The limit is yours. The minutes are an estimate, not a measurement.",
-        change,
-      };
+      const change =
+        solved && !freed.length
+          ? safely(
+              week,
+              edits,
+              `Do ${plural(cuts, "fewer set")}`,
+              `${plural(cuts, "fewer set")} on day ${numberOf(week, day)}`,
+            )
+          : undefined;
+      const other = freed.length
+        ? `${freed[0].change!.action} first, then look at this day again.`
+        : "Move a lift to another day, or allow more time.";
+      return [
+        {
+          id: `time:${day.id}`,
+          kind: "time",
+          place: heading(week, day),
+          dayIds: [day.id],
+          slotIds: change
+            ? edits.flatMap((e) => ("slotId" in e ? e.slotId : []))
+            : [],
+          exerciseIds: [],
+          severity: "medium",
+          text: `${capital(label)} takes ~${minutes} min, ${over} over your limit. ${change ? `${plural(cuts, "fewer set")} of ${from} would bring it to ~${dayMinutes(today())}.` : other}`,
+          sure: "your setting",
+          why: "The limit is yours. The minutes are an estimate, not a measurement.",
+          change,
+        },
+      ];
     });
 
 const tiring: Check = (week) =>
@@ -708,51 +1033,66 @@ const tiring: Check = (week) =>
     ];
   });
 
-/** Facts that `observe` has already, with its counting and its limits. */
-const tooMuch: Check = (week) =>
-  observe(week.plan).flatMap((item): Finding[] => {
-    const { id, muscle, dayIds, text } = item;
-    if (!muscle) return [];
-    const about = { muscle, slotIds: [], exerciseIds: [] };
-    if (id.startsWith("most:"))
-      return [
-        {
-          ...about,
-          id: `ceiling:${muscle}`,
-          kind: "ceiling",
-          place: muscleNames[muscle],
-          dayIds: [],
-          severity: "medium",
-          text: `${muscleNames[muscle]}: ${text}`,
-          sure: "rule of thumb",
-          why: "Many experienced lifters do more and do well. If your lifts still go up, trust that.",
-        },
-      ];
-    const day = week.plan.days.find((d) => d.id === dayIds[0]);
-    if (!day || !id.startsWith("day:")) return [];
-    return [
-      {
-        ...about,
+/** The top of the usual range for a week, and what fits in one workout. */
+const tooMuch: Check = (week) => {
+  const { plan } = week;
+  const { profile } = plan;
+  const beginner = profile.experience === "beginner";
+  const cap = dayMost(profile);
+  const crowded = plan.days.flatMap((day) =>
+    muscleFacts({ ...plan, days: [day] })
+      .filter(
+        ({ muscle, work }) =>
+          work
+            .filter((x) => isFor(x, muscle))
+            .reduce((sum, x) => sum + x.sets, 0) > cap,
+      )
+      .map(({ muscle, sets }): Finding => ({
         id: `crowded:${day.id}:${muscle}`,
         kind: "crowded",
         place: heading(week, day),
+        muscle,
         dayIds: [day.id],
+        slotIds: [],
+        exerciseIds: [],
         severity: "low",
-        text: `${capital(dayName(week, day))} has ${setsOf([day], muscle)} direct sets for ${lower(muscle)}. Formline plans up to ${dayCap(week.plan.profile)}.`,
+        text: `${capital(dayName(week, day))} has ${sets} direct sets for ${lower(muscle)}. ${beginner ? `For a beginner, up to ${cap} is enough.` : `Formline plans up to ${cap}.`}`,
         sure: "moderate",
         why: "Each extra set in a workout adds less. Nobody has found one number where it stops.",
-      },
-    ];
-  });
+      })),
+  );
+  const high = muscleFacts(plan).flatMap(
+    ({ muscle, sets, days }): Finding[] => {
+      const top = guideFor(profile, muscle, days)?.range?.[1] ?? Infinity;
+      if (sets <= top) return [];
+      return [
+        {
+          id: `ceiling:${muscle}`,
+          kind: "ceiling",
+          place: muscleNames[muscle],
+          muscle,
+          dayIds: [],
+          slotIds: [],
+          exerciseIds: [],
+          severity: "medium",
+          text: `${muscleNames[muscle]}: ${sets} direct sets. The planning range ends at ${top}.`,
+          sure: "rule of thumb",
+          why: beginner
+            ? "In the first months fewer sets build as much, and they leave more time for the muscles that get little now."
+            : "Many experienced lifters do more and do well. If your lifts still go up, trust that.",
+        },
+      ];
+    },
+  );
+  return [...crowded, ...high];
+};
 
 const stray: Check = (week) => {
   const { plan } = week;
   const { days } = plan;
   return days.flatMap((day, i) =>
     BIG.flatMap((muscle): Finding[] => {
-      const work = day.slots.filter((s) =>
-        directMuscles(s.exerciseId).includes(muscle),
-      );
+      const work = day.slots.filter((s) => isFor(s, muscle));
       const trained = days.filter((d) => setsOf([d], muscle)).length;
       if (work.length !== 1 || trained < 3) return [];
       const big = days.find(
@@ -845,27 +1185,79 @@ const bentKnee: Check = ({ plan }) => {
   ];
 };
 
+/**
+ * Only the clear case: mostly arms on one date, and a day of presses and pulls
+ * on the next. `observe` says which muscles share two days in a row.
+ */
+const backToBack: Check = ({ plan, ...week }) => {
+  const { days, profile } = plan;
+  const sets = (slots: Slot[]) => slots.reduce((sum, s) => sum + s.sets, 0);
+  const isArms = (s: Slot) =>
+    !isCompound(s.exerciseId) &&
+    directMuscles(s.exerciseId).some((m) => m === "biceps" || m === "triceps");
+  return neighbours(
+    readSchedule(profile, days.length),
+    days.map((_, i) => i),
+  ).flatMap(([a, b]): Finding[] => {
+    const [day, next] = [days[a], days[b]];
+    const arms = sets(day.slots.filter(isArms));
+    const leads = (group: Muscle[]) =>
+      next.slots.some(
+        (s) =>
+          isCompound(s.exerciseId) && group.includes(muscleOf(s.exerciseId)),
+      );
+    if (arms < ARM_DAY || arms * 2 <= sets(day.slots)) return [];
+    if (!leads(["chest"]) || !leads(["back"])) return [];
+    const [first, second] = [day, next].map((d) =>
+      dayName({ plan, ...week }, d),
+    );
+    return [
+      {
+        id: `back-to-back:${day.id}:${next.id}`,
+        kind: "back-to-back",
+        place: heading({ plan, ...week }, day),
+        dayIds: [day.id, next.id],
+        slotIds: [],
+        exerciseIds: [],
+        severity: "low",
+        text: `${capital(first)} has ${arms} arm sets, and ${second} presses and pulls the day after. Tired arms may hold those lifts back. If you can, put a leg day or a rest day between them.`,
+        sure: "rule of thumb",
+        why: "This is about how fresh you are for the big lifts. If they still go up, leave it.",
+      },
+    ];
+  });
+};
+
+/** What gives time back on a day. The others have to know it is on offer. */
+const FREES: Check[] = [sameJob, offMuscle];
 const CHECKS: Check[] = [
   hinge,
-  sameJob,
   secondDay,
-  offMuscle,
   longDay,
   tiring,
   tooMuch,
   stray,
   hardToLoad,
   bentKnee,
+  backToBack,
 ];
 
 /** Says a thing once: what a finding with more to offer covers is left out. */
 function once(all: Finding[]): Finding[] {
   const repeats = all.filter((x) => x.kind === "same-job");
+  const swapped = all
+    .filter((x) => x.kind === "second-day")
+    .flatMap((x) => x.change?.edits ?? [])
+    .flatMap((x) => (x.kind === "swap" ? x.slotId : []));
   return all.filter((x) => {
     if (x.kind === "crowded")
       return !repeats.some(
         (r) => r.muscle === x.muscle && r.dayIds[0] === x.dayIds[0],
       );
+    if (x.kind === "off-muscle" && !x.change)
+      return !x.slotIds.every((id) => swapped.includes(id));
+    if (x.kind === "second-day" && !x.change)
+      return !all.some((y) => y.kind === "hinge" && y.muscle === x.muscle);
     if (x.kind === "hard-to-load")
       return !x.slotIds.every((id) =>
         repeats.some((r) => r.change && r.slotIds.includes(id)),
@@ -886,7 +1278,14 @@ function headlineFor(week: Week, findings: Finding[]): string | null {
   );
   const short = shortMuscles(week)
     .map((x) => x.muscle)
-    .filter((m) => findings.some((x) => x.muscle === m && !full.includes(m)));
+    .filter(
+      (m) =>
+        !full.includes(m) &&
+        findings.some(
+          (x) =>
+            x.muscle === m && (x.kind === "second-day" || x.kind === "hinge"),
+        ),
+    );
   const say = (list: Muscle[], one: string, many: string) =>
     `${capital(listed(list.map(lower)))} ${list.length > 1 ? many : verb(list[0], one, many)}`;
   if (full.length && short.length)
@@ -905,12 +1304,17 @@ function headlineFor(week: Week, findings: Finding[]): string | null {
  * unsaid until every day is filled in.
  */
 export function review(draft: Draft): Review {
+  const away = new Set(draft.kept);
   const week: Week = {
     draft,
     plan: counted(draft.plan),
     complete: isComplete(draft.plan),
+    frees: [],
   };
-  const all = once(CHECKS.flatMap((check) => check(week)))
+  const frees = FREES.flatMap((check) => check(week));
+  // What someone keeps will not free any time.
+  week.frees = frees.filter((x) => x.change && !away.has(x.id));
+  const all = once([...frees, ...CHECKS.flatMap((check) => check(week))])
     .map((x, i) => ({ x, i }))
     .sort(
       (a, b) =>
@@ -919,7 +1323,6 @@ export function review(draft: Draft): Review {
         a.i - b.i,
     )
     .map(({ x }) => x);
-  const away = new Set(draft.kept);
   const findings = all.filter((x) => !away.has(x.id));
   return {
     headline: headlineFor(week, findings),

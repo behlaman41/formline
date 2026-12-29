@@ -20,7 +20,7 @@ import {
   priorityOf,
   recentOf,
 } from "../planning/dose";
-import { floorSets, levelOf } from "../planning/levels";
+import { EXPERIENCE, dayCap, floorSets, levelOf } from "../planning/levels";
 import { muscleNames, reconcileGoal } from "../setup/edit";
 import { gymName } from "./lifts";
 import { applySetup, confirmedFrom } from "../setup/equipment";
@@ -142,6 +142,16 @@ export const isComplete = (plan: Plan): boolean =>
       day.slots.every((slot) => hasExercise(slot.exerciseId)),
   );
 
+/** Enough for one muscle in a workout during the first months. */
+const FIRST_MONTHS = { lean: 8, standard: 8, high: 10 };
+/** Direct sets for one muscle in a workout before the review mentions it. */
+export const dayMost = (
+  profile: Pick<Profile, "volume" | "experience">,
+): number =>
+  profile.experience === "beginner"
+    ? Math.min(dayCap(profile), FIRST_MONTHS[levelOf(profile)])
+    : dayCap(profile);
+
 const RECENT = "Your recent training";
 
 export interface Guide {
@@ -162,8 +172,10 @@ export function guideFor(
   const priority = priorityOf(profile, muscle);
   if (priority === "off") return null;
   const hold = priority === "maintain";
+  const start = askedSets(profile, muscle, days);
+  const top = ceilingOf(profile, muscle, Math.max(2, days));
   return {
-    start: askedSets(profile, muscle, days),
+    start,
     from: hold
       ? "Hold"
       : recentOf(profile, muscle) !== undefined
@@ -175,7 +187,10 @@ export function guideFor(
       ? null
       : [
           floorSets(muscle, profile.experience),
-          ceilingOf(profile, muscle, Math.max(2, days)),
+          // The range is for trained lifters. A beginner grows on less.
+          profile.experience === "beginner"
+            ? Math.max(start, Math.round(top * EXPERIENCE.beginner))
+            : top,
         ],
   };
 }

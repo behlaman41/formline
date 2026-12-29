@@ -202,6 +202,13 @@ describe("training settings", () => {
     ]);
   });
 
+  it("says so when no equipment is left", () => {
+    const bare = profile.equipment.reduce(facts.toggleEquipment, profile);
+    expect(bare.equipment).toEqual([]);
+    const [first] = facts.settingsSummary({ ...plan, profile: bare });
+    expect(first).toBe("No equipment selected · 60 min");
+  });
+
   it("names the lifts that a change rules out, without touching them", () => {
     const next = facts.toggleEquipment(profile, "cable");
     expect(next.equipment).not.toContain("cable");

@@ -148,5 +148,9 @@ describe("words", () => {
     expect(gymName(gym)).toBe("Full gym");
     expect(gymName(home)).toBe("Dumbbells, bodyweight");
     expect(gymName({ ...gym, accessories: [] })).toBe("Partial gym");
+    const none = gymName({ ...gym, equipment: [] });
+    expect(none).toBe("No equipment selected");
+    // It has the same line as the others, so it is no longer than they get.
+    expect(none.length).toBeLessThanOrEqual(gymName(home).length);
   });
 });

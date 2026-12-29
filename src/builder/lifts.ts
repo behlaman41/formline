@@ -376,6 +376,7 @@ export const sameLabel = (a: string, b: string) => plain(a) === plain(b);
 export function gymName(profile: Profile): string {
   const types = equipment.filter((type) => profile.equipment.includes(type));
   const { accessories } = profile;
+  if (!types.length) return "No equipment selected";
   if (types.length <= 2)
     return types
       .map((type, i) =>

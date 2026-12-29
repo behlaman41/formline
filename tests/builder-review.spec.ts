@@ -473,6 +473,58 @@ test.describe("a sheet that is named after something long, with large text", () 
   });
 });
 
+test("a comparison of repeated lifts closes when another window ends the repeat", async ({
+  app,
+  context,
+}) => {
+  const { page } = app;
+  const builder = await weekOf(
+    app,
+    {
+      A: [
+        ["barbell-bench-press", 3],
+        ["incline-dumbbell-press", 3],
+        ["machine-chest-press", 2],
+      ],
+      B: [["back-squat", 3]],
+      C: [["seated-cable-row", 3]],
+    },
+    // Only the chest is asked for, so no gap is worth more than the repeat.
+    {
+      priorities: Object.fromEntries(
+        muscles.map((muscle) => [muscle, muscle === "chest" ? "grow" : "off"]),
+      ) as Profile["priorities"],
+    },
+  );
+  const other = await second(context, app);
+  await expect(other.save).toBeVisible();
+  await page.bringToFront();
+  const look = app.button("See other chest lifts");
+  const sheet = app.sheet("Three chest presses");
+  await builder.tap(look);
+  await expect(sheet).toBeVisible();
+
+  await other.page.bringToFront();
+  await other.tap(other.app.button("Reorder or remove"));
+  await other.tap(other.app.button("Remove Day A"));
+  await other.kept();
+  await page.bringToFront();
+  await expect(builder.weekDay("Day A")).toHaveCount(0);
+  await expect(dialogs(page)).toHaveCount(0);
+  await expect(builder.save).toBeVisible();
+
+  // The very same repeat comes back there, and its sheet does not open here.
+  await other.page.bringToFront();
+  await other.tap(other.app.button("Undo"));
+  await other.kept();
+  await page.bringToFront();
+  await expect(builder.weekDay("Day A")).toBeVisible();
+  await expect(look).toBeVisible();
+  await expect(dialogs(page)).toHaveCount(0);
+  await builder.tap(look);
+  await expect(sheet).toBeVisible();
+});
+
 test("settings opened from Worth checking lead back to the list", async ({
   app,
 }) => {

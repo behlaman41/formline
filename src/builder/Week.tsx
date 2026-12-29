@@ -416,6 +416,12 @@ export default function Week({
       ? plan.days.find((day) => day.id === view.dayId)
       : undefined;
   if (view?.kind === "order" && !ordered) setView(null);
+  // Or end a repeat, which would open here by itself once it is there again.
+  if (
+    view?.kind === "repeat" &&
+    !looks.some(({ fix }) => fix.kind === "repeat" && fix.id === view.id)
+  )
+    setView(null);
 
   const uncounted = plan.days.reduce(
     (n, day, i) => n + day.slots.length - known.days[i].slots.length,

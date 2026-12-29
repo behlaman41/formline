@@ -112,22 +112,20 @@ describe("a real split that a coach went over", () => {
   it("names what the coach named, in the order to act", () => {
     const { headline, findings } = review(split());
     expect(headline).toBe(
-      "Chest and back get plenty of work, while hamstrings, calves and quads are short.",
+      "Chest and back get plenty of work, while hamstrings and calves are short.",
     );
     expect(
       findings.map((x) => `${x.change ? "change" : "advice"} ${x.id}`),
     ).toEqual([
       "change hinge:d2s1",
-      "change off-muscle:traps",
       "change same-job:d1:machine-chest-press,push-up",
       "change same-job:d2:lat-pulldown,pull-up",
       "change same-job:d4:back-squat,goblet-squat",
       "change same-job:d5:machine-chest-press,push-up",
       "change same-job:d6:lat-pulldown,pull-up",
+      "change off-muscle:traps",
       "change second-day:hamstrings",
       "change second-day:calves",
-      "change second-day:quads",
-      "change time:d2",
       "advice ceiling:back",
       "advice stray:d2s7",
     ]);
@@ -143,15 +141,15 @@ describe("a real split that a coach went over", () => {
     }
     expect(done).toEqual([
       "Romanian Deadlift replaced Deadlift",
-      "Machine Shrug removed from day 6",
       "Push-Up removed from day 1",
       "Lat Pulldown removed from day 2",
       "Leg Extension replaced Goblet Squat",
       "Push-Up removed from day 5",
       "Pull-Up removed from day 6",
+      "Seated Leg Curl added to day 4",
+      "Leg Press added to day 6",
+      "Machine Shrug removed from day 6",
       "Standing Calf Raise added to day 1",
-      "Seated Leg Curl added to day 6",
-      "Leg Press added to day 1",
     ]);
     const [mine, coach] = [draft, week(COACH, OWNER)].map((d) =>
       directSets(d.plan.days),
@@ -237,9 +235,9 @@ describe("each check", () => {
     const [x] = of(draft, "second-day");
     expect(x.muscle).toBe("quads");
     expect(x.text).toBe(
-      "Quads have 5 direct sets on 1 day, set to Grow. The usual start is 10. Day 3 has room for 4 sets of Leg Extension and would take ~35 min.",
+      "Quads have 5 direct sets on 1 day, set to Grow. The usual start is 10. Day 3 has room for 4 sets of Leg Press and would take ~39 min.",
     );
-    expect(lifts(applyFinding(draft, x))[2]).toContain("leg-extension 4");
+    expect(lifts(applyFinding(draft, x))[2]).toContain("leg-press 4");
 
     const silent = (days: string[], patch: Partial<Profile> = quads) =>
       expect(of(week(days, patch), "second-day")).toEqual([]);
@@ -273,7 +271,8 @@ describe("each check", () => {
     const [x] = of(week(days, at([0, 2, 4])), "second-day");
     expect(x.dayIds).toEqual(["d3"]);
     // Sunday is next to Monday.
-    expect(of(week(days, at([0, 3, 6])), "second-day")).toEqual([]);
+    const [near] = of(week(days, at([0, 3, 6])), "second-day");
+    expect(near.change).toBeUndefined();
   });
 
   it("offers to drop work for a muscle that is off only when time is needed", () => {
@@ -414,7 +413,7 @@ describe("applying and keeping", () => {
     const add = findings.find((x) => x.id === "second-day:calves")!;
     const busy = applyFinding(
       draft,
-      findings.find((x) => x.kind === "time")!,
+      findings.find((x) => x.id.startsWith("same-job:d2"))!,
     );
     const now = all(busy).find((x) => x.id === add.id)!;
     const other: Finding = {
@@ -565,10 +564,17 @@ describe("on any week", () => {
     for (const seed of seeds.slice(0, 40)) {
       const draft = anyWeek(seed);
       const findings = all(draft);
-      for (const { id } of findings)
-        expect(all(keepFinding(draft, id))).toEqual(
-          findings.filter((x) => x.id !== id),
-        );
+      // How to shorten a day, or make room on it, depends on what stays.
+      const fixed = (list: Finding[]) =>
+        list.filter((x) => !["time", "second-day"].includes(x.kind));
+      for (const { id } of findings) {
+        const left = all(keepFinding(draft, id));
+        const others = findings.filter((x) => x.id !== id);
+        const said = left.map((x) => x.id);
+        expect(said).not.toContain(id);
+        expect(said).toEqual(expect.arrayContaining(others.map((x) => x.id)));
+        expect(fixed(left)).toEqual(fixed(others));
+      }
     }
   }, 20_000);
 });

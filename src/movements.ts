@@ -23,8 +23,12 @@ export interface Movement {
   grip: boolean;
   /** Unsupported trunk or lower back demand. */
   trunk: boolean;
-  /** Sets a lift apart within its pattern. Only used to rank swaps. */
-  variant?: "incline" | "floor" | "overhead" | "bent_knee";
+  /**
+   * Sets a lift apart within its pattern, by the angle of a joint that changes
+   * what works. `flexed` has the upper arms in front of the body, `overhead`
+   * beside the head. Used to rank swaps and to tell whether two lifts are alike.
+   */
+  variant?: "incline" | "floor" | "overhead" | "flexed" | "bent_knee";
 }
 
 type Options = Partial<
@@ -193,7 +197,11 @@ const MOVEMENTS: Record<string, Movement> = {
   "db-overhead-triceps-ext": accessory("elbow_extension", [], {
     variant: "overhead",
   }),
-  skullcrusher: accessory("elbow_extension", [], { needs: ["bench"] }),
+  // The long head works longer here than beside the body, as in a pushdown.
+  skullcrusher: accessory("elbow_extension", [], {
+    needs: ["bench"],
+    variant: "flexed",
+  }),
 
   // Calves
   "standing-calf-raise": accessory("calf_raise"),
@@ -250,8 +258,9 @@ export const overlapsReadonly = (id: string): readonly Muscle[] =>
  * The muscles a set counts towards in full, for the lifts where that is not
  * just the muscle in the library. All 76 were checked against sections 2 and 3
  * of research/programming-v2/04-movement-library.md. Only weeks built by hand
- * are counted this way. The planner picks a lift for its library muscle, so it
- * and its notes count towards that one. See `directSets` in planning/dose.ts.
+ * are counted this way, in the builder and once they are saved. The planner
+ * picks a lift for its library muscle, so it and its notes count towards that
+ * one. See `countFor` in planning/dose.ts.
  */
 const DIRECT: Record<string, readonly Muscle[]> = {
   // The back only holds still. Never a stand-in for a row or a pulldown, and no
@@ -260,6 +269,9 @@ const DIRECT: Record<string, readonly Muscle[]> = {
   "bulgarian-split-squat": ["quads", "glutes"],
   // An elbow flexor lift, next to the other curls.
   "hammer-curl": ["forearms", "biceps"],
+  // Presses with a narrow grip or on bars. The chest does much of the work.
+  "close-grip-bench": ["triceps", "chest"],
+  dip: ["triceps", "chest"],
 };
 const directById = new Map<string, readonly Muscle[]>(
   exercises.map((x) => [x.id, DIRECT[x.id] ?? [x.muscleGroup]]),

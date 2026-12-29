@@ -2,6 +2,7 @@ import { dayLimit } from "../model";
 import type { Accessory, Day, Muscle, Plan, Profile } from "../model";
 import {
   isCompound,
+  directMuscles,
   missing,
   mustPrecede,
   overlaps,
@@ -23,6 +24,7 @@ import {
   byId,
   askedSets,
   capital,
+  countFor,
   dayMinutes,
   eligibleExercises,
   isSpecialized,
@@ -241,10 +243,12 @@ function restore(profile: Profile, muscle: Muscle): string {
 }
 
 /** Main movements the setup allows that appear nowhere in the week. */
-function missingMovements({ profile, days }: Plan): string[] {
+function missingMovements(plan: Plan): string[] {
+  const { profile, days } = plan;
+  const count = countFor(plan);
   const slots = days.flatMap(known);
   return (Object.keys(MAIN_PATTERNS) as Muscle[]).flatMap((m) => {
-    const now = slots.filter((s) => muscleOf(s.exerciseId) === m);
+    const now = slots.filter((s) => count([{ ...days[0], slots: [s] }])[m]);
     if (!now.length || !targetSets(profile, m)) return [];
     return MAIN_PATTERNS[m]!.flatMap((p) => {
       if (slots.some((s) => pattern(s.exerciseId) === p)) return [];
@@ -389,8 +393,9 @@ function focusedCompromises(plan: Plan): string[] {
 }
 
 /** What falls short and only the changes that would really help. */
-function shortNote({ profile, days }: Plan): string[] {
-  const short = shortfall(profile, days);
+function shortNote(plan: Plan): string[] {
+  const { profile, days } = plan;
+  const short = shortfall(profile, days, countFor(plan));
   if (!short.length) return [];
   const amounts = short.map(
     (x) => `${label(x.muscle)} ${x.planned} of ${x.target}`,
@@ -458,13 +463,14 @@ function shortNote({ profile, days }: Plan): string[] {
 export function planWarnings(plan: Plan): string[] {
   const { profile, days } = plan;
   const warnings: string[] = [];
-  const totals = setsByMuscle(days);
+  const count = countFor(plan);
+  const totals = count(days);
   const wanted = ORDER.filter((m) => targetSets(profile, m) > 0);
   const blocked = wanted.filter(
     (m) => !totals[m] && !eligibleExercises(profile, m).length,
   );
   const short = profile.volume
-    ? shortfall(profile, days).map((x) => x.muscle)
+    ? shortfall(profile, days, count).map((x) => x.muscle)
     : wanted.filter(
         (m) =>
           !blocked.includes(m) && (totals[m] ?? 0) < targetSets(profile, m),
@@ -507,7 +513,7 @@ export function planWarnings(plan: Plan): string[] {
       warnings.push(
         `${day.name} takes about ${minutes} min, ${minutes - limit} over your limit. Move or trim an exercise, or allow more time.`,
       );
-    const today = setsByMuscle([day]);
+    const today = count([day]);
     for (const m of ORDER)
       if ((today[m] ?? 0) > dayCap(profile))
         warnings.push(
@@ -546,22 +552,45 @@ export function planWarnings(plan: Plan): string[] {
       }
     }
   }
-  if (isFocused(profile)) warnings.push(...focusedCompromises(plan));
+  if (isFocused(profile))
+    warnings.push(
+      ...focusedCompromises({
+        ...plan,
+        // On someone's own day a deadlift counts for no muscle.
+        days: days.map((day) => ({
+          ...day,
+          slots: day.slots.filter(
+            (s) =>
+              count === setsByMuscle || directMuscles(s.exerciseId).length > 0,
+          ),
+        })),
+      }),
+    );
   warnings.push(...missingMovements(plan), ...tightDays(plan));
   const once = wanted.filter(
     (m) =>
       !short.includes(m) &&
       priorityOf(profile, m) !== "maintain" &&
       targetSets(profile, m) >= 4 &&
-      days.filter((d) => setsByMuscle([d])[m]).length === 1,
+      days.filter((d) => count([d])[m]).length === 1,
   );
   if (once.length && days.length > 1)
     warnings.push(
       `Only one day trains ${list(once.map(label))}. That can work, but two spreads the effort.`,
     );
-  const extra = ORDER.filter(
-    (m) => priorityOf(profile, m) === "off" && totals[m],
-  );
+  const isOff = (m: Muscle) => priorityOf(profile, m) === "off";
+  // A split squat for someone's quads is not work that they did not want.
+  const unwanted =
+    count === setsByMuscle
+      ? days
+      : days.map((day) => ({
+          ...day,
+          slots: day.slots.filter((s) =>
+            directMuscles(s.exerciseId).every(isOff),
+          ),
+        }));
+  const added = count(unwanted);
+  const extra = ORDER.filter((m) => isOff(m) && added[m]);
   if (extra.length)
     warnings.push(
       `You added direct work for ${list(extra.map(label))}, set to no direct work.`,

@@ -996,7 +996,7 @@ export default function Week({
                 <summary onClick={left.toggleAlso}>
                   <span className="ui-row-text">
                     <b>Also trained</b>
-                    <small>Not counted as direct sets</small>
+                    <small>Work that helps, not counted as direct sets</small>
                   </span>
                   <Chevron />
                 </summary>
@@ -1327,7 +1327,7 @@ function MuscleSheet({
         <>
           <h3 className="bw-sub">Also trained by</h3>
           <p className="bw-guide">
-            These sets don’t count as direct sets for {lower(muscle)}.
+            These lifts help. Their sets are not in the total above.
           </p>
           <WorkRows work={also} onOpen={onOpen} />
         </>

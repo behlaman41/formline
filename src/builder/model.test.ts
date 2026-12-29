@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Muscle, Plan, State } from "../model";
-import { defaultProfile } from "../planning/dose";
+import { defaultProfile, directSets } from "../planning/dose";
+import { keepWorkouts, planWarnings } from "../planner";
+import { refresh } from "../setup/refresh";
+import { planShortfall } from "../setup/volume-meta";
 import { fresh } from "../session";
 import { exportData } from "../storage";
 import {
@@ -374,6 +377,52 @@ describe("the finished plan", () => {
       "sets",
     ]);
     expect(() => exportData(fresh(plan, 1000))).not.toThrow();
+  });
+
+  /** One lift of three sets on each day, for someone who grows everything. */
+  const saved = (...lifts: string[]) => {
+    let d = createDraft(lifts.length, null);
+    lifts.forEach((id, i) => (d = addLift(on(d, i), id)));
+    return finalPlan(
+      profile(d, { volume: "standard", experience: "advanced" }),
+    );
+  };
+  const notes = (plan: Plan) => plan.warnings.join("\n");
+
+  it("keeps the counts of the builder in its notes", () => {
+    const curls = saved("hammer-curl", "hammer-curl");
+    const { biceps } = directSets(curls.days);
+    expect(biceps).toBeGreaterThan(0);
+    expect(notes(curls)).toContain(`biceps ${biceps} of `);
+    const dips = saved("dip", "close-grip-bench");
+    const { chest, triceps } = directSets(dips.days);
+    expect(chest).toBe(triceps);
+    expect(notes(dips)).toContain(`chest ${chest} of `);
+    expect(notes(dips)).toContain(`triceps ${triceps} of `);
+  });
+
+  it("counts no back work for a deadlift, and names none", () => {
+    const plan = saved("deadlift", "back-squat");
+    expect(notes(plan)).toMatch(/back 0 of \d+/);
+    expect(notes(plan)).not.toMatch(
+      /direct back work|Only one day trains back/,
+    );
+  });
+
+  it("still counts like that after an edit or new goals", () => {
+    const plan = saved("hammer-curl", "deadlift");
+    const next = keepWorkouts(plan, { ...plan.profile, minutes: 75 });
+    for (const after of [next, refresh(plan, { ...plan, name: "New" })]) {
+      expect(notes(after)).toMatch(/back 0 of/);
+      expect(notes(after)).not.toMatch(/biceps 0 of/);
+      expect(planShortfall(after)!.short).toContainEqual(
+        expect.objectContaining({ muscle: "back", planned: 0 }),
+      );
+    }
+    // The same lifts in a week the planner made count for their library muscle.
+    const made = { ...plan, reasons: [] };
+    expect(planWarnings(made).join()).toMatch(/back \d+ of/);
+    expect(planWarnings(made).join()).not.toMatch(/back 0 of/);
   });
 
   it("drops weekdays that no longer match the days", () => {

@@ -198,3 +198,23 @@ describe("editing", () => {
     expect(e.same([1, 2], [2, 1])).toBe(false);
   });
 });
+
+it("leaves a close-grip bench in front of a lighter chest press", () => {
+  const profile = defaultProfile();
+  const day = (...lifts: string[]) => ({
+    id: "d",
+    name: "Bench",
+    slots: lifts.map((exerciseId) => ({ id: exerciseId, exerciseId, sets: 3 })),
+  });
+  const order = (...lifts: string[]) =>
+    suggestedOrder(day(...lifts), profile)?.slots.map((s) => s.exerciseId);
+  const [grip, light] = ["close-grip-bench", "dumbbell-bench-press"];
+  expect(orderNote(day(grip, light))).toBeNull();
+  expect(order(grip, light)).toBeUndefined();
+  // Something else is out of place, so only that moves.
+  const next = order("triceps-pushdown", grip, light)!;
+  expect(next).toEqual([grip, light, "triceps-pushdown"]);
+  // A barbell bench is no lighter, and the other way round is fine as it is.
+  expect(orderNote(day(grip, "barbell-bench-press"))).toMatch(/^Close-Grip/);
+  expect(orderNote(day(light, grip))).toBeNull();
+});

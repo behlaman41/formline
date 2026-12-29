@@ -148,6 +148,128 @@ test("a first plan from a split asks the browser to keep it", async ({
   await expectSaved(app);
 });
 
+test.describe("a workout that another window started", () => {
+  test("Replace plan leads to it with the reason, and keeps the draft", async ({
+    app,
+    context,
+  }) => {
+    const { page } = app;
+    const builder = new BuilderScreen(app);
+    await planned(app);
+    await builder.askForPlan();
+    await shortWeek(builder);
+    await builder.tap(builder.save);
+    await expect(replacing(app)).toBeVisible();
+
+    const other = await second(context, app);
+    await other.open();
+    await other.start("Day A");
+    await other.workout.log(1, { kg: "60", reps: "10", rir: "2" });
+    await other.saved();
+    const before = [await record(page, "current"), await stored(page)];
+
+    await confirm(app).tap();
+    await expect(app.toast(/^Finish your workout first\./)).toBeVisible();
+    await expect(page).toHaveURL(/#\/today$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect([await record(page, "current"), await stored(page)]).toEqual(before);
+    await app.button("Resume workout").tap();
+    await expect(app.workout.screen).toBeVisible();
+    await expect(page.getByText(/60 kg × 10/).first()).toBeVisible();
+
+    // The split waits until that workout is over.
+    await app.button(/^Today, workout/).click();
+    await app.button("Discard workout").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Discard workout" })
+      .click();
+    await builder.askForPlan();
+    await builder.resume("2 of 2 days");
+    await builder.tap(builder.save);
+    await confirm(app).tap();
+    await expectSaved(app);
+  });
+
+  test("Save plan before any plan leads to it as well", async ({
+    app,
+    context,
+  }) => {
+    const { page } = app;
+    const builder = new BuilderScreen(app);
+    await app.open();
+    const other = await second(context, app);
+    await other.open();
+    await shortWeek(builder);
+    await other.page.bringToFront();
+    await other.chooseBackup(backup());
+    await other.start("Day A");
+    await other.saved();
+    await page.bringToFront();
+    const draft = await stored(page);
+    await builder.tap(builder.save);
+    await expect(app.toast(/^Finish your workout first\./)).toBeVisible();
+    await expect(app.button("Resume workout")).toBeVisible();
+    await expect(page).toHaveURL(/#\/today$/);
+    expect(await stored(page)).toBe(draft);
+    expect((await log(page))!.active).not.toBeNull();
+  });
+});
+
+test.describe("a plan that came or went in another window", () => {
+  test("one tap on Save plan asks about a plan that was not there before", async ({
+    app,
+    context,
+  }) => {
+    const { page } = app;
+    const builder = new BuilderScreen(app);
+    await app.open();
+    const other = await second(context, app);
+    await other.open();
+    await shortWeek(builder);
+    await other.page.bringToFront();
+    await other.chooseBackup(backup());
+    await expect(other.button("Start Day A")).toBeVisible();
+    await other.saved();
+    await page.bringToFront();
+    const before = await record(page, "current");
+
+    await builder.tap(builder.save);
+    await expect(replacing(app)).toContainText("Your plan has changed since");
+    await expect(replacing(app)).toContainText("Week 1 of");
+    expect(await record(page, "current")).toEqual(before);
+    await replacing(app).getByRole("button", { name: "Cancel" }).tap();
+    await expect(builder.save).toBeVisible();
+    await builder.tap(builder.save);
+    await confirm(app).tap();
+    await expectSaved(app);
+  });
+
+  test("a plan that is gone is not replaced by an answer about it", async ({
+    app,
+  }) => {
+    const { page } = app;
+    const builder = new BuilderScreen(app);
+    await planned(app);
+    await builder.askForPlan();
+    await shortWeek(builder);
+    await builder.tap(builder.save);
+    await expect(replacing(app)).toBeVisible();
+    await put(page, "current", null);
+    const draft = await stored(page);
+
+    await confirm(app).tap();
+    const alert = page.getByRole("alert");
+    await expect(alert).toContainText("Your plan was cleared");
+    await expect(replacing(app)).toHaveCount(0);
+    expect(await log(page)).toBeNull();
+    expect(await stored(page)).toBe(draft);
+    await expect(builder.save).toBeVisible();
+    await alert.getByRole("button", { name: "Try again" }).tap();
+    await expectSaved(app);
+  });
+});
+
 test.describe("training that may be someone else's", () => {
   /** Bob's own draft, from before this was asked, beside someone's plan. */
   async function bobsDraft(app: App, link: object) {

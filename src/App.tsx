@@ -661,8 +661,6 @@ export default function App() {
     };
     activating.current = true;
     try {
-      if (latest.current?.active)
-        throw new Error("Finish your workout before changing the plan.");
       if (!saver.idle())
         throw new Error("An earlier change hasn’t saved yet. Try again.");
       const { fresh } = await import("./session");
@@ -686,7 +684,7 @@ export default function App() {
           // another window can sign someone in or save until then.
           const why = refusalOf(draft.owner, link);
           if (why) return { value: { kind: "refused", why } };
-          if (!holdsVersion(log?.version ?? null))
+          if (!holdsVersion(log?.version ?? null) || log?.state.active)
             return { value: { kind: "other", log } };
           const next = fresh(plan, Date.now(), log?.state, reuseWeights);
           const version = { revision: nextRevision(log), saveId: nextSaveId };
@@ -708,7 +706,13 @@ export default function App() {
           // Another window or sync stored it since this one opened.
           const { log } = result;
           show(log?.state ?? null, log?.version ?? null);
-          return false;
+          if (!log) return "cleared";
+          if (!log.state.active) return "newer";
+          go("today", undefined, true);
+          setNotice({
+            text: "Finish your workout first. Your split is kept as a draft.",
+          });
+          return "workout";
         }
         draft.stored();
         show(result.next, result.version);
@@ -723,7 +727,7 @@ export default function App() {
       activating.current = false;
     }
     accounts.engine.saved(false);
-    return true;
+    return "stored";
   };
 
   const making = useSyncExternalStore(
@@ -763,6 +767,9 @@ export default function App() {
     if (load.kind === "ready") dropOtherDrafts(hasPlan);
   }, [load.kind, hasPlan]);
 
+  /** A workout takes precedence, whatever the address says. */
+  const building = route.page === "build" && !state?.active;
+
   let view: ReactNode;
   /** Tells apart the kinds of screen that share an address. */
   const screen =
@@ -772,9 +779,11 @@ export default function App() {
         ? "failed"
         : entering
           ? "enter"
-          : context
-            ? "app"
-            : "setup";
+          : building
+            ? "build"
+            : context
+              ? "app"
+              : "setup";
   if (load.kind === "loading") view = <Loading />;
   else if (load.kind === "failed" && !startingOver)
     view = (
@@ -811,8 +820,16 @@ export default function App() {
     );
   } else if (undecided) view = <Loading />;
   else if (route.page === "account" && !context) view = <AccountPage />;
-  else if (route.page === "build" && !context)
-    view = <SplitBuilder state={null} onActivate={startSplit} />;
+  // In one place with and without a log, so it goes on as it is when another
+  // window's plan comes or goes.
+  else if (building)
+    view = (
+      <Context.Provider value={context}>
+        <StatusContext.Provider value={status}>
+          <SplitBuilder key="build" state={state} onActivate={startSplit} />
+        </StatusContext.Provider>
+      </Context.Provider>
+    );
   else if (!context)
     view = (
       <Setup
@@ -845,7 +862,6 @@ export default function App() {
             onChange={updateWorkout}
             onFinish={finishWorkout}
             onNew={startPlan}
-            onSplit={startSplit}
             onEdit={(plan) =>
               withSession(({ revise }) =>
                 attempt(() => {
@@ -1009,7 +1025,6 @@ function Routed({
   onChange,
   onFinish,
   onNew,
-  onSplit,
   onEdit,
 }: {
   route: Route & { key: string };
@@ -1018,7 +1033,6 @@ function Routed({
   onChange: (session: Session) => void;
   onFinish: (session: Session) => void;
   onNew: (plan: State["plan"], reuseWeights?: boolean) => void;
-  onSplit: Activate;
   onEdit: (plan: State["plan"]) => void;
 }) {
   const workout = useRef<ReactNode>(null);
@@ -1042,8 +1056,6 @@ function Routed({
         onCancel={() => leave("plan")}
       />
     );
-  if (page === "build" && !state.active)
-    return <SplitBuilder key="build" state={state} onActivate={onSplit} />;
   if (page === "edit" && !state.active)
     return (
       <Setup

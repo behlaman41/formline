@@ -17,17 +17,20 @@ import {
 import "./entry.css";
 
 /**
- * Makes a finished split the plan. Resolves once it is stored on the device,
- * after calling `stored`. Resolves to false, with nothing changed, if the log
- * was newer than what this window had: `state` is that newer one from then on.
- * Rejects with words to show when it could not be saved, or when the log here
- * is not known to be that of `owner` at that very moment.
+ * Makes a finished split the plan. It is `stored` once it is on the device, and
+ * only if the log there is that of `owner`, is what this window shows and has no
+ * workout in progress at that very moment. Otherwise nothing is written, and
+ * this says why:
+ * - `newer`: another plan than this window had. `state` is that one from now on.
+ * - `cleared`: there is no plan any more, and `state` is null from now on.
+ * - `workout`: one is in progress, which the app shows and explains by itself.
+ * Rejects with words to show if it is someone else's log or could not be saved.
  */
 export type Activate = (
   plan: Plan,
   reuseWeights: boolean,
   draft: { owner: string; stored: () => void },
-) => Promise<boolean>;
+) => Promise<"stored" | "newer" | "cleared" | "workout">;
 
 const UNSAVED = "Draft hasn’t saved. Keep this open and retry.";
 
@@ -118,20 +121,29 @@ function Open({
     setAsking(false);
     setFailed(null);
     setSaving(true);
+    const again = () => void latest.current();
     try {
-      const done = await onActivate(finalPlan(draft), draft.reuseWeights, {
+      const result = await onActivate(finalPlan(draft), draft.reuseWeights, {
         owner,
         stored: () => clearDraft(owner),
       });
       // The newer plan has to be seen before it is replaced.
-      if (!done) setAsking(true);
+      if (result === "newer") setAsking(true);
+      else if (result === "cleared")
+        setFailed({
+          text: "Your plan was cleared in another window. Save again to start this split.",
+          again,
+        });
     } catch (error) {
-      setFailed({ text: message(error), again: () => void activate() });
+      setFailed({ text: message(error), again });
     } finally {
       running.current = false;
       setSaving(false);
     }
   };
+  /** A retry can come after renders that changed what saving means. */
+  const latest = useRef(activate);
+  latest.current = activate;
 
   const save = () => {
     if (running.current) return;

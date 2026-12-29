@@ -687,6 +687,80 @@ test("an undo leaves with its change, and after ten seconds", async ({
   expect(lifts(now)[0]).toEqual(["leg-press", "bodyweight-glute-bridge"]);
 });
 
+test("applying a swap moves nothing behind the sheet, and only one counts", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(app, secondWeek());
+  await app.tab("Plan");
+  await app.button(`Swap ${HIP}`).click();
+  const rows = page.getByRole("dialog").getByRole("button", { name: /^Use / });
+  await expect(rows.first()).toBeVisible();
+  // Rows that make room where nobody sees it cost the frame of the answer.
+  const moved = await rows.first().evaluate(async (first: HTMLElement) => {
+    const seen: string[] = [];
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (...args) {
+      if (this.matches(".fl-day, .pl-day-body li, .fl-section, .pl-fold"))
+        seen.push(this.className || this.tagName);
+      return animate.apply(this, args);
+    };
+    const second = first.nextElementSibling as HTMLElement;
+    first.click();
+    // The sheet is still there for a moment. A choice has been made.
+    second.click();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    Element.prototype.animate = animate;
+    return seen;
+  });
+  expect(moved).toEqual([]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page
+      .locator(".pl-day-body li", { hasText: BRIDGE })
+      .first()
+      .getByRole("button", { name: "Undo" }),
+  ).toBeVisible();
+  await expect(app.button(`Swap ${BRIDGE}`)).toBeFocused();
+  await expect
+    .poll(async () => lifts(await saved(app)))
+    .toEqual([
+      ["leg-press", "glute-bridge"],
+      ["romanian-deadlift", "glute-bridge"],
+    ]);
+});
+
+test("a swap is on its way to storage before it is drawn", async ({ app }) => {
+  const { page } = app;
+  await open(app, secondWeek());
+  await app.tab("Plan");
+  await app.button(`Swap ${HIP}`).click();
+  const row = page
+    .getByRole("dialog")
+    .getByRole("button", { name: new RegExp(`^Use ${BRIDGE}`) });
+  await expect(row).toBeVisible();
+  // The app can be closed right after the tap, before another frame.
+  const writes = await row.evaluate((button: HTMLElement) => {
+    const { transaction } = IDBDatabase.prototype;
+    return new Promise<string[]>((resolve) => {
+      const seen: string[] = [];
+      IDBDatabase.prototype.transaction = function (...args) {
+        seen.push(document.querySelector("dialog[open]") ? "open" : "gone");
+        return transaction.apply(this, args);
+      };
+      button.click();
+      setTimeout(() => {
+        IDBDatabase.prototype.transaction = transaction;
+        resolve(seen);
+      }, 500);
+    });
+  });
+  expect(writes[0]).toBe("open");
+  await app.reload();
+  expect(lifts(await saved(app))[0]).toEqual(["leg-press", "glute-bridge"]);
+});
+
 test("at twice the text size, Undo leaves the lift where it was", async ({
   app,
 }) => {

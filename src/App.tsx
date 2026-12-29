@@ -499,7 +499,7 @@ export default function App() {
   }, []);
 
   const act = useCallback<AppContext["act"]>(
-    (done, change, undo, at) =>
+    (done, change, undo, at, draw = (show) => show()) =>
       attempt(() => {
         const before = latest.current;
         if (!before) return;
@@ -508,8 +508,10 @@ export default function App() {
           setNotice({ text: "Your plan has moved on, so nothing changed." });
           return;
         }
-        commit(after);
-        setNotice({
+        carryDrafts(before.active, after.active);
+        latest.current = after;
+        void saver.save(after);
+        const said: Omit<Notice, "on"> = {
           text: done,
           at,
           inWorkout: !!undo,
@@ -531,9 +533,14 @@ export default function App() {
                 text: "You’ve made changes since, so this can’t be undone here.",
               });
           },
+        };
+        draw(() => {
+          // Something newer can have come in between.
+          setState(latest.current);
+          setNotice(said);
         });
       }),
-    [attempt, commit],
+    [attempt, commit, saver],
   );
 
   const backup = useCallback(

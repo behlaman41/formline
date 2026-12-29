@@ -4,7 +4,7 @@
 // sheet has to show that, do that, and take it back.
 import type { Locator, Page } from "@playwright/test";
 import { dayState, finishDay } from "../src/builder/days-done";
-import type { Profile } from "../src/model";
+import { exercise, type Profile } from "../src/model";
 import { createDraft, type Draft } from "../src/builder/model";
 import {
   applyFinding,
@@ -28,6 +28,14 @@ const PHONES = [
 
 /* Weeks, as day names and library ids. Three sets, unless it says otherwise. */
 type Split = [name: string, lifts: string][];
+const liftsIn = (day: string) =>
+  day
+    .split(", ")
+    .filter(Boolean)
+    .map((lift): [id: string, sets: number] => {
+      const [id, sets = "3"] = lift.split(" ");
+      return [id, +sets];
+    });
 
 /** Too much in some places and too little in others, so there is a lot to say. */
 const UNEVEN: Split = [
@@ -116,9 +124,27 @@ const ARMS_FIRST = (legs: string, calves = ""): Split => [
     `hack-squat, stiff-leg-deadlift, leg-extension, lying-leg-curl${calves}`,
   ],
 ];
-const weekdays = (minutes: number): Partial<Profile> => ({
-  schedule: [0, 1, 2, 4, 5].map((weekday) => ({ weekday, minutes })),
+const weekdays = (
+  minutes: number,
+  days = [0, 1, 2, 4, 5],
+): Partial<Profile> => ({
+  schedule: days.map((weekday) => ({ weekday, minutes })),
 });
+/** No thigh work but a curl. Day 1 has two bench presses in an own order. */
+const NO_QUADS: Split = [
+  [
+    "Upper A",
+    "cable-fly, barbell-bench-press, dumbbell-bench-press, seated-cable-row, triceps-pushdown",
+  ],
+  [
+    "Pull",
+    "pull-up, seated-cable-row, cable-pullover, barbell-curl, hammer-curl, seated-leg-curl",
+  ],
+  [
+    "Upper B",
+    "incline-barbell-press 4, machine-chest-press 4, lat-pulldown, machine-lateral-raise, standing-calf-raise 5",
+  ],
+];
 
 /** A split left in Week, with every day that has lifts marked as done. */
 function draftOf(split: Split, profile: Partial<Profile> = {}): Draft {
@@ -126,13 +152,11 @@ function draftOf(split: Split, profile: Partial<Profile> = {}): Draft {
   const days = split.map(([name, lifts], i) => ({
     id: `d${i + 1}`,
     name,
-    slots: lifts
-      .split(", ")
-      .filter(Boolean)
-      .map((lift, j) => {
-        const [exerciseId, sets = "3"] = lift.split(" ");
-        return { id: `d${i + 1}s${j + 1}`, exerciseId, sets: +sets };
-      }),
+    slots: liftsIn(lifts).map(([exerciseId, sets], j) => ({
+      id: `d${i + 1}s${j + 1}`,
+      exerciseId,
+      sets,
+    })),
   }));
   const draft: Draft = {
     ...empty,
@@ -155,6 +179,68 @@ const adviceOnly = () =>
   draftOf(ARMS_FIRST("leg-press", ", seated-calf-raise 5"), weekdays(60));
 /** No calf work, and no day with the time for it. That cannot be a change. */
 const noRoom = () => draftOf(ARMS_FIRST("leg-press 2"), weekdays(40));
+/** The same week with some calf work on one day. Still short, still no room. */
+const noRoomForMore = () =>
+  draftOf(ARMS_FIRST("leg-press 2, standing-calf-raise 5"), weekdays(40));
+
+/**
+ * One lift out and another in, for a short muscle. The new one goes to its own
+ * place, which is never the one that came free. `now` is that day by hand.
+ */
+interface Swap {
+  what: string;
+  week: () => Draft;
+  muscle: "hamstrings" | "quads";
+  /** From 0. */
+  day: number;
+  out: string;
+  now: string;
+  /** What Week counts for the muscle then. */
+  counts: [name: string, sets: number];
+}
+const LEG_PRESS = {
+  muscle: "quads",
+  day: 0,
+  out: "dumbbell-bench-press",
+  // After the last compound lift, and before the isolation work.
+  now: "cable-fly, barbell-bench-press, seated-cable-row, leg-press 4, triceps-pushdown",
+  counts: ["Quads", 4],
+} satisfies Partial<Swap>;
+const SWAPS: Swap[] = [
+  {
+    what: "a leg curl that goes last",
+    week: () => draftOf(UNEVEN),
+    muscle: "hamstrings",
+    day: 5,
+    out: "lat-pulldown",
+    now: "pull-up, seated-cable-row, cable-pullover, machine-shrug, preacher-curl, seated-leg-curl 4",
+    counts: ["Hamstrings", 7],
+  },
+  {
+    what: "a leg press that goes after the other compounds",
+    week: () => draftOf(NO_QUADS, weekdays(55, [0, 2, 4])),
+    ...LEG_PRESS,
+  },
+  {
+    // With five more minutes there is still something to offer for the quads.
+    what: "a leg press, with more to add after it",
+    week: () => draftOf(NO_QUADS, weekdays(60, [0, 2, 4])),
+    ...LEG_PRESS,
+  },
+];
+/** What the review offers for it. */
+function offerOf({ muscle, out, day }: Swap, draft: Draft): Finding {
+  const finding = review(draft).findings.find(
+    (x) => x.kind === "second-day" && x.muscle === muscle,
+  )!;
+  const { id, slots } = draft.plan.days[day];
+  // Not a swap in place, which would leave the new lift where the old one was.
+  expect(finding.change!.edits).toMatchObject([
+    { kind: "remove", slotId: slots.find((x) => x.exerciseId === out)!.id },
+    { kind: "add", dayId: id },
+  ]);
+  return finding;
+}
 
 const changesIn = ({ findings }: Review) => findings.filter((x) => x.change);
 const adviceIn = ({ findings }: Review) => findings.filter((x) => !x.change);
@@ -176,6 +262,37 @@ const essence = (draft: Draft) => ({
 });
 const expectDraft = (page: Page, draft: Draft) =>
   expect.poll(async () => essence(await stored(page))).toEqual(essence(draft));
+
+/** The swap as it is stored: one new lift in its place, and all else untouched. */
+async function expectSwapped(page: Page, before: Draft, swap: Swap) {
+  await expect
+    .poll(async () => liftsOf((await stored(page)).plan)[swap.day][1])
+    .toEqual(liftsIn(swap.now));
+  const after = await stored(page);
+  const known = before.plan.days.flatMap((day) => day.slots.map((x) => x.id));
+  const isNew = (x: { id: string }) => !known.includes(x.id);
+  // It is a lift of its own, not the old one under another name.
+  expect(after.plan.days[swap.day].slots.filter(isNew)).toHaveLength(1);
+  expect(
+    after.plan.days.map((day) => day.slots.filter((x) => !isNew(x))),
+  ).toEqual(
+    before.plan.days.map((day, i) =>
+      day.slots.filter((x) => i !== swap.day || x.exerciseId !== swap.out),
+    ),
+  );
+  expect(essence(after).days).toEqual(
+    before.plan.days.map((_, i) => (i === swap.day ? "changed" : "done")),
+  );
+  return after;
+}
+/** The very same lifts, by their IDs too, in their order and with their marks. */
+const expectBack = (page: Page, { plan, done, kept }: Draft) =>
+  expect
+    .poll(async () => {
+      const now = await stored(page);
+      return { plan: now.plan, done: now.done, kept: now.kept };
+    })
+    .toEqual({ plan, done, kept });
 
 const oneLine = (text: string | null) =>
   (text ?? "").replace(/\s+/g, " ").trim();
@@ -288,7 +405,7 @@ class ReviewSheet {
   /* All of them */
 
   /** What is folded away or left for later, but for the reasons. */
-  private get folds() {
+  get folds() {
     return this.sheet
       .locator('details:not([open]) > summary, button[aria-expanded="false"]')
       .filter({ hasNotText: /^\s*Why\b/, visible: true })
@@ -378,6 +495,40 @@ class ReviewSheet {
   }
   async top(target: Locator) {
     return (await target.boundingBox())!.y;
+  }
+  /** On the screen, and in the list that scrolls. */
+  async spot(target: Locator) {
+    const scroll = await target.evaluate(
+      (node) => node.closest(".ui-panel-body")!.scrollTop,
+    );
+    return { top: await this.top(target), scroll };
+  }
+  async expectSpot(
+    target: Locator,
+    was: Awaited<ReturnType<ReviewSheet["spot"]>>,
+  ) {
+    const is = await this.spot(target);
+    const says = `from ${JSON.stringify(was)} to ${JSON.stringify(is)}`;
+    expect.soft(Math.abs(is.top - was.top), says).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(is.scroll - was.scroll), says).toBeLessThanOrEqual(1);
+  }
+  async textSize(size: string) {
+    await this.page.evaluate(
+      (size) => (document.documentElement.style.fontSize = size),
+      size,
+    );
+  }
+
+  /* By keyboard */
+
+  /** Only with Tab, so that everything on the way can be left again. */
+  async tabTo(target: Locator) {
+    const there = () =>
+      target.evaluate((node) => node === document.activeElement);
+    for (let i = 0; i < 40 && !(await there()); i++)
+      await this.page.keyboard.press("Tab");
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport({ ratio: 1 });
   }
   /** Opens the other changes. Says how many are in the list then. */
   async openChanges() {
@@ -528,30 +679,68 @@ for (const [week, draftOfWeek, kinds] of [
     await expect(screen.sheet).toBeHidden();
   });
 
-test("without room for a second day, a lift that can go makes way for it", async ({
+test("with no room, a short muscle that has some work is left to Week", async ({
   app,
 }) => {
   const screen = new ReviewSheet(app);
-  const draft = draftOf(UNEVEN, { minutes: 45 });
-  const finding = changesIn(review(draft)).find(
-    ({ kind, change }) =>
-      kind === "second-day" && change!.edits.every((x) => x.kind === "swap"),
-  )!;
-  expect(finding).toBeDefined();
-  const changed = applyFinding(draft, finding);
-  // One lift for another. No day gets one more.
-  const counts = ({ plan }: Draft) => plan.days.map((day) => day.slots.length);
-  expect(counts(changed)).toEqual(counts(draft));
+  const forCalves = ({ findings, kept }: Review) =>
+    [...findings, ...kept].filter((x) => x.muscle === "calves");
+  // With nothing at all it is said, and there is nothing to tap for it.
+  const [advice, ...others] = forCalves(review(noRoom()));
+  expect(advice).toMatchObject({ kind: "second-day", dayIds: [] });
+  expect(advice.change).toBeUndefined();
+  expect(others).toEqual([]);
+
+  const draft = noRoomForMore();
+  const said = review(draft);
+  expect(forCalves(said)).toEqual([]);
+  // It is short all the same, which Week says by itself.
+  expect(reviewWeek(draft).map((x) => x.id)).toContainEqual(
+    expect.stringMatching(/^low:calves:5:/),
+  );
   await screen.start(draft);
+  await expect(screen.builder.muscle("Calves")).toHaveText(/\D5 direct sets$/);
   await screen.open();
-  await screen.expectShows(review(draft));
-  await screen.apply(finding);
-  await expectDraft(app.page, changed);
-  await screen.expectShows(review(changed));
-  await screen.builder.tap(screen.undo);
-  await expectDraft(app.page, draft);
-  await screen.expectShows(review(draft));
+  await screen.expectShows(said);
+  await expect(
+    screen.sheet.getByRole("heading", { name: advice.place, exact: true }),
+  ).toHaveCount(0);
 });
+
+for (const swap of SWAPS)
+  test(`a lift makes way for ${swap.what}, and comes back`, async ({ app }) => {
+    const { page } = app;
+    const screen = new ReviewSheet(app);
+    const { builder } = screen;
+    const draft = swap.week();
+    const finding = offerOf(swap, draft);
+    await screen.start(draft);
+    const before = await stored(page);
+    expect(before.plan.days).toEqual(draft.plan.days);
+    await screen.open();
+    await screen.expectShows(review(draft));
+    await screen.apply(finding);
+    await screen.expectShows(review(await expectSwapped(page, before, swap)));
+    await builder.tap(screen.undo);
+    await expect(screen.said(finding)).toBeHidden();
+    await expectBack(page, before);
+    await screen.expectShows(review(draft));
+
+    // Made for good, the day shows it in the same place.
+    await screen.apply(finding);
+    await expectSwapped(page, before, swap);
+    await screen.close();
+    const [muscle, sets] = swap.counts;
+    await expect(builder.muscle(muscle)).toHaveText(
+      new RegExp(`\\D${sets} direct sets$`),
+    );
+    const day = builder.weekDay(draft.plan.days[swap.day].name);
+    await expect(day).toHaveText(/Changed$/);
+    await builder.tap(day);
+    await builder.expectLifts(
+      liftsIn(swap.now).map(([id]) => exercise(id).name),
+    );
+  });
 
 test("a change is made, counted again and taken back, with the mark of its day", async ({
   app,
@@ -902,15 +1091,6 @@ for (const viewport of PHONES)
       const screen = new ReviewSheet(app);
       const draft = draftOf(UNEVEN);
       const [first, second] = changesIn(review(draft));
-      /** Only with Tab, so that everything on the way can be left again. */
-      const tabTo = async (target: ReturnType<ReviewSheet["action"]>) => {
-        const there = () =>
-          target.evaluate((node) => node === document.activeElement);
-        for (let i = 0; i < 40 && !(await there()); i++)
-          await keyboard.press("Tab");
-        await expect(target).toBeFocused();
-        await expect(target).toBeInViewport({ ratio: 1 });
-      };
       await screen.start(draft);
       await screen.opener.focus();
       await keyboard.press("Enter");
@@ -918,20 +1098,20 @@ for (const viewport of PHONES)
         screen.sheet.getByRole("heading", { name: "Review my week" }),
       ).toBeFocused();
 
-      await tabTo(screen.why(first));
+      await screen.tabTo(screen.why(first));
       await keyboard.press("Enter");
       await expect(screen.card(first).getByText(first.why)).toBeVisible();
-      await tabTo(screen.action(first));
+      await screen.tabTo(screen.action(first));
       await keyboard.press("Enter");
       await expect(screen.said(first)).toBeVisible();
       await expectDraft(page, applyFinding(draft, first));
       await screen.expectFocusInside();
-      await tabTo(screen.undo);
+      await screen.tabTo(screen.undo);
       await keyboard.press("Enter");
       await expectDraft(page, draft);
       await screen.expectFocusInside();
 
-      await tabTo(screen.keep(second));
+      await screen.tabTo(screen.keep(second));
       await keyboard.press("Enter");
       await expectDraft(page, keepFinding(draft, second.id));
       await screen.expectFocusInside();
@@ -951,10 +1131,7 @@ for (const viewport of PHONES)
       await screen.start(kept);
       await expectAccess(page, "Week with a review to ask for");
       for (const size of ["100%", "200%"]) {
-        await page.evaluate(
-          (size) => (document.documentElement.style.fontSize = size),
-          size,
-        );
+        await screen.textSize(size);
         await screen.open();
         await expectAccess(page, `Review at ${size}`);
         await screen.unfold();
@@ -976,10 +1153,7 @@ for (const [viewport, size] of [
     /** The sheet at this text size, with its second list open. */
     const begin = async (screen: ReviewSheet, draft: Draft) => {
       await screen.start(draft);
-      await screen.page.evaluate(
-        (size) => (document.documentElement.style.fontSize = size),
-        size,
-      );
+      await screen.textSize(size);
       await screen.open();
       return screen.openChanges();
     };
@@ -1068,4 +1242,81 @@ for (const [viewport, size] of [
         await expectDraft(page, draft);
       }
     });
+
+    for (const swap of SWAPS) {
+      test(`Undo leaves no trace of ${swap.what}`, async ({ app }) => {
+        const { page } = app;
+        const screen = new ReviewSheet(app);
+        const draft = swap.week();
+        const finding = offerOf(swap, draft);
+        await screen.start(draft);
+        const before = await stored(page);
+        await screen.textSize(size);
+        await screen.open();
+        await screen.unfold();
+        const action = screen.action(finding);
+        await screen.place(action);
+        const was = await screen.spot(action);
+
+        await screen.touch(action);
+        await expect(screen.said(finding)).toBeVisible();
+        await screen.rest();
+        await expectSwapped(page, before, swap);
+        await screen.expectFocusInside();
+        // Within reach as it is, without a scroll.
+        await expect(screen.undo).toBeInViewport({ ratio: 1 });
+
+        await screen.touch(screen.undo);
+        await expect(screen.said(finding)).toBeHidden();
+        await expect(action).toBeVisible();
+        await screen.rest();
+        await screen.expectSpot(action, was);
+        await screen.expectFocusInside();
+        await expectBack(page, before);
+        await screen.expectShows(review(draft));
+      });
+
+      test(`the keys make way for ${swap.what}, and lead back`, async ({
+        app,
+      }) => {
+        const { page } = app;
+        const { keyboard } = page;
+        const screen = new ReviewSheet(app);
+        const draft = swap.week();
+        const finding = offerOf(swap, draft);
+        await screen.start(draft);
+        const before = await stored(page);
+        await screen.textSize(size);
+        await screen.opener.focus();
+        await keyboard.press("Enter");
+        const action = screen.action(finding);
+        await expect(screen.sheet).toBeVisible();
+        for (let i = 0; i < 3 && !(await action.isVisible()); i++) {
+          await screen.tabTo(screen.folds.first());
+          await keyboard.press("Enter");
+          await screen.rest();
+        }
+        await screen.tabTo(action);
+        await screen.rest();
+        const was = await screen.spot(action);
+
+        await keyboard.press("Enter");
+        await expect(screen.said(finding)).toBeVisible();
+        const after = await expectSwapped(page, before, swap);
+        // A row that offers more keeps the focus, or else it goes to Undo.
+        const more = review(after).findings.find((x) => x.id === finding.id);
+        const next = more ? screen.action(more) : screen.undo;
+        await expect(next).toBeFocused();
+        await expect(next).toBeInViewport({ ratio: 1 });
+        await screen.tabTo(screen.undo);
+        await keyboard.press("Enter");
+        await expect(screen.said(finding)).toBeHidden();
+        await expect(action).toBeFocused();
+        await expect(action).toBeInViewport({ ratio: 1 });
+        await screen.rest();
+        // Undo had the focus already, so nobody has scrolled in between.
+        if (!more) await screen.expectSpot(action, was);
+        await expectBack(page, before);
+      });
+    }
   });

@@ -367,6 +367,14 @@ for (const { viewport, text } of sizes)
           async () => {
             // By keyboard the red answer comes first, but only when asked for.
             await page.keyboard.press("Tab");
+            // Words that scroll come before it. Chrome stops there, for arrows.
+            const words = question.locator(".ui-panel-body:focus");
+            if (await words.count()) {
+              expect(
+                await words.evaluate((n) => n.scrollHeight - n.clientHeight),
+              ).toBeGreaterThan(1);
+              await page.keyboard.press("Tab");
+            }
             await expect(danger(question)).toBeFocused();
             await page.keyboard.press("Tab");
             await expect(cancel).toBeFocused();

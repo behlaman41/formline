@@ -173,27 +173,20 @@ function OverDialog({
   );
 }
 
-/** Before a split takes anything from a log that may be someone else's. */
-function DoubtDialog({
-  doubt,
-  onClose,
-}: {
-  doubt: Doubt;
-  onClose: () => void;
-}) {
+/**
+ * Before a split takes anything from a log that may be someone else's. A sheet,
+ * because a dialog keeps the height of the one it follows, and text that grows
+ * after that leaves no room for the reason and cuts the last answer.
+ */
+function DoubtSheet({ doubt, onClose }: { doubt: Doubt; onClose: () => void }) {
   const { view, decide } = useAccounts();
   // Without a connection the question has yet to come.
   const asked = view.sync.link.paused?.kind === "claim";
   return (
-    <Dialog
+    <Sheet
       title="Whose training is this?"
-      body={
-        doubt === "account"
-          ? "The training here belongs to another account. Close Formline’s other windows to open your own, then build your split."
-          : `This device had training on it before you signed in. ${asked ? "Say whether it’s yours" : "Connect to the internet and say whether it’s yours"} before you build a split.`
-      }
       onClose={onClose}
-      actions={
+      footer={
         <>
           {asked && (
             <button
@@ -212,7 +205,13 @@ function DoubtDialog({
           </button>
         </>
       }
-    />
+    >
+      <p className="ui-panel-text">
+        {doubt === "account"
+          ? "The training here belongs to another account. Close Formline’s other windows to open your own, then build your split."
+          : `This device had training on it before you signed in. ${asked ? "Say whether it’s yours" : "Connect to the internet and say whether it’s yours"} before you build a split.`}
+      </p>
+    </Sheet>
   );
 }
 
@@ -253,7 +252,7 @@ function useStart(state: State | null, onClose?: () => void) {
     },
     sheet:
       owner === null || step === null ? null : step === "doubt" ? (
-        <DoubtDialog doubt={doubt!} onClose={close} />
+        <DoubtSheet doubt={doubt!} onClose={close} />
       ) : step === "count" ? (
         <StartSheet
           owner={owner}

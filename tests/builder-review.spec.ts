@@ -304,3 +304,87 @@ test("a sheet does not wait behind Week when another window goes there", async (
   await page.goBack();
   await expect(app.button("Resume split · 1 of 2 days")).toBeVisible();
 });
+
+for (const width of [320, 390])
+  test(`the question whose training it is grows with the text at ${width} px`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    const builder = new BuilderScreen(app);
+    await app.open();
+    await app.chooseBackup({
+      name: "plan.json",
+      content: exportData(
+        fresh(
+          handPlan({ A: [["leg-press", 2]], B: [["seated-cable-row", 2]] }),
+          1000,
+        ),
+      ),
+    });
+    await expect(app.button("Start Day A")).toBeVisible();
+    // Bob signed in beside training that nobody has said is his.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const bob = {
+            id: "bob",
+            displayName: "Bob",
+            isAdmin: false,
+            createdAt: "",
+          };
+          const open = indexedDB.open("formline");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction("snapshots", "readwrite");
+            tx.oncomplete = () => resolve();
+            tx.onabort = () => reject(tx.error);
+            tx.objectStore("snapshots").put(
+              {
+                accountId: "bob",
+                unclaimed: true,
+                signedIn: bob,
+                paused: { kind: "claim", account: bob },
+              },
+              "sync",
+            );
+            open.result.close();
+          };
+        }),
+    );
+    await app.reload();
+    const asked = app.sheet("Is this training yours?");
+    await builder.tap(asked.getByRole("button", { name: "Not now" }));
+    await builder.askForPlan();
+    await builder.tap(builder.start);
+    const why = app.sheet("Whose training is this?");
+    await expect(why).toBeVisible();
+
+    await page.evaluate(
+      () => (document.documentElement.style.fontSize = "200%"),
+    );
+    const answer = why.getByRole("button", { name: "Answer now" });
+    const cancel = why.getByRole("button", { name: "Cancel" });
+    await expect(answer).toBeInViewport({ ratio: 1 });
+    await expect(cancel).toBeInViewport({ ratio: 1 });
+    // At least a line of the reason shows, and the rest can be scrolled to.
+    const body = why.getByText("This device had training on it");
+    const seen = await body.evaluate((node) => {
+      const pane = node.closest(".ui-panel-body")!;
+      const line = parseFloat(getComputedStyle(node).lineHeight);
+      pane.scrollTop = pane.scrollHeight;
+      const [words, box] = [node, pane].map((x) => x.getBoundingClientRect());
+      return {
+        lines: Math.floor(pane.clientHeight / line),
+        cut: Math.max(0, Math.round(words.bottom - box.bottom)),
+      };
+    });
+    expect(seen.lines).toBeGreaterThanOrEqual(2);
+    expect(seen.cut).toBe(0);
+    await builder.tap(cancel);
+    await expect(dialogs(page)).toHaveCount(0);
+    await builder.askForPlan();
+    await builder.tap(builder.start);
+    await builder.tap(answer);
+    await expect(asked).toBeVisible();
+  });

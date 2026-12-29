@@ -1,6 +1,6 @@
 import { dayLimit, exercise, hasExercise } from "../model";
 import type { Day, Muscle, Plan, Slot } from "../model";
-import { isCompound, isMain } from "../movements";
+import { directMuscles, isCompound, isMain } from "../movements";
 import {
   ARMS,
   DELTS,
@@ -104,6 +104,13 @@ const MOST_MISSES = 3;
 
 const known = (slot: Slot) => hasExercise(slot.exerciseId);
 const muscleOf = (slot: Slot) => exercise(slot.exerciseId).muscleGroup;
+/** Whether its sets count for this muscle, which can be its second one. */
+const trains = (slot: Slot, muscle: Muscle) =>
+  directMuscles(slot.exerciseId).includes(muscle);
+const isFocus = (plan: Plan, slot: Slot) =>
+  directMuscles(slot.exerciseId).some(
+    (muscle) => priorityOf(plan.profile, muscle) === "emphasize",
+  );
 const nameOf = (slot: Slot) => exercise(slot.exerciseId).name;
 const dayIn = (plan: Plan, id: string) => plan.days.find((d) => d.id === id)!;
 const stepOf = (slot: Slot) =>
@@ -252,10 +259,9 @@ function replacements(draft: Draft, ask: Ask): Try[] {
   const cost = (slot: Slot) =>
     weightOf(slot) +
     (regionOf(muscleOf(slot)) === regionOf(ask.muscle) ? 0 : 1);
-  const focus = (slot: Slot) =>
-    priorityOf(plan.profile, muscleOf(slot)) === "emphasize" ? 1 : 0;
+  const focus = (slot: Slot) => (isFocus(plan, slot) ? 1 : 0);
   return dayIn(plan, ask.dayId)
-    .slots.filter((slot) => known(slot) && muscleOf(slot) !== ask.muscle)
+    .slots.filter((slot) => known(slot) && !trains(slot, ask.muscle))
     .reverse()
     .sort((a, b) => focus(a) - focus(b) || cost(a) - cost(b))
     .slice(0, MOST_TRIED)
@@ -334,11 +340,10 @@ function reduced(ask: Ask, start: Try): Try | null {
   let { plan } = start;
   for (const { id } of plan.days) {
     if (id !== ask.dayId && !ask.every) continue;
-    // The muscle it is for, focus work and short lifts all stay as they are.
+    // Direct work for the muscle, so also the lift that was asked for, focus
+    // work and short lifts all stay as they are.
     const stays = (slot: Slot) =>
-      slot.sets <= FEWEST ||
-      muscleOf(slot) === ask.muscle ||
-      priorityOf(plan.profile, muscleOf(slot)) === "emphasize";
+      slot.sets <= FEWEST || trains(slot, ask.muscle) || isFocus(plan, slot);
     for (;;) {
       const day = dayIn(counted(plan), id);
       if (dayMinutes(day) <= ask.minutes) break;
@@ -561,6 +566,11 @@ export function findRoom(draft: Draft, ask: Ask): Room {
   const out = blocked(plan.profile, ask.exerciseId);
   if (out)
     return { ...room, problem: `${exercise(ask.exerciseId).name}: ${out}.` };
+  if (!directMuscles(ask.exerciseId).includes(ask.muscle))
+    return {
+      ...room,
+      problem: `${exercise(ask.exerciseId).name} does not train ${lower(ask.muscle)} directly.`,
+    };
   const added = additions(draft, ask);
   if (!added)
     return {

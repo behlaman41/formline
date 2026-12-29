@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exercise, type Muscle } from "../model";
+import { directMuscles } from "../movements";
 import { eligibleExercises } from "../planning/dose";
 import { patchSlot } from "../setup/edit";
 import {
@@ -14,6 +15,7 @@ import {
   type Draft,
 } from "./model";
 import { compareMoves } from "./moves";
+import { directOptions } from "./observations";
 import { applyRoom, findRoom, whyNot, type Ask, type Choice } from "./room";
 import { changeOf, undoChange } from "./slot-edits";
 import { dayFacts, muscleFacts, muscleOrder } from "./week-facts";
@@ -458,6 +460,143 @@ describe("three presses on a day, where another day already has three", () => {
     const { to } = compareMoves(draft, draft, draft.plan.days[2].slots[0].id)!;
     expect(to.map(({ taken }) => taken)).toEqual([true, false]);
     expect(to[1].effects).toContain(text);
+  });
+});
+
+describe("lifts that train a second muscle directly", () => {
+  const DAY = [
+    "barbell-bench-press",
+    ...PULLS,
+    "db-lateral-raise",
+    "triceps-pushdown",
+  ];
+  const at = (draft: Draft, exerciseId: string, sets: number): Draft => {
+    const day = draft.plan.days[0];
+    const slot = day.slots.find((s) => s.exerciseId === exerciseId)!;
+    return { ...draft, plan: patchSlot(draft.plan, day.id, slot.id, { sets }) };
+  };
+  const setsIn = ({ plan }: Choice, id: string) =>
+    plan.days[0].slots.find((s) => s.exerciseId === id)?.sets;
+  const cuts = ({ title }: Choice) => /fewer set/.test(title);
+
+  for (const sets of [2, 3])
+    it(`never takes sets from the Hammer Curl it adds to, with ${sets} there`, () => {
+      const draft = frozen(
+        at(build([...DAY, "hammer-curl"], LOWER), "hammer-curl", sets),
+      );
+      const how = { muscle: "biceps", exerciseId: "hammer-curl" } as const;
+      let cut = 0;
+      for (let minutes = 30; minutes <= 60; minutes++)
+        for (const every of [false, true]) {
+          const { fits, misses } = find(draft, { ...how, minutes, every });
+          for (const choice of [...fits, ...misses]) {
+            const now = setsIn(choice, "hammer-curl")!;
+            expect(now).toBeGreaterThan(sets);
+            expect(setsOf(choice).biceps).toBe(now - sets);
+            expect(choice.lifts[0].sets).toEqual({ was: sets, now });
+            const by = `${now - sets} set${now - sets > 1 ? "s" : ""}`;
+            expect(choice.title).toMatch(
+              new RegExp(`^Add (only )?${by} of Hammer Curl`),
+            );
+            expect(choice.done).toMatch(`${by} of Hammer Curl added`);
+          }
+          cut += fits.filter(cuts).length;
+        }
+      // Other lifts still give up sets for it.
+      expect(cut).toBeGreaterThan(0);
+    });
+
+  it("neither cuts nor replaces a Dip to make room for chest", () => {
+    const draft = frozen(
+      at(build(["dip", ...PULLS, ...ARMS], LOWER), "dip", 4),
+    );
+    const how = { muscle: "chest", exerciseId: "cable-fly" } as const;
+    let cut = 0;
+    for (let minutes = 30; minutes <= 60; minutes++) {
+      const { fits, misses } = find(draft, { ...how, minutes });
+      for (const choice of [...fits, ...misses]) {
+        const dips = choice.plan.days.flatMap((d) =>
+          d.slots.filter((s) => s.exerciseId === "dip"),
+        );
+        expect(dips.map((s) => s.sets)).toEqual([4]);
+        expect(setsOf(choice).chest).toBe(choice.lifts[0].sets.now);
+      }
+      cut += fits.filter(cuts).length;
+    }
+    expect(cut).toBeGreaterThan(0);
+  });
+
+  it("keeps the sets of a lift whose second muscle is set to Focus", () => {
+    const week = build(["hammer-curl", ...PULLS, "leg-extension"], LOWER);
+    const draft = frozen(withFocus(at(week, "hammer-curl", 5), "biceps"));
+    let cut = 0;
+    for (let minutes = 25; minutes <= 60; minutes++) {
+      const { fits } = find(draft, { minutes });
+      for (const choice of fits.filter(cuts)) {
+        cut++;
+        expect(setsOf(choice).biceps).toBeUndefined();
+      }
+    }
+    expect(cut).toBeGreaterThan(0);
+  });
+
+  it("tries every other lift before it replaces such a focus lift", () => {
+    // Only chest has work on the other day, so only the press leaves no gap. It
+    // is the heaviest of seven, and six are tried.
+    const day = [
+      "barbell-bench-press",
+      "db-lateral-raise",
+      "triceps-pushdown",
+      ...LOWER.slice(2),
+      "hammer-curl",
+    ];
+    const week = build(day, ["machine-chest-press"]);
+    const { fits } = find(withFocus(week, "biceps"), { minutes: 120 });
+    expect(fits.map(({ title }) => title)).toContain(
+      "Replace Barbell Bench Press",
+    );
+  });
+
+  it("offers more direct work with every lift that trains a muscle", () => {
+    const draft = frozen(
+      build(
+        ["dip", "close-grip-bench", ...PULLS, "hammer-curl"],
+        ["bulgarian-split-squat", "deadlift", ...LOWER.slice(2)],
+      ),
+    );
+    for (const muscle of muscleOrder)
+      for (const { id } of directOptions(draft.plan.profile, muscle))
+        for (const day of [0, 1])
+          for (const minutes of [30, 45]) {
+            const how = { muscle, exerciseId: id, minutes, every: day > 0 };
+            const room = find(draft, how, day);
+            for (const choice of [...room.fits, ...room.misses]) {
+              const [{ sets, replaces }] = choice.lifts;
+              // For a replaced lift, these are the sets that one had.
+              const was = replaces ? 0 : sets.was;
+              const label = `${id} for ${muscle}: ${choice.title}`;
+              expect(sets.now, label).toBeGreaterThan(was);
+              expect(setsOf(choice)[muscle], label).toBe(sets.now - was);
+              expect(choice.title).not.toMatch(/-\d/);
+              const next = applyRoom(draft, room, choice)!;
+              const change = changeOf(draft, next, {
+                text: choice.done,
+                at: choice.lifts[0].slot.id,
+                dayId: draft.plan.days[day].id,
+              });
+              expect(undoChange(next, change), label).toEqual(draft);
+            }
+          }
+  }, 30_000);
+
+  it("says so when a lift gives the muscle no direct work", () => {
+    expect(directMuscles("deadlift")).toEqual([]);
+    const how = { muscle: "back", exerciseId: "deadlift" } as const;
+    expect(find(build(UPPER, LOWER), how)).toMatchObject({
+      fits: [],
+      misses: [],
+      problem: "Deadlift does not train back directly.",
+    });
   });
 });
 

@@ -16,7 +16,7 @@ import {
   removeSlot,
 } from "../setup/edit";
 import { applySetup, missingFocus as withoutWork } from "../setup/equipment";
-import { MIN_DAYS, withoutSchedule } from "../setup/schedule";
+import { MIN_DAYS, startSchedule, withoutSchedule } from "../setup/schedule";
 import { cleanedProfile } from "../setup/volume-meta";
 
 /*
@@ -265,10 +265,33 @@ export function copyDay(d: Draft, sourceId: string, targetId: string): Draft {
   });
 }
 
+/** What a saved plan can hold for a weekday. */
+const fitLimit = (minutes: number) =>
+  Math.min(120, Math.max(20, Math.round(minutes)));
+
+/**
+ * Weekdays start with the time that was set without them, which an older plan
+ * can have outside of what a weekday can. That time itself stays as it is.
+ */
+function fitLimits(plan: Plan): Plan {
+  const { schedule } = plan.profile;
+  if (!schedule?.some((day) => fitLimit(day.minutes) !== day.minutes))
+    return plan;
+  const fitted = schedule.map((day) => ({
+    ...day,
+    minutes: fitLimit(day.minutes),
+  }));
+  return { ...plan, profile: { ...plan.profile, schedule: fitted } };
+}
+
+/** Gives the days weekdays, starting from the example week. */
+export const startWeekdays = (plan: Plan): Plan =>
+  fitLimits(startSchedule(plan));
+
 /** Null when the week is full. */
 export function addDraftDay(d: Draft): Draft | null {
   const added = addDay(d.plan);
-  return added && relabel({ ...d, plan: added.plan });
+  return added && relabel({ ...d, plan: fitLimits(added.plan) });
 }
 
 /** Time limits and weekdays stay with their place in the week. */

@@ -9,8 +9,19 @@ import {
 } from "../sync/link";
 import { fresh } from "../session";
 import type { State } from "../model";
-import { addLift, addUnknown, createDraft, finalPlan, openDay } from "./model";
+import { exportData } from "../storage";
+import {
+  addDraftDay,
+  addLift,
+  addUnknown,
+  createDraft,
+  finalPlan,
+  openDay,
+  saveProblem,
+  startWeekdays,
+} from "./model";
 import type { Draft } from "./model";
+import { copyPlan } from "./starts";
 
 const KEY = "formline-builder:";
 const kept = new Map<string, string>();
@@ -176,6 +187,63 @@ describe("a draft that is not as it should be", () => {
     const [slot] = draft.plan.days[0].slots;
     expect(slot.exerciseId).toBe("");
     expect(draft.unknown[slot.id]).toBe("nordic curl");
+  });
+});
+
+describe("weekdays for a plan with a time that weekdays cannot have", () => {
+  /** A plan like those in older backups, which hold any number of minutes. */
+  const older = (minutes: number): State => {
+    const { profile, ...rest } = plan();
+    return fresh({ ...rest, profile: { ...profile, minutes } }, 1000);
+  };
+  const limits = (draft: Draft) =>
+    draft.plan.profile.schedule?.map((day) => day.minutes);
+  const reopened = async (draft: Draft) => {
+    (await opened()).putDraft("a", draft, null);
+    return (await opened()).shelfOf("a");
+  };
+
+  it.each([
+    [15, 20],
+    [19.6, 20],
+    [47.5, 48],
+    [120.4, 120],
+    [150, 120],
+    // These are fine, so they stay.
+    [20, 20],
+    [47, 47],
+    [120, 120],
+  ])("turns %d minutes into %d per day", async (minutes, limit) => {
+    const state = older(minutes);
+    expect(() => exportData(state)).not.toThrow();
+    const copy = copyPlan(state);
+    const dated = { ...copy, plan: startWeekdays(copy.plan) };
+    expect(limits(dated)).toEqual([limit, limit]);
+    // The time without weekdays is still the one they had.
+    expect(dated.plan.profile.minutes).toBe(minutes);
+    expect(await reopened(dated)).toMatchObject({ draft: dated });
+
+    const added = addDraftDay(dated)!;
+    expect(limits(added)).toEqual([limit, limit, limit]);
+    expect(await reopened(added)).toMatchObject({ draft: added });
+    const at = added.plan.days.findIndex((day) => !day.slots.length);
+    const whole = addLift(openDay(added, added.plan.days[at].id), "back-squat");
+    for (const draft of [dated, whole]) {
+      expect(saveProblem(draft)).toBeNull();
+      expect(() => exportData(fresh(finalPlan(draft), 1000))).not.toThrow();
+    }
+  });
+
+  it("fits a day that is added beside the weekdays of a plan", () => {
+    const state = older(150);
+    state.plan.profile.schedule = [
+      { weekday: 0, minutes: 35 },
+      { weekday: 3, minutes: 90 },
+    ];
+    const added = addDraftDay(copyPlan(state))!;
+    expect(limits(added)).toEqual([35, 90, 120]);
+    expect(added.plan.profile.minutes).toBe(150);
+    expect(() => exportData(state)).not.toThrow();
   });
 });
 

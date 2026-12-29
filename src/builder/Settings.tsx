@@ -30,7 +30,6 @@ import {
   minuteOptions,
   moveToWeekday,
   setDayMinutes,
-  startSchedule,
   weekdays,
   withoutSchedule,
 } from "../setup/schedule";
@@ -39,7 +38,12 @@ import { Mark, SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
 import Slider from "../ui/Slider";
-import { counted, moveDraftDay, type BuilderProps } from "./model";
+import {
+  counted,
+  moveDraftDay,
+  startWeekdays,
+  type BuilderProps,
+} from "./model";
 import {
   goalNames,
   levelNames,
@@ -355,7 +359,7 @@ export default function Settings({
             onChange={(on) =>
               setPlan(
                 on
-                  ? startSchedule(plan)
+                  ? startWeekdays(plan)
                   : { ...plan, profile: withoutSchedule(profile) },
               )
             }

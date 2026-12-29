@@ -1,6 +1,6 @@
 import type { Plan, Profile } from "./model";
 import { dayName } from "./planning/calendar";
-import { ORDER, setsByMuscle } from "./planning/dose";
+import { CHOSEN_REASON, ORDER, setsByMuscle } from "./planning/dose";
 import {
   cutGuidance,
   describe,
@@ -46,6 +46,8 @@ export function keepWorkouts(plan: Plan, profile: Profile): Plan {
       ? planName(next, plan.days)
       : plan.name,
     reasons: [
+      // It also says how to count them, so it stays.
+      ...(plan.reasons.includes(CHOSEN_REASON) ? [CHOSEN_REASON] : []),
       "You kept your workouts when changing goals. Your days, exercises and sets are unchanged.",
       ...(unmatched
         ? [

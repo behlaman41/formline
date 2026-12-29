@@ -1,6 +1,6 @@
 import { exercise, hasExercise, muscles } from "../model";
 import type { Day, Muscle, Plan, Slot, State } from "../model";
-import { defaultProfile, directSets } from "../planning/dose";
+import { CHOSEN_REASON, defaultProfile, directSets } from "../planning/dose";
 import { defaultVolume } from "../planning/levels";
 import { planWarnings } from "../planner";
 import {
@@ -83,7 +83,7 @@ export type BuilderProps = {
 };
 
 export const PLAN_NAME = "My split";
-export const CHOSEN_REASON = "You chose these workouts.";
+export { CHOSEN_REASON };
 
 const letters = ["A", "B", "C", "D", "E", "F"];
 

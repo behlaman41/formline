@@ -1,5 +1,13 @@
 import { equipment, exercises, muscles } from "../model";
-import type { Day, Exercise, Muscle, Priority, Profile, Slot } from "../model";
+import type {
+  Day,
+  Exercise,
+  Muscle,
+  Plan,
+  Priority,
+  Profile,
+  Slot,
+} from "../model";
 import { available, directMuscles } from "../movements";
 import {
   EXPERIENCE,
@@ -320,6 +328,17 @@ export function directSets(days: Day[]): Partial<Record<Muscle, number>> {
   return totals;
 }
 
+/** The reason that a plan keeps for as long as its workouts are someone's own. */
+export const CHOSEN_REASON = "You chose these workouts.";
+
+/**
+ * How to count this plan. A week that someone built says the same after it is
+ * saved as it did in the builder. A generated one is held to what the planner
+ * filled.
+ */
+export const countFor = (plan: Pick<Plan, "reasons">): typeof directSets =>
+  plan.reasons.includes(CHOSEN_REASON) ? directSets : setsByMuscle;
+
 export function priorityOf(profile: Profile, muscle: Muscle): Priority {
   const chosen = profile.priorities[muscle] ?? "off";
   return profile.goal === "maintain" && chosen !== "off" ? "maintain" : chosen;
@@ -436,12 +455,16 @@ export interface Shortfall {
 }
 
 /** Muscles with fewer sets than the week is held to, in the usual order. */
-export function shortfall(profile: Profile, days: Day[]): Shortfall[] {
-  const totals = setsByMuscle(days);
+export function shortfall(
+  profile: Profile,
+  days: Day[],
+  count = setsByMuscle,
+): Shortfall[] {
+  const totals = count(days);
   return ORDER.flatMap((muscle) => {
     if (!targetSets(profile, muscle)) return [];
     const planned = totals[muscle] ?? 0;
-    const on = days.filter((d) => setsByMuscle([d])[muscle]).length;
+    const on = days.filter((d) => count([d])[muscle]).length;
     const target = askedSets(profile, muscle, on);
     return planned < target && eligibleExercises(profile, muscle).length
       ? [{ muscle, planned, target }]

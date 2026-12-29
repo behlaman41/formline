@@ -159,7 +159,7 @@ describe("movement inventory", () => {
 });
 
 describe("what a set counts towards", () => {
-  it("is the library muscle, but for the three lifts where that is wrong", () => {
+  it("is the library muscle, but for the five lifts where that is wrong", () => {
     const differs = ids.filter(
       (id) => String(directMuscles(id)) !== muscleOf(id),
     );
@@ -169,6 +169,8 @@ describe("what a set counts towards", () => {
       deadlift: [],
       "bulgarian-split-squat": ["quads", "glutes"],
       "hammer-curl": ["forearms", "biceps"],
+      "close-grip-bench": ["triceps", "chest"],
+      dip: ["triceps", "chest"],
     });
   });
 

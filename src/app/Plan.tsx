@@ -7,10 +7,11 @@ import {
   type Muscle,
   type State,
 } from "../model";
-import { overlaps } from "../movements";
+import { helpedMuscles, overlaps } from "../movements";
 import { NewPlan } from "../builder/Start";
 import { allowAgain } from "../plan-swap";
 import { Notes, Rows } from "../notes";
+import { CHOSEN_REASON } from "../planning/dose";
 import { isGeneratedName } from "../planning/explain";
 import { EDITED_REASON } from "../setup/edit";
 import {
@@ -57,11 +58,13 @@ const Turn = () => (
   <ChevronRight className="pl-turn" size={18} strokeWidth={1.8} aria-hidden />
 );
 
-function ContributingWork({ days }: { days: Day[] }) {
+function ContributingWork({ days, chosen }: { days: Day[]; chosen: boolean }) {
   const sources = new Map<Muscle, Map<string, number>>();
   for (const day of days)
     for (const slot of day.slots) {
-      for (const muscle of overlaps(slot.exerciseId)) {
+      for (const muscle of (chosen ? helpedMuscles : overlaps)(
+        slot.exerciseId,
+      )) {
         const lifts = sources.get(muscle) ?? new Map<string, number>();
         lifts.set(
           slot.exerciseId,
@@ -78,7 +81,9 @@ function ContributingWork({ days }: { days: Day[] }) {
   })).sort((a, b) => b.count - a.count);
   return (
     <Section title="Also trained">
-      <p className="fl-hint">These sets already count toward another muscle.</p>
+      <p className="fl-hint">
+        These lifts help. Their sets are not in the totals above.
+      </p>
       <div className="fl-card">
         {totals.map(({ muscle, lifts, count }) => (
           <details className="fl-target" key={muscle}>
@@ -286,15 +291,18 @@ export function PlanView() {
       JSON.stringify(plan.days) !== JSON.stringify(baseline.days),
     [plan, baseline],
   );
+  const chosen = plan.reasons.includes(CHOSEN_REASON);
   const { start, sets, most, usual } = useMemo(() => {
-    const list = [...setsPerMuscle(plan.days)].sort((a, b) => b[1] - a[1]);
+    const list = [...setsPerMuscle(plan.days, chosen)].sort(
+      (a, b) => b[1] - a[1],
+    );
     return {
-      start: setsPerMuscle(baseline.days),
+      start: setsPerMuscle(baseline.days, chosen),
       sets: list,
       most: Math.max(...list.map(([, n]) => n)),
       usual: plan.days.map((day) => usualMinutes(day, state.history)),
     };
-  }, [plan, baseline, state.history]);
+  }, [plan, baseline, chosen, state.history]);
   const facts = [timeFacts(plan), volumeSummary(plan), goalLine(plan)].filter(
     (line) => line !== null,
   );
@@ -466,7 +474,7 @@ export function PlanView() {
             </ul>
           </Section>
 
-          <ContributingWork days={plan.days} />
+          <ContributingWork days={plan.days} chosen={chosen} />
         </>
       )}
     </Screen>

@@ -69,22 +69,19 @@ export function refusalOf(
 ): string | null {
   const link: Link = { ...NO_LINK, ...(stored as Partial<Link> | undefined) };
   const doubt = doubtOf(link);
-  if (doubt === null && owner === ownerOf(link)) return null;
+  // As the account gate has it: after signing out, only signing in opens the
+  // log. A session that the server ended leaves it open.
+  const locked =
+    link.accountId !== null && !link.signedIn && !link.endedByServer;
+  if (!locked && doubt === null && owner === ownerOf(link)) return null;
   if (damaged)
     return "The data on this device may be someone else’s, so a split can’t replace it. Your draft is kept.";
+  if (locked)
+    return "Nobody is signed in here. Sign in first. Your split is kept as a draft.";
   if (doubt === "claim")
     return "Someone signed in here. Answer “Is this training yours?” first. Your split is kept as a draft.";
   return "Someone else signed in here. Your split wasn’t saved.";
 }
-
-/**
- * Not used by the app: `refusalOf` decides, and is stricter. storage.test.ts
- * still describes this one, and both can go together.
- */
-export const holds = (
-  owner: string,
-  link: Pick<Link, "accountId" | "unclaimed" | "signedIn">,
-): boolean => owner === ownerOf(link) || owner === readerOf(link);
 
 /**
  * Null until it is known, so one person's split never shows for another, not

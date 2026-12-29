@@ -380,20 +380,51 @@ describe("when the log gets another owner", () => {
   it("becomes the plan only of the log it was made beside", async () => {
     const { DEVICE } = await opened();
     vi.stubGlobal("window", globalThis);
-    const { holds } = await import("./owner");
+    const { refusalOf } = await import("./owner");
+    // Nothing may be stored about accounts, or only what an older version knew.
+    expect(refusalOf(DEVICE, undefined)).toBeNull();
+    expect(refusalOf(DEVICE, {})).toBeNull();
+    expect(refusalOf(DEVICE, NO_LINK)).toBeNull();
+    expect(refusalOf(DEVICE, NO_LINK, true)).toBeNull();
     const asked = {
       ...NO_LINK,
       accountId: "b",
       unclaimed: true,
       signedIn: person("b"),
     };
-    expect(holds(DEVICE, NO_LINK)).toBe(true);
-    // Until they answer, the log is still the device's, and their split theirs.
-    expect(holds(DEVICE, asked)).toBe(true);
-    expect(holds("b", asked)).toBe(true);
-    expect(holds("a", asked)).toBe(false);
-    expect(holds(DEVICE, { ...asked, unclaimed: false })).toBe(false);
-    expect(holds("a", { ...asked, unclaimed: false })).toBe(false);
+    // Until they answer, the log takes no split, not even theirs.
+    for (const owner of [DEVICE, "b", "a"]) {
+      expect(refusalOf(owner, asked)).toMatch(/Is this training yours/);
+      expect(refusalOf(owner, asked, true)).toMatch(/may be someone else’s/);
+    }
+    const claimed = { ...asked, unclaimed: false };
+    expect(refusalOf("b", claimed)).toBeNull();
+    expect(refusalOf("b", claimed, true)).toBeNull();
+    for (const owner of [DEVICE, "a"])
+      expect(refusalOf(owner, claimed)).toMatch(/^Someone else signed in/);
+    // As earlier versions left the log of one person to another.
+    const left = { ...claimed, accountId: "a" };
+    for (const owner of [DEVICE, "a", "b"])
+      expect(refusalOf(owner, left)).toMatch(/^Someone else signed in/);
+  });
+
+  it("does not become the plan of someone who signed out", async () => {
+    const { DEVICE } = await opened();
+    vi.stubGlobal("window", globalThis);
+    const { refusalOf } = await import("./owner");
+    const out = { ...NO_LINK, accountId: "a" };
+    // Another window can still show the split as it was before that.
+    for (const owner of ["a", DEVICE, "b"]) {
+      expect(refusalOf(owner, out)).toMatch(/^Nobody is signed in here/);
+      expect(refusalOf(owner, out, true)).toMatch(/may be someone else’s/);
+    }
+    // The server ended the session, which locks nobody out of their log.
+    const ended = { ...out, endedByServer: true };
+    expect(refusalOf("a", ended)).toBeNull();
+    expect(refusalOf("a", ended, true)).toBeNull();
+    expect(refusalOf("b", ended)).not.toBeNull();
+    // Nor does it matter whether the server can be reached.
+    expect(refusalOf("a", { ...out, signedIn: person("a") })).toBeNull();
   });
 
   it("goes with the same log to its account", async () => {

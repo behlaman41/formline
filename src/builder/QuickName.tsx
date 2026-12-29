@@ -201,18 +201,15 @@ export function NameSheet({
   );
 }
 
-/** What a copy does to the names, read from the copy it makes. */
-function namesAfter(draft: Draft, source: Day, target: Day): string {
+/** The names that a copy changes, read from the copy it would make. */
+function renamed(draft: Draft, source: Day, target: Day): string {
   const { days } = copyDay(draft, source.id, target.id).plan;
-  const own = days.find((day) => day.id === target.id)!.name;
-  return [
-    `This day ${own === target.name ? "stays" : "becomes"} ${own}.`,
-    ...draft.plan.days.flatMap((day, i) =>
-      day.id === target.id || day.name === days[i].name
-        ? []
-        : [`${day.name} becomes ${days[i].name}.`],
-    ),
-  ].join(" ");
+  const change = (day: Day) => {
+    const { name } = days.find(({ id }) => id === day.id)!;
+    return name === day.name ? [] : [`${day.name} becomes ${name}.`];
+  };
+  const others = draft.plan.days.filter(({ id }) => id !== target.id);
+  return [target, ...others].flatMap(change).join(" ");
 }
 
 export function CopySheet({
@@ -232,11 +229,12 @@ export function CopySheet({
   return (
     <Sheet title="Copy a day" view="copy" onBack={onBack} onClose={onClose}>
       <p className="ui-panel-text qn-note">
-        Its lifts go into {day.name}. After that, each day changes on its own.
+        Copy lifts into {day.name}. You can edit each day separately.
       </p>
       <div className="sb-rows">
         {sourcesFor(draft, day).map((source) => {
           const at = draft.plan.days.indexOf(source);
+          const names = renamed(draft, source, day);
           return (
             <button
               type="button"
@@ -250,7 +248,7 @@ export function CopySheet({
                   {plural(source.slots.length, "lift")} · ~
                   {dayMinutes(days[at])} min
                 </small>
-                <small>{namesAfter(draft, source, day)}</small>
+                {names && <small>{names}</small>}
               </span>
             </button>
           );

@@ -234,12 +234,12 @@ function useLeft(
       for (const type of touches) removeEventListener(type, settled, true);
     };
     const settling = setTimeout(settled, SETTLE);
-    if (known.current) {
-      restoring.current = true;
-      place();
-      sizes.observe(node.firstElementChild!);
-      for (const type of touches) addEventListener(type, settled, true);
-    }
+    // Also the top, which Page would leave for the place of an earlier visit.
+    // Nothing is on its way there, so a scroll from it counts at once.
+    restoring.current = known.current > 0;
+    place();
+    sizes.observe(node.firstElementChild!);
+    for (const type of touches) addEventListener(type, settled, true);
 
     const leave = () => latestKeep.current(true);
     const hide = () =>

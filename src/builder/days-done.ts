@@ -5,6 +5,7 @@ import type { Draft } from "./model";
 /*
  * The days someone said are finished. A mark is what the day held at that
  * moment, so any change to its lifts opens the day again and an Undo closes it.
+ * It goes with the last lift: what is put on an empty day was never finished.
  * Marks belong to the draft on this device: no plan, copy or check knows them.
  */
 
@@ -110,12 +111,13 @@ function isMark(value: unknown): value is string {
   }
 }
 
-/** The marks that can be read, for days that are there, or undefined. */
+/** The marks that can be read, for days that have lifts, or undefined. */
 export function readMarks(value: unknown, days: readonly Day[]): Draft["done"] {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return undefined;
   const marks = Object.entries(value).filter(
-    ([id, mark]) => days.some((day) => day.id === id) && isMark(mark),
+    ([id, mark]) =>
+      days.some((day) => day.id === id && day.slots.length) && isMark(mark),
   );
   return marks.length ? Object.fromEntries(marks) : undefined;
 }

@@ -1,5 +1,6 @@
 import { dayMinutes } from "../planning/dose";
 import { patchSlot, renameDay } from "../setup/edit";
+import { dayState, finishDay } from "./days-done";
 import {
   addLift,
   addUnknown,
@@ -194,5 +195,78 @@ describe("undo", () => {
       plan: { ...removed.plan, days: removed.plan.days.slice(1) },
     };
     expect(undoChange(gone, change)).toBeNull();
+  });
+});
+
+describe("undo on a day that was done", () => {
+  const states = (d: Draft) => d.plan.days.map((day) => dayState(d, day));
+  const finish = (d: Draft, day: number) => finishDay(d, d.plan.days[day].id);
+  const first = (d: Draft, day = 0) => d.plan.days[day].slots[0].id;
+  const record = (before: Draft, after: Draft, at: string) =>
+    changeOf(before, after, { text: "", at, dayId: before.plan.days[0].id });
+  /** One lift on the first day, which is done, and none on the second. */
+  const one = finish(fill(createDraft(2, null), 0, ["back-squat"]), 0);
+
+  test("its last lift comes back with the mark", () => {
+    const removed = removeLift(one, first(one));
+    const change = record(one, removed, first(one));
+    expect(states(removed)).toEqual(["empty", "empty"]);
+    expect(undoChange(removed, change)).toEqual(one);
+  });
+
+  test("only its own mark comes back, and later ones stay", () => {
+    const removed = removeLift(one, first(one));
+    const change = record(one, removed, first(one));
+    const later = finish(fill(removed, 1, ["leg-press"]), 1);
+    const back = undoChange(later, change)!;
+    expect(states(back)).toEqual(["done", "done"]);
+    expect(back.done).toEqual({ ...later.done, ...one.done });
+  });
+
+  test("a day that had changed is changed again, not done", () => {
+    const changed = fill(one, 0, ["leg-press"]);
+    const less = removeLift(changed, first(changed));
+    expect(states(less)).toEqual(["changed", "empty"]);
+    const removed = removeLift(less, first(less));
+    const back = undoChange(removed, record(less, removed, first(less)))!;
+    expect(states(back)).toEqual(["changed", "empty"]);
+  });
+
+  test("a day that was only started gets no mark", () => {
+    const { done: _, ...open } = one;
+    const removed = removeLift(open, first(open));
+    const change = record(open, removed, first(open));
+    expect(change.marks).toBeUndefined();
+    const back = undoChange(removed, change)!;
+    expect(states(back)).toEqual(["open", "empty"]);
+    expect(back).not.toHaveProperty("done");
+  });
+
+  test("a lift added since keeps both the change and the mark away", () => {
+    const removed = removeLift(one, first(one));
+    const change = record(one, removed, first(one));
+    const later = fill(removed, 0, ["back-squat"]);
+    expect(undoChange(later, change)).toBeNull();
+    expect(states(later)).toEqual(["open", "empty"]);
+  });
+
+  test("a move of the last lift is taken back with both marks", () => {
+    const two = finish(fill(one, 1, ["leg-press"]), 1);
+    const moved = moveLift(two, first(two), two.plan.days[1].id);
+    expect(states(moved)).toEqual(["empty", "changed"]);
+    const back = undoChange(moved, record(two, moved, first(two)))!;
+    expect(back.plan).toEqual(two.plan);
+    expect(back.done).toEqual(two.done);
+    expect(states(back)).toEqual(["done", "done"]);
+  });
+
+  test("a day that it empties loses the mark it got since", () => {
+    const moved = moveLift(one, first(one), one.plan.days[1].id);
+    const change = record(one, moved, first(one));
+    const later = finish(moved, 1);
+    expect(states(later)).toEqual(["empty", "done"]);
+    const back = undoChange(later, change)!;
+    expect(back.done).toEqual(one.done);
+    expect(states(fill(back, 1, ["back-squat"]))).toEqual(["done", "open"]);
   });
 });

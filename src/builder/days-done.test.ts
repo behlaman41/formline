@@ -125,6 +125,37 @@ describe("the state of a day", () => {
     let d = finish(fill(createDraft(2, null), 0, BENCH), 0);
     d = removeLift(d, first(d));
     expect(states(d)).toEqual(["empty", "empty"]);
+    expect(d).not.toHaveProperty("done");
+  });
+
+  it.each([
+    ["the same lift", BENCH],
+    ["another lift", CURL],
+  ])("starts anew with %s after its last one went", (_, lift) => {
+    const d = finish(fill(createDraft(2, null), 0, BENCH), 0);
+    const again = fill(removeLift(d, first(d)), 0, lift);
+    expect(states(again)).toEqual(["open", "empty"]);
+    expect(states(finish(again, 0))).toEqual(["done", "empty"]);
+  });
+
+  it("starts anew once the last of several lifts went, and not before", () => {
+    let d = finish(full(2), 0, 1);
+    d = removeLift(d, first(d));
+    expect(states(d)).toEqual(["changed", "done"]);
+    d = removeLift(d, first(d));
+    expect(Object.keys(d.done!)).toEqual([id(d, 1)]);
+    expect(states(fill(d, 0, BENCH, SQUAT))).toEqual(["open", "done"]);
+  });
+
+  it("starts anew after its last lift moved to another day", () => {
+    let d = finish(fill(createDraft(2, null), 0, BENCH), 0);
+    d = finish(fill(d, 1, SQUAT), 1);
+    const slot = first(d);
+    d = moveLift(d, slot, id(d, 1));
+    expect(states(d)).toEqual(["empty", "changed"]);
+    expect(Object.keys(d.done!)).toEqual([id(d, 1)]);
+    // Also when that very lift comes back by hand.
+    expect(states(moveLift(d, slot, id(d, 0)))).toEqual(["open", "done"]);
   });
 
   it("stays when a day is renamed or takes another place", () => {
@@ -155,7 +186,8 @@ describe("the state of a day", () => {
   it("neither stops a save nor reaches the plan", () => {
     const d = full(2);
     const done = finish(d, 0);
-    expect(saveProblem(done)).toBe(saveProblem(d));
+    expect(saveProblem(d)).toBeNull();
+    expect(saveProblem(done)).toBeNull();
     expect(finalPlan(done)).toEqual(finalPlan(d));
   });
 });
@@ -255,12 +287,21 @@ describe("starting a day from Week", () => {
 });
 
 describe("marks that were stored", () => {
-  const { days } = createDraft(2, null).plan;
+  // Both have lifts, so only the mark itself can be a reason to drop it.
+  const { days } = full(2).plan;
   const good = `[["${BENCH}",3,null],["${CURL}",2,1.25]]`;
   it("are kept for days that are there", () => {
     expect(readMarks({ [days[0].id]: good, gone: good }, days)).toEqual({
       [days[0].id]: good,
     });
+  });
+
+  it("are dropped for a day without lifts", () => {
+    const [first, second] = days;
+    const stored = { [first.id]: good, [second.id]: good };
+    const now = [{ ...first, slots: [] }, second];
+    expect(readMarks(stored, now)).toEqual({ [second.id]: good });
+    expect(readMarks({ [first.id]: good }, now)).toBeUndefined();
   });
 
   it.each<[string, unknown]>([

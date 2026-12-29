@@ -924,7 +924,9 @@ for (const when of ["drawing", "covered"] as const)
     // Known: the guard goes by when a tap is handled. Going by the time of the
     // event lost real taps wherever a clock was changed, which is worse. See
     // the clocks below, which any other way has to pass as well.
-    test.fail();
+    // Not run until that is fixed: the late tap lands only some of the time,
+    // so expecting a failure here failed the whole run whenever it did not.
+    test.fixme(true, "A tap that waited can still press the next screen");
     const { page } = app;
     await page.setViewportSize({ width: 320, height: 568 });
     await app.open();

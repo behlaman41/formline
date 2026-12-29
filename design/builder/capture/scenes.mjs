@@ -1050,7 +1050,7 @@ export const scenes = [
         done: ui.finish,
         still: shell,
       });
-      await reads(t, ui.finish, "Finish and go to Day 2");
+      await leadsTo(t, 2);
       t.check("lifts can still be added", await t.has(ui.addLifts));
       await t.still("finish-day", "Six lifts, one way on");
       await t.record(
@@ -1061,8 +1061,8 @@ export const scenes = [
       );
       await reads(t, ui.seeDay, "See day");
       t.check("Day 2 is chosen", await chosen(t, 2));
-      t.check("Day 1 is ticked", await ticked(t, 1));
-      t.check("Day 2 is not ticked", !(await ticked(t, 2)));
+      await marked(t, 1, "done");
+      await marked(t, 2, "empty");
       const top = await listTop(t);
       t.check("the fresh day starts at the top", top === 0, `${top} px`);
       await t.still("finish-fresh", "Day 2, fresh, Day 1 ticked");
@@ -1074,9 +1074,10 @@ export const scenes = [
       await t.still("finish-done", "Day 1 again, already finished");
       await toLifts(t, 1);
       await pick(t, PRESSES.slice(0, 1));
-      t.check("another lift takes the tick away", !(await ticked(t, 1)));
+      // Another lift takes the check away.
+      await marked(t, 1, "changed");
       await toDay(t, 1);
-      await reads(t, ui.finish, "Finish and go to Day 2");
+      await leadsTo(t, 2);
       await t.still("finish-changed", "Changed, to be finished again");
     },
   },
@@ -1105,8 +1106,7 @@ export const scenes = [
       await t.still("finish-all", "Week with every day finished");
       await t.tap(button(/^4\s*Lower B\b/), "Lower B");
       await reads(t, ui.goOn, "Review week");
-      for (let n = 1; n <= 4; n++)
-        t.check(`Day ${n} is ticked`, await ticked(t, n));
+      for (let n = 1; n <= 4; n++) await marked(t, n, "done");
       await t.still("finish-all-day", "The last day, with every tick");
     },
   },
@@ -1119,7 +1119,8 @@ export const scenes = [
       await resume(t, storage, { scale: 2 });
       await toDay(t, 1);
       await t.still("finish-large", "The way on at 200 %");
-      await finishUpTo(t, 4);
+      // There is room for one of its two halves.
+      await finishUpTo(t, 4, "Review week");
       await t.still("finish-large-last", "The last day at 200 %");
       await t.tap(ui.finish, "Finish");
       await t.find(ui.save);
@@ -2138,30 +2139,108 @@ async function pressed(t, name) {
   const row = await t.has(ui.row(name));
   return row && (await row.getAttribute("aria-pressed")) === "true";
 }
-/** What a button says, to the word. */
-async function reads(t, ways, words) {
-  const text = await (await t.find(ways)).innerText();
-  t.check(`it says ${words}`, text.trim() === words, text);
+/**
+ * What a button is called, to the word, and what of that can be seen on it: an
+ * arrow stands for some words and large text leaves some out. Case is left to
+ * the styles. Nothing seen may reach out of the button.
+ */
+async function reads(t, ways, words, shown = words) {
+  const it = await t.find(ways);
+  const same = it.and(t.page.getByRole("button", { name: words, exact: true }));
+  const { text, fits } = await it.evaluate((el) => {
+    const edge = el.getBoundingClientRect();
+    const all = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const seen = [];
+    let fits = true;
+    for (let node; (node = all.nextNode());) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const boxes = [...range.getClientRects()].filter((r) => r.width > 1);
+      if (!boxes.length || !node.parentElement.checkVisibility()) continue;
+      seen.push(node.data);
+      fits &&= boxes.every(
+        (r) =>
+          r.left >= edge.left - 1 &&
+          r.right <= edge.right + 1 &&
+          r.top >= edge.top - 1 &&
+          r.bottom <= edge.bottom + 1,
+      );
+    }
+    return { text: seen.join(" ").replace(/\s+/g, " ").trim(), fits };
+  });
+  t.check(
+    `it is called ${words}`,
+    (await same.count()) === 1,
+    (await it.getAttribute("aria-label")) ?? text,
+  );
+  t.check(
+    `it shows ${shown}`,
+    text.toLowerCase() === shown.toLowerCase(),
+    text,
+  );
+  t.check(`${shown} fits its button`, fits);
 }
+/** The way on from a day that is reviewed, to the next one that is not. */
+const leadsTo = (t, n) =>
+  reads(t, ui.finish, `Finish and go to Day ${n}`, `Finish Day ${n}`);
 const dayName = async (t, n) =>
   (await (await t.find(ui.day(n))).getAttribute("aria-label")) ?? "";
 const chosen = async (t, n) => /\bselected\b/.test(await dayName(t, n));
-const ticked = async (t, n) => /\b(done|finished)\b/.test(await dayName(t, n));
+/** How far a day is, in what is read after its name and in the mark beside it. */
+const STATES = {
+  empty: ["", "ring"],
+  open: ["Started", "dot"],
+  changed: ["Changed", "dot"],
+  done: ["Done", "check"],
+};
+async function marked(t, n, state) {
+  await t.settle();
+  const [says, mark] = STATES[state];
+  const it = await t.find(ui.day(n));
+  const same = it.and(
+    t.page.getByRole("button", { description: says || /^$/, exact: true }),
+  );
+  const seen = await it.evaluate((el) => {
+    const i = el.querySelector("i");
+    const svg = i?.querySelector("svg");
+    if (!svg) return "no mark";
+    const all = {
+      ring: getComputedStyle(i, "::before").opacity,
+      dot: getComputedStyle(i, "::after").opacity,
+      check: getComputedStyle(svg).opacity,
+    };
+    const there = i.checkVisibility() && i.getBoundingClientRect().width > 0;
+    return Object.keys(all)
+      .filter((key) => there && Number(all[key]) > 0)
+      .map((key) => (all[key] === "1" ? key : `${key} at ${all[key]}`))
+      .join(" and ");
+  });
+  t.check(
+    `Day ${n} is described as ${says || "nothing more"}`,
+    (await same.count()) === 1,
+    (await it.getAttribute("aria-describedby")) ?? "no description",
+  );
+  t.check(`Day ${n} has a ${mark}`, seen === mark, seen);
+}
 /** How far the lifts are scrolled. */
 const listTop = (t) =>
   t.page.evaluate(
     () => document.querySelector(".sb [data-pane]")?.scrollTop ?? -1,
   );
-/** Finishes every day before this one, in order, and stays on it. */
-async function finishUpTo(t, n) {
+/**
+ * Finishes every day before this one, in order, and stays on it. `last` is what
+ * can be seen of the way on from the last day.
+ */
+async function finishUpTo(t, n, last) {
   await toDay(t, 1);
   for (let day = 2; day <= n; day++) {
-    await reads(t, ui.finish, `Finish and go to Day ${day}`);
+    await marked(t, day - 1, "open");
+    await leadsTo(t, day);
     await t.tap(ui.finish, `Finish Day ${day - 1}`);
     await t.find(ui.heading(DAYS[day - 1]));
-    await t.settle();
+    await marked(t, day - 1, "done");
   }
-  await reads(t, ui.finish, "Finish & review week");
+  await reads(t, ui.finish, "Finish & review week", last);
 }
 const DAYS = ["Upper A", "Lower A", "Upper B", "Lower B"];
 /** The lifts of the day in training order. */

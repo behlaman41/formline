@@ -374,7 +374,7 @@ for (const viewport of phones)
       await builder.tap(builder.day(2));
       await builder.tap(builder.toDay);
 
-      const copy = await opens("Copy a day", app.button("Copy day"));
+      const copy = await opens("Copy a day", app.button("Copy from…"));
       await copy.getByRole("button", { name: /\bUpper\b/ }).tap();
       await expect(page.getByRole("dialog")).toHaveCount(0);
 

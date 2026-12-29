@@ -111,7 +111,7 @@ for (const { keys, ...viewport } of phones)
         await expect(cues(page)).toHaveText([CUE]);
 
         // Nothing is chosen for anyone, and the words can still be kept.
-        await expect(builder.week).toHaveText(/^Week 0 sets/);
+        await expect(builder.week).toHaveText(/^View week\D*0 sets/);
         await expect(builder.row(LIFT)).toHaveAttribute(
           "aria-pressed",
           "false",
@@ -135,7 +135,7 @@ for (const { keys, ...viewport } of phones)
         await builder.pick([LIFT]);
         await expect(builder.search).toHaveValue(REMEMBERED);
         await expect(builder.search).toBeFocused();
-        await expect(builder.week).toHaveText(/^Week 3 sets/);
+        await expect(builder.week).toHaveText(/^View week\D*3 sets/);
         await builder.search.press("Enter");
         await builder.tap(builder.toDay);
         await builder.expectLifts([LIFT]);
@@ -218,7 +218,7 @@ for (const reducedMotion of ["reduce", "no-preference"] as const)
         "aria-pressed",
         "false",
       );
-      await expect(builder.week).toHaveText(/^Week 6 sets/);
+      await expect(builder.week).toHaveText(/^View week\D*6 sets/);
       // Another day has the same results in the same places.
       await builder.tap(builder.day(2));
       await expect(builder.row(all[0])).toHaveAttribute(
@@ -358,7 +358,7 @@ test("offline, a description comes back with its results after a reload", async 
   await expect(builder.row("Dumbbell Calf Raise")).toContainText("In day");
   await builder.find(REMEMBERED);
   await builder.pick([LIFT]);
-  await expect(builder.week).toHaveText(/^Week 6 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*6 sets/);
 });
 
 test("a described lift says why it is missing, and is allowed or left alone", async ({
@@ -401,9 +401,9 @@ test("a described lift says why it is missing, and is allowed or left alone", as
   await expect(builder.row(fly)).toHaveCount(0);
   await app.button(`Allow ${fly} again`).tap();
   await expect(builder.row(fly)).toHaveAttribute("aria-pressed", "false");
-  await expect(builder.week).toHaveText(/^Week 0 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*0 sets/);
   await builder.pick([fly]);
-  await expect(builder.week).toHaveText(/^Week 3 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*3 sets/);
 });
 
 test("what no lift fits is kept uncounted, until a description finds the lift", async ({
@@ -423,7 +423,7 @@ test("what no lift fits is kept uncounted, until a description finds the lift", 
   await builder.tap(app.button(/^Keep ‘Open my arms’ in draft/));
   await expect(group(page, "In your draft")).toBeVisible();
   await expect(builder.week).toContainText("1 lift uncounted");
-  await expect(builder.week).toHaveText(/^Week 0 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*0 sets/);
   await builder.search.press("Enter");
 
   await builder.tap(builder.toDay);
@@ -438,5 +438,5 @@ test("what no lift fits is kept uncounted, until a description finds the lift", 
   await sheet.getByRole("button", { name: new RegExp(`^${LIFT}`) }).tap();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await builder.expectLifts([LIFT]);
-  await expect(builder.week).toHaveText(/^Week 3 sets$/);
+  await expect(builder.week).toHaveText(/^View week\D*3 sets$/);
 });

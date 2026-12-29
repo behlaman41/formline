@@ -373,6 +373,30 @@ Freeze these rows, weights, anchors and tests across rounds. The old 5.0/10 stat
 6. **Access and integrity.** Every independent hit ≥44 × 44 including labels, confirmed with hit tests at corners and center. Text ≥4.5:1 in all stable states including helpers, units, placeholders and disabled copy. Essential boundaries, selected cues and focus ≥3:1, no color-only state. Inspect transition frames for unreadable labels. Verify keyboard and screen reader names, status, focus, native modal containment, reduced-motion changes in flight and 200% text without lost functions. Confirm no double log, stale swap, overwritten draft, unintended exclusion change, silently accepted gap, authentication bypass, interruption of training or regressions in offline/storage/update behavior.
 7. **Decision.** Premium requires overall ≥9.0, each table ≥9.0, no row below 8 and every P0 screen plus tab, push/Back, setup step, slider, button, selection, Log, rest and finish interactions ≥9. No known P0 issue, hard-gate failure or unverified required device run can be averaged away. Label an incomplete run “provisional”, identify the missing evidence and retain the previous score for unexercised rows. Record one reason and one evidence reference per changed dimension. Never award performance points just for adding animation.
 
+### Extension · Split builder
+
+Added 2026-12-29, after the rows above were frozen, because they never walked the builder. It is a separate list: these two rows are in neither table, change no mean, total or denominator above, and are not part of **4.86/10**. The dimensions, anchors, caps, procedure and gates of this section apply to them unchanged. Neither is scored yet. A first score needs a run on both engines and both sizes, and is reported beside the frozen result, never averaged into it.
+
+**Screen: Split builder.** A blank six-day week at 320 × 568 and 390 × 844, from “Build my own” to Today: name a day, pick, review, finish, copy, skip a day and return to it, look at the week, reload, save.
+
+| | Probe |
+|---|---|
+| A · Intent | On every view the primary names what comes next: “Review day”, “Finish and go to Day 2”, “Finish & review week”, and “Go to Day 2” or “Review week” on a day that is already done. The way on leads to the next day that is not done, wraps to a skipped one, then Week. An empty day in Week opens on its lifts. Save works without Finish. |
+| B · Hierarchy and state | One primary per view, “Add lifts” second. “Day 2 of 6” and the day’s name say where one is. Week shows the state of a day apart from its time, in words or a mark as well as colour. Editing a finished day opens it again and Undo finishes it. “View week” cannot be read as a week number. |
+| C · Spatial continuity | The next day opens at the top, on Browse, with no query or shortlist of the last day. A pick, a day number, a message and its Undo move no row or primary by more than 1 px. Back, reload and Resume return to the same day, view and place. |
+| D · Response | Pick six lifts at speed, then double tap both kinds of Finish. Every pick counts once. The second tap neither picks a lift nor saves. All response and frame budgets below hold on the longest day. |
+| E · Access and recovery | Reload after a finish, a skip and an edit. With storage full, no view says “Draft saved”, the warning keeps its retry, and the retry stores everything. All targets, 200% text and the keyboard leave the way on in reach. |
+
+**Interaction: Assign and rearrange training days.** A plan with weekdays and one without: copy a day into an empty one, change the copy, move a day in Week, move a lift to another day, remove a day, undo each.
+
+| | Probe |
+|---|---|
+| A · Intent | “Copy from…” leads to “Copy a day”, which names each source with its lifts and time. Only the chosen day changes. A move says which day goes where before the second tap. |
+| B · Hierarchy and state | Number, weekday, name and state agree in the day bar, the day and Week after each change. A copy has its own state and is not finished because its source was. A name that changes says so. |
+| C · Spatial continuity | The day that moves stays in front and travels to its place. The others make room once. A removed day closes up only after its message, and Undo puts it back within 1 px, also when a change is reversed halfway. |
+| D · Response | Pick a day and its place in quick succession, then double tap Undo. One move and one undo, the last intent wins, nothing queues. |
+| E · Access and recovery | Do all of it with a keyboard and a screen reader, without dragging. Focus stays with the day that moved or came back. Reload after each step keeps the order, the names and what was finished. Cancel changes nothing. |
+
 ## Five changes with the largest payoff
 
 1. Replace the blue flash and fading labels with immediate press feedback, one moving selection plate and fixed check slots.

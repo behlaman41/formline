@@ -279,7 +279,7 @@ accountTest.describe("people with accounts", () => {
 
       const page = await shared.page.context().newPage();
       await page.goto(`${site.url}#/build`);
-      const kept = page.getByRole("button", { name: /^Week \d+ sets?/ });
+      const kept = page.getByRole("button", { name: /^View week\D*\d+ sets?/ });
       await expect(kept).toBeVisible();
       // A browser only asks for a passkey in the window someone is using.
       await shared.page.bringToFront();

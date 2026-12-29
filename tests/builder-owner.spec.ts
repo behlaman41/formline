@@ -111,7 +111,7 @@ test("a damaged log shows nobody the split of someone who signed out", async ({
   await builder.open(2);
   await builder.pick(LOWER.slice(0, 1));
   await builder.kept();
-  await expect(builder.week).toHaveText(/^Week 3 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*3 sets/);
   expect(await anns()).toBe(before);
 });
 

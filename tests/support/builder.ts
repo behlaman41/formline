@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { Plan, State } from "../../src/model";
 import type { App } from "./app";
 
@@ -56,6 +56,44 @@ export const liftsOf = (plan: Plan) =>
     day.name,
     day.slots.map((slot) => [slot.exerciseId, slot.sets]),
   ]);
+
+/** Fonts are in, and two frames have been drawn since. */
+export const settled = (page: Page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(done)),
+    );
+  });
+/**
+ * Two touches on one spot, 120 ms apart on the page's own clock. That clock
+ * stands still while `landed` comes up, so a slow machine cannot turn the
+ * second touch into a deliberate one. Needs `clock.install` before the app opens.
+ */
+export async function doubleTap(page: Page, button: Locator, landed: Locator) {
+  await settled(page);
+  const box = (await button.boundingBox())!;
+  // Not in the middle, which is the seam between two tabs on Today.
+  const [x, y] = [box.x + box.width * 0.3, box.y + box.height / 2];
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
+  await page.touchscreen.tap(x, y);
+  await page.clock.runFor(120);
+  await expect(landed).toBeVisible();
+  // For the report: what the second touch would reach without protection.
+  const under = await page.evaluate(
+    ([x, y]) =>
+      document
+        .elementsFromPoint(x, y)
+        .map((node) => node.closest("button, a, .ui-scrim"))
+        .find(Boolean)
+        ?.textContent?.trim() || "no control with text",
+    [x, y],
+  );
+  test.info().annotations.push({ type: "second tap over", description: under });
+  await page.touchscreen.tap(x, y);
+  await page.clock.resume();
+  await settled(page);
+}
 
 /** Builds a split the way a thumb does, and counts what the page received. */
 export class BuilderScreen {
@@ -178,22 +216,35 @@ export class BuilderScreen {
       .getByRole("button", { name: new RegExp(`^Day ${n}\\b`) });
   }
   get week() {
-    return this.app.button(/^Week \d+ sets?/);
+    return this.app.button(/^View week\D*\d+ sets?/);
   }
   get minutes() {
     return this.page.getByText(/^~\d+ min/).last();
   }
+  /** Out of the lifts. It asks for a review once the day has one. */
   get toDay() {
-    return this.app.button("See day");
+    return this.app.button(/^(Review|See) day$/);
   }
   get toLifts() {
     return this.app.button("Add lifts");
+  }
+  /** The one way on from a day, by the exact words it promises. */
+  async goOn(words: string) {
+    const next = this.app.button(words);
+    await expect(next).toBeInViewport({ ratio: 1 });
+    await this.tap(next);
+  }
+  /** Only ever said about a draft that is on this device. */
+  get draftSaved() {
+    return this.page.getByText(/\bDraft saved\b/);
   }
   get save() {
     return this.app.button("Save plan");
   }
   async expectTotals({ minutes, sets }: { minutes: number; sets: number }) {
-    await expect(this.week).toHaveText(new RegExp(`^Week ${sets} sets?\\b`));
+    await expect(this.week).toHaveText(
+      new RegExp(`^View week\\D*${sets} sets?\\b`),
+    );
     await expect(this.minutes).toHaveText(new RegExp(`^~${minutes} min`));
     await expect(this.week).toBeInViewport({ ratio: 1 });
     await expect(this.minutes).toBeInViewport({ ratio: 1 });
@@ -252,11 +303,14 @@ export class BuilderScreen {
     );
   }
   async copyFrom(name: string) {
-    await this.tap(this.app.button("Copy day"));
+    await this.tap(this.app.button("Copy from…"));
     await this.tap(
       this.app
         .sheet("Copy a day")
-        .getByRole("button", { name: new RegExp(`\\b${escape(name)}\\b`) }),
+        // By its own name. What a copy does to other names is said after it.
+        .getByRole("button", {
+          name: new RegExp(`^\\d+\\s*${escape(name)}\\b`),
+        }),
     );
     await expect(this.lifts).toBeVisible();
     await expect(this.page.getByRole("dialog")).toHaveCount(0);

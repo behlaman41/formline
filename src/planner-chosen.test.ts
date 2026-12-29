@@ -6,7 +6,7 @@ import { review } from "./builder/review";
 import { createDraft } from "./builder/model";
 import { currentSchedule, keepWorkouts, planWarnings } from "./planner";
 import { CHOSEN_REASON, defaultProfile, shortfall } from "./planning/dose";
-import { applySetup } from "./setup/equipment";
+import { applySetup, missingFocus } from "./setup/equipment";
 import { planShortfall } from "./setup/volume-meta";
 
 /* What a week that someone built says once it is saved. It counts as the
@@ -280,4 +280,15 @@ describe("days in a row, once the week is edited", () => {
     );
     expect(said(generated(plan))).not.toContain("biceps on Tue");
   });
+});
+
+it("asks about a focus that nothing trains directly, after new goals", () => {
+  const plan = chosen([[["hammer-curl", 3]], [["deadlift", 3]]]);
+  const next = (p: Plan) =>
+    keepWorkouts(p, {
+      ...p.profile,
+      ...levels({ biceps: "emphasize", back: "emphasize" }),
+    });
+  expect(missingFocus(next(plan))).toEqual(["back"]);
+  expect(missingFocus(next(generated(plan)))).toEqual(["biceps"]);
 });

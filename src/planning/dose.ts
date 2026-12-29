@@ -365,6 +365,16 @@ export function directOptions(profile: Profile, muscle: Muscle): Exercise[] {
 export const optionsBy = (count: typeof directSets): typeof directOptions =>
   count === directSets ? directOptions : eligibleExercises;
 
+/** The sets that can be too many for a muscle, as this plan is counted. */
+export const loadOn = (
+  plan: Pick<Plan, "reasons">,
+  days: Day[],
+  muscle: Muscle,
+): number =>
+  countFor(plan) === setsByMuscle
+    ? (setsByMuscle(days)[muscle] ?? 0)
+    : setsFor(days, muscle);
+
 export function priorityOf(profile: Profile, muscle: Muscle): Priority {
   const chosen = profile.priorities[muscle] ?? "off";
   return profile.goal === "maintain" && chosen !== "off" ? "maintain" : chosen;

@@ -14,7 +14,8 @@ import {
 
 const mocks = vi.hoisted(() => ({ dayMinutes: vi.fn() }));
 vi.mock("./planner", () => mocks);
-import { canApply, prescribe, volumeOffers } from "./progression";
+import { CHOSEN_REASON } from "./planning/dose";
+import { canApply, prescribe, volumeHolds, volumeOffers } from "./progression";
 
 beforeEach(() => {
   mocks.dayMinutes.mockImplementation((day: Day) =>
@@ -789,6 +790,68 @@ describe("volume offers", () => {
     expect(volumeOffers(profile(state, { minutes: 11 }))).toEqual([]);
     expect(volumeOffers(profile(state, { minutes: 12 }))).toHaveLength(1);
     expect(volumeOffers(passes(2, makeState(two(6))))).toEqual([]);
+  });
+
+  describe("in a week that someone built", () => {
+    /** Trained twice, found easy and recovered from early. */
+    const trained = (days: [string, number][][], chosen: boolean) => {
+      const start = profile(
+        makeState(
+          days.map((lifts, i) => ({
+            id: `d${i}`,
+            name: `Day ${i + 1}`,
+            slots: lifts.map(([exerciseId, sets], j) => ({
+              id: `d${i}s${j}`,
+              exerciseId,
+              sets,
+            })),
+          })),
+        ),
+        { minutes: 120, volume: "standard" },
+      );
+      if (chosen) start.plan.reasons = [CHOSEN_REASON];
+      return passes(2, start, { biceps: easy, chest: easy }, (e) =>
+        straight(e.target.reps, 2, 100, e.target.sets),
+      );
+    };
+    const of = (state: State, muscle: Muscle) => ({
+      offer: volumeOffers(state).find((x) => x.muscle === muscle),
+      hold: volumeHolds(state).find((x) => x.muscle === muscle)?.reason,
+    });
+
+    it("adds no curls to a day that is full with other curls", () => {
+      const day = (hammers: number): [string, number][][] => [
+        [
+          ["cable-curl", 5],
+          ["hammer-curl", hammers],
+        ],
+      ];
+      // Standard volume puts up to 10 sets for a muscle in one day.
+      expect(of(trained(day(5), true), "biceps").offer).toBeUndefined();
+      expect(of(trained(day(4), true), "biceps").offer).toBeDefined();
+      expect(of(trained(day(5), false), "biceps").offer).toBeDefined();
+    });
+
+    it("does not let dips fill a day for the chest", () => {
+      const day: [string, number][][] = [
+        [
+          ["barbell-bench-press", 5],
+          ["dip", 5],
+        ],
+      ];
+      expect(of(trained(day, true), "chest").offer).toBeDefined();
+    });
+
+    it("stops at the top of the range, by the sets that Plan shows", () => {
+      const week: [string, number][][] = [0, 1, 2].map(() => [
+        ["cable-curl", 5],
+        ["hammer-curl", 5],
+      ]);
+      const own = of(trained(week, true), "biceps");
+      expect(own.offer).toBeUndefined();
+      expect(own.hold).toContain("You already have 30 direct sets a week");
+      expect(of(trained(week, false), "biceps").offer).toBeDefined();
+    });
   });
 
   it("R-09 gives scarce time to the emphasized muscle", () => {

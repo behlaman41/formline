@@ -31,6 +31,7 @@ import {
   isSpecialized,
   label,
   list,
+  loadOn,
   muscleOf,
   optionsBy,
   plural,
@@ -38,7 +39,6 @@ import {
   recentOf,
   setMinutes,
   setsByMuscle,
-  setsFor,
   shortfall,
   sum,
   targetSets,
@@ -501,9 +501,6 @@ export function planWarnings(plan: Plan): string[] {
           !blocked.includes(m) && (totals[m] ?? 0) < targetSets(profile, m),
       );
   const focus = withPriority(profile, "emphasize");
-  /** What makes a day too full. The note has all direct sets, as the builder. */
-  const tooMuch = (day: Day, m: Muscle) =>
-    count === setsByMuscle ? (count([day])[m] ?? 0) : setsFor([day], m);
 
   if (!wanted.length)
     warnings.push(
@@ -543,7 +540,8 @@ export function planWarnings(plan: Plan): string[] {
       );
     const today = count([day]);
     for (const m of ORDER)
-      if (tooMuch(day, m) > dayCap(profile))
+      // The note has all direct sets, as the builder.
+      if (loadOn(plan, [day], m) > dayCap(profile))
         warnings.push(
           `${day.name} has ${today[m]} ${label(m)} sets. Consider moving some to another day.`,
         );

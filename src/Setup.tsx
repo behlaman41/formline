@@ -7,7 +7,12 @@ import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
 import { BuildOwn } from "./builder/Start";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
-import { defaultProfile, targetSets } from "./planning/dose";
+import {
+  countFor,
+  defaultProfile,
+  optionsBy,
+  targetSets,
+} from "./planning/dose";
 import { defaultVolume } from "./planning/levels";
 import { recentFromHistory } from "./planning/recent";
 import "./setup.css";
@@ -735,7 +740,11 @@ export default function Setup({
             <Notes
               caution
               items={lost.map((m) => {
-                const fix = restores(gap.plan.profile, m);
+                const fix = restores(
+                  gap.plan.profile,
+                  m,
+                  optionsBy(countFor(gap.plan)),
+                );
                 return `${muscleNames[m]}: 0 of ${targetSets(gap.plan.profile, m)} sets. ${
                   fix
                     ? `Add ${fix} to train ${muscleNames[m].toLowerCase()}.`

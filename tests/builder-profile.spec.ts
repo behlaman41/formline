@@ -307,6 +307,48 @@ accountTest.describe("people with accounts", () => {
     },
   );
 
+  accountTest(
+    "signing out closes a draft that another window shows, until its owner is back",
+    async ({ site, device }) => {
+      const shared = await device();
+      const builder = new BuilderScreen(shared);
+      await shared.join(site.firstLink, "Owner");
+      await annsDraft(builder);
+      const before = await drafts(shared.page);
+      const page = await shared.page.context().newPage();
+      await page.goto(`${site.url}#/build`);
+      const other = new BuilderScreen(new App(page, site.url));
+      await other.expectLifts([UPPER[0], MARK]);
+
+      await shared.page.bringToFront();
+      await signOut(shared);
+      const welcome = page.getByRole("heading", {
+        name: "Plan and log your workouts",
+      });
+      await expect(welcome).toBeVisible();
+      await expect(other.week).toHaveCount(0);
+      // Nor does the address open it, now or after a reload.
+      for (const on of [page, shared.page]) {
+        const words = await watchWords(on, [ANNS, MARK]);
+        await on.goto(`${site.url}#/build`);
+        await on.reload();
+        await expect(
+          on.getByRole("heading", { name: "Plan and log your workouts" }),
+        ).toBeVisible();
+        expect(await words.take()).toEqual([]);
+      }
+      expect(await drafts(page)).toEqual(before);
+
+      await shared.page.bringToFront();
+      await shared.signIn();
+      for (const on of [builder, other]) {
+        await on.page.goto(`${site.url}#/build`);
+        await on.expectLifts([UPPER[0], MARK]);
+      }
+      expect(await drafts(page)).toEqual(before);
+    },
+  );
+
   /** Trains, and drafts, before the site has accounts. Then someone joins. */
   async function draftedThenJoined(
     site: AccountServer,

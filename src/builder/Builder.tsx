@@ -505,6 +505,8 @@ export default function Builder(props: BuilderProps) {
   useLayoutEffect(() => {
     if (filter !== "search" || !wantsKeyboard.current) return;
     wantsKeyboard.current = false;
+    // With large text the header can have left, and this one has the field.
+    if (root.current) root.current.scrollTop = 0;
     input.current?.focus({ preventScroll: true });
   }, [filter]);
   const closeSearch = () => {

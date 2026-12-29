@@ -14,7 +14,13 @@ import {
 import { onLeave } from "../app/route";
 import { Page, Section } from "../app/ui";
 import { unfold } from "../app/unfold";
-import { exercise, type Day, type Muscle, type Slot } from "../model";
+import {
+  exercise,
+  type Day,
+  type Muscle,
+  type Profile,
+  type Slot,
+} from "../model";
 import { directMuscles } from "../movements";
 import { priorityOf } from "../planning/dose";
 import { MAX_DAYS, muscleNames } from "../setup/edit";
@@ -52,7 +58,7 @@ import {
   type BuilderProps,
   type Draft,
 } from "./model";
-import type { Fix } from "./observations";
+import { directOptions, equipmentForDirect, type Fix } from "./observations";
 import Repeats from "./Repeats";
 import ReviewSheet from "./ReviewSheet";
 import { shareAnswers } from "./same-fact";
@@ -668,6 +674,10 @@ export default function Week({
   const onlyGap =
     !!problem && missing.length > 0 && !saveProblem(acceptFocus(draft));
   const without = `Save without direct ${listed(missing.map(lower))}?`;
+  /** The first of them that a lift can be added for. */
+  const fillable =
+    missing.find((muscle) => directOptions(plan.profile, muscle).length) ??
+    missing[0];
   const accepting = useRef(false);
   useEffect(() => {
     // Saves the draft that carries the answer, not the one before it.
@@ -1196,7 +1206,8 @@ export default function Week({
           looks={looks}
           addTo={dayFor(known, view.muscle)}
           onOpen={(work) => openLift(work.dayId, work.slotId)}
-          onAdd={(dayId) => follow({ kind: "add", dayId, muscle: view.muscle })}
+          onAdd={(dayId, muscle) => follow({ kind: "add", dayId, muscle })}
+          onSettings={() => setView({ kind: "settings" })}
           onRoom={() => setView({ ...view, kind: "room" })}
           onClose={close}
           onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
@@ -1290,12 +1301,15 @@ export default function Week({
                 type="button"
                 className="ui-primary"
                 onClick={() => {
-                  const [muscle] = missing;
-                  const { id } = dayFor(known, muscle);
-                  follow({ kind: "add", dayId: id, muscle });
+                  const [lift] = directOptions(plan.profile, fillable);
+                  if (!lift) return setView({ kind: "settings" });
+                  const { id } = dayFor(known, fillable);
+                  follow({ kind: "add", dayId: id, muscle: lift.muscleGroup });
                 }}
               >
-                Add {lower(missing[0])}
+                {directOptions(plan.profile, fillable).length
+                  ? `Add ${lower(fillable)}`
+                  : "Open settings"}
               </button>
               <button
                 type="button"
@@ -1314,7 +1328,8 @@ export default function Week({
           <LongTitle>{without}</LongTitle>
           <p className="ui-panel-text">
             You set {missing.length === 1 ? "it" : "them"} to Focus, but no lift
-            in this week trains {missing.length === 1 ? "it" : "them"} directly.
+            in this week trains {missing.length === 1 ? "it" : "them"} directly.{" "}
+            {directNote(plan.profile, fillable)}
           </p>
         </Modal>
       )}
@@ -1338,6 +1353,16 @@ const alsoNames = ({ also }: MuscleFact) => {
     : listed(names);
 };
 
+/** Where to find a lift that counts, when it is not under the muscle itself. */
+function directNote(profile: Profile, muscle: Muscle): string | null {
+  const [lift] = directOptions(profile, muscle);
+  if (lift?.muscleGroup === muscle) return null;
+  if (lift)
+    return `${lift.name} trains ${lower(muscle)} directly. Find it under ${muscleNames[lift.muscleGroup]}.`;
+  const need = equipmentForDirect(profile, muscle);
+  return `No lift you can use trains ${lower(muscle)} directly. ${need ? `Add ${need}, or allow a lift you avoid.` : "Allow a lift you avoid first."}`;
+}
+
 /** Where a count comes from, and straight to any lift in it. */
 function MuscleSheet({
   fact,
@@ -1346,6 +1371,7 @@ function MuscleSheet({
   addTo,
   onOpen,
   onAdd,
+  onSettings,
   onRoom,
   onClose,
   onBack,
@@ -1355,13 +1381,18 @@ function MuscleSheet({
   looks: WeekObservation[];
   addTo: Day;
   onOpen: (work: Work) => void;
-  onAdd: (dayId: string) => void;
+  /** `group` is where the list has the lift. */
+  onAdd: (dayId: string, group: Muscle) => void;
+  onSettings: () => void;
   onRoom: () => void;
   onClose: () => void;
   onBack?: () => void;
 }) {
   const { muscle, sets, work, also, days } = fact;
-  const guide = guideFor(draft.plan.profile, muscle, days);
+  const { profile } = draft.plan;
+  const guide = guideFor(profile, muscle, days);
+  const [lift] = directOptions(profile, muscle);
+  const note = directNote(profile, muscle);
   // The count and the guide are above already.
   const notes = looks.filter(
     (item) => item.muscle === muscle && item.id.startsWith("day:"),
@@ -1374,14 +1405,20 @@ function MuscleSheet({
       onBack={onBack}
       footer={
         <div className="fr-pair">
-          <button
-            type="button"
-            className="ui-secondary"
-            onClick={() => onAdd(addTo.id)}
-          >
-            <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
-            Add to {addTo.name}
-          </button>
+          {lift ? (
+            <button
+              type="button"
+              className="ui-secondary"
+              onClick={() => onAdd(addTo.id, lift.muscleGroup)}
+            >
+              <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+              Add to {addTo.name}
+            </button>
+          ) : (
+            <button type="button" className="ui-secondary" onClick={onSettings}>
+              Open settings
+            </button>
+          )}
           <button type="button" className="ui-secondary" onClick={onRoom}>
             Find room
           </button>
@@ -1396,6 +1433,7 @@ function MuscleSheet({
           ? `${guideText(guide)} ${rangeText(guide)}`
           : "Set to Off, so no direct work is expected."}
       </p>
+      {note && <p className="bw-guide">{note}</p>}
       {notes.map((item) => (
         <p className="bw-guide" key={item.id}>
           <strong>{item.place}:</strong> {item.text} {item.detail}

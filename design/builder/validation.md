@@ -177,3 +177,73 @@ The editor Undo defect at 862453c was fixed in 8bcbc59. All eight new cases pass
 - **Round 10.** A shared Chrome session with real local test accounts verified that building and training as a second person preserves the first person’s draft, log, history and server copy. The ownership and activation run passed 51 and skipped three passkey cases on WebKit. Simulated accounts ran in both engines. Later unit coverage included stale sign-out, delayed storage events and a draft that changes during activation.
 - **Round 11.** The focused browser run passed 400 cases with no skips or timeouts. The 13 findings against the pre-merge branch are covered in the [build log](build-log.md), including what the merge had already corrected. These are overlapping focused runs, so the counts should not be added together.
 - **Storage.** The builder keeps its draft in local storage under `formline-builder:<owner>` and may temporarily store a claim marker in `formline-builder-unclaimed`. Drafts stay out of backups and sync. Activation uses the existing plan and log formats. There is no builder migration of IndexedDB or the server database.
+
+### Round 12 at db320b5
+
+A generated Find room change confirmed that long headings could hide the actions at 320 × 568 with doubled text. Both engines now allow scrolling the title and comparison while the actions stay visible. Ten large-text regressions and four nested navigation and cross-window regressions failed before their respective fixes and passed afterward. See the [build log](build-log.md) for remaining limits. The final full run is reported in the handoff against the exact head tested.
+
+### Phase 2 and merge history
+
+First-parent history after the phase 1 checks, through the last implementation change. The merge brings in local main at 3fbf27d.
+
+```text
+72d46ae Hand off the verified split builder and record performance limits
+1e06c43 Start a split from a named template
+dcb5252 Start a split from a copy of the current plan
+6f8359a Record template and independent plan copy review
+f6e058b Find a lift by what it looks like
+194cb28 Record movement search review and pending position cases
+9db11fa Expect a restored pick to say it is in the day
+61324ea Mention three lifts that do the same job on one day
+9dd8aa6 Compare every other day before a lift moves
+618ae80 Wait for the draft to open before looking at its day in tests
+5fab435 Bring the changed day into view after following advice
+dc0355f Record repeated lift and move comparison checks and profile failure
+2471e6f Let a page finish loading before a profile test leaves it
+e3d1cd0 Document ways to start a split and verify profile reloads
+b4880c8 Find room for a muscle, and see what it would cost first
+b2d16c4 Document Find room comparisons and record preview review
+fe1df65 Tell of the weight step that Find room resets
+c41e804 Record weight step, small-screen and Find room timing checks
+f09a45d Tell of the weight step that a swap resets
+035b110 Record phase two visual review and both WebKit failures
+862453c Wait for the reloaded workout, and end a motion as WebKit does
+8c0de0b Document WebKit test fixes and obscured Undo in the editor
+8bcbc59 Keep Undo clear of the time bar in the plan editor
+d06caf9 Merge main into the split builder
+6909d90 Give the sweeps of Find room time on a busy machine
+179d01c Test that a split stays with its owner beside a damaged or changed log
+870a34d Bring an Undo out from behind the time of a workout again
+8d4619a Follow the keyboard through a question whose words scroll
+1a4db07 Test that signing out closes a split in another window
+1c5bc50 Let the shared rail stack long answers in the builder
+d8a1b40 Lead a split saved after a reload to Today, not to Plan
+5128471 Keep Restore a backup level with the title beside Build my own
+f75383e Record the merge, focused checks and outstanding builder review
+4caf372 Fit weekday limits to what a saved plan can hold
+83c45b7 Finish handing a draft to its account once the device has room
+d34253b Offer each week once in Find room
+a95aa07 Compare what a change adds to a day with that day alone
+35c4e2b Keep a day number that someone typed
+7c25c0b Open drafts that only lost a lift to avoid or their weekdays
+6590c75 Say when no equipment is selected
+f2fe640 Record regression evidence for seven reviewed builder changes
+ca53a6f Keep splits away from training that may be someone else's
+db44f12 Say what Save plan found when another window got there first
+418aac8 Save only the split that was reviewed
+f0ee602 Record shared-device and two-window activation evidence
+a68bdd2 Refuse a split from a window that missed an explicit sign-out
+875d91f Look at the stored draft when saving a split, and clear only that one
+e637cb1 Say when Retry cannot store a draft, and let it when it can
+a4a8a60 Record stale-window save and carry checks
+837ad58 Lead from a lift back to Worth checking
+cbbb288 Say what stops a save while the draft is unsaved
+b86e2bc Show a typed day number when its name is opened
+b70eb43 Close the order of a day that another window removed
+1798d9d Close a day's sheet when another window goes to Week
+3beb9c3 Keep both answers when the text grows on whose training it is
+3ce1895 Document the merged builder review and enlarged sheet checks
+50837b7 Leave room under long titles in the builder with large text
+f0e57e0 Lead from settings back to Worth checking
+db320b5 Close repeated lifts when another window ends the repeat
+```

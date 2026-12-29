@@ -9,7 +9,13 @@ import {
   type Priority,
   type Profile,
 } from "../model";
-import { available } from "../movements";
+import {
+  available,
+  directMuscles,
+  isCompound,
+  mustPrecede,
+  pattern,
+} from "../movements";
 import { generatePlan } from "../planner";
 import {
   dayMinutes,
@@ -225,7 +231,14 @@ describe("each check", () => {
     const draft = week(["back-squat 4, goblet-squat 3", ""], growing("quads"));
     const [x] = of(draft, "same-job");
     expect(x.change!.edits).toEqual([
-      { kind: "swap", slotId: "d1s2", exerciseId: "leg-extension" },
+      { kind: "remove", slotId: "d1s2" },
+      {
+        kind: "add",
+        dayId: "d1",
+        exerciseId: "leg-extension",
+        sets: 3,
+        at: 1,
+      },
     ]);
   });
 
@@ -566,6 +579,51 @@ it("tells a lift for the chest from one that only helps it", () => {
   const day = "barbell-bench-press 6, dip 4, close-grip-bench 4";
   const said = review(week([day], { experience: "beginner" })).findings;
   expect(said.map((x) => x.id)).not.toContain("crowded:d1:chest");
+});
+
+it("swaps in place only for a lift with the same turn on the day", () => {
+  const hinges = exercises.filter(
+    ({ id }) =>
+      pattern(id) === "hinge" && directMuscles(id).includes("hamstrings"),
+  );
+  expect(hinges.length).toBeGreaterThan(1);
+  for (const { id } of hinges) {
+    expect(isCompound(id), id).toBe(true);
+    for (const x of exercises) {
+      expect(mustPrecede(id, x.id)).toBe(mustPrecede("deadlift", x.id));
+      expect(mustPrecede(x.id, id)).toBe(mustPrecede(x.id, "deadlift"));
+    }
+  }
+
+  const [push] = of(
+    week(["barbell-bench-press 4, push-up 3, pull-up 4, seated-cable-row 3"]),
+    "same-job",
+  );
+  expect(push.change!.edits).toMatchObject([
+    { kind: "remove", slotId: "d1s2" },
+    { kind: "add", at: 3 },
+  ]);
+  const [squat] = of(
+    week(["leg-extension 4, back-squat 3, bodyweight-squat 4"]),
+    "same-job",
+  );
+  expect(squat.change!.edits).toEqual([
+    { kind: "swap", slotId: "d1s3", exerciseId: "leg-press" },
+  ]);
+});
+
+it("names a first step for a long day only if it gives back a quarter", () => {
+  const day =
+    "barbell-bench-press 4, dumbbell-bench-press 3, pull-up 4, seated-cable-row 4, db-lateral-raise 4";
+  const minutes = dayMinutes(week([day]).plan.days[0]);
+  const text = (over: number) =>
+    of(week([day], { minutes: minutes - over }), "time")[0].text;
+  // The swap for a pec deck gives back 3 minutes.
+  expect(of(week([day]), "same-job")[0].change!.action).toBe(
+    "Swap for Pec Deck",
+  );
+  expect(text(12)).toContain("Swap for Pec Deck first");
+  expect(text(13)).not.toContain("first");
 });
 
 describe("on any week", () => {

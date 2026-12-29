@@ -478,5 +478,130 @@
       "medium: Severe time overruns on Day 1 (~86/55 min) and Day 2 (~79/55 min), while Day 4 is only ~28 min.",
       "medium: 1x/week low-volume gaps on side_delts (4), calves (4), triceps (4), back (8), and consecutive-day Deadlift (Tue) -> Back Squat (Wed) fatigue."
     ]
+  },
+  {
+    "id": "M01",
+    "title": "Sound 5-Day Upper/Lower/Push/Pull/Legs (Must Stay Silent)",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4, 5],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper": "barbell-bench-press 3, pull-up 3, incline-dumbbell-press 3, seated-cable-row 3, db-lateral-raise 4, face-pull 3, preacher-curl 3, overhead-triceps-ext 3",
+      "Lower": "back-squat 4, romanian-deadlift 3, leg-extension 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Push": "incline-barbell-press 3, machine-chest-press 3, pec-deck 2, cable-lateral-raise 4, skullcrusher 3, triceps-pushdown 3",
+      "Pull": "barbell-row 4, lat-pulldown 4, reverse-pec-deck 4, incline-db-curl 3, hammer-curl 3",
+      "Legs": "hack-squat 4, stiff-leg-deadlift 3, leg-press 3, lying-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": []
+  },
+  {
+    "id": "M02",
+    "title": "Sound 3-Day Full Body for an Intermediate (Must Stay Silent)",
+    "minutes": 80,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 2, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Full Body A": "back-squat 3, barbell-bench-press 4, pull-up 4, seated-leg-curl 3, db-lateral-raise 4, barbell-curl 4, standing-calf-raise 4",
+      "Full Body B": "romanian-deadlift 3, incline-dumbbell-press 3, seated-cable-row 4, leg-press 4, face-pull 3, overhead-triceps-ext 4, incline-db-curl 3",
+      "Full Body C": "hack-squat 3, machine-chest-press 3, lat-pulldown 3, lying-leg-curl 3, cable-lateral-raise 4, reverse-pec-deck 3, triceps-pushdown 4, leg-press-calf-raise 4"
+    },
+    "coach": []
+  },
+  {
+    "id": "M03",
+    "title": "Obvious Same-Day Duplicates Across Multiple Muscles",
+    "minutes": 70,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts front_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 4, dumbbell-bench-press 3, pull-up 4, lat-pulldown 3, db-lateral-raise 5, cable-lateral-raise 4, face-pull 3, triceps-pushdown 3",
+      "Lower A": "back-squat 4, hack-squat 4, leg-press 4, lying-leg-curl 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Upper B": "overhead-press 4, db-shoulder-press 3, barbell-row 4, pec-deck 3, cable-fly 3, reverse-pec-deck 3, barbell-curl 4, dumbbell-curl 4, overhead-triceps-ext 3",
+      "Lower B": "romanian-deadlift 4, leg-extension 4, seated-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": [
+      "high: Upper A stacks three obvious duplicate pairs: Barbell Bench + Dumbbell Bench (7 sets flat press), Pull-Up + Lat Pulldown (7 sets vertical pull), and DB Lateral Raise 5 + Cable Lateral Raise 4 (9 sets lateral raises in one day), pushing Upper A well over 70 min.",
+      "high: Upper B stacks three more obvious duplicate pairs: Overhead Press + DB Shoulder Press (7 sets vertical press), Pec Deck + Cable Fly (6 sets chest flies), and Barbell Curl + Dumbbell Curl (8 sets straight curls, 1x/week), pushing Upper B over 70 min.",
+      "medium: Lower A crowds 12 quad sets into one session across three squat/press lifts (Back Squat + Hack Squat + Leg Press) and doubles up Lying + Seated Leg Curl (6 sets knee flexion).",
+      "medium: Side delts (9 sets, Upper A only) and Biceps (8 sets, Upper B only) are trained only 1x/week despite 2 Upper days."
+    ]
+  },
+  {
+    "id": "M04",
+    "title": "Full-Day Swap Only (Every Day Full Inside Time Cap, Missing Side & Rear Delts)",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 2, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Full Body A": "back-squat 3, barbell-bench-press 3, overhead-press 3, pull-up 3, seated-leg-curl 3, barbell-curl 3",
+      "Full Body B": "romanian-deadlift 3, incline-dumbbell-press 3, db-shoulder-press 3, seated-cable-row 3, leg-press 2, overhead-triceps-ext 2, standing-calf-raise 3",
+      "Full Body C": "hack-squat 3, machine-chest-press 3, lat-pulldown 3, lying-leg-curl 2, incline-db-curl 2, triceps-pushdown 2, standing-calf-raise 3"
+    },
+    "coach": [
+      "high: Side delts (0 direct sets) and Rear delts (0 direct sets) are both marked Grow yet completely missing, while all 3 days sit right near the 60-minute limit with no spare room to simply add exercises.",
+      "high: Day 1 (Overhead Press) and Day 2 (DB Shoulder Press) spend 6 sets and ~20 minutes on front_delts (marked Off) ahead of core compounds — swapping these off-muscle presses for side-delt and rear-delt lifts is the clean fix, and any swapped-in isolation MUST land after compounds (never ahead of Pull-Up, Seated Cable Row, or Leg Press).",
+      "low: Biceps (5 direct sets across 2x) and Triceps (4 direct sets across 2x) are slightly lean, though supported by 9 pressing and 9 pulling sets on a tight 3x60m schedule."
+    ]
+  },
+  {
+    "id": "M05",
+    "title": "Over 50 Minutes on Every Day (4-Day Upper/Lower)",
+    "minutes": 50,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 3, pull-up 3, incline-dumbbell-press 3, seated-cable-row 3, db-lateral-raise 3, face-pull 3, barbell-curl 3, triceps-pushdown 3",
+      "Lower A": "back-squat 4, romanian-deadlift 3, leg-press 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Upper B": "machine-chest-press 3, barbell-row 4, pec-deck 3, lat-pulldown 3, cable-lateral-raise 4, reverse-pec-deck 3, incline-db-curl 3, overhead-triceps-ext 3",
+      "Lower B": "hack-squat 4, stiff-leg-deadlift 3, leg-extension 3, lying-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": [
+      "high: Every single session exceeds the lifter's 50-minute cap: Upper A (~66m) and Upper B (~68m) are roughly 15-18 minutes over; Lower A (~56m) and Lower B (~55m) are 5-6 minutes over."
+    ]
+  },
+  {
+    "id": "M06",
+    "title": "Unusual But Legitimate Heavy Glute Specialisation (4-Day: 3 Lower/Glute + 1 Upper Maintenance)",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 5],
+    "focus": "glutes",
+    "grow": "quads hamstrings calves abs",
+    "hold": "chest back side_delts rear_delts",
+    "goal": "specialize",
+    "days": {
+      "Glutes & Quads": "hip-thrust 4, back-squat 3, bulgarian-split-squat 3, cable-kickback 3, standing-calf-raise 4",
+      "Upper Maintenance & Abs": "incline-dumbbell-press 3, lat-pulldown 3, machine-chest-press 3, seated-cable-row 3, db-lateral-raise 4, face-pull 4, cable-crunch 3",
+      "Glutes & Hamstrings": "romanian-deadlift 4, glute-bridge 4, seated-leg-curl 3, cable-kickback 3, hanging-leg-raise 3",
+      "Glutes & Lower B": "hip-thrust 3, leg-press 3, lying-leg-curl 3, leg-extension 2, leg-press-calf-raise 4"
+    },
+    "coach": []
   }
 ]

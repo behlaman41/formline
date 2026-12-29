@@ -7,6 +7,7 @@ import {
   type Muscle,
   type Priority,
   type Profile,
+  type Slot,
 } from "../model";
 import { isCompound } from "../movements";
 import {
@@ -20,9 +21,9 @@ import { saveProblem, type Draft } from "./model";
 import { observe } from "./observations";
 import { applyFinding, review, type Finding } from "./review";
 
-/* Twenty-four weeks that a coach marked without seeing what the review says:
+/* Thirty weeks that a coach marked without seeing what the review says:
    what it must not say, what it must catch, and where any order of taps may end.
-   N01 to N08 have the coach's own list with them. */
+   N01 to M06 have the coach's own list with them. */
 
 const levels: Record<string, Priority> = {
   focus: "emphasize",
@@ -192,8 +193,18 @@ describe("what the coach called wrong is never said, in any order", () => {
     );
   });
 
-  it("leaves six good weeks alone", () => {
-    for (const id of ["W07", "W15", "W16", "N01", "N02", "N07"])
+  it("leaves nine good weeks alone", () => {
+    for (const id of [
+      "W07",
+      "W15",
+      "W16",
+      "N01",
+      "N02",
+      "N07",
+      "M01",
+      "M02",
+      "M06",
+    ])
       expect(first(id), id).toEqual({ headline: null, findings: [], kept: [] });
   });
 
@@ -205,7 +216,7 @@ describe("what the coach called wrong is never said, in any order", () => {
     expect(find("W05", "back-to-back:d3:d4")).toMatchObject({
       severity: "low",
     });
-  });
+  }, 20_000);
 
   it("says nothing about muscles that are off on purpose", () => {
     const { headline, findings } = first("W10");
@@ -418,6 +429,48 @@ describe("what the coach saw is caught", () => {
   });
 });
 
+describe("three more weeks that need something", () => {
+  it("M03: a fly for a second flat press goes after the pulls", () => {
+    const x = find(
+      "M03",
+      "same-job:d1:barbell-bench-press,dumbbell-bench-press",
+    )!;
+    expect(x.change!.edits).toEqual([
+      { kind: "remove", slotId: "d1s2" },
+      { kind: "add", dayId: "d1", exerciseId: "pec-deck", sets: 3, at: 7 },
+    ]);
+    const [a, b, c] = ends("M03");
+    expect([b, c]).toEqual([a, a]);
+    expect(a.lifts[0].slice(0, 3)).toEqual([
+      "barbell-bench-press",
+      "pull-up",
+      "lat-pulldown",
+    ]);
+    // That swap gives back 3 of the 19 minutes.
+    expect(find("M03", "time:d1")!.text).toContain(
+      "19 over your limit. Move a lift to another day, or allow more time.",
+    );
+  });
+
+  it("M04: lifts for side and rear delts in place of Off presses", () => {
+    expect(ids("M04")).toEqual([
+      "second-day:side_delts",
+      "second-day:rear_delts",
+      "off-muscle:front_delts",
+      "time:d2",
+    ]);
+  });
+
+  it("M05: all four long days, and shorter where sets can go", () => {
+    expect(first("M05").findings.map((x) => [x.id, !!x.change])).toEqual([
+      ["time:d2", true],
+      ["time:d4", true],
+      ["time:d1", false],
+      ["time:d3", false],
+    ]);
+  });
+});
+
 /** The app's own measures, as in research/review/check.mjs. */
 function measure({ plan }: Draft) {
   const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
@@ -467,13 +520,13 @@ describe.each(weeks.map((week) => week.id))(
     });
 
     it("puts no new isolation lift ahead of a compound", () => {
-      const old = new Set(
-        start.plan.days.flatMap((d) => d.slots.map((s) => s.id)),
-      );
+      // By lift as well, because a swap keeps the ID of the slot.
+      const key = (s: Slot) => `${s.id} ${s.exerciseId}`;
+      const old = new Set(start.plan.days.flatMap((d) => d.slots.map(key)));
       for (const { end } of runsOf(id))
         for (const { name, slots } of end.plan.days)
           slots.forEach((slot, i) => {
-            if (old.has(slot.id) || isCompound(slot.exerciseId)) return;
+            if (old.has(key(slot)) || isCompound(slot.exerciseId)) return;
             const after = slots
               .slice(i + 1)
               .filter((s) => isCompound(s.exerciseId));

@@ -204,6 +204,7 @@ function Open({
         state={state}
         onExit={() => leave(state ? "plan" : "today")}
         onSave={save}
+        saved={saved}
         error={
           failed?.text ?? (saved ? undefined : isTaken(owner) ? TAKEN : UNSAVED)
         }

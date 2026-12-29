@@ -258,6 +258,14 @@ describe("a split that is only in this window", () => {
     expect(m.putDraft("a", edited(first), null)).toBe(false);
   };
 
+  it("is not called saved, which one on the device is", async () => {
+    const stored = await opened((m) => m.putDraft("a", split(), null));
+    expect(stored.builder()).toMatchObject({ saved: true, error: undefined });
+    const w = await opened(unsaved(split()));
+    expect(w.builder().saved).toBe(false);
+    expect(w.builder().error).toMatch("hasn’t saved");
+  });
+
   it("is saved, and its older version goes", async () => {
     const w = await opened(unsaved(split()));
     expect(await w.save()).toBe("stored");

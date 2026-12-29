@@ -62,6 +62,11 @@ export type Draft = {
    * giving it to anything that looks exercises up.
    */
   unknown: Record<string, string>;
+  /**
+   * By day ID: the lifts a day had when someone finished it. Read it with
+   * `dayState`, because a day that changed since is not done any more.
+   */
+  done?: Record<string, string>;
   reuseWeights: boolean;
   acceptedFocus?: boolean;
   /** The muscles that `acceptedFocus` was about. Written by `settle`. */
@@ -75,6 +80,8 @@ export type BuilderProps = {
   state: State | null;
   onExit: () => void;
   onSave: () => void;
+  /** Whether the newest changes are on the device, not only in this window. */
+  saved: boolean;
   error?: string;
   retry: () => void;
   saving?: boolean;
@@ -237,6 +244,14 @@ export const openDay = (d: Draft, dayId: string): Draft =>
     ? d
     : { ...d, dayId };
 
+/** A day that is copied into or removed has nothing left that was finished. */
+function withoutMark(d: Draft, dayId: string): Draft {
+  if (!d.done || !Object.hasOwn(d.done, dayId)) return d;
+  const { done, ...rest } = d;
+  const { [dayId]: _, ...others } = done;
+  return Object.keys(others).length ? { ...rest, done: others } : rest;
+}
+
 /** Fills an empty day with the lifts of another, as separate lifts. */
 export function copyDay(d: Draft, sourceId: string, targetId: string): Draft {
   const source = d.plan.days.find((day) => day.id === sourceId);
@@ -256,7 +271,7 @@ export function copyDay(d: Draft, sourceId: string, targetId: string): Draft {
   const typed = !shapes[targetId] && !isUnnamed(d, target);
   if (shapes[sourceId] && !typed) shapes[targetId] = shapes[sourceId];
   return relabel({
-    ...d,
+    ...withoutMark(d, targetId),
     shapes,
     unknown,
     dayId: targetId,
@@ -312,7 +327,7 @@ export function removeDraftDay(d: Draft, dayId: string): Draft {
   const unknown = { ...d.unknown };
   for (const slot of d.plan.days[at].slots) delete unknown[slot.id];
   return relabel({
-    ...d,
+    ...withoutMark(d, dayId),
     plan,
     shapes,
     unknown,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exercises, type Muscle, type Plan, type Profile } from "../model";
-import { pattern } from "../movements";
+import { available, directMuscles, pattern } from "../movements";
 import { defaultProfile } from "../planning/dose";
 import { applySetup } from "../setup/equipment";
 import { createDraft } from "./model";
@@ -99,6 +99,90 @@ describe("what is worth a look", () => {
     const calves = observe(plan).find(({ muscle }) => muscle === "calves")!;
     expect(calves.fix).toEqual({ kind: "settings" });
     expect(calves.detail).toMatch(/^Add /);
+  });
+
+  describe("a gap that no lift in the muscle's own group can fill", () => {
+    /** The groups in the list of lifts, and not what they train. */
+    const without = (muscle: Muscle, ...but: string[]) =>
+      exercises
+        .filter((x) => x.muscleGroup === muscle && !but.includes(x.id))
+        .map((x) => x.id);
+    const gapOf = (muscle: Muscle, excluded: string[], patch = {}) => {
+      const days = [UPPER, LOWER].map((lifts) =>
+        lifts.filter(
+          (id) => exercises.find((x) => x.id === id)!.muscleGroup !== muscle,
+        ),
+      );
+      const plan = week(days, { excluded, ...patch });
+      return observe(plan).find(
+        (x) => x.muscle === muscle && x.id.startsWith("gap:"),
+      )!;
+    };
+
+    it("names the lift in another group, and opens the list there", () => {
+      const gap = gapOf("biceps", without("biceps"));
+      expect(gap).toMatchObject({
+        id: "gap:biceps:true",
+        place: "Biceps",
+        muscle: "biceps",
+        text: "No direct sets yet.",
+        detail: "Hammer Curl trains it directly. Find it under Forearms.",
+        fix: { kind: "add", muscle: "forearms" },
+      });
+      // The day is still the best one for the muscle that has the gap.
+      const usual = gapOf("biceps", []);
+      expect(gap.id).toBe(usual.id);
+      expect(gap.action).toBe(usual.action);
+      expect(gap.fix).toEqual({ ...usual.fix, muscle: "forearms" });
+    });
+
+    it("finds a lift that can be used there, whatever the muscle", () => {
+      for (const muscle of ["chest", "quads"] as const) {
+        const excluded = without(muscle);
+        const { fix, detail } = gapOf(muscle, excluded);
+        if (fix.kind !== "add") throw new Error(`${muscle} opens ${fix.kind}`);
+        expect(fix.muscle).not.toBe(muscle);
+        const named = exercises.find((x) => detail!.startsWith(x.name))!;
+        expect(named.muscleGroup).toBe(fix.muscle);
+        expect(directMuscles(named.id)).toContain(muscle);
+        expect(available({ ...profile, excluded }, named.id)).toBe(true);
+      }
+    });
+
+    it("stays with the own group while one lift there can be used", () => {
+      const gap = gapOf("biceps", without("biceps", "cable-curl"));
+      expect(gap.fix).toMatchObject({ kind: "add", muscle: "biceps" });
+      expect(gap.detail).not.toContain("Hammer Curl");
+    });
+
+    it("opens settings when the lift elsewhere is avoided too", () => {
+      const gap = gapOf("biceps", [...without("biceps"), "hammer-curl"]);
+      expect(gap).toMatchObject({
+        id: "gap:biceps:false",
+        text: "No lift you can use trains it directly.",
+        fix: { kind: "settings" },
+      });
+    });
+
+    it("never takes a deadlift for back work", () => {
+      const only = without("back", "deadlift");
+      expect(gapOf("back", only)).toMatchObject({
+        id: "gap:back:false",
+        text: "No lift you can use trains it directly.",
+        detail: "Allow a lift you avoid, or set it to Off.",
+        fix: { kind: "settings" },
+      });
+      // Nor is a barbell worth getting for it.
+      const machines = gapOf("back", only, { equipment: ["machine"] });
+      expect(machines.detail).toBe("Allow a lift you avoid, or set it to Off.");
+      const row = gapOf("back", without("back", "deadlift", "cable-pullover"), {
+        equipment: ["barbell"],
+      });
+      expect(row.fix).toEqual({ kind: "settings" });
+      expect(row.detail).toMatch(
+        /^Add .*cable.*, or allow a lift you avoid\.$/,
+      );
+    });
   });
 
   it("puts a lift without a match first, and it cannot be waved away", () => {

@@ -1,10 +1,12 @@
 import {
   exercise,
+  exercises,
   hasExercise,
   type Day,
   type Exercise,
   type Muscle,
   type Plan,
+  type Profile,
   type Slot,
 } from "../model";
 import { available, directMuscles, missing, pattern } from "../movements";
@@ -215,6 +217,32 @@ function tiring(plan: Plan): Ranked[] {
   });
 }
 
+/**
+ * A lift that can fill a gap, one from the muscle's own group first. The list of
+ * lifts has each under one muscle, and some train another one directly too.
+ */
+function filler(profile: Profile, muscle: Muscle): Exercise | undefined {
+  const direct = eligibleExercises(profile).filter(({ id }) =>
+    directMuscles(id).includes(muscle),
+  );
+  return direct.find((x) => x.muscleGroup === muscle) ?? direct[0];
+}
+
+/** What to add for direct work. A lift that gives its own muscle none is no answer. */
+const toAdd = (profile: Profile, muscle: Muscle) =>
+  restores(
+    {
+      ...profile,
+      excluded: [
+        ...profile.excluded,
+        ...exercises
+          .filter(({ id }) => !directMuscles(id).includes(muscle))
+          .map(({ id }) => id),
+      ],
+    },
+    muscle,
+  );
+
 function volume(plan: Plan, complete: boolean): Ranked[] {
   const { profile } = plan;
   return muscleFacts(plan).flatMap((fact): Ranked[] => {
@@ -238,9 +266,11 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
       ];
     if (!complete || !targetSets(profile, muscle)) return [];
     if (!sets) {
-      const usable = eligibleExercises(profile, muscle).length > 0;
+      const lift = filler(profile, muscle);
+      const usable = !!lift;
+      const elsewhere = lift && lift.muscleGroup !== muscle ? lift : undefined;
       const day = dayFor(plan, muscle);
-      const need = usable ? null : restores(profile, muscle);
+      const need = usable ? null : toAdd(profile, muscle);
       const indirect = [
         ...new Set(also.map((x) => exercise(x.exerciseId).name)),
       ];
@@ -253,15 +283,18 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
           text: usable
             ? "No direct sets yet."
             : "No lift you can use trains it directly.",
-          detail: usable
-            ? indirect.length
-              ? `${listed(indirect.slice(0, 2))} also ${indirect.length === 1 ? "trains" : "train"} it.`
-              : undefined
-            : need
-              ? `Add ${need}, or allow a lift you avoid.`
-              : "Allow a lift you avoid, or set it to Off.",
-          fix: usable
-            ? { kind: "add", dayId: day.id, muscle }
+          detail: elsewhere
+            ? `${elsewhere.name} trains it directly. Find it under ${muscleNames[elsewhere.muscleGroup]}.`
+            : usable
+              ? indirect.length
+                ? `${listed(indirect.slice(0, 2))} also ${indirect.length === 1 ? "trains" : "train"} it.`
+                : undefined
+              : need
+                ? `Add ${need}, or allow a lift you avoid.`
+                : "Allow a lift you avoid, or set it to Off.",
+          // The list opens on the muscle that has the lift.
+          fix: lift
+            ? { kind: "add", dayId: day.id, muscle: lift.muscleGroup }
             : { kind: "settings" },
           action: usable ? `Add to ${day.name}` : "Open settings",
         },

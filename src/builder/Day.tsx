@@ -255,7 +255,12 @@ export default function Day(props: BuilderProps) {
         ) : (
           <p className="bd-empty">No lifts yet</p>
         )}
-        {status("order", false, rowOf(slots[0]?.id ?? ""))}
+        {/* Every day has this place, and only the day it is about may fill it. */}
+        {status(
+          change?.dayId === day.id ? "order" : "",
+          false,
+          rowOf(slots[0]?.id ?? ""),
+        )}
         {note && better && !reordering && (
           <div className="bd-order" data-moves="order">
             <p>{note}</p>

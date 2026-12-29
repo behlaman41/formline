@@ -114,7 +114,9 @@ describe("checkDocument", () => {
     // Both kinds have to be covered.
     expect(accepted).toBeGreaterThan(5_000);
     expect(accepted).toBeLessThan(45_000);
-  });
+    // Fifty thousand documents are all computing: under two seconds on a quiet
+    // machine, and nearly five on a busy one.
+  }, 30_000);
 
   it("refuses broken UTF-8 and absurd nesting", () => {
     expect(check(Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x31, 0x7d]))).toBe(

@@ -31,15 +31,51 @@ class Motion {
         scrolled: [] as number[],
         /** Whatever was animated that may not be. */
         strange: [] as string[],
+        /** How much of the line that says what changed showed at first. */
+        uncovered: [] as number[],
+      };
+      /**
+       * The one other thing that may move is the lower edge of that line. It
+       * is uncovered as far as the line makes room, and wholly in the end. See
+       * InlineStatus. Says how much of it shows at first, or null for anything
+       * else, which may not be clipped.
+       */
+      const uncovers = (node: Element, { effect }: Animation) => {
+        if (!node.matches("[data-status] > .ui-status")) return null;
+        const { duration, fill, iterations } = effect!.getTiming();
+        const frames = (effect as KeyframeEffect).getKeyframes();
+        const names = frames.flatMap((frame) => Object.keys(frame));
+        const [from, to] = frames.map(({ clipPath }) =>
+          Number(
+            /^inset\(0(?:px)? 0(?:px)? (-?[\d.]+)px\)$/.exec(
+              `${clipPath}`,
+            )?.[1],
+          ),
+        );
+        const { height } = node.getBoundingClientRect();
+        const { marginTop, marginBottom } = getComputedStyle(node);
+        const room = height + parseFloat(marginTop) + parseFloat(marginBottom);
+        const known =
+          frames.length === 2 &&
+          names.every((name) => ["clipPath", ...timing].includes(name)) &&
+          duration === 160 &&
+          fill === "none" &&
+          iterations === 1 &&
+          Math.abs(from - to - room) <= 1 &&
+          from <= height + 1 &&
+          to <= 0;
+        return known ? Math.round(height - from) : null;
       };
       const allowed = ["transform", "opacity"];
       const timing = ["offset", "computedOffset", "easing", "composite"];
       Object.assign(window, { motion });
       Element.prototype.animate = function (...args) {
         const animation = animate.apply(this, args);
+        const line = uncovers(this, animation);
+        if (line !== null) motion.uncovered.push(line);
         for (const frame of (animation.effect as KeyframeEffect).getKeyframes())
           for (const name of Object.keys(frame))
-            if (![...allowed, ...timing].includes(name))
+            if (line === null && ![...allowed, ...timing].includes(name))
               motion.strange.push(
                 `${name} of ${this.className || this.tagName}`,
               );
@@ -128,6 +164,13 @@ class Motion {
     return this.page.evaluate(
       () =>
         (window as unknown as { motion: { strange: string[] } }).motion.strange,
+    );
+  }
+  uncovered() {
+    return this.page.evaluate(
+      () =>
+        (window as unknown as { motion: { uncovered: number[] } }).motion
+          .uncovered,
     );
   }
   scrolled() {
@@ -255,7 +298,7 @@ async function expectOnTop(motion: Motion, lift: string, way: 1 | -1) {
   expect(crossed, "it passed another row").toBeGreaterThan(0);
 }
 
-/** Nothing of the motion is left on any row. */
+/** Nothing of the motion is left on any row, nor on what says it changed. */
 async function expectFlat(page: Page) {
   const left = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>(".bd-lifts > li")].map((row) => {
@@ -264,6 +307,14 @@ async function expectFlat(page: Page) {
     }),
   );
   expect(left).toEqual(left.map(() => [0, "auto", "none", "none"]));
+  const said = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".ui-status")].map((line) => {
+      const { clipPath, transform } = getComputedStyle(line);
+      const moving = line.getAnimations({ subtree: true }).length;
+      return [moving, clipPath, transform];
+    }),
+  );
+  expect(said).toEqual(said.map(() => [0, "none", "none"]));
 }
 
 /**
@@ -468,6 +519,8 @@ for (const viewport of phones)
 
       // Another lift moves before the first has arrived, and is the one on top.
       await place(second, 1);
+      // Every one so far began at rest, with nothing of what it says in sight.
+      expect(await motion.uncovered()).toEqual([0, 0, 0, 0]);
       await motion.step(60);
       await app.button("Reorder").evaluate((b: HTMLElement) => b.click());
       await builder.row(third).evaluate((b: HTMLElement) => b.click());
@@ -685,6 +738,7 @@ test("with less motion a lift is simply there", async ({ app }) => {
   await builder.pick(LOWER);
   await builder.tap(builder.toDay);
   await builder.moveTo(LOWER[1], 1);
+  await expect(app.button("Undo")).toBeVisible();
   await expectFlat(app.page);
   await app.button("Undo").tap();
   await expectFlat(app.page);
@@ -739,10 +793,8 @@ for (const viewport of phones)
     );
     sheet = await builder.edit(LONG);
     const expectRoom = async (sheet: Locator) => {
-      const [size, line] = await sizeOf(sheet);
-      expect(size).toBeGreaterThanOrEqual(24);
-      expect(size).toBeLessThanOrEqual(28);
-      expect(line).toBeGreaterThan(size);
+      // Twice the text is twice the title, as everywhere in the app.
+      expect(await sizeOf(sheet)).toEqual([42, 52]);
       expect(
         await titleOf(sheet).evaluate(
           (node) => node.scrollWidth - node.clientWidth,

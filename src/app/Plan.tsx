@@ -1,5 +1,5 @@
 import { ChevronRight, Repeat2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   dayLimit,
   exercise,
@@ -269,11 +269,22 @@ function Usual({
   );
 }
 
+/** Until a sheet that leaves is well under way. */
+const UNCOVER = 100;
+
 export function PlanView() {
   const { state } = useApp();
   const { plan, baseline, active } = state;
   const warnings = usePlanWarnings(plan);
   const [swapping, setSwapping] = useState<string | null>(null);
+  /** The swap sheet has just begun to leave, and still covers most of this. */
+  const [uncovering, setUncovering] = useState(false);
+  useEffect(() => {
+    if (!uncovering) return;
+    const timer = setTimeout(() => setUncovering(false), UNCOVER);
+    return () => clearTimeout(timer);
+  }, [uncovering]);
+  const lower = useRef<ReactNode>(null);
   const [replanning, setReplanning] = useState(false);
   const [expanded, setExpanded] = useKept(
     "days",
@@ -311,6 +322,68 @@ export function PlanView() {
     if (!next.delete(id)) next.add(id);
     setExpanded(next);
   };
+
+  // What follows the workouts comes just after them, so that the frame in which
+  // the sheet leaves only draws what changed. The very same element until then.
+  const below: ReactNode =
+    uncovering && lower.current ? (
+      lower.current
+    ) : (
+      <>
+        {warnings.length > 0 && (
+          <details className="fl-target pl-fold">
+            <summary>
+              <strong>Plan notes · {warnings.length}</strong>
+              <Turn />
+            </summary>
+            <div className="nt-body">
+              <Notes items={warnings} />
+            </div>
+          </details>
+        )}
+        {plan.reasons.length > 0 && (
+          <details className="fl-target pl-fold">
+            <summary>
+              <strong>Why this split?</strong>
+              <Turn />
+            </summary>
+            <div className="nt-body">
+              <Reasons plan={plan} edited={edited} />
+            </div>
+          </details>
+        )}
+
+        <Avoided ids={plan.profile.excluded} />
+
+        <Section title="Direct sets per week">
+          <ul className="fl-card pl-muscles">
+            {sets.map(([muscle, count]) => {
+              const delta = count - (start.get(muscle) ?? 0);
+              return (
+                <li key={muscle}>
+                  <span>{muscleName(muscle)}</span>
+                  <span className="pl-meter" aria-hidden>
+                    <span style={{ width: `${(count / most) * 100}%` }} />
+                  </span>
+                  <span className="fl-num">
+                    {count}
+                    {delta !== 0 && (
+                      <small>
+                        {" "}
+                        {delta > 0 ? "up" : "down"} {Math.abs(delta)}
+                      </small>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+
+        <ContributingWork days={plan.days} chosen={chosen} />
+      </>
+    );
+  useEffect(() => void (lower.current = below));
 
   return (
     <Screen title={plan.name} className="fl-plan">
@@ -418,65 +491,14 @@ export function PlanView() {
         <SwapSheet
           slotId={swapping}
           prefer="always"
-          onClose={() => setSwapping(null)}
+          onClose={() => {
+            setSwapping(null);
+            setUncovering(true);
+          }}
         />
       )}
 
-      {whole && (
-        <>
-          {warnings.length > 0 && (
-            <details className="fl-target pl-fold">
-              <summary>
-                <strong>Plan notes · {warnings.length}</strong>
-                <Turn />
-              </summary>
-              <div className="nt-body">
-                <Notes items={warnings} />
-              </div>
-            </details>
-          )}
-          {plan.reasons.length > 0 && (
-            <details className="fl-target pl-fold">
-              <summary>
-                <strong>Why this split?</strong>
-                <Turn />
-              </summary>
-              <div className="nt-body">
-                <Reasons plan={plan} edited={edited} />
-              </div>
-            </details>
-          )}
-
-          <Avoided ids={plan.profile.excluded} />
-
-          <Section title="Direct sets per week">
-            <ul className="fl-card pl-muscles">
-              {sets.map(([muscle, count]) => {
-                const delta = count - (start.get(muscle) ?? 0);
-                return (
-                  <li key={muscle}>
-                    <span>{muscleName(muscle)}</span>
-                    <span className="pl-meter" aria-hidden>
-                      <span style={{ width: `${(count / most) * 100}%` }} />
-                    </span>
-                    <span className="fl-num">
-                      {count}
-                      {delta !== 0 && (
-                        <small>
-                          {" "}
-                          {delta > 0 ? "up" : "down"} {Math.abs(delta)}
-                        </small>
-                      )}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </Section>
-
-          <ContributingWork days={plan.days} chosen={chosen} />
-        </>
-      )}
+      {whole && below}
     </Screen>
   );
 }

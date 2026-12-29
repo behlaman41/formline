@@ -20,13 +20,15 @@ export interface AppContext {
    * state to be untouched since. `undo` can take back just this change instead,
    * also during a workout. It returns null when that is no longer possible.
    * `at` names where it happened. A screen with a `StatusAt` of that name says
-   * it there, with Undo beside it.
+   * it there, with Undo beside it. The change is stored at once. `draw` can
+   * choose the moment at which it is shown.
    */
   act: (
     done: string,
     change: (state: State) => State,
     undo?: (now: State, before: State, after: State) => State | null,
     at?: string,
+    draw?: (show: () => void) => void,
   ) => void;
   ask: (question: Question) => void;
   begin: () => void;

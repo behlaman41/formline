@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { focusQuietly } from "./focus";
+import { inPace } from "./frame";
+import { sheetLeaves } from "./Modal";
 import { play, presentY, still } from "./motion";
 
 export interface Message {
@@ -124,6 +126,11 @@ function below(line: Element): HTMLElement[] {
     }
   return found;
 }
+
+/** Whether a sheet covers it, open or on its way out. */
+const covered = (line: Element) =>
+  (sheetLeaves() || !!document.querySelector("dialog[open]")) &&
+  !line.closest("dialog");
 
 /**
  * Changes the layout once. What is below then travels to its new place.
@@ -262,11 +269,7 @@ function Line({
     if (vacated) return;
     // Behind a sheet nobody sees rows make room, and working that out would
     // take the frame in which the sheet answers.
-    if (
-      document.documentElement.hasAttribute("data-modal") &&
-      !line.closest("dialog")
-    )
-      return;
+    if (covered(line)) return;
     inside.style.display = "none";
     const next = reflow(line, () => (inside.style.display = ""));
     if (!next || next.by >= 0) return;
@@ -294,7 +297,8 @@ function Line({
     const look = () => {
       moved.current = reveal(root.current!, moved.current);
     };
-    look();
+    // Behind a sheet the next frame is soon enough: nothing is drawn before it.
+    if (!covered(root.current!)) look();
     // A sheet that comes back to this view scrolls to its old place first.
     const frame = requestAnimationFrame(look);
     return () => cancelAnimationFrame(frame);
@@ -360,6 +364,8 @@ function Line({
     // Its time can run out while the keys are on Undo.
     const leaving = !message && !!box.current?.contains(activeElement);
     if (activeElement && activeElement !== document.body && !leaving) return;
+    // A sheet that goes in a frame of its own returns the focus in the next.
+    if (!undone && !leaving && inPace() && sheetLeaves()) return;
     if (undone || leaving) {
       const was = caller.current;
       const next =

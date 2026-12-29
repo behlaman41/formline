@@ -1,5 +1,6 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Exercise, Session } from "../model";
 import { exercise } from "../model";
 import { needs, pattern } from "../movements";
@@ -17,6 +18,7 @@ import {
   hiddenBySetup,
 } from "../setup/equipment";
 import { whenIdle } from "../setup/plan-facts";
+import { afterFrame } from "../ui/frame";
 import { SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
 import { swapChoices, swapToday } from "../workout/swap";
@@ -164,28 +166,37 @@ export function SwapSheet({
   /** What the sheet showed when a replacement was chosen. */
   const picked = useRef<ReactNode>(null);
   const shown = useRef<ReactNode>(null);
+  const latest = useRef(onClose);
+  latest.current = onClose;
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
     return () => void (here.current = false);
   }, []);
-  // The change is made and saved at once. The sheet goes a frame later, as it
-  // was, because doing both in one frame is more than a phone can draw.
-  const leave = () => {
+  /**
+   * The change is made and stored at once, and the row answers in the next
+   * frame. Right after it the screen behind is drawn with the change as the
+   * sheet leaves: that is one layout, at the start of a frame, and never an old
+   * plan without a sheet.
+   */
+  const apply = (change: (draw: (show: () => void) => void) => void) => {
+    if (picked.current) return;
     picked.current = shown.current;
-    requestAnimationFrame(() =>
-      setTimeout(() => {
-        if (here.current) onClose();
+    let show = () => {};
+    change((work) => (show = work));
+    afterFrame(() =>
+      // Drawn now, while it has the frame to itself.
+      flushSync(() => {
+        show();
+        if (here.current) latest.current();
       }),
     );
   };
 
   // The lift can go while this is open, as when another device changes the plan.
   const gone = !planned && !picked.current;
-  const close = useRef(onClose);
-  close.current = onClose;
   useEffect(() => {
-    if (gone) close.current();
+    if (gone) latest.current();
   }, [gone]);
 
   if (picked.current) return picked.current;
@@ -206,46 +217,46 @@ export function SwapSheet({
     !state.blockComplete &&
     next?.slots.some((slot) => slot.id === slotId);
 
-  const pickToday = (id: string) => {
-    if (picked.current) return;
-    leave();
-    if (onToday) {
-      const session = swapToday(state, index, id);
-      if (session) onToday(session);
-    } else
+  const pickToday = (id: string) =>
+    apply((draw) => {
+      if (onToday) {
+        const session = swapToday(state, index, id);
+        if (session) onToday(session);
+      } else
+        act(
+          id === from
+            ? `${name} is back for today`
+            : `Replaced ${name} for today`,
+          (s) => {
+            const session = swapToday(s, index, id);
+            return session ? { ...s, active: session } : s;
+          },
+          undefined,
+          `slot:${slotId}`,
+          draw,
+        );
+    });
+  const pickAlways = (id: string, exclude: boolean) =>
+    apply((draw) => {
+      onLasting?.(from, id);
+      const days = daysWith(plan, from).length;
+      const back = plan.profile.excluded.includes(id);
       act(
-        id === from
-          ? `${name} is back for today`
-          : `Replaced ${name} for today`,
-        (s) => {
-          const session = swapToday(s, index, id);
-          return session ? { ...s, active: session } : s;
-        },
-        undefined,
+        // Said at the new lift, so only what it stands for needs a name.
+        [
+          `Replaced ${name}`,
+          days > 1 && ` in ${days} workouts`,
+          exclude && " and excluded it",
+          back && `. ${exercise(id).name} is allowed again`,
+        ]
+          .filter(Boolean)
+          .join(""),
+        (s) => swapFromNowOn(s, from, id, { avoid: exclude, opened: slotId }),
+        undoPlanSwap,
         `slot:${slotId}`,
+        draw,
       );
-  };
-  const pickAlways = (id: string, exclude: boolean) => {
-    if (picked.current) return;
-    leave();
-    onLasting?.(from, id);
-    const days = daysWith(plan, from).length;
-    const back = plan.profile.excluded.includes(id);
-    act(
-      // Said at the new lift, so only what it stands for needs a name.
-      [
-        `Replaced ${name}`,
-        days > 1 && ` in ${days} workouts`,
-        exclude && " and excluded it",
-        back && `. ${exercise(id).name} is allowed again`,
-      ]
-        .filter(Boolean)
-        .join(""),
-      (s) => swapFromNowOn(s, from, id, { avoid: exclude, opened: slotId }),
-      undoPlanSwap,
-      `slot:${slotId}`,
-    );
-  };
+    });
   const pick = (id: string) => (always ? pickAlways(id, avoid) : pickToday(id));
 
   return (shown.current = (

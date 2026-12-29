@@ -54,12 +54,16 @@ export const resetOrder = (plan: Plan, dayId: string): Plan => ({
   days: plan.days.map((d) => (d.id === dayId ? orderFor(d, plan.profile) : d)),
 });
 
+/** An earlier lift that tires a later one, and should not. */
+export const tires = (early: string, late: string) =>
+  mustPrecede(late, early) && !leadsHeavy(early, late);
+
 /** The first pair where an earlier exercise tires a later one, in plain words. */
 export function orderNote(day: Day): string | null {
   for (let i = 0; i < day.slots.length; i++)
     for (let j = i + 1; j < day.slots.length; j++) {
       const [early, late] = [day.slots[i].exerciseId, day.slots[j].exerciseId];
-      if (mustPrecede(late, early) && !leadsHeavy(early, late))
+      if (tires(early, late))
         return `${exercise(early).name} comes before ${exercise(late).name}, so you may manage fewer reps on the second.`;
     }
   return null;

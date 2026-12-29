@@ -408,6 +408,12 @@ export default function Week({
   if (!problem && tried) setTried(false);
   // Put right elsewhere, so the next problem does not open it by itself.
   if (!problem && view?.kind === "stop") setView(null);
+  /** Another window can remove the day whose order is open here. */
+  const ordered =
+    view?.kind === "order"
+      ? plan.days.find((day) => day.id === view.dayId)
+      : undefined;
+  if (view?.kind === "order" && !ordered) setView(null);
 
   const uncounted = plan.days.reduce(
     (n, day, i) => n + day.slots.length - known.days[i].slots.length,
@@ -1009,10 +1015,10 @@ export default function Week({
           onBack={() => setView({ ...view, kind: "muscle" })}
         />
       )}
-      {view?.kind === "order" && (
+      {view?.kind === "order" && ordered && (
         <OrderSheet
           draft={draft}
-          day={plan.days.find((day) => day.id === view.dayId)!}
+          day={ordered}
           onUse={(day, slots) => {
             const next = { ...draft, plan: withSlots(plan, day.id, slots) };
             tellChange(

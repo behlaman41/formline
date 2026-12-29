@@ -217,3 +217,43 @@ test("a typed day number is there again when the name is opened", async ({
   await builder.tap(app.button("Rename Day 2"));
   await expect(field).toHaveValue("");
 });
+
+test("the order of a day closes when another window removes the day", async ({
+  app,
+  context,
+}) => {
+  const { page } = app;
+  const builder = await weekOf(app, {
+    A: [
+      ["triceps-pushdown", 3],
+      ["barbell-bench-press", 3],
+    ],
+    B: [["back-squat", 3]],
+    C: [["seated-cable-row", 3]],
+  });
+  const other = await second(context, app);
+  await expect(other.save).toBeVisible();
+  await page.bringToFront();
+  await builder.tap(app.button("See suggested order"));
+  const order = app.sheet("Order for Day A");
+  await expect(order).toBeVisible();
+
+  await other.page.bringToFront();
+  await other.tap(other.app.button("Reorder or remove"));
+  await other.tap(other.app.button("Remove Day A"));
+  await other.kept();
+  await page.bringToFront();
+  await expect(builder.weekDay("Day A")).toHaveCount(0);
+  await expect(dialogs(page)).toHaveCount(0);
+  await expect(builder.save).toBeVisible();
+
+  // The day comes back there, and its sheet does not come back here.
+  await other.page.bringToFront();
+  await other.tap(other.app.button("Undo"));
+  await other.kept();
+  await page.bringToFront();
+  await expect(builder.weekDay("Day A")).toBeVisible();
+  await expect(dialogs(page)).toHaveCount(0);
+  await builder.tap(app.button("See suggested order"));
+  await expect(order).toBeVisible();
+});

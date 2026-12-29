@@ -4,10 +4,6 @@
  * cannot press what has just appeared under the finger.
  *
  * A clear element takes it, in that one spot. Taps elsewhere count at once.
- *
- * A busy phone handles a tap long after it was made, when the new screen is
- * there and the clear element may be gone. What counts is when the finger went
- * down, which the event itself knows.
  */
 
 /** As long as phones wait for the second tap of a double tap. */
@@ -16,47 +12,28 @@ const DOUBLE = 300;
 const UNSEEN = 150;
 /** After this long a new screen has nothing to do with the last tap. */
 const RELATED = 1000;
-/** No tap waits this long. The event has the time wrong. */
-const LATE = 10_000;
-/** Half the size of .ui-tapped. */
-const REACH = 24;
 
 let last = { x: 0, y: 0, time: -Infinity };
 let spot: HTMLElement | undefined;
-/** Where the last clear element was, and when it went. */
-let past = { x: 0, y: 0, gone: -Infinity };
-/** When the newest screen replaced the one before it. */
-let shown = -Infinity;
-/** When the finger went down, until its click has come. */
-let pressed = Infinity;
-/** It went down on the clear element, or where that was at the time. */
-let caught = false;
-
-/** When it happened, which can be long before it is handled. */
-function timeOf({ timeStamp }: Event) {
-  const now = performance.now();
-  return timeStamp > 0 && now - timeStamp < LATE
-    ? Math.min(timeStamp, now)
-    : now;
-}
+let down = false;
+/** The finger went down on something that is not there any more. */
+let stale = false;
 
 if (typeof window !== "undefined") {
+  const up = () => (down = false);
   addEventListener(
     "pointerdown",
-    (event) => {
-      pressed = timeOf(event);
-      caught =
-        (!!spot && event.target === spot) ||
-        (pressed < past.gone &&
-          Math.abs(event.clientX - past.x) <= REACH &&
-          Math.abs(event.clientY - past.y) <= REACH);
+    ({ target }) => {
+      down = true;
+      stale = !!spot && target === spot;
     },
     true,
   );
-  addEventListener("pointercancel", () => (pressed = Infinity), true);
+  addEventListener("pointercancel", up, true);
   addEventListener(
     "pointerup",
     ({ clientX: x, clientY: y }) => {
+      up();
       last = { x, y, time: performance.now() };
     },
     true,
@@ -65,11 +42,7 @@ if (typeof window !== "undefined") {
     "click",
     (event) => {
       // A key or a script presses without a finger.
-      if (!event.detail) return;
-      const stale = caught || pressed <= shown;
-      pressed = Infinity;
-      caught = false;
-      if (!stale || event.target === spot) return;
+      if (!stale || !event.detail || event.target === spot) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     },
@@ -79,11 +52,11 @@ if (typeof window !== "undefined") {
 
 /** Call it in the commit that shows something new. */
 export function coverTap() {
-  shown = performance.now();
+  if (down) stale = true;
   spot?.remove();
   spot = undefined;
   const { x, y, time } = last;
-  if (shown - time > RELATED) return;
+  if (performance.now() - time > RELATED) return;
   const node = document.createElement("div");
   node.className = "ui-tapped";
   node.setAttribute("aria-hidden", "true");
@@ -101,9 +74,7 @@ export function coverTap() {
     setTimeout(
       () => {
         node.remove();
-        if (spot !== node) return;
-        spot = undefined;
-        past = { x, y, gone: performance.now() };
+        if (spot === node) spot = undefined;
       },
       Math.max(time + DOUBLE - now, UNSEEN),
     );

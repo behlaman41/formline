@@ -1,4 +1,10 @@
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { InlineStatus } from "../ui/InlineStatus";
 import { coverTap } from "../ui/tap";
 import type { BuilderProps } from "./model";
@@ -29,7 +35,8 @@ export function dropOldChange() {
 /**
  * Says what changed at one lift, with Undo. Render it all the time below the
  * row, or where the row was. Without `at` it speaks of any lift. Undo goes once
- * a later change to the same day is in its way.
+ * a later change to the same day is in its way. A screen that comes back after
+ * such a change says nothing: what it would tell of is history by then.
  */
 export function LiftStatus({
   draft,
@@ -49,7 +56,17 @@ export function LiftStatus({
   className?: string;
 }) {
   const change = useLastChange();
-  const mine = change && (at === undefined || change.at === at) ? change : null;
+  const told = change && (at === undefined || change.at === at) ? change : null;
+  // Only what it finds when it comes up. A change is told together with its
+  // draft, so one that cannot go back by then was overtaken on another screen.
+  const [stale] = useState(() =>
+    told && !undoChange(draft, told) ? told : null,
+  );
+  const mine = told === stale ? null : told;
+  // Before anything is painted, so a line kept for a lift that went goes too.
+  useLayoutEffect(() => {
+    if (stale && last === stale) tellChange(null);
+  }, [stale]);
   const latest = useRef({ draft, update, onUndo });
   latest.current = { draft, update, onUndo };
   const possible = !!mine && !!undoChange(draft, mine);

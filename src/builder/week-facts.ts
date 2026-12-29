@@ -142,15 +142,12 @@ export const isComplete = (plan: Plan): boolean =>
       day.slots.every((slot) => hasExercise(slot.exerciseId)),
   );
 
-/** Enough for one muscle in a workout during the first months. */
-const FIRST_MONTHS = { lean: 8, standard: 8, high: 10 };
-/** Direct sets for one muscle in a workout before the review mentions it. */
-export const dayMost = (
-  profile: Pick<Profile, "volume" | "experience">,
-): number =>
-  profile.experience === "beginner"
-    ? Math.min(dayCap(profile), FIRST_MONTHS[levelOf(profile)])
-    : dayCap(profile);
+/**
+ * Direct sets for one muscle in a workout before the review mentions it: the
+ * planner's own limit, so that nobody hears that a plan it made is too much.
+ */
+export const dayMost = (profile: Pick<Profile, "volume">): number =>
+  dayCap(profile);
 
 const RECENT = "Your recent training";
 

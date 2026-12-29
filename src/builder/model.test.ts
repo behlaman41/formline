@@ -409,6 +409,31 @@ describe("the finished plan", () => {
     );
   });
 
+  it("names the curls on a leg day for the muscle that wants them", () => {
+    const { profile: goals, days } = saved("back-squat", "lat-pulldown");
+    days[0].slots.push({ id: "curl", exerciseId: "hammer-curl", sets: 3 });
+    const priorities = {
+      ...goals.priorities,
+      biceps: "emphasize" as const,
+      forearms: "off" as const,
+    };
+    const plan: Plan = {
+      name: "x",
+      profile: { ...goals, priorities, splitStyle: "focused" },
+      days,
+      reasons: [CHOSEN_REASON],
+      warnings: [],
+    };
+    const note = (p: Plan) =>
+      planWarnings(p).find((x) => x.includes("on a leg day"));
+    expect(note(plan)).toMatch(/^Day 1 puts biceps on a leg day\./);
+    const both = { ...priorities, forearms: "grow" as const };
+    expect(
+      note({ ...plan, profile: { ...plan.profile, priorities: both } }),
+    ).toMatch(/puts forearms and biceps on a leg day/);
+    expect(note({ ...plan, reasons: [] })).toMatch(/puts forearms on a leg/);
+  });
+
   it("still counts like that after an edit or new goals", () => {
     const plan = saved("hammer-curl", "deadlift");
     const next = keepWorkouts(plan, { ...plan.profile, minutes: 75 });

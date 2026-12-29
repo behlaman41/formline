@@ -329,7 +329,7 @@ function relocations(draft: Draft, ask: Ask, starts: Try[]): Try[] {
   });
 }
 
-/** The same with fewer sets, or null when that is not enough. */
+/** The same with fewer sets, or null when that is not enough or not needed. */
 function reduced(ask: Ask, start: Try): Try | null {
   let { plan } = start;
   for (const { id } of plan.days) {
@@ -347,7 +347,7 @@ function reduced(ask: Ask, start: Try): Try | null {
       plan = patchSlot(plan, id, cut.slot.id, { sets: cut.slot.sets - 1 });
     }
   }
-  return { ...start, plan };
+  return plan === start.plan ? null : { ...start, plan };
 }
 
 function search(draft: Draft, ask: Ask, added: { full: Plan; short?: Plan }) {
@@ -567,11 +567,20 @@ export function findRoom(draft: Draft, ask: Ask): Room {
       ...room,
       problem: `${exercise(ask.exerciseId).name} already has ${MAX_SLOT_SETS} sets or more on ${dayIn(plan, ask.dayId).name}. Choose another lift for ${lower(ask.muscle)}.`,
     };
+  /** Only the first of those that make the same week. */
+  const once = () => {
+    const seen = new Set<string>();
+    return (x: Scored) => {
+      const shape = shapeOf(x.plan);
+      return !seen.has(shape) && !!seen.add(shape);
+    };
+  };
   const found = search(draft, ask, added);
   const all = Object.values(found).filter((x) => x !== undefined);
   const fits = all
     .filter(({ over }) => !over)
     .sort((a, b) => byScore(a.rank, b.rank))
+    .filter(once())
     .slice(0, MOST_FITS);
 
   // What works for the day alone shows best what "every day" runs into.
@@ -584,18 +593,13 @@ export function findRoom(draft: Draft, ask: Ask): Room {
   const here = ({ plan: next }: Scored) =>
     dayChanges(plan, next, ask).find(({ day }) => day.id === ask.dayId)!.over
       .now;
-  const seen = new Set<string>();
   const misses = [
     ...local,
     ...[found.add, found.swap].filter((x) => x !== undefined),
     ...(fits.length ? [] : all),
   ]
-    .filter((x) => {
-      const shape = shapeOf(x.plan);
-      if (!x.over || seen.has(shape)) return false;
-      seen.add(shape);
-      return true;
-    })
+    .filter(({ over }) => over)
+    .filter(once())
     .sort((a, b) => here(a) - here(b) || a.over - b.over)
     .slice(0, MOST_MISSES);
   const say = (x: Try) => choiceOf(plan, ask, x);

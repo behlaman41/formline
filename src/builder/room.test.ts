@@ -377,6 +377,41 @@ describe("what it respects", () => {
     for (const x of misses) expect(whyNot(x, ask)).toMatch(/min over/);
   });
 
+  it("offers each week once, and never fewer sets that cut nothing", () => {
+    // Too short to cut anything, so only a swap or a move makes room.
+    const short = (draft: Draft): Draft => ({
+      ...draft,
+      plan: {
+        ...draft.plan,
+        days: draft.plan.days.map((day) => ({
+          ...day,
+          slots: day.slots.map((slot) => ({ ...slot, sets: 2 })),
+        })),
+      },
+    });
+    const draft = short(build(UPPER, LOWER));
+    let options = 0;
+    for (let minutes = 25; minutes <= 60; minutes++) {
+      const { fits } = find(draft, { minutes });
+      options += fits.length;
+      const weeks = fits.map(({ plan }) =>
+        JSON.stringify(
+          plan.days.map((d) => d.slots.map((s) => [s.exerciseId, s.sets])),
+        ),
+      );
+      expect(new Set(weeks).size, `${minutes} min`).toBe(weeks.length);
+    }
+    expect(options).toBeGreaterThan(0);
+  });
+
+  it("gives the place of a week that is there already to another one", () => {
+    const { fits } = find(build(UPPER, LOWER), { minutes: 40 });
+    expect(fits.map(({ title }) => title)).toEqual([
+      "Replace Lat Pulldown and move 2 lifts",
+      "Replace Lat Pulldown, move Seated Cable Row and do 1 fewer set",
+    ]);
+  });
+
   it("counts what has no match as unknown, and leaves it alone", () => {
     const base = proposal();
     const draft = addUnknown(

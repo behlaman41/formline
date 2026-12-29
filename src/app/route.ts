@@ -116,20 +116,26 @@ function show(visit: Visit, move: Move) {
 
 type Step =
   | { kind: "push" | "replace"; visit: Visit; layer: number }
-  | { kind: "travel"; by: number };
+  /** It leads to this place, or to any layer of that screen. */
+  | { kind: "travel"; by: number; index: number; layer: number };
 const steps: Step[] = [];
 /** A step that takes longer than this was dropped by the browser, and is taken
     again. Too soon on a slow phone, and one Back would become two. */
 const LOST = 2000;
 let travelling: ReturnType<typeof setTimeout> | undefined;
+/** Where the step under way leads, and whether an address came in between. */
+let bound = { index: 0, layer: 0, typed: false };
 /** Layers that the browser's history has, once every step is done. */
 let layered = 0;
 
 function write({ kind, visit, layer }: Step & { kind: "push" | "replace" }) {
   const { key, index, from } = visit;
   const mark: Mark = { key, index, from, layer };
+  // Only an address has no mark. If the browser dropped our step for it, we are
+  // still there, and it is the place of this very screen.
+  const adds = kind === "push" && readMark();
   try {
-    history[kind === "push" ? "pushState" : "replaceState"](
+    history[adds ? "pushState" : "replaceState"](
       { formline: mark },
       "",
       hashOf(visit),
@@ -145,6 +151,7 @@ function run() {
     if (step.kind !== "travel") write(step);
     else {
       travelling = setTimeout(arrived, LOST);
+      bound = { index: step.index, layer: step.layer, typed: false };
       history.go(step.by);
     }
   }
@@ -157,9 +164,47 @@ function arrived() {
   if (travelling === undefined) follow();
 }
 
-const travel = (by: number) => {
-  if (by) steps.push({ kind: "travel", by });
+const travel = (by: number, index: number, layer: number) => {
+  if (by) steps.push({ kind: "travel", by, index, layer });
 };
+
+/** The browser went somewhere. That need not be the step under way. */
+function moved() {
+  if (travelling === undefined) return follow();
+  const mark = readMark();
+  if (!mark) return between();
+  const { index, layer, typed } = bound;
+  const short =
+    mark.index > index || (mark.index === index && mark.layer > layer);
+  if (!short) arrived();
+  else if (typed) {
+    // The browser counted from the address, which is one step further on.
+    steps.unshift({ kind: "travel", by: -1, index, layer });
+    arrived();
+  }
+  // Otherwise the system's Back got here first, and ours is yet to come.
+}
+
+/** An address that was opened while a step was under way. It comes after it. */
+function between() {
+  const now = start();
+  const route = parseRoute(location.hash);
+  bound.typed = true;
+  if (same(route, now)) return;
+  // Still on the way back to a screen from before a reload.
+  const back = expected !== "none";
+  expected = "none";
+  const visit: Visit = {
+    ...route,
+    key: newKey(),
+    index: back ? now.index : now.index + 1,
+    from: back ? now.from : now.page,
+  };
+  layered = 0;
+  visits.length = visit.index;
+  steps.push({ kind: "push", visit, layer: 0 });
+  show(visit, moveBetween(visit.from ?? now.page, route.page));
+}
 
 /** Brings the screen in line with wherever the browser went by itself. */
 function follow() {
@@ -218,10 +263,7 @@ function start(): Nav {
   visits[visit.index] = visit;
   layered = mark?.layer ?? 0;
   if (!mark) write({ kind: "replace", visit, layer: 0 });
-  addEventListener("popstate", () => {
-    if (travelling !== undefined) arrived();
-    else follow();
-  });
+  addEventListener("popstate", moved);
   // For browsers that report a link only this way. Otherwise it changes nothing.
   addEventListener("hashchange", () => {
     if (travelling === undefined) follow();
@@ -252,9 +294,9 @@ function open(page: string, id: string, replace: boolean, move?: Move) {
     index: replace ? now.index : now.index + 1,
     from: replace ? now.from : now.page,
   };
-  if (replace) travel(-layered);
+  if (replace) travel(-layered, now.index, 0);
   // The place of an open sheet is taken over instead of being left behind.
-  else travel(-Math.max(0, layered - 1));
+  else travel(-Math.max(0, layered - 1), now.index, 1);
   steps.push({
     kind: replace || layered ? "replace" : "push",
     visit,
@@ -290,7 +332,7 @@ export function goBack(parent: string) {
   layered = 0;
   if (known) show(known, TASKS.includes(now.page) ? "return" : "back");
   else expected = "back";
-  travel(by);
+  travel(by, now.index - 1, Infinity);
   run();
 }
 
@@ -337,7 +379,7 @@ function balance() {
     if (travelling !== undefined || steps.length) return;
     const target = wanted();
     if (target < layered) {
-      travel(target - layered);
+      travel(target - layered, start().index, target);
       layered = target;
       run();
     } else deepen();

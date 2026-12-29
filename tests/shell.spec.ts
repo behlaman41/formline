@@ -1059,6 +1059,89 @@ test("a step back that the browser is slow to take is not taken twice", async ({
   await expect(app.heading("Plan your time")).toBeVisible();
 });
 
+/* The browser takes a moment for each step back. What someone else does to its
+   history in that moment comes in between, and is not the step itself. */
+
+/** Runs this once, right after the app has asked for a step back. */
+const afterStep = (page: Page, address: string) =>
+  page.evaluate((address) => {
+    const go = history.go.bind(history);
+    history.go = (by) => {
+      history.go = go;
+      go(by);
+      location.hash = address;
+    };
+  }, address);
+/** Longer than any step takes, and than the router waits for a lost one. */
+const rested = async (page: Page) => {
+  await page.waitForTimeout(2_300);
+  return page.evaluate(() => {
+    const { index, layer } = history.state.formline;
+    return `${location.hash} ${index} ${layer}`;
+  });
+};
+
+for (const way of ["a sheet closes", "Back leads on", "Back follows a reload"])
+  test(`an address opened while ${way} is where it ends`, async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    if (way === "a sheet closes") {
+      await app.tab("Plan");
+      await app.button("New plan").click();
+      await expect(app.sheet("Build a new plan?")).toBeVisible();
+      await expect.poll(() => layer(page)).toBe(1);
+      await afterStep(page, "#/settings");
+      await page.keyboard.press("Escape");
+    } else {
+      await app.tab("History");
+      await page.locator("[data-item]").first().getByRole("button").click();
+      await expect(page.locator(".fl-back")).toHaveText("History");
+      if (way === "Back follows a reload") await app.reload();
+      await afterStep(page, "#/settings");
+      await page.locator(".fl-back").click();
+    }
+    await expect(app.heading("Settings")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await rested(page)).toBe("#/settings 2 0");
+    await expect(app.heading("Settings")).toBeVisible();
+
+    // One step back is the screen before it, and the next one is Today.
+    await page.goBack();
+    const before = way === "a sheet closes" ? "Synthetic" : "History";
+    await expect(app.heading(before)).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(() => layer(page)).toBe(0);
+    await page.goBack();
+    await expect(app.button(/^Start /)).toBeVisible();
+  });
+
+test("the system's Back while two views close is one screen back", async ({
+  app,
+}) => {
+  const { page, editor } = app;
+  await open(app);
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  const [first] = await editor.dayNames();
+  await editor.openDay(first);
+  await app.sheet(first).getByRole("button", { name: "Add exercise" }).click();
+  await expect(app.sheet("Add exercise")).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(2);
+  await page.evaluate(() => {
+    const go = history.go.bind(history);
+    history.go = (by) => {
+      history.go = go;
+      // The other Back gets there first, and this step starts from there.
+      addEventListener("popstate", () => go(by), { once: true, capture: true });
+      go(-1);
+    };
+  });
+  await app.button("Close").click();
+  await expect(app.button("New plan")).toBeVisible();
+  expect(await rested(page)).toBe("#/plan 1 0");
+  await expect(app.button("New plan")).toBeVisible();
+});
+
 /** Words in Setup's answers that are broken, or leave the control they are in. */
 const cutWords = (page: Page) =>
   page.evaluate(() => {

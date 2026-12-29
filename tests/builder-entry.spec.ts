@@ -34,10 +34,11 @@ const restart = async (app: App, text: string) => {
 const stored = (page: Page) =>
   page.evaluate(() => localStorage.getItem("formline-builder:device"));
 
-/** What scrolls around a control, if anything does. */
+/** What scrolls around a control, if anything does. Never what is behind a dialog. */
 const paneOf = (target: Locator) =>
   target.evaluateHandle((node) => {
-    for (let at = node.parentElement; at; at = at.parentElement)
+    let at = node.parentElement;
+    for (; at && !at.matches("dialog"); at = at.parentElement)
       if (/auto|scroll/.test(getComputedStyle(at).overflowY)) return at;
     return null;
   });
@@ -45,33 +46,56 @@ const paneOf = (target: Locator) =>
 /**
  * Brings a control into view the way a finger can. `scrollIntoView` also moves
  * boxes that a person cannot scroll, so it would prove nothing here. Chrome
- * gets a real drag. WebKit has none to offer, so its pane must be a scroller.
+ * gets a finger that moves until the control is there or the pane ends, sent
+ * the way Playwright sends a tap: on CI's Linux, `synthesizeScrollGesture` left
+ * the pane where it was. WebKit has no finger to offer, so its pane must be a
+ * scroller.
  */
 async function dragTo(target: Locator) {
   const page = target.page();
   const pane = await paneOf(target);
-  const { by, x, y } = await target.evaluate((node, pane) => {
-    if (!pane) return { by: 0, x: 0, y: 0 };
-    const row = node.getBoundingClientRect();
-    const box = pane.getBoundingClientRect();
-    const below = Math.max(0, row.bottom - box.bottom + 8);
-    const above = Math.min(0, row.top - box.top - 8);
-    return {
-      by: below || above,
-      x: box.x + box.width / 2,
-      y: box.y + box.height / 2,
-    };
-  }, pane);
+  const look = () =>
+    target.evaluate((node, pane) => {
+      if (!pane) return { by: 0, x: 0, top: 0, bottom: 0 };
+      const row = node.getBoundingClientRect();
+      const { x, width, top, bottom } = pane.getBoundingClientRect();
+      const below = Math.max(0, row.bottom - bottom + 8);
+      const above = Math.min(0, row.top - top - 8);
+      return { by: below || above, x: x + width / 2, top, bottom };
+    }, pane);
+  const { by, x, top, bottom } = await look();
   if (!by) return;
   if (page.context().browser()!.browserType().name() === "chromium") {
     const client = await page.context().newCDPSession(page);
-    await client.send("Input.synthesizeScrollGesture", {
-      x,
-      y,
-      yDistance: -by,
-      gestureSourceType: "touch",
-      preventFling: true,
-    });
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      client.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: y === undefined ? [] : [{ x, y }],
+      });
+    const frames = (count: number) =>
+      page.evaluate(async (count) => {
+        while (count--)
+          await new Promise((done) => requestAnimationFrame(done));
+      }, count);
+    const way = Math.sign(by);
+    const [first, last] =
+      way > 0 ? [bottom - 8, top + 8] : [top + 8, bottom - 8];
+    let at = first;
+    await touch("touchStart", at);
+    for (
+      let left = by;
+      left * way > 0 && at !== last;
+      left = (await look()).by
+    ) {
+      // Slower where it is nearly there.
+      const next = at - way * Math.min(40, Math.max(12, left * way));
+      at = way > 0 ? Math.max(last, next) : Math.min(last, next);
+      await touch("touchMove", at);
+      await frames(1);
+    }
+    // Held still before it lifts, so that nothing goes on by itself.
+    await frames(4);
+    await touch("touchEnd");
     await client.detach();
   } else await pane.evaluate((pane, by) => void (pane!.scrollTop += by), by);
 }

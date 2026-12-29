@@ -96,7 +96,9 @@ async function press(t, x, y, hold) {
 /**
  * When each marked frame was presented, from a Chrome trace. ms after the mark.
  * Mark → the commit that carries it → the draw of that or a later frame →
- * Chrome's own note that the frame was presented.
+ * Chrome's own note that the frame was presented. After a blocked page a commit
+ * can carry the number of a frame that was drawn before the mark. That one does
+ * not count, else a slow answer would read as a fast one.
  */
 function shownAfterMarks(events) {
   const marks = events.filter((e) => /^gate-(tint|done)-/.test(e.name));
@@ -105,7 +107,7 @@ function shownAfterMarks(events) {
   const out = {};
   for (const mark of marks) {
     const commit = commits.find((e) => e.pid === mark.pid && e.ts + (e.dur ?? 0) >= mark.ts);
-    const draw = commit && draws.find((e) => e.pid === mark.pid && e.args.layerTreeId === commit.args.layerTreeId && e.args.frameSeqId >= commit.args.frameSeqId);
+    const draw = commit && draws.find((e) => e.pid === mark.pid && e.ts >= mark.ts && e.args.layerTreeId === commit.args.layerTreeId && e.args.frameSeqId >= commit.args.frameSeqId);
     const light = draw && shown.find((e) => e.pid === mark.pid && e.ts >= draw.ts);
     if (light && light.ts - mark.ts < 500_000) out[mark.name] = (light.ts - mark.ts) / 1000;
   }

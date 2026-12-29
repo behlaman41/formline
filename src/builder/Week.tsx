@@ -81,6 +81,8 @@ type View =
   | { kind: "settings" }
   | { kind: "all" }
   | { kind: "gap" }
+  /** What stops a save, while the place for it says that the draft is unsaved. */
+  | { kind: "stop" }
   | { kind: "lift"; slotId: string; move?: boolean; nested?: boolean }
   /** `nested` when it was opened from the list of all observations. */
   | { kind: "muscle"; muscle: Muscle; nested?: boolean }
@@ -404,6 +406,8 @@ export default function Week({
   const lead = waiting[0] as Observation | undefined;
   const problem = saveProblem(draft);
   if (!problem && tried) setTried(false);
+  // Put right elsewhere, so the next problem does not open it by itself.
+  if (!problem && view?.kind === "stop") setView(null);
 
   const uncounted = plan.days.reduce(
     (n, day, i) => n + day.slots.length - known.days[i].slots.length,
@@ -547,6 +551,8 @@ export default function Week({
     if (!problem) return onSave();
     if (onlyGap) return setView({ kind: "gap" });
     setTried(true);
+    // Both would leave no room for the week with large text.
+    if (error) setView({ kind: "stop" });
   };
   /** Where the first thing that stops a save can be put right. */
   const stuck =
@@ -556,6 +562,10 @@ export default function Week({
     plan.days
       .filter((day) => !day.slots.length)
       .map((day) => ({ day, slot: undefined }))[0];
+  const unstick = () =>
+    stuck.slot
+      ? openLift(stuck.day.id, stuck.slot.id)
+      : update({ ...draft, dayId: stuck.day.id, view: "lifts" });
 
   const statusAt = (dayId: string) => (
     <Fragment key="status">
@@ -645,15 +655,7 @@ export default function Week({
                     <button
                       type="button"
                       className="ui-quiet"
-                      onClick={() =>
-                        stuck.slot
-                          ? openLift(stuck.day.id, stuck.slot.id)
-                          : update({
-                              ...draft,
-                              dayId: stuck.day.id,
-                              view: "lifts",
-                            })
-                      }
+                      onClick={unstick}
                     >
                       {stuck.slot ? "Choose" : "Add lifts"}
                     </button>
@@ -1045,6 +1047,32 @@ export default function Week({
           }}
           onClose={close}
           onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
+        />
+      )}
+      {view?.kind === "stop" && problem && (
+        <Dialog
+          title="Your split isn’t ready"
+          body={problem}
+          onClose={close}
+          actions={
+            <>
+              {stuck && (
+                <button
+                  type="button"
+                  className="ui-primary"
+                  onClick={() => {
+                    close();
+                    unstick();
+                  }}
+                >
+                  {stuck.slot ? "Choose a lift" : "Add lifts"}
+                </button>
+              )}
+              <button type="button" className="ui-secondary" onClick={close}>
+                {stuck ? "Cancel" : "OK"}
+              </button>
+            </>
+          }
         />
       )}
       {view?.kind === "gap" && missing.length > 0 && (

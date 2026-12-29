@@ -107,3 +107,85 @@ test.describe("a lift opened from Worth checking", () => {
       await expect(app.button("New plan")).toBeVisible();
     });
 });
+
+test.describe("Save plan while the draft cannot be stored", () => {
+  for (const { width, height, text } of [
+    { width: 390, height: 844, text: "100%" },
+    { width: 320, height: 568, text: "200%" },
+  ])
+    test(`says what is missing and leads there, at ${width} px and ${text} text`, async ({
+      app,
+    }) => {
+      const { page } = app;
+      await page.setViewportSize({ width, height });
+      const builder = await weekOf(app, {
+        A: [["back-squat", 3]],
+        B: [["leg-press", 3]],
+      });
+      await builder.tap(app.button("Add day"));
+      await keepUnknown(builder, "Day A", "Zercher sled");
+      await page.evaluate(
+        (text) => (document.documentElement.style.fontSize = text),
+        text,
+      );
+      const storage = await builder.breaks("draft");
+      await builder.tap(app.button("Rename split"));
+      const name = app.sheet("Name your split");
+      await name.getByRole("textbox").fill("Mine");
+      await builder.tap(name.getByRole("button", { name: "Done" }));
+      const retry = builder.unsaved.getByRole("button", { name: "Try again" });
+      /** The warning stays, with its way out, and there is a week to see. */
+      const warned = async () => {
+        await expect(dialogs(page)).toHaveCount(0);
+        await expect(builder.unsaved).toBeVisible();
+        await expect(retry).toBeInViewport({ ratio: 1 });
+        await expect(builder.save).toBeInViewport({ ratio: 1 });
+        const pane = (await page.locator("[data-pane]").boundingBox())!;
+        expect(pane.height).toBeGreaterThanOrEqual(96);
+      };
+      await warned();
+
+      const stop = app.sheet("Your split isn’t ready");
+      const choose = stop.getByRole("button", { name: "Choose a lift" });
+      const cancel = stop.getByRole("button", { name: "Cancel" });
+      const said = async (what: string) => {
+        await builder.tap(builder.save);
+        await expect(stop).toBeVisible();
+        const words = stop.getByText(what);
+        await expect(words).toBeVisible();
+        await words.scrollIntoViewIfNeeded();
+        await expect(words).toBeInViewport({ ratio: 1 });
+      };
+      await said("Choose a library lift for Zercher sled, or remove it.");
+      await expect(choose).toBeInViewport({ ratio: 1 });
+      await expect(cancel).toBeInViewport({ ratio: 1 });
+      await builder.tap(cancel);
+      await warned();
+      await expect(builder.save).toBeFocused();
+
+      // Straight to the lift, which can go.
+      await said("Choose a library lift for Zercher sled, or remove it.");
+      await builder.tap(choose);
+      const lift = app.sheet("Zercher sled");
+      await expect(lift).toBeVisible();
+      await builder.tap(lift.getByRole("button", { name: /^Remove from/ }));
+      await warned();
+
+      // Then to the day that is still empty.
+      await said("Add a lift to Day 3, or remove the day.");
+      await builder.tap(stop.getByRole("button", { name: "Add lifts" }));
+      await expect(app.heading("Day 3")).toBeVisible();
+      await builder.pick(["Barbell Bench Press"]);
+      await builder.tap(builder.week);
+
+      // Nothing was saved by itself, and Try again stores all of it.
+      await warned();
+      await storage.mend();
+      await builder.tap(retry);
+      await builder.kept();
+      await app.reload();
+      await expect(app.heading("Mine")).toBeVisible();
+      await builder.tap(builder.save);
+      await expect(app.sheet("Replace your plan?")).toBeVisible();
+    });
+});

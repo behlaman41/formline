@@ -12,7 +12,7 @@ import {
   type Profile,
 } from "../model";
 import { available, missing, movement, needs, pattern } from "../movements";
-import { eligibleExercises } from "../planning/dose";
+import { eligibleExercises, type directOptions } from "../planning/dose";
 
 export const equipmentNames: Record<Equipment, string> = {
   barbell: "Barbell",
@@ -121,9 +121,16 @@ export function setupSummary(profile: Profile, confirmed: Confirmed): string {
 export const exercisesFor = (item: Accessory, types: Equipment[]): Exercise[] =>
   exercises.filter((x) => types.includes(x.type) && needs(x.id).includes(item));
 
-/** The smallest additions that would allow direct work for a muscle again. */
-export function restores(profile: Profile, muscle: Muscle): string | null {
-  const options = eligibleExercises(
+/**
+ * The smallest additions that would allow direct work for a muscle again.
+ * `optionsOf` says which lifts give it that.
+ */
+export function restores(
+  profile: Profile,
+  muscle: Muscle,
+  optionsOf: typeof directOptions = eligibleExercises,
+): string | null {
+  const options = optionsOf(
     { ...profile, equipment: [...equipment], accessories: [...accessories] },
     muscle,
   ).map((x) => {

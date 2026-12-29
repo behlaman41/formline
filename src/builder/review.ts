@@ -11,6 +11,7 @@ import {
   directMuscles,
   helpedMuscles,
   isCompound,
+  isFor,
   movement,
   mustPrecede,
   pattern,
@@ -27,6 +28,7 @@ import {
   directSets,
   eligibleExercises,
   priorityOf,
+  setsFor,
   targetSets,
 } from "../planning/dose";
 import {
@@ -71,6 +73,8 @@ import {
    Rules and wording: "suggestions", not "science". Most thresholds are
    coaching judgment. A check whose own threshold is a rule of thumb gives
    advice and offers no change. */
+
+export { isFor };
 
 /** One edit of the builder. A finding can need a few, in this order. */
 export type Edit =
@@ -202,21 +206,6 @@ const setsOf = (days: Day[], muscle: Muscle) => directSets(days)[muscle] ?? 0;
 /** "chest keeps", but "quads keep". */
 const verb = (m: Muscle, one: string, many: string) =>
   m === "chest" || m === "back" ? one : many;
-/**
- * Whether someone would call this a lift for the muscle. A dip or a close-grip
- * bench is there for the triceps, so it makes no day too full of chest work.
- * Every "too much" in the review counts by this. What a screen shows as the sets
- * of a muscle still has them all, from `directSets`.
- */
-export const isFor = ({ exerciseId }: { exerciseId: string }, muscle: Muscle) =>
-  directMuscles(exerciseId).includes(muscle) &&
-  !(muscle === "chest" && muscleOf(exerciseId) === "triceps");
-/** The sets of those lifts. What decides whether there is too much of it. */
-const setsFor = (days: Day[], muscle: Muscle) =>
-  days
-    .flatMap((d) => d.slots)
-    .filter((s) => isFor(s, muscle))
-    .reduce((sum, s) => sum + s.sets, 0);
 /** Lifts with one job can stand in for each other. An incline press is another. */
 const jobOf = (id: string) =>
   `${muscleOf(id)}:${pattern(id)}:${movement(id).variant ?? ""}`;

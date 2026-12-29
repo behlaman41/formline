@@ -1,6 +1,6 @@
 import { dayLimit, exercise, type Day } from "../model";
-import { mustPrecede } from "../movements";
 import { LEGS, dayMinutes, directSets } from "../planning/dose";
+import { tires } from "../setup/order";
 import { counted, moveLift, removeLift, type Draft } from "./model";
 import { sideEffects } from "./observations";
 import { findSlot } from "./slot-edits";
@@ -75,9 +75,7 @@ export function compareMoves(
     const there = old.days[i];
     const base = side(next, i);
     // It goes last, so it may follow a lift that tires it.
-    const early = there.slots.find((s) =>
-      mustPrecede(exerciseId, s.exerciseId),
-    );
+    const early = there.slots.find((s) => tires(s.exerciseId, exerciseId));
     return [
       {
         ...base,

@@ -25,14 +25,9 @@ import { volumeSummary } from "../setup/volume-meta";
 import { StatusAt } from "../ui/InlineStatus";
 import { useKept } from "../ui/pane";
 import { useApp } from "./context";
-import {
-  muscleName,
-  plural,
-  setsPerMuscle,
-  totalPasses,
-  usualMinutes,
-} from "./data";
+import { muscleName, plural, totalPasses, usualMinutes } from "./data";
 import { DeloadSheet } from "./Deload";
+import { DirectSets } from "./DirectSets";
 import { go } from "./route";
 import { Screen } from "./Screen";
 import { SwapSheet } from "./SwapSheet";
@@ -303,17 +298,10 @@ export function PlanView() {
     [plan, baseline],
   );
   const chosen = plan.reasons.includes(CHOSEN_REASON);
-  const { start, sets, most, usual } = useMemo(() => {
-    const list = [...setsPerMuscle(plan.days, chosen)].sort(
-      (a, b) => b[1] - a[1],
-    );
-    return {
-      start: setsPerMuscle(baseline.days, chosen),
-      sets: list,
-      most: Math.max(...list.map(([, n]) => n)),
-      usual: plan.days.map((day) => usualMinutes(day, state.history)),
-    };
-  }, [plan, baseline, chosen, state.history]);
+  const usual = useMemo(
+    () => plan.days.map((day) => usualMinutes(day, state.history)),
+    [plan, state.history],
+  );
   const facts = [timeFacts(plan), volumeSummary(plan), goalLine(plan)].filter(
     (line) => line !== null,
   );
@@ -355,30 +343,7 @@ export function PlanView() {
 
         <Avoided ids={plan.profile.excluded} />
 
-        <Section title="Direct sets per week">
-          <ul className="fl-card pl-muscles">
-            {sets.map(([muscle, count]) => {
-              const delta = count - (start.get(muscle) ?? 0);
-              return (
-                <li key={muscle}>
-                  <span>{muscleName(muscle)}</span>
-                  <span className="pl-meter" aria-hidden>
-                    <span style={{ width: `${(count / most) * 100}%` }} />
-                  </span>
-                  <span className="fl-num">
-                    {count}
-                    {delta !== 0 && (
-                      <small>
-                        {" "}
-                        {delta > 0 ? "up" : "down"} {Math.abs(delta)}
-                      </small>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </Section>
+        <DirectSets days={plan.days} start={baseline.days} chosen={chosen} />
 
         <ContributingWork days={plan.days} chosen={chosen} />
       </>

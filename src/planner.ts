@@ -1,6 +1,6 @@
 import type { Plan, Profile } from "./model";
 import { dayName } from "./planning/calendar";
-import { CHOSEN_REASON, ORDER, setsByMuscle } from "./planning/dose";
+import { CHOSEN_REASON, ORDER, countFor } from "./planning/dose";
 import {
   cutGuidance,
   describe,
@@ -32,7 +32,7 @@ export { planWarnings, currentSchedule } from "./planning/explain";
 
 /** The old split was not generated for these goals. Don't reuse its rationale. */
 export function keepWorkouts(plan: Plan, profile: Profile): Plan {
-  const totals = setsByMuscle(plan.days);
+  const totals = countFor(plan)(plan.days);
   const trained = ORDER.filter((m) => totals[m]);
   const next = { ...profile };
   // Dates apply by position, so they only make sense for the same day count.

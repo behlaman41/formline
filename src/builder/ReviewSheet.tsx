@@ -9,7 +9,7 @@ import {
 } from "react";
 import { unfold } from "../app/unfold";
 import { focusQuietly } from "../ui/focus";
-import { InlineStatus } from "../ui/InlineStatus";
+import { canFocus, InlineStatus } from "../ui/InlineStatus";
 import { Sheet } from "../ui/Sheet";
 import { coverTap } from "../ui/tap";
 import { tellChange } from "./LiftStatus";
@@ -61,6 +61,9 @@ interface Hold {
   view: number;
   /** What has to be in sight, whatever that takes. */
   see?: string;
+  /** A row to hold instead, if it is still there right before the other. Its
+      button is held if its top was out of sight, because the text can grow. */
+  row?: { is: string; button: number };
 }
 
 const rowOf = (id: string) => `[data-finding="${CSS.escape(id)}"]`;
@@ -143,7 +146,10 @@ export default function ReviewSheet({
   /** Reasons that are open. A row that goes and comes back has the same one. */
   const [whys, setWhys] = useState<Record<string, boolean>>({});
   /** For a screen reader only. The rows show it to everyone else. */
-  const [told, setTold] = useState("");
+  const [told, setTold] = useState({ text: "", turn: 0 });
+  /** Two rows can have one name, and the same words twice are not read again. */
+  const tell = (text: string) =>
+    setTold(({ turn }) => ({ text, turn: turn + 1 }));
 
   const root = useRef<HTMLDivElement>(null);
   const latest = useRef({ draft, update, saving });
@@ -178,12 +184,21 @@ export default function ReviewSheet({
   const untouched = () =>
     made.current?.top !== undefined &&
     Math.abs(paneOf(root.current)!.scrollTop - made.current.top) <= 1;
+  /** The row that a status speaks of, if it has more to offer. */
+  const before = (row: string, status: string) => {
+    const node = find(row);
+    return node && node.nextElementSibling === find(status) ? node : null;
+  };
   const place = () => {
     const to = hold.current;
     hold.current = null;
-    const node = to && find(to.at);
-    if (to && node?.offsetParent)
-      putAt(node, to.view, to.see ? find(to.see) : null);
+    if (!to) return;
+    const see = to.see ? find(to.see) : null;
+    const row = to.row && before(to.row.is, to.at);
+    const button = row?.querySelector<HTMLElement>(".rv-do");
+    if (button && to.view < 0) return putAt(button, to.row!.button, see);
+    const node = row || find(to.at);
+    if (node?.offsetParent) putAt(node, to.view, see);
   };
   useLayoutEffect(() => {
     // Another row can be under the finger now.
@@ -199,7 +214,9 @@ export default function ReviewSheet({
       activeElement === document.body ||
       activeElement === dialog
     ) {
-      const node = (to && find(to)) || dialog.querySelector<HTMLElement>("h2");
+      const wanted = to ? find(to) : null;
+      const node =
+        (canFocus(wanted) && wanted) || dialog.querySelector<HTMLElement>("h2");
       if (node) focusQuietly(node);
     }
     // Whoever uses the keys has to see what they are on.
@@ -227,10 +244,17 @@ export default function ReviewSheet({
       }),
     );
     setSpot({ group, index, id: item.id });
-    setTold("");
-    made.current = { view: viewOf(find(`${rowOf(item.id)} .rv-do`)!) };
-    // What was done is said where the row began.
-    hold.current = { at: SAID, view: viewOf(find(rowOf(item.id))!), see: SAID };
+    tell("");
+    const row = rowOf(item.id);
+    const button = viewOf(find(`${row} .rv-do`)!);
+    made.current = { view: button };
+    // What was done is said where the row began, or below a row that stays.
+    hold.current = {
+      at: SAID,
+      row: { is: row, button },
+      view: viewOf(find(row)!),
+      see: SAID,
+    };
     write(after, `${SAID} button`);
   };
   /** `list` is what the row is in, so the focus can go to the one beside it. */
@@ -245,7 +269,7 @@ export default function ReviewSheet({
     if (after === draft) return;
     const at = list.indexOf(item);
     const beside = list[at + 1] ?? list[at - 1];
-    setTold(`${said}: ${item.place}`);
+    tell(`${said}: ${item.place}`);
     const heading = beside ? `${rowOf(beside.id)} h3` : "";
     // The next one takes its place. The one before it stays where it is.
     const from = find(rowOf((list[at + 1] ? item : (beside ?? item)).id));
@@ -256,6 +280,29 @@ export default function ReviewSheet({
         see: heading,
       };
     write(after, heading);
+  };
+
+  /** Opens the list that a row comes back to, as far down as the row is. */
+  const reveal = (draft: Draft, id: string) => {
+    const { findings, kept } = review(draft);
+    const actions = findings.filter((x) => x.change);
+    const lists: Record<Folded, Finding[]> = {
+      more: actions.slice(FIRST),
+      advice: findings.filter((x) => !x.change),
+      kept,
+    };
+    for (const group of Object.keys(lists) as Folded[]) {
+      const at = lists[group].findIndex((x) => x.id === id);
+      if (at < 0) continue;
+      setOpen((was) => ({ ...was, [group]: true }));
+      setPages((was) => ({
+        ...was,
+        [group]: Math.max(
+          was[group] ?? PAGE,
+          Math.ceil((at + 1) / PAGE) * PAGE,
+        ),
+      }));
+    }
   };
 
   // Nothing is said of a change that is not there any more.
@@ -273,14 +320,15 @@ export default function ReviewSheet({
               const back = saving ? null : undoChange(draft, current);
               if (!back) return;
               setChange(null);
-              setTold("");
+              tell("");
               const row = rowOf(current.at);
               const button = `${row} .rv-do`;
+              reveal(back, current.at);
               // All is as it was. Someone who scrolled gets the row where the
               // line is that they tapped.
               hold.current = untouched()
                 ? { at: button, view: made.current!.view }
-                : { at: row, view: viewOf(find(SAID)!) };
+                : { at: row, view: viewOf(before(row, SAID) ?? find(SAID)!) };
               write(back, button);
             },
       },
@@ -462,7 +510,7 @@ export default function ReviewSheet({
         {/* InlineStatus brings an Undo back that ends up above this. */}
         <i className="rv-edge" data-cover aria-hidden="true" />
         <p className="fl-sr" role="status">
-          {told}
+          <span key={told.turn}>{told.text}</span>
         </p>
         <p className="rv-headline">{summary}</p>
         {/* Week also says what no change here can solve. */}
@@ -472,7 +520,7 @@ export default function ReviewSheet({
             check.
           </p>
         )}
-        {(actions.length > 0 || spot) && (
+        {(actions.length > 0 || current) && (
           <p className="rv-note">
             Changes go into your draft. You can undo each one right after.
           </p>

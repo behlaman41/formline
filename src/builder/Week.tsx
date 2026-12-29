@@ -34,6 +34,7 @@ import { coverTap } from "../ui/tap";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
+import { createAway } from "./away";
 import { dayState, startDay, type DayState } from "./days-done";
 import FindRoom from "./FindRoom";
 import { useReorderInFront } from "./in-front";
@@ -61,7 +62,6 @@ import {
 import { directOptions, equipmentForDirect, type Fix } from "./observations";
 import Repeats from "./Repeats";
 import ReviewSheet from "./ReviewSheet";
-import { shareAnswers } from "./same-fact";
 import Settings from "./Settings";
 import {
   changeOf,
@@ -82,7 +82,6 @@ import {
   plural,
   rangeText,
   settingsSummary,
-  stillAway,
   type DayFact,
   type MuscleFact,
   type Work,
@@ -154,8 +153,8 @@ function useLeft(
   latest.current = { draft, update, saving, error };
 
   /** Also what no longer applies, for when an Undo brings it back. */
-  const away = useRef(new Set<string>());
-  for (const id of draft.dismissed ?? []) away.current.add(id);
+  const [away] = useState(createAway);
+  away.read(draft);
   /** Opened or closed since the draft was last written. */
   const open = useRef<boolean>(undefined);
   /** The draft does not have all of this yet. */
@@ -168,18 +167,11 @@ function useLeft(
     if (saving) return;
     if (!restoring.current && pane.current)
       known.current = Math.max(0, Math.round(pane.current.scrollTop));
-    const looks = reviewWeek(next);
-    // First, because this can change what is away.
-    const kept = shareAnswers(draft, next, looks, away.current);
-    const left: Draft = {
+    const left = away.write(draft, {
       ...next,
       weekScroll: known.current,
-      dismissed: away.current.size
-        ? stillAway(next.plan, looks, away.current)
-        : undefined,
-      kept,
       alsoOpen: open.current ?? draft.alsoOpen,
-    };
+    });
     open.current = undefined;
     owed.current = false;
     // A second change can come before the next render.
@@ -200,10 +192,12 @@ function useLeft(
   latestKeep.current = keep;
 
   const putAway = (id: string) => {
-    away.current.add(id);
+    away.add(id);
     owed.current = true;
     show((n) => n + 1);
-    keep();
+    // An answer like any in the review, so an error does not hold it back. If
+    // it did, the review would still ask what was answered here.
+    put(latest.current.draft);
   };
   const toggleAlso = (event: MouseEvent<HTMLElement>) => {
     open.current = unfold(event);
@@ -275,7 +269,7 @@ function useLeft(
     /** Nothing can change until the split is saved. */
     busy: () => !!latest.current.saving,
     toggleAlso,
-    isAway: (id: string) => away.current.has(id),
+    isAway: (id: string) => away.has(id),
     alsoOpen: open.current ?? draft.alsoOpen ?? false,
   };
 }

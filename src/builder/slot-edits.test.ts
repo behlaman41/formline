@@ -12,6 +12,7 @@ import {
   swapLift,
   type Draft,
 } from "./model";
+import { applyFinding, review } from "./review";
 import {
   changeOf,
   findSlot,
@@ -268,5 +269,39 @@ describe("undo on a day that was done", () => {
     const back = undoChange(later, change)!;
     expect(back.done).toEqual(one.done);
     expect(states(fill(back, 1, ["back-squat"]))).toEqual(["done", "open"]);
+  });
+
+  test("a review that swaps the only lift gives the mark back with it", () => {
+    const { plan, ...rest } = fill(
+      fill(fill(createDraft(3, null), 0, ["reverse-pec-deck"]), 1, [
+        "incline-barbell-press",
+        "cable-fly",
+        "machine-lateral-raise",
+      ]),
+      2,
+      ["pull-up", "seated-cable-row", "barbell-curl"],
+    );
+    const schedule = [0, 2, 4].map((weekday) => ({ weekday, minutes: 15 }));
+    const week = finish(
+      {
+        ...rest,
+        plan: { ...plan, profile: { ...plan.profile, schedule } },
+      },
+      0,
+    );
+    // Out first, then in, so the day is empty for a moment.
+    const finding = review(week).findings.find(
+      ({ change }) =>
+        change?.edits[0].kind === "remove" &&
+        change.edits[0].slotId === first(week) &&
+        change.edits[1]?.kind === "add",
+    )!;
+    const swapped = applyFinding(week, finding);
+    expect(ids(swapped, 0)).toEqual(["leg-press"]);
+    expect(states(swapped)[0]).toBe("open");
+    const back = undoChange(swapped, record(week, swapped, finding.id))!;
+    expect(back.plan).toEqual(week.plan);
+    expect(back.done).toEqual(week.done);
+    expect(states(back)[0]).toBe("done");
   });
 });

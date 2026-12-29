@@ -329,35 +329,66 @@ test("the worker shows a message while the app is closed", async ({
   );
   await browser.send("ServiceWorker.enable");
   const registrationId = await registration;
-  const deliver = (message: object) =>
-    browser.send("ServiceWorker.deliverPushMessage", {
+
+  // What Chrome itself notes about pushes and notifications. Asking the page
+  // for getNotifications() is no way to look: Chrome stores a notification
+  // before it displays it, and a look in between finds it stored but not on
+  // display, takes it for closed and deletes it for good.
+  const noted: { name: string; tag: string; about: Record<string, string> }[] =
+    [];
+  browser.on(
+    "BackgroundService.backgroundServiceEventReceived",
+    ({ backgroundServiceEvent: { eventName, instanceId, eventMetadata } }) =>
+      noted.push({
+        name: eventName,
+        tag: instanceId,
+        about: Object.fromEntries(
+          eventMetadata.map(({ key, value }) => [key, value]),
+        ),
+      }),
+  );
+  for (const service of ["pushMessaging", "notifications"] as const) {
+    await browser.send("BackgroundService.startObserving", { service });
+    await browser.send("BackgroundService.setRecording", {
+      service,
+      shouldRecord: true,
+    });
+  }
+  /** Sends one, waits until the worker is done with it, and says what it showed. */
+  const deliver = async (message: object) => {
+    noted.length = 0;
+    await browser.send("ServiceWorker.deliverPushMessage", {
       origin: site.origin,
       registrationId,
       data: JSON.stringify(message),
     });
-  const shown = () =>
-    page.evaluate(async () => {
-      const found = await navigator.serviceWorker.getRegistration("/");
-      const all = await found!.getNotifications();
-      return all.map(({ title, body, tag }) => ({ title, body, tag }));
-    });
+    const done = () =>
+      noted.find(({ name }) => name === "Push event completed");
+    await expect
+      .poll(() => (done() ? "done" : noted), "the worker handles the push")
+      .toBe("done");
+    expect(done()!.about.Status).toBe("Success");
+    return noted
+      .filter(({ name }) => name === "Notification displayed")
+      .map(({ tag, about }) => ({ title: about.Title, body: about.Body, tag }));
+  };
   const over = { kind: "rest", title: "Rest over", open: "#/workout" };
 
   // An address of the site that is not the app, which clears away what is shown
   // when it opens.
   await page.goto(`${site.url}healthz`);
   // On screen, so they have seen it end. A reminder is still worth showing.
-  await deliver({ ...over, body: "Seen" });
-  await deliver({ kind: "reminder", title: "Upper · 59 min", body: "Next" });
-  await expect
-    .poll(shown)
-    .toEqual([{ title: "Upper · 59 min", body: "Next", tag: "reminder" }]);
+  expect(await deliver({ ...over, body: "Seen" })).toEqual([]);
+  expect(
+    await deliver({ kind: "reminder", title: "Upper · 59 min", body: "Next" }),
+  ).toEqual([{ title: "Upper · 59 min", body: "Next", tag: "reminder" }]);
 
   await page.goto("about:blank");
-  await deliver({ ...over, body: "First" });
-  await deliver({ ...over, body: "Second" });
-  await page.goto(`${site.url}healthz`);
-  await expect
-    .poll(async () => (await shown()).filter(({ tag }) => tag === "rest"))
-    .toEqual([{ title: "Rest over", body: "Second", tag: "rest" }]);
+  expect(await deliver({ ...over, body: "First" })).toEqual([
+    { title: "Rest over", body: "First", tag: "rest" },
+  ]);
+  // With the same tag, the second takes the place of the first.
+  expect(await deliver({ ...over, body: "Second" })).toEqual([
+    { title: "Rest over", body: "Second", tag: "rest" },
+  ]);
 });

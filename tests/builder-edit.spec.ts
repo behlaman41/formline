@@ -123,7 +123,7 @@ test("an old lift opens instead of going away, and can be on two days", async ({
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toBeHidden();
   await expect(builder.row(UPPER[0])).toContainText("In day");
-  await expect(builder.week).toHaveText(/^Week 9 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*9 sets/);
 });
 
 test("a double tap on a name does not also pick the lift that comes up there", async ({
@@ -264,7 +264,7 @@ test("a known lift says why it is missing, and an unknown one waits uncounted", 
   await expect(page.getByText("Not in the library")).toBeVisible();
   await builder.tap(app.button(/^Keep ‘Belt squat’ in draft/));
   await expect(builder.week).toContainText("1 lift uncounted");
-  await expect(builder.week).toHaveText(/^Week 0 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*0 sets/);
   await expect(builder.minutes).toHaveText("~0 min");
   await builder.search.fill("leg press");
   await builder.pick(["Leg Press"]);
@@ -272,7 +272,7 @@ test("a known lift says why it is missing, and an unknown one waits uncounted", 
   await builder.search.fill("seated cable row");
   await builder.pick(["Seated Cable Row"]);
   await builder.search.press("Enter");
-  await expect(builder.week).toHaveText(/^Week 6 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*6 sets/);
   await builder.kept();
   await app.reload();
   await expect(builder.week).toContainText("1 lift uncounted");

@@ -100,9 +100,14 @@ export default function Day(props: BuilderProps) {
           ?.focus({ preventScroll: true });
     });
   };
-  const status = (at: string, vacated = false, returnTo = rowOf(at)) => (
+  const status = (
+    at: string,
+    vacated = false,
+    returnTo = rowOf(at),
+    key = "status",
+  ) => (
     <LiftStatus
-      key="status"
+      key={key}
       draft={draft}
       update={update}
       at={at}
@@ -255,7 +260,14 @@ export default function Day(props: BuilderProps) {
         ) : (
           <p className="bd-empty">No lifts yet</p>
         )}
-        {status("order", false, rowOf(slots[0]?.id ?? ""))}
+        {/* Every day has this place, and only the day it is about may fill it.
+            Each has its own, which finds out on the way back what is history. */}
+        {status(
+          change?.dayId === day.id ? "order" : "",
+          false,
+          rowOf(slots[0]?.id ?? ""),
+          `order:${day.id}`,
+        )}
         {note && better && !reordering && (
           <div className="bd-order" data-moves="order">
             <p>{note}</p>

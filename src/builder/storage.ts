@@ -5,6 +5,7 @@ import { MIN_DAYS, withoutSchedule } from "../setup/schedule";
 import { validateBackup } from "../storage";
 import type { Records } from "../sync/link";
 import { idbStore } from "../sync/store";
+import { readMarks } from "./days-done";
 import { shapeOf } from "./lifts";
 import type { Draft } from "./model";
 
@@ -217,6 +218,9 @@ function readDraft(value: unknown): Draft {
   if (typeof value.alsoOpen !== "boolean") delete draft.alsoOpen;
   if (!isText(value.shortlist) || !shapeOf(value.shortlist))
     delete draft.shortlist;
+  const done = readMarks(value.done, days);
+  if (done) draft.done = done;
+  else delete draft.done;
   if (
     value.acceptedFocus !== true ||
     !Array.isArray(acceptedFor) ||

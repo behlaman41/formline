@@ -75,7 +75,7 @@ async function expectEmptyDays(builder: BuilderScreen, names: string[]) {
       `Day ${i + 1}, ${name}, empty${i ? "" : ", selected"}`,
     );
   await expect(builder.day(names.length + 1)).toHaveCount(0);
-  await expect(builder.week).toHaveText(/^Week 0 sets/);
+  await expect(builder.week).toHaveText(/^View week\D*0 sets/);
 }
 
 for (const viewport of phones)

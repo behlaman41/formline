@@ -62,6 +62,12 @@ export type Draft = {
    * giving it to anything that looks exercises up.
    */
   unknown: Record<string, string>;
+  /**
+   * By day ID: the lifts a day had when someone finished it. Read it with
+   * `dayState`, because a day that changed since is not done any more. A day
+   * that loses its last lift loses this too, and starts anew.
+   */
+  done?: Record<string, string>;
   reuseWeights: boolean;
   acceptedFocus?: boolean;
   /** The muscles that `acceptedFocus` was about. Written by `settle`. */
@@ -75,6 +81,8 @@ export type BuilderProps = {
   state: State | null;
   onExit: () => void;
   onSave: () => void;
+  /** Whether the newest changes are on the device, not only in this window. */
+  saved: boolean;
   error?: string;
   retry: () => void;
   saving?: boolean;
@@ -237,6 +245,21 @@ export const openDay = (d: Draft, dayId: string): Draft =>
     ? d
     : { ...d, dayId };
 
+/** A day that is copied into or removed has nothing left that was finished. */
+function withoutMark(d: Draft, dayId: string): Draft {
+  if (!d.done || !Object.hasOwn(d.done, dayId)) return d;
+  const { done, ...rest } = d;
+  const { [dayId]: _, ...others } = done;
+  return Object.keys(others).length ? { ...rest, done: others } : rest;
+}
+
+/** Nor has a day without lifts. The same draft when there is no such mark. */
+export const withoutEmptyMarks = (d: Draft): Draft =>
+  d.plan.days.reduce(
+    (next, day) => (day.slots.length ? next : withoutMark(next, day.id)),
+    d,
+  );
+
 /** Fills an empty day with the lifts of another, as separate lifts. */
 export function copyDay(d: Draft, sourceId: string, targetId: string): Draft {
   const source = d.plan.days.find((day) => day.id === sourceId);
@@ -256,7 +279,7 @@ export function copyDay(d: Draft, sourceId: string, targetId: string): Draft {
   const typed = !shapes[targetId] && !isUnnamed(d, target);
   if (shapes[sourceId] && !typed) shapes[targetId] = shapes[sourceId];
   return relabel({
-    ...d,
+    ...withoutMark(d, targetId),
     shapes,
     unknown,
     dayId: targetId,
@@ -312,7 +335,7 @@ export function removeDraftDay(d: Draft, dayId: string): Draft {
   const unknown = { ...d.unknown };
   for (const slot of d.plan.days[at].slots) delete unknown[slot.id];
   return relabel({
-    ...d,
+    ...withoutMark(d, dayId),
     plan,
     shapes,
     unknown,
@@ -363,7 +386,11 @@ export function removeLift(d: Draft, slotId: string): Draft {
   const day = dayOf(d, slotId);
   if (!day) return d;
   const { [slotId]: _, ...unknown } = d.unknown;
-  return { ...d, unknown, plan: removeSlot(d.plan, day.id, slotId) };
+  return withoutEmptyMarks({
+    ...d,
+    unknown,
+    plan: removeSlot(d.plan, day.id, slotId),
+  });
 }
 
 /** Keeps the place and the sets. Also how an unknown lift gets its match. */
@@ -388,7 +415,7 @@ export function moveLift(d: Draft, slotId: string, dayId: string): Draft {
   const slot = from?.slots.find((s) => s.id === slotId);
   if (!from || !to || !slot || from === to) return d;
   if (isKnown(slot) && hasLift(to, slot.exerciseId)) return d;
-  return {
+  return withoutEmptyMarks({
     ...d,
     plan: {
       ...d.plan,
@@ -400,7 +427,7 @@ export function moveLift(d: Draft, slotId: string, dayId: string): Draft {
             : day,
       ),
     },
-  };
+  });
 }
 
 /* Leaving a focus muscle without direct work */

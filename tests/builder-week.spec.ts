@@ -421,9 +421,9 @@ for (const viewport of [
       await toDay(app).tap();
       await builder.toDay.tap();
       await builder.addSet(SQUAT);
-      await expect(builder.week).toHaveText(/^Week 7 sets/);
+      await expect(builder.week).toHaveText(/^View week\D*7 sets/);
       await app.reload();
-      await expect(builder.week).toHaveText(/^Week 7 sets/);
+      await expect(builder.week).toHaveText(/^View week\D*7 sets/);
       await builder.week.tap();
       await expectWeekAt(app, top);
       await expect(builder.muscle("Quads")).toContainText("4");

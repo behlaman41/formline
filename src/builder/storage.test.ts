@@ -11,6 +11,7 @@ import { fresh } from "../session";
 import type { State } from "../model";
 import { moveToWeekday, setDayMinutes } from "../setup/schedule";
 import { exportData } from "../storage";
+import { dayState, finishDay } from "./days-done";
 import {
   addDraftDay,
   addLift,
@@ -20,6 +21,7 @@ import {
   moveDraftDay,
   nameDay,
   openDay,
+  removeLift,
   saveProblem,
   startWeekdays,
 } from "./model";
@@ -272,6 +274,79 @@ describe("a draft that is not as it should be", () => {
     const [slot] = draft.plan.days[0].slots;
     expect(slot.exerciseId).toBe("");
     expect(draft.unknown[slot.id]).toBe("nordic curl");
+  });
+});
+
+describe("the days that are done in a stored draft", () => {
+  /** Two days, of which the first is done. */
+  const some = () => {
+    const d = createDraft(2, null);
+    return finishDay(addLift(d, "back-squat"), d.dayId);
+  };
+  const states = (d: Draft) => d.plan.days.map((day) => dayState(d, day));
+
+  it("are done when the app opens again", async () => {
+    const draft = some();
+    (await opened()).putDraft("a", draft, null);
+    const back = draftIn(await opened(), "a")!;
+    expect(back).toEqual(draft);
+    expect(states(back)).toEqual(["done", "empty"]);
+  });
+
+  it.each<[string, unknown]>([
+    ["no marks", undefined],
+    ["marks that are a list", ["x"]],
+    ["a mark that is none", { x: 3 }],
+  ])("are open again with %s, and nothing is lost", async (_, done) => {
+    const { done: _marks, ...draft } = some();
+    const text = JSON.stringify({
+      version: 1,
+      base: null,
+      draft: { ...draft, done },
+    });
+    kept.set(`${KEY}a`, text);
+    const back = draftIn(await opened(), "a")!;
+    expect(back).toEqual(draft);
+    expect(back).not.toHaveProperty("done");
+    expect(states(back)).toEqual(["open", "empty"]);
+  });
+
+  it("keep their marks when another one is bad or of no day", async () => {
+    const draft = some();
+    const [first, second] = draft.plan.days;
+    const done = {
+      ...draft.done,
+      [second.id]: "[]",
+      gone: draft.done![first.id],
+    };
+    (await opened()).putDraft("a", { ...draft, done }, null);
+    expect(draftIn(await opened(), "a")!.done).toEqual(draft.done);
+  });
+
+  it("start anew when a lift comes back to an emptied day", async () => {
+    const draft = some();
+    const [first] = draft.plan.days;
+    const removed = openDay(removeLift(draft, first.slots[0].id), first.id);
+    (await opened()).putDraft("a", removed, null);
+    const back = draftIn(await opened(), "a")!;
+    expect(back).toEqual(removed);
+    expect(back).not.toHaveProperty("done");
+    expect(states(addLift(back, "back-squat"))).toEqual(["open", "empty"]);
+
+    // As it was stored while an emptied day still kept its mark.
+    (await opened()).putDraft("a", { ...removed, done: draft.done }, null);
+    const older = draftIn(await opened(), "a")!;
+    expect(older).toEqual(removed);
+    expect(older).not.toHaveProperty("done");
+    expect(states(addLift(older, "back-squat"))).toEqual(["open", "empty"]);
+  });
+
+  it("make no other split", async () => {
+    const m = await opened();
+    const marked = some();
+    const { done, ...draft } = marked;
+    expect(done).toBeDefined();
+    expect(m.sameSplit(marked, draft)).toBe(true);
   });
 });
 

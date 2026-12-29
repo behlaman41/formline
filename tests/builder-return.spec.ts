@@ -4,7 +4,13 @@ import { fresh } from "../src/session";
 import { handPlan } from "../src/simulation/driver";
 import { exportData } from "../src/storage";
 import type { App } from "./support/app";
-import { BuilderScreen, LOWER, UPPER } from "./support/builder";
+import {
+  BuilderScreen,
+  LOWER,
+  UPPER,
+  doubleTap,
+  settled,
+} from "./support/builder";
 import { expect, test } from "./support/test";
 
 const [BENCH, ROW] = UPPER;
@@ -18,14 +24,6 @@ const LONG_DAY = [
   "Lying Leg Curl",
 ];
 
-/** Fonts are in, and two frames have been drawn since. */
-const settled = (page: Page) =>
-  page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise((done) =>
-      requestAnimationFrame(() => requestAnimationFrame(done)),
-    );
-  });
 /** The places that open sheets have in the browser's history. */
 const placed = (page: Page, layers: number) =>
   expect
@@ -33,36 +31,6 @@ const placed = (page: Page, layers: number) =>
     .toBe(layers);
 const topOf = (target: Locator) =>
   target.evaluate((node) => node.getBoundingClientRect().top);
-
-/**
- * Two touches on one spot, 120 ms apart on the page's own clock. That clock
- * stands still while `landed` comes up, so a slow machine cannot turn the
- * second touch into a deliberate one. Needs `clock.install` before the app opens.
- */
-async function doubleTap(page: Page, button: Locator, landed: Locator) {
-  await settled(page);
-  const box = (await button.boundingBox())!;
-  // Not in the middle, which is the seam between two tabs on Today.
-  const [x, y] = [box.x + box.width * 0.3, box.y + box.height / 2];
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
-  await page.touchscreen.tap(x, y);
-  await page.clock.runFor(120);
-  await expect(landed).toBeVisible();
-  // For the report: what the second touch would reach without protection.
-  const under = await page.evaluate(
-    ([x, y]) =>
-      document
-        .elementsFromPoint(x, y)
-        .map((node) => node.closest("button, a, .ui-scrim"))
-        .find(Boolean)
-        ?.textContent?.trim() || "no control with text",
-    [x, y],
-  );
-  test.info().annotations.push({ type: "second tap over", description: under });
-  await page.touchscreen.tap(x, y);
-  await page.clock.resume();
-  await settled(page);
-}
 
 /** Two days with a lift each, open in Week. */
 async function shortWeek(builder: BuilderScreen) {
@@ -133,16 +101,17 @@ for (const viewport of [
       await builder.tap(builder.toDay);
       const sheet = await builder.edit(BENCH);
       await sheet.getByRole("button", { name: "More sets" }).tap();
-      // Add lifts is where Done was.
+      // What finishes the day is where Done was.
       await doubleTap(
         page,
         sheet.getByRole("button", { name: "Done", exact: true }),
         builder.toLifts,
       );
       await expect(builder.toLifts).toBeVisible();
+      await expect(builder.day(1)).toHaveAccessibleName(/, selected$/);
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(builder.row(BENCH)).toContainText("4 × 6–10");
-      await expect(builder.week).toHaveText(/^Week 7 sets/);
+      await expect(builder.week).toHaveText(/^View week\D*7 sets/);
     });
 
     test("a double tap on a first Save plan stays on Today", async ({
@@ -224,7 +193,7 @@ for (const viewport of [
         );
         for (const name of curls)
           await expect(builder.row(name)).toContainText("In day");
-        await expect(builder.week).toHaveText(/^Week 6 sets/);
+        await expect(builder.week).toHaveText(/^View week\D*6 sets/);
       }
       await builder.tap(builder.toDay);
       await builder.expectLifts(curls);
@@ -245,7 +214,7 @@ for (const viewport of [
         await builder.expectLifts([BENCH, ROW]);
         await expect(builder.row(BENCH)).toContainText("4 × 6–10");
         await expect(builder.row(ROW)).toContainText("3 × 10–15");
-        await expect(builder.week).toHaveText(/^Week 7 sets/);
+        await expect(builder.week).toHaveText(/^View week\D*7 sets/);
       };
 
       const sheet = await builder.edit(ROW);

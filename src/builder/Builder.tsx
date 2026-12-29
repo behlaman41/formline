@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Ellipsis, Pencil } from "lucide-react";
+import { Check, ChevronRight, Ellipsis, Pencil, Plus, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -11,12 +11,14 @@ import {
   type RefObject,
 } from "react";
 import { fitPane } from "../app/ui";
-import { dayLimit, exercise, type Muscle } from "../model";
+import { dayLimit, exercise, hasExercise, type Muscle } from "../model";
 import { dayMinutes, plural, sum, validSets } from "../planning/dose";
 import { focusQuietly } from "../ui/focus";
 import { play } from "../ui/motion";
 import { Segments } from "../ui/Segmented";
+import { coverTap } from "../ui/tap";
 import Day from "./Day";
+import { dayState, finishDay, nextOpenDay } from "./days-done";
 import LiftEditor from "./LiftEditor";
 import { gymName, sameLabel, shapeOf, usedLifts, type Shape } from "./lifts";
 import {
@@ -49,6 +51,9 @@ const FILTERS = [
   { value: "muscle", label: "Muscle" },
   { value: "search", label: "Search" },
 ] as const;
+
+/** What a mark beside a day's number says, in the words Week uses. */
+const MARKS = { open: "Started", changed: "Changed", done: "Done" } as const;
 
 type Panel =
   | { kind: "menu" }
@@ -125,7 +130,7 @@ function useKeyboard(
 }
 
 export default function Builder(props: BuilderProps) {
-  const { draft, state, error, retry, onExit } = props;
+  const { draft, state, saved, error, retry, onExit } = props;
   const { plan, view, filter } = draft;
   const day = currentDay(draft);
 
@@ -211,12 +216,17 @@ export default function Builder(props: BuilderProps) {
   /* The order of the list. Only a shortcut changes it, never another day. */
   const [used] = useState(() => usedLifts(state));
   const shape = shapeOf(draft.shortlist);
-  /** Grows with every shape, which opens its shortlist from the top. */
+  /** Grows with everything that opens a list or a day from its top. */
   const [turn, setTurn] = useState(0);
 
   /** What a tap may take back: only what was picked since the list opened. */
   const fresh = useRef<Set<string>>(null!);
   fresh.current ??= new Set();
+
+  /** The day that the lists were last open for, and its shape then. */
+  const listed = useRef<{ id: string; shape?: Shape }>(undefined);
+  if (view === "lifts")
+    listed.current = { id: day.id, shape: shapeOf(draft.shapes[day.id]) };
 
   /** Where Week was opened from. */
   const before = useRef<"lifts" | "day">("day");
@@ -233,9 +243,13 @@ export default function Builder(props: BuilderProps) {
   /** A row and where it was when another day was chosen. */
   const held = useRef<{ id: string; y: number } | null>(null);
   const opening = useRef(true);
+  /** A day that starts is seen from its header, which large text scrolls away. */
+  const arriving = useRef(false);
 
   // Another list or view: back to its own place, before it is painted.
   useLayoutEffect(() => {
+    if (arriving.current && root.current) root.current.scrollTop = 0;
+    arriving.current = false;
     const node = scroller.current;
     if (!node) return;
     const row = held.current;
@@ -272,6 +286,9 @@ export default function Builder(props: BuilderProps) {
       "--e-out",
     );
   }, [view, filter]);
+
+  // The main action stays where it was and does something else in every view.
+  useLayoutEffect(coverTap, [view, turn]);
 
   // The builder opens on its heading, and never on the keyboard.
   useLayoutEffect(() => {
@@ -320,6 +337,19 @@ export default function Builder(props: BuilderProps) {
     else tops.current.set(list, top && top + (missing?.current ?? 0));
     clearTimeout(resting.current);
     resting.current = setTimeout(rest, 200);
+  };
+
+  /** Goes on to a day or a list that opens from its top, whatever was left. */
+  const arrive = (next: Draft) => {
+    clearTimeout(resting.current);
+    resting.current = undefined;
+    held.current = null;
+    arriving.current = true;
+    tops.current.clear();
+    dayTops.current.delete(next.dayId);
+    fresh.current = new Set();
+    setTurn((n) => n + 1);
+    commit(next);
   };
 
   /* Lifts */
@@ -425,6 +455,40 @@ export default function Builder(props: BuilderProps) {
     commit(openDay(now.current, id));
   };
 
+  /* The way on */
+
+  /** Back to the lists as they were left, or to this day's own from the top. */
+  const addLifts = () => {
+    const own = shapeOf(now.current.shapes[day.id]);
+    const last = listed.current;
+    // After a reload nobody knows whose they were, so they stay.
+    if (!last || (last.id === day.id && (!own || own === last.shape)))
+      return patch({ view: "lifts" });
+    arrive({
+      ...now.current,
+      view: "lifts",
+      filter: "browse",
+      query: "",
+      muscle: undefined,
+      shortlist: own,
+    });
+  };
+  /** Also leads on from a day that is done, whose mark stays the same. */
+  const finish = () => {
+    const { current } = now;
+    // A second tap can come before the next day is there to be seen.
+    if (current.view !== "day" || current.dayId !== day.id) return;
+    const next = finishDay(current, day.id);
+    if (next === current) return;
+    arrive(next);
+    if (next.view === "week") return;
+    const opened = currentDay(next);
+    const number = next.plan.days.indexOf(opened) + 1;
+    setSaid(
+      `${day.name} is done. Now Day ${number}, ${opened.slots.length ? plural(opened.slots.length, "lift") : "no lifts yet"}.`,
+    );
+  };
+
   /* Filters */
 
   const wantsKeyboard = useRef(false);
@@ -438,6 +502,8 @@ export default function Builder(props: BuilderProps) {
   useLayoutEffect(() => {
     if (filter !== "search" || !wantsKeyboard.current) return;
     wantsKeyboard.current = false;
+    // With large text the header can have left, and this one has the field.
+    if (root.current) root.current.scrollTop = 0;
     input.current?.focus({ preventScroll: true });
   }, [filter]);
   const closeSearch = () => {
@@ -471,14 +537,37 @@ export default function Builder(props: BuilderProps) {
   };
 
   const shared: BuilderProps = { ...props, update: commit };
-  if (view === "week")
-    return <Week {...shared} onBack={() => patch({ view: before.current })} />;
+  if (view === "week") {
+    // An empty day opens on Browse. Advice opens a muscle, and keeps its place.
+    const leave = (next: Draft) =>
+      next.view === "lifts" &&
+      next.filter === "browse" &&
+      !currentDay(next).slots.length
+        ? arrive(next)
+        : commit(next);
+    return (
+      <Week
+        {...shared}
+        update={leave}
+        onBack={() => patch({ view: before.current })}
+      />
+    );
+  }
 
   const facts = factsOf(draft);
   const at = plan.days.indexOf(day);
   const lifts = view === "lifts";
   const copies = sourcesFor(draft, day).length > 0;
   const setup = `${gymName(plan.profile)} · ${facts.limit} min`;
+  const number = `Day ${at + 1}`;
+  const where = `${number} of ${plan.days.length}`;
+  /** Its name is its number, so the name says where it is. */
+  const numbered = day.name === number;
+  const empty = !day.slots.length;
+  const unmatched = day.slots.find((slot) => !hasExercise(slot.exerciseId));
+  const done = dayState(draft, day) === "done";
+  const onward = nextOpenDay(draft, day.id);
+  const nextUp = onward && `Day ${plan.days.indexOf(onward) + 1}`;
 
   return (
     <main
@@ -490,7 +579,13 @@ export default function Builder(props: BuilderProps) {
         <div className="fl-column">
           {searching ? (
             <>
-              <h1 className="sb-sr" ref={heading} tabIndex={-1} data-heading>
+              <h1
+                className="sb-sr"
+                ref={heading}
+                tabIndex={-1}
+                data-heading
+                aria-describedby="sb-where"
+              >
                 {day.name}
               </h1>
               <SearchBar
@@ -499,6 +594,10 @@ export default function Builder(props: BuilderProps) {
                 onQuery={(query) => patch({ query })}
                 onClose={closeSearch}
               />
+              <p className="sb-target" id="sb-where">
+                Adding to <b>{where}</b>
+                {!numbered && ` · ${day.name}`}
+              </p>
             </>
           ) : (
             <div className="sb-bar">
@@ -508,14 +607,31 @@ export default function Builder(props: BuilderProps) {
                 aria-label="Back"
                 onClick={exit}
               >
-                <ChevronLeft size={22} strokeWidth={1.8} aria-hidden />
+                {/* It leaves the builder. Week, its overview, is below. */}
+                <X size={22} strokeWidth={1.8} aria-hidden />
               </button>
               <div className="sb-names">
                 <div className="sb-title">
-                  <h1 ref={heading} tabIndex={-1} data-heading>
-                    {day.name}
-                  </h1>
-                  <Pencil size={15} strokeWidth={1.8} aria-hidden />
+                  <p className="sb-where" id="sb-where">
+                    {!numbered && <span>{where}</span>}{" "}
+                    <span className="sb-kept" data-failed={!saved || undefined}>
+                      {!saved ? "Not saved" : !error && "Draft saved"}
+                    </span>
+                    {/* The room it has on other days, which can be a line. */}
+                    {numbered && <span className="sb-room" data-text={where} />}
+                  </p>
+                  <div className="sb-name-line">
+                    <h1
+                      ref={heading}
+                      tabIndex={-1}
+                      data-heading
+                      aria-describedby="sb-of sb-where"
+                    >
+                      {day.name}
+                    </h1>{" "}
+                    {numbered && <span id="sb-of">of {plan.days.length}</span>}
+                    <Pencil size={15} strokeWidth={1.8} aria-hidden />
+                  </div>
                   <button
                     type="button"
                     aria-label={`Rename ${day.name}`}
@@ -631,66 +747,137 @@ export default function Builder(props: BuilderProps) {
             onMouseDown={keepTyping}
             style={{ "--days": plan.days.length } as CSSProperties}
           >
-            {plan.days.map((one, i) => (
-              <button
-                type="button"
-                key={one.id}
-                data-chosen={one === day || undefined}
-                aria-label={[
-                  `Day ${i + 1}`,
-                  ...(one.name === `Day ${i + 1}` ? [] : [one.name]),
-                  one.slots.length
-                    ? plural(one.slots.length, "exercise")
-                    : "empty",
-                  ...(one === day ? ["selected"] : []),
-                ].join(", ")}
-                onClick={() => pickDay(one.id)}
-              >
-                {i + 1}
-                <i data-filled={one.slots.length > 0 || undefined} />
-              </button>
-            ))}
+            {plan.days.map((one, i) => {
+              const is = dayState(draft, one);
+              return (
+                <button
+                  type="button"
+                  key={one.id}
+                  data-chosen={one === day || undefined}
+                  aria-label={[
+                    `Day ${i + 1}`,
+                    ...(one.name === `Day ${i + 1}` ? [] : [one.name]),
+                    one.slots.length
+                      ? plural(one.slots.length, "exercise")
+                      : "empty",
+                    ...(one === day ? ["selected"] : []),
+                  ].join(", ")}
+                  aria-describedby={is === "empty" ? undefined : `sb-is-${is}`}
+                  onClick={() => pickDay(one.id)}
+                >
+                  {i + 1}
+                  <i data-is={is}>
+                    <Check strokeWidth={4} aria-hidden />
+                  </i>
+                </button>
+              );
+            })}
             <span
               className="sb-line"
               style={{ transform: `translateX(${at * 100}%)` }}
               aria-hidden
             />
+            {/* Only read as what a mark means. */}
+            {Object.entries(MARKS).map(([is, says]) => (
+              <span key={is} id={`sb-is-${is}`} hidden>
+                {says}
+              </span>
+            ))}
           </div>
           <div className="sb-facts">
-            <span
-              className="sb-time bd-time"
-              data-over={facts.over > 0 || undefined}
-            >
-              ~<b>{facts.minutes}</b> min
-              {facts.over > 0 && (
-                <>
-                  {" · "}
-                  <b>{facts.over}</b> over
-                </>
-              )}
-            </span>
+            {lifts && empty ? (
+              <span className="sb-time">Tap a lift to add</span>
+            ) : (
+              <span
+                className="sb-time bd-time"
+                data-over={facts.over > 0 || undefined}
+              >
+                ~<b>{facts.minutes}</b> min
+                {facts.over > 0 && (
+                  <>
+                    {" · "}
+                    <b>{facts.over}</b> over
+                  </>
+                )}
+              </span>
+            )}
             <button
               type="button"
               className="sb-week"
               onClick={() => patch({ view: "week" })}
             >
-              <span>
-                Week <b>{facts.sets}</b> {facts.sets === 1 ? "set" : "sets"}
-                {facts.uncounted > 0 && (
-                  <small>{plural(facts.uncounted, "lift")} uncounted</small>
-                )}
-              </span>
+              <span>View week</span>{" "}
+              <span className="sb-week-sets">
+                <b>{facts.sets}</b> {facts.sets === 1 ? "set" : "sets"}
+              </span>{" "}
+              {facts.uncounted > 0 && (
+                <small>{plural(facts.uncounted, "lift")} uncounted</small>
+              )}
               <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
             </button>
           </div>
+          {/* Every action has a key of its own. Focus stays on none of them once
+              it has led on, so a second Enter does nothing. */}
           {!keyboard && (
-            <button
-              type="button"
-              className="ui-primary"
-              onClick={() => patch({ view: lifts ? "day" : "lifts" })}
-            >
-              {lifts ? "See day" : "Add lifts"}
-            </button>
+            <div className="sb-acts">
+              {lifts ? (
+                <button
+                  type="button"
+                  key="see"
+                  className={empty ? "ui-secondary" : "ui-primary"}
+                  onClick={() => patch({ view: "day" })}
+                >
+                  {empty ? "See day" : "Review day"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  key="add"
+                  className={empty ? "ui-primary" : "ui-secondary sb-add"}
+                  aria-label="Add lifts"
+                  onClick={addLifts}
+                >
+                  {!empty && <Plus size={20} strokeWidth={2} aria-hidden />}
+                  <span>Add lifts</span>
+                </button>
+              )}
+              {!lifts && unmatched && (
+                <button
+                  type="button"
+                  key="match"
+                  className="ui-primary"
+                  aria-haspopup="dialog"
+                  aria-label={`Choose a lift for ${draft.unknown[unmatched.id] ?? "the one without a match"}`}
+                  onClick={() =>
+                    setPanel({ kind: "lift", slotId: unmatched.id })
+                  }
+                >
+                  Choose a lift
+                </button>
+              )}
+              {!lifts && !empty && !unmatched && (
+                <button
+                  type="button"
+                  key={`finish:${day.id}`}
+                  className="ui-primary"
+                  onClick={finish}
+                >
+                  {/* The whole promise is in words, and is also its name. */}
+                  <span>
+                    {nextUp ? (
+                      <>
+                        {done ? "Go to " : "Finish and go to "}
+                        <span className="sb-next">{nextUp}</span>
+                      </>
+                    ) : done ? (
+                      "Review week"
+                    ) : (
+                      "Finish & review week"
+                    )}
+                  </span>
+                </button>
+              )}
+            </div>
           )}
         </div>
         <p className="sb-sr" role="status">

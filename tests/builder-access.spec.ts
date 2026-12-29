@@ -313,7 +313,7 @@ for (const viewport of phones)
         await expect(builder.save).toBeVisible();
         await expectAccess(page, "Week, six days");
         await builder.tap(builder.weekDay("Day 2"));
-        await builder.tap(app.button("Copy day"));
+        await builder.tap(app.button("Copy from…"));
         await expect(app.sheet("Copy a day")).toBeVisible();
         await expectAccess(page, "Copy a day");
       });
@@ -379,7 +379,7 @@ test.describe("the checks themselves", () => {
     expect(news("faint")).toContain(":1");
     expect(news("fixed")).toContain("Browse");
     expect(news("small")).toContain("Day options");
-    expect(news("corners")).toContain("See day: bottom right");
+    expect(news("corners")).toContain("Review day: bottom right");
     expect(news("cut")).toContain("Shoulders");
   });
 });

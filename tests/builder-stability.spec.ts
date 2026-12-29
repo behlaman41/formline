@@ -116,15 +116,15 @@ for (const viewport of SIZES)
       await go(1)();
       expect((await builder.day(2).boundingBox())!.y).toBe(strip);
 
-      // The first pick takes Copy day away, and the last one brings it back.
+      // The first pick takes Copy from… away, and the last one brings it back.
       await go(2)();
       const row = builder.row(UPPER[0]);
-      await expect(app.button("Copy day")).toBeVisible();
+      await expect(app.button("Copy from…")).toBeVisible();
       await stays("the first pick", async () => {
         await row.evaluate((node: HTMLElement) => node.click());
         await expect(row).toHaveAttribute("aria-pressed", "true");
       });
-      await expect(app.button("Copy day")).toBeHidden();
+      await expect(app.button("Copy from…")).toBeHidden();
       await stays("taking it back", async () => {
         await row.evaluate((node: HTMLElement) => node.click());
         await expect(row).toHaveAttribute("aria-pressed", "false");

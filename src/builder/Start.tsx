@@ -101,6 +101,10 @@ function StartSheet({
           draft.
         </p>
       )}
+      <p className="ui-panel-text be-note">
+        Tap lifts to fill each day. Your draft saves on this device as you go.
+        Only Save plan makes it active.
+      </p>
       <div className="be-shortcuts">
         <button
           type="button"

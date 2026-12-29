@@ -27,17 +27,22 @@ const tops = (page: Page) =>
     all.map((row) => row.getBoundingClientRect().top),
   );
 
-/** Push, Legs and Pull on Week, of which only Push is finished. */
-async function threeDays(app: App, profile: Partial<Profile> = {}) {
+const THREE = ["Push", "Legs", "Pull"];
+const SIX = [...THREE, "Arms", "Back", "Core"];
+/** These days on Week, of which only Push, the first, is finished. */
+async function weekOf(
+  app: App,
+  names: string[],
+  profile: Partial<Profile> = {},
+) {
+  const lifts = ["barbell-bench-press", "back-squat", "lat-pulldown"];
   const plan = handPlan(
-    {
-      a: [["barbell-bench-press", 3]],
-      b: [["back-squat", 3]],
-      c: [["lat-pulldown", 3]],
-    },
+    Object.fromEntries(
+      names.map((name, i) => [`of-${name}`, [[lifts[i % 3], 3]]]),
+    ),
     { minutes: 60, ...profile },
   );
-  ["Push", "Legs", "Pull"].forEach((name, i) => (plan.days[i].name = name));
+  names.forEach((name, i) => (plan.days[i].name = name));
   await app.open();
   await app.chooseBackup({
     name: "plan.json",
@@ -54,6 +59,19 @@ async function threeDays(app: App, profile: Partial<Profile> = {}) {
   await expect(builder.save).toBeVisible();
   return builder;
 }
+/** Nothing travels any more, so what is in view stays there. */
+const atRest = (page: Page) =>
+  page.waitForFunction(
+    () =>
+      !document.querySelector("[data-front]") &&
+      document
+        .getAnimations()
+        .every(
+          (one) =>
+            one.playState !== "running" ||
+            one.effect?.getComputedTiming().endTime === Infinity,
+        ),
+  );
 /** Reload shows what is stored, on Week and no longer in order mode. */
 async function expectKept(builder: BuilderScreen, texts: RegExp[]) {
   await builder.kept();
@@ -76,7 +94,7 @@ for (const viewport of [
     }) => {
       const { page } = app;
       await page.clock.install();
-      const builder = await threeDays(app, { schedule: SCHEDULE });
+      const builder = await weekOf(app, THREE, { schedule: SCHEDULE });
       await expect(days(page)).toHaveText(DATED);
       await reorder(builder);
       await builder.reach(days(page).last());
@@ -208,7 +226,7 @@ test.describe("at 320 × 568 with 200% text", () => {
 
   test("a moved day and its Undo can be read and hit", async ({ app }) => {
     const { page } = app;
-    const builder = await threeDays(app, { schedule: SCHEDULE });
+    const builder = await weekOf(app, THREE, { schedule: SCHEDULE });
     await page.evaluate(
       () => (document.documentElement.style.fontSize = "200%"),
     );
@@ -231,7 +249,7 @@ test.describe("with motion", () => {
     app,
   }) => {
     const { page } = app;
-    const builder = await threeDays(app, { schedule: SCHEDULE });
+    const builder = await weekOf(app, THREE, { schedule: SCHEDULE });
     await reorder(builder);
     const before = await tops(page);
     await days(page).first().tap();
@@ -260,4 +278,37 @@ test.describe("with motion", () => {
       .toBeLessThanOrEqual(1);
     await expectKept(builder, DATED);
   });
+
+  for (const viewport of [
+    { width: 390, height: 844 },
+    { width: 320, height: 568 },
+  ])
+    test.describe(`at ${viewport.width} × ${viewport.height} with 200% text`, () => {
+      test.use({ viewport });
+
+      test("the last of six days stays in view with its Undo, both ways", async ({
+        app,
+      }) => {
+        const { page } = app;
+        const builder = await weekOf(app, SIX);
+        await page.evaluate(
+          () => (document.documentElement.style.fontSize = "200%"),
+        );
+        await reorder(builder);
+        await builder.tap(days(page).last());
+        await builder.tap(days(page).first());
+        await expect(days(page).first()).toContainText("Core");
+        await expect(days(page).first()).toBeFocused();
+        await atRest(page);
+        await expect(app.button("Undo")).toBeInViewport({ ratio: 1 });
+        // With its line, a day can be taller than the room there is.
+        await expect(days(page).first()).toBeInViewport();
+
+        await app.button("Undo").tap();
+        await expect(days(page).last()).toContainText("Core");
+        await expect(days(page).last()).toBeFocused();
+        await atRest(page);
+        await expect(days(page).last()).toBeInViewport();
+      });
+    });
 });

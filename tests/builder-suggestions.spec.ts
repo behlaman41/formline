@@ -625,6 +625,79 @@ test("two rows answered at once both count, and Undo takes back only the change"
   await screen.expectShows(review(kept));
 });
 
+test.describe("when the draft cannot be stored", () => {
+  // The smallest phone, where the warning takes the most room from the rows.
+  test.use({ viewport: PHONES[1], reducedMotion: "no-preference" });
+
+  test("the review says so until a retry has stored every answer", async ({
+    app,
+  }) => {
+    const { page } = app;
+    const screen = new ReviewSheet(app);
+    const { builder, sheet } = screen;
+    const draft = draftOf(UNEVEN);
+    const [first, second] = changesIn(review(draft));
+    await screen.start(draft);
+    await expect(builder.draftSaved).toBeVisible();
+    await screen.open();
+    await screen.unfold();
+
+    // In the sheet itself, because it covers the warning that Week has.
+    const warning = sheet
+      .getByRole("alert")
+      .filter({ hasText: "Draft hasn’t saved. Keep this open and retry." });
+    const retry = warning.getByRole("button", {
+      name: "Try again",
+      exact: true,
+    });
+    const storage = await builder.breaks("draft");
+    /** It shows the answer, and says that the device does not have it. */
+    const expectUnsaved = async (now: Draft) => {
+      await expect(warning).toBeInViewport({ ratio: 1 });
+      await expect(retry).toBeInViewport({ ratio: 1 });
+      await expect(builder.draftSaved).toHaveCount(0);
+      await screen.expectShows(review(now));
+      expect(essence(await stored(page))).toEqual(essence(draft));
+    };
+
+    await screen.apply(first);
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    // The warning must not cost anyone the way back.
+    await expect(screen.undo).toBeInViewport({ ratio: 1 });
+    await expectUnsaved(applyFinding(draft, first));
+    await builder.tap(screen.undo);
+    await expect(screen.said(first)).toBeHidden();
+    await expectUnsaved(draft);
+
+    await builder.tap(screen.keep(second));
+    const kept = keepFinding(draft, second.id);
+    await expectUnsaved(kept);
+    // Made again, so that there is a change to store as well as an answer.
+    const again = review(kept).findings.find((x) => x.id === first.id)!;
+    await screen.apply(again);
+    const changed = applyFinding(kept, again);
+    await expectUnsaved(changed);
+    // The storage is still full.
+    await builder.tap(retry);
+    await expectUnsaved(changed);
+
+    await storage.mend();
+    await builder.tap(retry);
+    await expect(warning).toHaveCount(0);
+    await expectDraft(page, changed);
+    await screen.expectShows(review(changed));
+    await screen.close();
+    await expect(builder.unsaved).toHaveCount(0);
+    await expect(builder.draftSaved).toBeVisible();
+
+    await app.reload();
+    await expect(builder.draftSaved).toBeVisible();
+    await expectDraft(page, changed);
+    await screen.open();
+    await screen.expectShows(review(changed));
+  });
+});
+
 for (const viewport of PHONES)
   test.describe(`at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport });

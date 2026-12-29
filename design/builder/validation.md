@@ -168,3 +168,12 @@ Both intermittent WebKit cases passed 72 focused checks in total. After reload t
 All static checks, 2,284 unit tests, three sweeps, build and eight PWA checks passed. Prettier covered 83 files. One two-worker browser run passed 536 in Chrome and 479 in WebKit, skipped five and 61 respectively and failed once in WebKit. No retries. All four journeys took 36 taps, one after scrolling at 390 and seven at 320.
 
 - **Uneven sides stay readable** in `tests/v4-editor.spec.ts` hit the full visibility check during a removal. The existing editor scrolled Undo behind the sticky time bar at 320 × 568. Undo occupied y=111–155 and the bar y=109–166. It reproduced in 14 of 30 WebKit repeats. The control was obscured and its center could not be tapped. A trial 65 px scroll margin passed ten repetitions in each engine at the original text size.
+
+## Merged branch and review at 3beb9c3
+
+The editor Undo defect at 862453c was fixed in 8bcbc59. All eight new cases passed, followed by 80 repeats. The original case passed 30 WebKit and ten Chrome repeats. The full rerun was stopped before completion. Merge d06caf9 brought in 3fbf27d. The shared scroll logic now accounts for the sticky time bar in 870a34d.
+
+- **Round 9.** Reviewed the merged setup and plan entry points, modal navigation, alignment and the landing after a reload. At 5128471 the focused run passed 412 and skipped four. A Find room unit sweep that timed out under load passed all 26 cases alone.
+- **Round 10.** A shared Chrome session with real local test accounts verified that building and training as a second person preserves the first person’s draft, log, history and server copy. The ownership and activation run passed 51 and skipped three passkey cases on WebKit. Simulated accounts ran in both engines. Later unit coverage included stale sign-out, delayed storage events and a draft that changes during activation.
+- **Round 11.** The focused browser run passed 400 cases with no skips or timeouts. The 13 findings against the pre-merge branch are covered in the [build log](build-log.md), including what the merge had already corrected. These are overlapping focused runs, so the counts should not be added together.
+- **Storage.** The builder keeps its draft in local storage under `formline-builder:<owner>` and may temporarily store a claim marker in `formline-builder-unclaimed`. Drafts stay out of backups and sync. Activation uses the existing plan and log formats. There is no builder migration of IndexedDB or the server database.

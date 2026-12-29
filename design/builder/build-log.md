@@ -131,3 +131,12 @@ Local verification complete. The [results and commit list](validation.md) cover 
 - R11 item 3, 875d91f. Eleven failures before the fix. Save reads the stored draft even when the browser has yet to deliver a change event. A new or edited draft that arrives during activation is kept. Accepting a focus gap changes the decision. Scrolling does not.
 - R5, e637cb1. Three failures before the fix. Scrolling a carried draft no longer prevents Retry. A different draft in the account gets its own explanation. The two focused unit files passed 103 tests together.
 - These checks cover activation. Ordinary edits, Retry and Start over can still race an unseen change. Local storage offers no atomic compare and remove. Keep a window with conflicting unsaved edits open. Remaining work is the UI review followed by the full merged checks.
+
+## Round 11, Week and nested sheets
+
+- R8, 837ad58. Four failures before and four passes after. Header Back, browser Back and Escape return to Worth checking from either kind of lift. Close leaves both sheets.
+- R9, cbbb288. Four failures before and four passes after. When the storage warning occupies the footer, Save plan opens a separate explanation with Choose a lift or Add lifts. Retry stays available on Week.
+- R10, b86e2bc. Both engines now show a typed Day 5 when its name is reopened. Two failures before and two passes after.
+- R11 items 1 and 2, b70eb43 and 1798d9d. Both engines reproduced the missing-day crash and the stale sheet. Both now close the sheet if the day disappears or the other window switches to Week. Restoring the day or leaving Week keeps it closed.
+- R1, 3beb9c3. The ownership question uses a Sheet. Two 320 px failures before, four passes after. The 390 px checks already passed. At that revision 400 focused browser checks passed, 200 in each engine. Types, 423 builder unit tests, build, PWA and formatting passed.
+- I checked the 320 px WebKit captures at doubled text. The ownership question has both actions and the blocked-save question shows the correction. The explicit day name, equipment summary and 120-minute cap are visible. A simulated long Find room title filled the entire panel, hiding Apply. The next pass checks that against real generated options, along with very long day names and two more nested sheet cases. The full merged suite follows.

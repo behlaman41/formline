@@ -841,6 +841,7 @@ export default function PlanEditor({
                 <p
                   className={`fs-time ${minutes > limit ? "is-over" : ""}`}
                   role="status"
+                  data-cover
                 >
                   <span>
                     <b>{minutes} min</b> <span>{limit} min limit</span>

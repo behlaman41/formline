@@ -177,22 +177,25 @@ function scrollTo(pane: HTMLElement, top: number) {
   );
 }
 
-/** An Undo below the fold helps nobody. Scrolls only as far as it takes. */
+/**
+ * An Undo below the fold, or behind what stays above the rows, helps nobody.
+ * Scrolls only as far as it takes.
+ */
 function reveal(line: HTMLElement, before: Moved | null): Moved | null {
   const pane = line.closest<HTMLElement>(PANE);
   if (!pane) return before;
   // Where it will be at rest: the pane can still be on its way from before.
   const moving = pane.firstElementChild ? presentY(pane.firstElementChild) : 0;
-  const hidden =
-    line.getBoundingClientRect().bottom -
-    moving +
-    8 -
-    pane.getBoundingClientRect().bottom;
+  const { top, bottom } = line.getBoundingClientRect();
+  const below = bottom - moving + 8 - pane.getBoundingClientRect().bottom;
+  // It moves along with the rows until it sticks, and so does its lower edge.
+  const cover = pane.querySelector("[data-cover]")?.getBoundingClientRect();
+  const above = cover ? cover.bottom - top : 0;
   // WebKit scrolls by whole pixels, and a second write for the pixel that is
   // left over takes it back to where it was.
-  if (hidden <= 1) return before;
+  if (below <= 1 && above <= 0) return before;
   const from = pane.scrollTop;
-  scrollTo(pane, from + Math.ceil(hidden));
+  scrollTo(pane, from + (above > 0 ? -Math.ceil(above) : Math.ceil(below)));
   const to = pane.scrollTop;
   // A fraction of a pixel that is left over is no move.
   if (Math.abs(to - from) < 1) return before;

@@ -3,7 +3,7 @@ import { exercises, type Plan, type Profile } from "../model";
 import { pattern } from "../movements";
 import { defaultProfile } from "../planning/dose";
 import { applySetup } from "../setup/equipment";
-import { cheapestCut, observe, repeats } from "./observations";
+import { cheapestCut, observe, repeats, sideEffects } from "./observations";
 
 const UPPER = [
   "barbell-bench-press",
@@ -331,5 +331,54 @@ describe("lifts that do the same job", () => {
       expect(title).toMatch(/^(Three|Four|Five|Six|Seven) /);
       expect(title).not.toMatch(/one movement|undefined/);
     }
+  });
+});
+
+describe("what more work on a day would add", () => {
+  const PRESSES = [
+    "barbell-bench-press",
+    "incline-dumbbell-press",
+    "machine-chest-press",
+  ];
+  const LEGS = ["back-squat", "leg-extension"];
+  const more = (before: Plan, after: Plan) =>
+    sideEffects(before, after, "d1", "chest");
+
+  it("tells of repeated lifts, also when another day has the same", () => {
+    const text = "Three chest presses, 9 sets.";
+    for (const other of [LEGS, PRESSES]) {
+      const before = week([other, PRESSES.slice(0, 2)]);
+      const after = week([other, PRESSES]);
+      expect(more(before, after)).toContain(text);
+      // It is no news on a day that has them already.
+      expect(more(after, after)).toEqual([]);
+    }
+  });
+
+  it("tells of a crowded day, also when another day is as crowded", () => {
+    const many = (sets: number): [string, number][] => [
+      ["barbell-bench-press", 6],
+      ["pec-deck", sets],
+    ];
+    const text = "12 chest sets in one workout.";
+    for (const other of [LEGS, many(6)]) {
+      const before = week([other, many(1)]);
+      const after = week([other, many(6)]);
+      expect(more(before, after)).toContain(text);
+      expect(more(after, after)).toEqual([]);
+    }
+  });
+
+  it("tells of days in a row only when that is new", () => {
+    const schedule = at([0, 1, 4]);
+    const text = "Chest on Monday and Tuesday.";
+    const lone = [PRESSES[0]];
+    const before = week([lone, LEGS, LEGS], { schedule });
+    const after = week([lone, [...LEGS, PRESSES[1]], LEGS], { schedule });
+    expect(more(before, after)).toEqual([text]);
+    const both = week([lone, [...LEGS, ...PRESSES.slice(1)], LEGS], {
+      schedule,
+    });
+    expect(more(after, both)).toEqual([]);
   });
 });

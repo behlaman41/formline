@@ -13,6 +13,7 @@ import {
   settle,
   type Draft,
 } from "./model";
+import { compareMoves } from "./moves";
 import { applyRoom, findRoom, whyNot, type Ask, type Choice } from "./room";
 import { changeOf, undoChange } from "./slot-edits";
 import { dayFacts, muscleFacts, muscleOrder } from "./week-facts";
@@ -430,6 +431,33 @@ describe("what it respects", () => {
     const { fits } = find(draft, {}, 2);
     expect(minutesOf(fits[0])).toEqual([["Day 3", 0, 12]]);
     expect(fits).toHaveLength(1);
+  });
+});
+
+describe("three presses on a day, where another day already has three", () => {
+  const PRESSES = [
+    "barbell-bench-press",
+    "incline-dumbbell-press",
+    "machine-chest-press",
+  ];
+  const text = "Three chest presses, 9 sets.";
+
+  it("is worth knowing in Find room", () => {
+    const draft = build(PRESSES, PRESSES.slice(0, 2));
+    const { fits } = find(
+      draft,
+      { muscle: "chest", exerciseId: PRESSES[2], minutes: 90 },
+      1,
+    );
+    expect(fits[0].title).toBe("Add Machine Chest Press");
+    expect(fits[0].notes).toContain(`Day 2: ${text}`);
+  });
+
+  it("is worth knowing before a move", () => {
+    const draft = build(PRESSES, PRESSES.slice(0, 2), [PRESSES[2]]);
+    const { to } = compareMoves(draft, draft, draft.plan.days[2].slots[0].id)!;
+    expect(to.map(({ taken }) => taken)).toEqual([true, false]);
+    expect(to[1].effects).toContain(text);
   });
 });
 

@@ -482,15 +482,17 @@ export function sideEffects(
   dayId: string,
   muscle: Muscle,
 ): string[] {
+  // Another day can have the same words, and that says nothing about this one.
   const local = (plan: Plan) => {
     const known = counted(plan);
-    return [...crowded(known), ...repeated(plan), ...spacing(known)];
+    return [...crowded(known), ...repeated(plan), ...spacing(known)].filter(
+      ({ dayIds }) => dayIds.includes(dayId),
+    );
   };
   const said = new Set(local(before).map(({ text }) => text));
   return local(after)
     .filter(
-      ({ rank, dayIds, text }) =>
-        dayIds.includes(dayId) &&
+      ({ rank, text }) =>
         !said.has(text) &&
         // Two days in a row can also say something new because they share less.
         (rank !== RANK.dated || text.toLowerCase().includes(lower(muscle))),

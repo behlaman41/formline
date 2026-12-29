@@ -64,7 +64,8 @@ export type Draft = {
   unknown: Record<string, string>;
   /**
    * By day ID: the lifts a day had when someone finished it. Read it with
-   * `dayState`, because a day that changed since is not done any more.
+   * `dayState`, because a day that changed since is not done any more. A day
+   * that loses its last lift loses this too, and starts anew.
    */
   done?: Record<string, string>;
   reuseWeights: boolean;
@@ -252,6 +253,13 @@ function withoutMark(d: Draft, dayId: string): Draft {
   return Object.keys(others).length ? { ...rest, done: others } : rest;
 }
 
+/** Nor has a day without lifts. The same draft when there is no such mark. */
+export const withoutEmptyMarks = (d: Draft): Draft =>
+  d.plan.days.reduce(
+    (next, day) => (day.slots.length ? next : withoutMark(next, day.id)),
+    d,
+  );
+
 /** Fills an empty day with the lifts of another, as separate lifts. */
 export function copyDay(d: Draft, sourceId: string, targetId: string): Draft {
   const source = d.plan.days.find((day) => day.id === sourceId);
@@ -378,7 +386,11 @@ export function removeLift(d: Draft, slotId: string): Draft {
   const day = dayOf(d, slotId);
   if (!day) return d;
   const { [slotId]: _, ...unknown } = d.unknown;
-  return { ...d, unknown, plan: removeSlot(d.plan, day.id, slotId) };
+  return withoutEmptyMarks({
+    ...d,
+    unknown,
+    plan: removeSlot(d.plan, day.id, slotId),
+  });
 }
 
 /** Keeps the place and the sets. Also how an unknown lift gets its match. */
@@ -403,7 +415,7 @@ export function moveLift(d: Draft, slotId: string, dayId: string): Draft {
   const slot = from?.slots.find((s) => s.id === slotId);
   if (!from || !to || !slot || from === to) return d;
   if (isKnown(slot) && hasLift(to, slot.exerciseId)) return d;
-  return {
+  return withoutEmptyMarks({
     ...d,
     plan: {
       ...d.plan,
@@ -415,7 +427,7 @@ export function moveLift(d: Draft, slotId: string, dayId: string): Draft {
             : day,
       ),
     },
-  };
+  });
 }
 
 /* Leaving a focus muscle without direct work */

@@ -21,6 +21,7 @@ import {
   moveDraftDay,
   nameDay,
   openDay,
+  removeLift,
   saveProblem,
   startWeekdays,
 } from "./model";
@@ -320,6 +321,24 @@ describe("the days that are done in a stored draft", () => {
     };
     (await opened()).putDraft("a", { ...draft, done }, null);
     expect(draftIn(await opened(), "a")!.done).toEqual(draft.done);
+  });
+
+  it("start anew when a lift comes back to an emptied day", async () => {
+    const draft = some();
+    const [first] = draft.plan.days;
+    const removed = openDay(removeLift(draft, first.slots[0].id), first.id);
+    (await opened()).putDraft("a", removed, null);
+    const back = draftIn(await opened(), "a")!;
+    expect(back).toEqual(removed);
+    expect(back).not.toHaveProperty("done");
+    expect(states(addLift(back, "back-squat"))).toEqual(["open", "empty"]);
+
+    // As it was stored while an emptied day still kept its mark.
+    (await opened()).putDraft("a", { ...removed, done: draft.done }, null);
+    const older = draftIn(await opened(), "a")!;
+    expect(older).toEqual(removed);
+    expect(older).not.toHaveProperty("done");
+    expect(states(addLift(older, "back-squat"))).toEqual(["open", "empty"]);
   });
 
   it("make no other split", async () => {

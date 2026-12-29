@@ -1,12 +1,4 @@
-import {
-  ArrowRight,
-  Check,
-  ChevronRight,
-  Ellipsis,
-  Pencil,
-  Plus,
-  X,
-} from "lucide-react";
+import { Check, ChevronRight, Ellipsis, Pencil, Plus, X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -251,9 +243,13 @@ export default function Builder(props: BuilderProps) {
   /** A row and where it was when another day was chosen. */
   const held = useRef<{ id: string; y: number } | null>(null);
   const opening = useRef(true);
+  /** A day that starts is seen from its header, which large text scrolls away. */
+  const arriving = useRef(false);
 
   // Another list or view: back to its own place, before it is painted.
   useLayoutEffect(() => {
+    if (arriving.current && root.current) root.current.scrollTop = 0;
+    arriving.current = false;
     const node = scroller.current;
     if (!node) return;
     const row = held.current;
@@ -348,6 +344,7 @@ export default function Builder(props: BuilderProps) {
     clearTimeout(resting.current);
     resting.current = undefined;
     held.current = null;
+    arriving.current = true;
     tops.current.clear();
     dayTops.current.delete(next.dayId);
     fresh.current = new Set();
@@ -863,33 +860,21 @@ export default function Builder(props: BuilderProps) {
                   type="button"
                   key={`finish:${day.id}`}
                   className="ui-primary"
-                  aria-label={
-                    nextUp
-                      ? `${done ? "Go" : "Finish and go"} to ${nextUp}`
-                      : done
-                        ? "Review week"
-                        : "Finish & review week"
-                  }
                   onClick={finish}
                 >
-                  {done ? (
-                    nextUp ? (
-                      `Go to ${nextUp}`
-                    ) : (
+                  {/* The whole promise is in words, and is also its name. */}
+                  <span>
+                    {nextUp ? (
+                      <>
+                        {done ? "Go to " : "Finish and go to "}
+                        <span className="sb-next">{nextUp}</span>
+                      </>
+                    ) : done ? (
                       "Review week"
-                    )
-                  ) : nextUp ? (
-                    <>
-                      Finish
-                      <ArrowRight strokeWidth={2.2} aria-hidden />
-                      {nextUp}
-                    </>
-                  ) : (
-                    <span>
-                      <span className="sb-finish">Finish &amp; </span>
-                      <span className="sb-review">review week</span>
-                    </span>
-                  )}
+                    ) : (
+                      "Finish & review week"
+                    )}
+                  </span>
                 </button>
               )}
             </div>

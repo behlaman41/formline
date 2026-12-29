@@ -10,7 +10,7 @@ import {
 import { dayMinutes, setsByMuscle } from "../planning/dose";
 import { move, parseStep, same } from "../setup/edit";
 import { suggestedOrder } from "../setup/order";
-import { counted, missingFocus, type Draft } from "./model";
+import { counted, missingFocus, withoutEmptyMarks, type Draft } from "./model";
 
 /* What Day and the lift editor need besides the draft model: the numbers a
    change leads to, the order of a day, and a way back. A lift that is not in the
@@ -123,6 +123,8 @@ export interface Change {
   days: { id: string; before: Slot[]; after: Slot[] }[];
   /** Names that were kept for the lifts it touched. */
   labels: Draft["unknown"];
+  /** What days were finished with, if it took their last lift. */
+  marks?: Draft["done"];
   /** Focus muscles that were left without work on purpose. */
   accepted?: Muscle[];
 }
@@ -136,6 +138,9 @@ export function changeOf(
     draft.plan.days.find((d) => d.id === id)?.slots ?? [];
   const was = slots(before, dayId).findIndex((s) => s.id === at);
   const stays = slots(after, dayId).some((s) => s.id === at);
+  const marks = Object.entries(before.done ?? {}).filter(
+    ([id]) => slots(before, id).length && !slots(after, id).length,
+  );
   return {
     text,
     at,
@@ -152,6 +157,7 @@ export function changeOf(
     labels: Object.fromEntries(
       Object.entries(before.unknown).filter(([id]) => !(id in after.unknown)),
     ),
+    marks: marks.length ? Object.fromEntries(marks) : undefined,
     accepted: before.acceptedFocus ? before.acceptedFor : undefined,
   };
 }
@@ -164,8 +170,10 @@ export function undoChange(draft: Draft, change: Change): Draft | null {
   const current = new Map(draft.plan.days.map((d) => [d.id, d.slots]));
   if (!change.days.every((d) => same(current.get(d.id), d.after))) return null;
   const back = new Map(change.days.map((d) => [d.id, d.before]));
-  const next: Draft = {
+  // It can also take the last lift, from a day that was finished since.
+  const next = withoutEmptyMarks({
     ...draft,
+    ...(change.marks && { done: { ...draft.done, ...change.marks } }),
     plan: {
       ...draft.plan,
       days: draft.plan.days.map((d) => ({
@@ -174,7 +182,7 @@ export function undoChange(draft: Draft, change: Change): Draft | null {
       })),
     },
     unknown: { ...draft.unknown, ...change.labels },
-  };
+  });
   // A yes comes back only for the very gaps it was about.
   const { accepted } = change;
   const missing = missingFocus(next);

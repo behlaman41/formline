@@ -78,13 +78,16 @@
   position: relative;
   padding-left: var(--dot);
 }
+/* Drawn and not written, or it would be read aloud before the fact. */
 .sb-where > span:not(:empty)::before {
-  content: "·";
+  content: "";
   position: absolute;
-  left: 0;
-  width: var(--dot);
-  text-align: center;
-  color: var(--ink-muted);
+  inset: 0 auto 0 calc(var(--dot) / 2 - 0.1em);
+  width: 0.2em;
+  height: 0.2em;
+  margin: auto 0;
+  border-radius: 50%;
+  background: var(--ink-muted);
 }
 .sb-room::after {
   content: attr(data-text);
@@ -624,7 +627,14 @@
 .sb-acts > button {
   flex: 1 1 0;
   min-width: 0;
-  padding-inline: 10px;
+  /* Room for two lines in every view, so the days above stay at one height
+     when the way on needs both. */
+  min-height: max(48px, 2.5em + 8px);
+  padding: 4px 10px;
+  text-wrap: balance;
+}
+.sb-next {
+  white-space: nowrap;
 }
 .sb-acts > .sb-add {
   flex: none;
@@ -634,13 +644,7 @@
 .sb-acts > .sb-add > svg {
   display: none;
 }
-.sb-acts > .ui-primary > svg {
-  flex: none;
-  width: 1.125em;
-  height: 1.125em;
-}
-/* Large text: one line for each fact, and a plus for Add lifts. What leads on
-   keeps its own line, so the days are at one height in every view. */
+/* Large text: one line for each fact, and a plus for Add lifts. */
 @container (max-width: 17.75rem) {
   .sb-facts {
     flex-direction: column;
@@ -652,7 +656,6 @@
   }
   .sb-acts > button {
     font-size: min(1rem, 8.6vw);
-    white-space: nowrap;
   }
   .sb-acts > .sb-add {
     width: 48px;
@@ -663,15 +666,8 @@
     width: 26px;
     height: 26px;
   }
-  .sb-acts > .sb-add > span,
-  .sb-finish {
+  .sb-acts > .sb-add > span {
     display: none;
-  }
-  .sb-review {
-    display: inline-block;
-  }
-  .sb-review::first-letter {
-    text-transform: uppercase;
   }
 }
 

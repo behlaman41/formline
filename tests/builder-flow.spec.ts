@@ -1,11 +1,13 @@
 // A blank week built by following the one way on from each day. Finishing is
 // an offer: the numbers and Save work without it, and only Save makes a plan.
+import type { Page } from "@playwright/test";
 import {
   BuilderScreen,
   LOWER,
   UPPER,
   doubleTap,
   liftsOf,
+  settled,
 } from "./support/builder";
 import { expectAccess } from "./support/builder-access";
 import { expect, test } from "./support/test";
@@ -236,3 +238,266 @@ for (const viewport of [
     await expect(app.button("Resume split · 2 of 2 days")).toBeVisible();
     await expect(app.button(/^Start Day/)).toHaveCount(0);
   });
+
+/** Every size the way on has to be read at, the smallest with large text last. */
+const SIZES = [
+  { width: 390, height: 844, text: "100%" },
+  { width: 320, height: 568, text: "100%" },
+  { width: 320, height: 568, text: "200%" },
+];
+const enlarge = (page: Page, text: string) =>
+  page.evaluate(
+    (text) => (document.documentElement.style.fontSize = text),
+    text,
+  );
+
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+])
+  test(`a double tap on Finish does not finish the next day, which has lifts, at ${viewport.width} px`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize(viewport);
+    const builder = new BuilderScreen(app);
+    await page.clock.install();
+    await app.open();
+    await builder.open(2);
+    await builder.tap(builder.day(2));
+    await builder.pick([SQUAT]);
+    await builder.tap(builder.day(1));
+    await fill(builder, [BENCH]);
+
+    const last = app.button("Finish & review week");
+    await doubleTap(page, app.button("Finish and go to Day 2"), last);
+    // The second touch was on the Finish of Day 2, or this would prove nothing.
+    expect(
+      test.info().annotations.findLast(({ type }) => type === "second tap over")
+        ?.description,
+    ).toMatch(/finish/i);
+    await expect(builder.day(2)).toHaveAccessibleName(/, selected$/);
+    await builder.expectLifts([SQUAT]);
+    await expect(last).toBeVisible();
+    await expect(builder.day(1)).toHaveAccessibleDescription("Done");
+    await expect(builder.day(2)).toHaveAccessibleDescription("Started");
+    await builder.kept();
+    await app.reload();
+    await expect(builder.day(2)).toHaveAccessibleName(/, selected$/);
+    await expect(builder.day(2)).toHaveAccessibleDescription("Started");
+
+    // A touch of its own does finish it.
+    await builder.goOn("Finish & review week");
+    await expect(builder.weekDay("Day 2")).toHaveText(/min\s*Done$/);
+  });
+
+for (const { text, ...viewport } of SIZES)
+  test.describe(`${viewport.width} px at ${text} text`, () => {
+    test.use({ viewport });
+
+    test("a day with a lift nobody matched asks for that lift, not to be finished", async ({
+      app,
+    }) => {
+      const { page } = app;
+      const builder = new BuilderScreen(app);
+      await app.open();
+      await enlarge(page, text);
+      await builder.open(2);
+      await builder.pick([BENCH]);
+      await builder.find("open my arms");
+      await builder.tap(app.button(/^Keep ‘Open my arms’ in draft/));
+      await builder.search.press("Enter");
+      await builder.goOn("Review day");
+      await builder.expectLifts([BENCH, "Open my arms"]);
+
+      const choose = app.button("Choose a lift for Open my arms");
+      const finish = app.button(/^(Finish|Go to|Review week)/);
+      await expect(choose).toBeInViewport({ ratio: 1 });
+      await expect(choose).toHaveText("Choose a lift");
+      await expect(finish).toHaveCount(0);
+      await expectAccess(page, `Day with an unmatched lift at ${text}`);
+
+      // Leaving the sheet answers nothing.
+      const sheet = app.sheet("Open my arms");
+      await builder.tap(choose);
+      await expect(sheet).toBeVisible();
+      await expectAccess(page, `Choose a lift at ${text}`);
+      await builder.tap(
+        sheet.getByRole("button", { name: "Close", exact: true }),
+      );
+      await expect(sheet).toHaveCount(0);
+      await expect(choose).toBeFocused();
+      await expect(finish).toHaveCount(0);
+
+      await builder.tap(choose);
+      await sheet
+        .getByRole("searchbox", { name: "Search the library" })
+        .fill("face the pad and open my arms");
+      await builder.tap(
+        sheet.getByRole("button", { name: /^Reverse Pec Deck/ }),
+      );
+      await expect(sheet).toHaveCount(0);
+      await builder.expectLifts([BENCH, "Reverse Pec Deck"]);
+      await expect(choose).toHaveCount(0);
+      await builder.goOn("Finish and go to Day 2");
+      await expect(builder.day(1)).toHaveAccessibleDescription("Done");
+    });
+
+    test("the way on shows the words it is announced with", async ({ app }) => {
+      const { page } = app;
+      const builder = new BuilderScreen(app);
+      await app.open();
+      await enlarge(page, text);
+      await builder.open(2);
+      /** Only what is drawn: `innerText` leaves out what a style hides. */
+      const says = async (words: string) => {
+        const button = app.button(words);
+        await expect(button).toBeInViewport({ ratio: 1 });
+        await expect
+          .soft(button)
+          .toHaveText(new RegExp(`^\\s*${words}\\s*$`, "i"), {
+            useInnerText: true,
+          });
+        await expectAccess(page, `${words} at ${text}`);
+      };
+      await fill(builder, [BENCH]);
+      await says("Finish and go to Day 2");
+      await builder.goOn("Finish and go to Day 2");
+      await builder.tap(builder.day(1));
+      await builder.goOn("Review day");
+      await says("Go to Day 2");
+      await builder.goOn("Go to Day 2");
+
+      // The last one that is open still has to be finished, and says so.
+      await fill(builder, [SQUAT]);
+      await says("Finish & review week");
+      await builder.goOn("Finish & review week");
+      await builder.tap(builder.weekDay("Day 2"));
+      await says("Review week");
+    });
+  });
+
+test("the suggested order is not told of again once a lift was added since", async ({
+  app,
+}) => {
+  const { page } = app;
+  const builder = new BuilderScreen(app);
+  // The change stays recent, however slow the machine. Timers run as always.
+  await page.clock.setFixedTime(Date.now());
+  await app.open();
+  await builder.open(2);
+  await fill(builder, ["Triceps Pushdown", BENCH]);
+  await builder.tap(app.button("See suggested order"));
+  await builder.tap(
+    app
+      .sheet("Suggested order")
+      .getByRole("button", { name: "Use this order", exact: true }),
+  );
+  await builder.expectLifts([BENCH, "Triceps Pushdown"]);
+  const said = page.getByText("Uses the suggested order");
+  const undo = app.button("Undo");
+  await expect(said).toBeVisible();
+  await expect(undo).toBeVisible();
+
+  // Another day alone does not end it.
+  await builder.tap(builder.day(2));
+  await expect(said).toHaveCount(0);
+  await builder.tap(builder.day(1));
+  await expect(said).toBeVisible();
+  await expect(undo).toBeVisible();
+
+  // A lift added on another screen does, and Day 2 opens before Day 1 again.
+  await builder.tap(builder.toLifts);
+  await builder.pick([ROW]);
+  await builder.tap(builder.day(2));
+  await builder.pick([SQUAT]);
+  await builder.goOn("Review day");
+  await builder.expectLifts([SQUAT]);
+  // In no frame, not only not at the end.
+  const watch = await page.evaluateHandle(() => {
+    let seen = false;
+    let on = true;
+    const look = () => {
+      if (!on) return;
+      seen ||= document.body.innerText.includes("Uses the suggested order");
+      requestAnimationFrame(look);
+    };
+    look();
+    return { stop: () => ((on = false), seen) };
+  });
+  await builder.tap(builder.day(1));
+  await builder.expectLifts([BENCH, "Triceps Pushdown", ROW]);
+  await settled(page);
+  expect(await watch.evaluate((watch) => watch.stop())).toBe(false);
+  await expect(said).toHaveCount(0);
+  await expect(undo).toHaveCount(0);
+});
+
+test("with large text on the smallest phone the next day opens from the very top", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 568 });
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await enlarge(page, "200%");
+  await builder.open(3);
+  await builder.tap(builder.day(2));
+  await builder.pick([SQUAT]);
+  await builder.tap(builder.day(1));
+  await fill(builder, [BENCH]);
+
+  const screen = page.locator("main.sb");
+  /** The header has left, as it has for a thumb that was on the lifts. */
+  const scrollDown = async () => {
+    await screen.evaluate((node) => (node.scrollTop = node.scrollHeight));
+    await settled(page);
+    expect(
+      await screen.evaluate((node) => node.scrollTop),
+      "the header can leave",
+    ).toBeGreaterThan(0);
+  };
+  const expectTop = async (n: number) => {
+    await expect(builder.day(n)).toHaveAccessibleName(/, selected$/);
+    await settled(page);
+    const where = `Day ${n}`;
+    expect.soft(await screen.evaluate((node) => node.scrollTop), where).toBe(0);
+    await expect.soft(app.heading(where)).toBeInViewport({ ratio: 1 });
+    // The words themselves. Their box also has room for a dot, which is clipped,
+    // and only Chrome counts that as out of view.
+    await expect(builder.draftSaved).toBeVisible();
+    const words = await builder.draftSaved.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const { top, bottom, left, right } = range.getBoundingClientRect();
+      return {
+        top,
+        left,
+        below: innerHeight - bottom,
+        after: innerWidth - right,
+      };
+    });
+    for (const [side, room] of Object.entries(words))
+      expect
+        .soft(room, `${where}: "Draft saved", ${side}`)
+        .toBeGreaterThanOrEqual(0);
+  };
+
+  // To a day with lifts, and to one without.
+  await scrollDown();
+  await builder.goOn("Finish and go to Day 2");
+  await builder.expectLifts([SQUAT]);
+  await expectTop(2);
+  await scrollDown();
+  await builder.goOn("Finish and go to Day 3");
+  await expect(builder.toDay).toHaveText("See day");
+  await expectTop(3);
+
+  // The same empty day by way of Week.
+  await scrollDown();
+  await builder.tap(builder.week);
+  await expect(builder.save).toBeVisible();
+  await builder.tap(builder.weekDay("Day 3"));
+  await expect(builder.toDay).toHaveText("See day");
+  await expectTop(3);
+});

@@ -560,7 +560,10 @@ export default function Builder(props: BuilderProps) {
   const lifts = view === "lifts";
   const copies = sourcesFor(draft, day).length > 0;
   const setup = `${gymName(plan.profile)} · ${facts.limit} min`;
-  const where = `Day ${at + 1} of ${plan.days.length}`;
+  const number = `Day ${at + 1}`;
+  const where = `${number} of ${plan.days.length}`;
+  /** Its name is its number, so the name says where it is. */
+  const numbered = day.name === number;
   const empty = !day.slots.length;
   const unmatched = day.slots.find((slot) => !hasExercise(slot.exerciseId));
   const done = dayState(draft, day) === "done";
@@ -594,7 +597,7 @@ export default function Builder(props: BuilderProps) {
               />
               <p className="sb-target" id="sb-where">
                 Adding to <b>{where}</b>
-                {day.name !== `Day ${at + 1}` && ` · ${day.name}`}
+                {!numbered && ` · ${day.name}`}
               </p>
             </>
           ) : (
@@ -611,20 +614,23 @@ export default function Builder(props: BuilderProps) {
               <div className="sb-names">
                 <div className="sb-title">
                   <p className="sb-where" id="sb-where">
-                    <span>{where}</span>{" "}
+                    {!numbered && <span>{where}</span>}{" "}
                     <span className="sb-kept" data-failed={!saved || undefined}>
                       {!saved ? "Not saved" : !error && "Draft saved"}
                     </span>
+                    {/* The room it has on other days, which can be a line. */}
+                    {numbered && <span className="sb-room" data-text={where} />}
                   </p>
                   <div className="sb-name-line">
                     <h1
                       ref={heading}
                       tabIndex={-1}
                       data-heading
-                      aria-describedby="sb-where"
+                      aria-describedby="sb-of sb-where"
                     >
                       {day.name}
-                    </h1>
+                    </h1>{" "}
+                    {numbered && <span id="sb-of">of {plan.days.length}</span>}
                     <Pencil size={15} strokeWidth={1.8} aria-hidden />
                   </div>
                   <button

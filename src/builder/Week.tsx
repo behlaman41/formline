@@ -21,6 +21,7 @@ import { MIN_DAYS, weekdays } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
 import { focusQuietly } from "../ui/focus";
 import { InlineStatus, type Message } from "../ui/InlineStatus";
+import { Modal } from "../ui/Modal";
 import { coverTap } from "../ui/tap";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
@@ -34,6 +35,7 @@ import {
   tellChange,
   useLastChange,
 } from "./LiftStatus";
+import { LongTitle } from "./LongTitle";
 import {
   acceptFocus,
   addDraftDay,
@@ -545,6 +547,7 @@ export default function Week({
   /** The gap is all that is left, so it is a question and not a problem. */
   const onlyGap =
     !!problem && missing.length > 0 && !saveProblem(acceptFocus(draft));
+  const without = `Save without direct ${listed(missing.map(lower))}?`;
   const accepting = useRef(false);
   useEffect(() => {
     // Saves the draft that carries the answer, not the one before it.
@@ -1082,11 +1085,11 @@ export default function Week({
         />
       )}
       {view?.kind === "gap" && missing.length > 0 && (
-        <Dialog
-          title={`Save without direct ${listed(missing.map(lower))}?`}
-          body={`You set ${missing.length === 1 ? "it" : "them"} to Focus, but no lift in this week trains ${missing.length === 1 ? "it" : "them"} directly.`}
+        <Modal
+          kind="dialog"
+          title={without}
           onClose={close}
-          actions={
+          footer={
             <>
               <button
                 type="button"
@@ -1112,7 +1115,13 @@ export default function Week({
               </button>
             </>
           }
-        />
+        >
+          <LongTitle>{without}</LongTitle>
+          <p className="ui-panel-text">
+            You set {missing.length === 1 ? "it" : "them"} to Focus, but no lift
+            in this week trains {missing.length === 1 ? "it" : "them"} directly.
+          </p>
+        </Modal>
       )}
     </PaneContext.Provider>
   );
@@ -1223,9 +1232,10 @@ function OrderSheet({
     () => suggestedSlots(draft.plan, day.id) ?? day.slots,
   );
   const [was] = useState(() => day.slots.map((slot) => slot.id));
+  const title = `Order for ${day.name}`;
   return (
     <Sheet
-      title={`Order for ${day.name}`}
+      title={title}
       view={`order-${day.id}`}
       onClose={onClose}
       onBack={onBack}
@@ -1248,6 +1258,7 @@ function OrderSheet({
         </>
       }
     >
+      <LongTitle>{title}</LongTitle>
       <p className="bw-guide">
         Lifts that tire a later one go after it. Sets stay the same.
       </p>

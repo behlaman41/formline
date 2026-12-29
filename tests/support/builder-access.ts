@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { audit } from "../../design/builder/capture/audit.mjs";
 
 /* What a thumb and an eye need from the screen that is open now, a sheet or
@@ -433,4 +433,103 @@ export async function expectAccess(page: Page, where: string) {
     await page.screenshot({
       path: test.info().outputPath(`${where.replace(/\W+/g, "-")}.png`),
     });
+}
+
+/**
+ * A sheet that is named after a day, a lift or a whole change, at 200% text on
+ * the smallest phone: every line of that name can be read at full size, the rest
+ * has room to scroll to its end, and no answer is ever out of reach.
+ */
+export async function expectReadable(
+  dialog: Locator,
+  title: string,
+  room = 200,
+) {
+  await expect(dialog).toHaveAccessibleName(title);
+  await settled(dialog.page());
+  const found = await dialog.evaluate((dialog, title) => {
+    const panel = dialog.querySelector(".ui-panel")!;
+    const pane = panel.querySelector(".ui-panel-body")!;
+    const was = pane.scrollTop;
+    const buttons = [
+      ...panel.querySelectorAll(".ui-panel-head button, .ui-panel-foot button"),
+    ];
+    const places = () =>
+      buttons.map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return [x, y, width, height].map(Math.round).join();
+      });
+    /** Outside the screen, or below something else. */
+    const missed = () =>
+      buttons
+        .filter((button) => {
+          const box = button.getBoundingClientRect();
+          return (
+            box.top < 0 ||
+            box.bottom > innerHeight ||
+            ![box.top + 3, box.top + box.height / 2, box.bottom - 3].every(
+              (y) =>
+                button.contains(
+                  document.elementFromPoint(box.x + box.width / 2, y),
+                ),
+            )
+          );
+        })
+        .map(
+          (button) => button.getAttribute("aria-label") ?? button.textContent,
+        );
+
+    pane.scrollTop = 0;
+    const before = places();
+    const out = missed();
+    const names = [...panel.querySelectorAll("h2, p")].filter(
+      (node) =>
+        node.textContent === title && node.getBoundingClientRect().height > 9,
+    );
+    const words = document.createRange();
+    if (names[0]) words.selectNodeContents(names[0]);
+    const scrolls = pane.contains(names[0] ?? null);
+    const lines = names[0] ? words.getClientRects().length : 0;
+    let cut = 0;
+    for (let i = 0; i < lines; i++) {
+      const box = (scrolls ? pane : panel).getBoundingClientRect();
+      if (scrolls)
+        pane.scrollTop += words.getClientRects()[i].top - box.top - 4;
+      const line = words.getClientRects()[i];
+      if (
+        line.top < box.top - 1 ||
+        line.bottom > Math.min(box.bottom, innerHeight) + 1 ||
+        line.left < box.left - 1 ||
+        line.right > box.right + 1
+      )
+        cut++;
+    }
+    pane.scrollTop = pane.scrollHeight;
+    const past =
+      pane.firstElementChild!.getBoundingClientRect().bottom -
+      pane.getBoundingClientRect().bottom;
+    const result = {
+      names: names.length,
+      size: names[0] && getComputedStyle(names[0]).fontSize,
+      cut,
+      past: Math.max(0, Math.round(past)),
+      out: [...new Set([...out, ...missed()])],
+      // Only the words move. The answers stay where they are.
+      still: buttons.length > 0 && places().join(" ") === before.join(" "),
+      room: pane.clientHeight,
+    };
+    pane.scrollTop = was;
+    return result;
+  }, title);
+  expect.soft(found, title).toEqual({
+    names: 1,
+    size: "42px",
+    cut: 0,
+    past: 0,
+    out: [],
+    still: true,
+    room: expect.any(Number),
+  });
+  expect.soft(found.room, `room for ${title}`).toBeGreaterThanOrEqual(room);
+  await expectAccess(dialog.page(), title);
 }

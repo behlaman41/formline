@@ -9,6 +9,7 @@ import { Sheet } from "../ui/Sheet";
 import Slider from "../ui/Slider";
 import { blocked } from "./lifts";
 import { tellChange } from "./LiftStatus";
+import { LongTitle } from "./LongTitle";
 import { counted, type BuilderProps } from "./model";
 import {
   applyRoom,
@@ -270,6 +271,7 @@ export default function FindRoom({
           </div>
         }
       >
+        <LongTitle>{choice.title}</LongTitle>
         <p className={`be-note ${fits && !uncounted ? "" : "is-warning"}`}>
           {!current
             ? "Your split has changed since. Go back and compare again."
@@ -352,6 +354,7 @@ export default function FindRoom({
         onClose={onClose}
         onBack={() => setView("ask")}
       >
+        <LongTitle>{scope(ask, day.name)}</LongTitle>
         <p className="be-note">
           {problem ??
             (fits.length

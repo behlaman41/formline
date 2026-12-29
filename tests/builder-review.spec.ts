@@ -1,12 +1,13 @@
 // What a review of the builder found on its sheets: ways back, what stops a
 // save, names, and a second window that changes the split under an open sheet.
 import type { BrowserContext, Page } from "@playwright/test";
-import type { Profile } from "../src/model";
+import { muscles, type Profile } from "../src/model";
 import { fresh } from "../src/session";
 import { handPlan } from "../src/simulation/driver";
 import { exportData } from "../src/storage";
 import { App } from "./support/app";
 import { BuilderScreen } from "./support/builder";
+import { expectReadable } from "./support/builder-access";
 import { expect, test } from "./support/test";
 
 type Days = Record<string, [id: string, sets: number][]>;
@@ -17,10 +18,12 @@ async function weekOf(
   days: Days,
   profile: Partial<Profile> = {},
 ): Promise<BuilderScreen> {
+  const plan = handPlan(days, profile);
+  Object.assign(plan.profile, profile);
   await app.open();
   await app.chooseBackup({
     name: "plan.json",
-    content: exportData(fresh(handPlan(days, profile), 1000)),
+    content: exportData(fresh(plan, 1000)),
   });
   await expect(app.button(/^Start /)).toBeVisible();
   const builder = new BuilderScreen(app);
@@ -388,3 +391,84 @@ for (const width of [320, 390])
     await builder.tap(answer);
     await expect(asked).toBeVisible();
   });
+
+test.describe("a sheet that is named after something long, with large text", () => {
+  test.use({ viewport: { width: 320, height: 568 } });
+  /** With "Day " before it, the widest name of a day. */
+  const WIDE = "W".repeat(36);
+  const enlarge = (page: Page) =>
+    page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+
+  test("the order of a day can be read and used", async ({ app }) => {
+    const { page } = app;
+    const builder = await weekOf(app, {
+      [WIDE]: [
+        ["triceps-pushdown", 3],
+        ["barbell-bench-press", 3],
+      ],
+      B: [["back-squat", 3]],
+      C: [["seated-cable-row", 3]],
+    });
+    await enlarge(page);
+    const see = app.button("See suggested order");
+    await builder.tap(see);
+    const title = `Order for Day ${WIDE}`;
+    const order = page.getByRole("dialog", { name: title, exact: true });
+    await expectReadable(order, title);
+    await page.goBack();
+    await expect(order).toHaveCount(0);
+    await expect(see).toBeFocused();
+    await builder.tap(see);
+    await builder.tap(order.getByRole("button", { name: "Use this order" }));
+    await expect(order).toHaveCount(0);
+    await expect(see).toHaveCount(0);
+    await expect(app.page.getByText("Uses the suggested order")).toBeVisible();
+  });
+
+  test("a lift without a match can be read and removed", async ({ app }) => {
+    const { page } = app;
+    const builder = await weekOf(app, {
+      [WIDE]: [["back-squat", 3]],
+      B: [["leg-press", 3]],
+    });
+    // As long as Search takes.
+    const name = "Wide Machine ".repeat(5).slice(0, 60).trim();
+    await keepUnknown(builder, `Day ${WIDE}`, name);
+    await enlarge(page);
+    await builder.tap(app.button("Choose a lift"));
+    const lift = page.getByRole("dialog", { name, exact: true });
+    // Its answer names the day in full, which leaves three lines beside it.
+    await expectReadable(lift, name, 3 * 46);
+    await builder.tap(lift.getByRole("button", { name: /^Remove from/ }));
+    await expect(lift).toHaveCount(0);
+    await expect(app.button("Choose a lift")).toHaveCount(0);
+  });
+
+  test("every focus without direct work can be read and answered", async ({
+    app,
+  }) => {
+    const { page } = app;
+    const builder = await weekOf(
+      app,
+      { A: [["leg-extension", 3]], B: [["leg-press", 3]] },
+      {
+        goal: "specialize",
+        priorities: Object.fromEntries(
+          muscles.map((muscle) => [muscle, "emphasize"]),
+        ) as Profile["priorities"],
+      },
+    );
+    await enlarge(page);
+    await builder.tap(builder.save);
+    const gap = page.getByRole("dialog", { name: /^Save without direct / });
+    const title = await gap.getByRole("heading", { level: 2 }).innerText();
+    expect(title).toMatch(/chest.*, .* and /);
+    await expectReadable(gap, title);
+    await page.keyboard.press("Escape");
+    await expect(gap).toHaveCount(0);
+    await expect(builder.save).toBeFocused();
+    await builder.tap(builder.save);
+    await builder.tap(gap.getByRole("button", { name: "Save without" }));
+    await expect(app.sheet("Replace your plan?")).toBeVisible();
+  });
+});

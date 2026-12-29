@@ -4,7 +4,7 @@ import { handPlan } from "../src/simulation/driver";
 import { exportData } from "../src/storage";
 import type { App } from "./support/app";
 import { BuilderScreen, LOWER, UPPER, WEEK, liftsOf } from "./support/builder";
-import { expectAccess } from "./support/builder-access";
+import { expectAccess, expectReadable } from "./support/builder-access";
 import { expect, test } from "./support/test";
 
 const [, , , RAISE, CURL, PUSHDOWN] = UPPER;
@@ -559,3 +559,124 @@ for (const width of [390, 320])
         await expectAccess(app.page, "Week after Find room");
       });
     });
+
+/* A week from the library whose own options have about the longest titles that
+   Find room makes, on a day with the widest name that can be typed. */
+const WIDE = "W".repeat(40);
+const OVERHEAD = "Dumbbell Overhead Triceps Extension";
+const LONGEST = `Add 3 sets of ${OVERHEAD}, move Overhead Cable Triceps Extension and do 2 fewer sets`;
+const HEAVY: Week = [
+  [
+    WIDE,
+    [
+      ["barbell-row", 5],
+      ["leg-press-calf-raise", 3],
+      ["overhead-triceps-ext", 4],
+      ["barbell-bench-press", 3],
+      ["db-overhead-triceps-ext", 3],
+    ],
+  ],
+  [
+    "Pull",
+    [
+      ["seated-leg-curl", 4],
+      ["cable-fly", 4],
+      ["seated-cable-row", 4],
+      ["dip", 4],
+    ],
+  ],
+  [
+    "Arms",
+    [
+      ["dumbbell-curl", 4],
+      ["dumbbell-floor-press", 4],
+      ["standing-calf-raise", 3],
+      ["reverse-pec-deck", 3],
+    ],
+  ],
+];
+
+for (const grows of [false, true])
+  test.describe(`320 px, text ${grows ? "made twice as large while it is open" : "twice as large"}`, () => {
+    test.use({ viewport: { width: 320, height: 568 } });
+
+    test("long names leave room to read a change and to answer it", async ({
+      app,
+    }) => {
+      const { page } = app;
+      const size = (text: string) =>
+        page.evaluate(
+          (text) => (document.documentElement.style.fontSize = text),
+          text,
+        );
+      const builder = await copyOf(app, HEAVY, {}, grows ? "100%" : "200%");
+      const room = new RoomSheet(builder);
+      const muscle = builder.muscle("Triceps");
+      await builder.kept();
+      const before = await storedPlan(app);
+      /** Opens the options, and reads their sheet at 200%. */
+      const compare = async (every = false) => {
+        await room.open("Triceps");
+        await builder.tap(room.radio("Day", "1"));
+        await builder.tap(room.in(/Change$/));
+        await builder.tap(room.in(new RegExp(`^${OVERHEAD}`)));
+        await room.ask(45, { every });
+      };
+      const exact = (name: string) =>
+        page.getByRole("dialog", { name, exact: true });
+      const options = exact(`45 min on ${WIDE}`);
+      const change = exact(LONGEST);
+
+      await compare();
+      if (grows) await size("200%");
+      await expectReadable(options, `45 min on ${WIDE}`);
+      const row = room.group("Fits").getByRole("button", { name: LONGEST });
+      await row.focus();
+      if (grows) await size("100%");
+      await builder.tap(row);
+      await expect(change).toBeVisible();
+      if (grows) await size("200%");
+      await expect(change.getByRole("heading", { level: 2 })).toBeFocused();
+      await expectReadable(change, LONGEST);
+      await expect(change).toContainText(`Fits 45 min on ${WIDE}.`);
+      expect(await storedPlan(app)).toBe(before);
+
+      // One step at a time, by Back, the system's Back and Escape.
+      for (const back of [
+        () => builder.tap(room.in("Back")),
+        () => page.goBack(),
+        () => page.keyboard.press("Escape"),
+      ]) {
+        await expect(change).toBeVisible();
+        await back();
+        await expect(options).toBeVisible();
+        await expect(options.getByRole("heading", { level: 2 })).toBeFocused();
+        await builder.tap(row);
+      }
+      await builder.tap(room.in("Cancel"));
+      await room.closed();
+      await expect(muscle).toBeFocused();
+      expect(await storedPlan(app)).toBe(before);
+
+      if (grows) await size("100%");
+      await compare(true);
+      const misses = room.group("Doesn’t fit").getByRole("button", {
+        name: new RegExp(`^Add 3 sets of ${OVERHEAD}, move .* fewer sets`),
+      });
+      const title = await misses.first().locator("b").innerText();
+      await builder.tap(misses.first());
+      if (grows) await size("200%");
+      await expectReadable(exact(title), title);
+      await builder.tap(room.in("Apply anyway"));
+      await room.closed();
+      await expect(muscle).toBeFocused();
+      await builder.kept();
+      expect(await storedPlan(app)).not.toBe(before);
+      await builder.tap(app.button("Undo"));
+      await builder.kept();
+      expect(await storedPlan(app)).toBe(before);
+      // No step of a sheet is left behind.
+      await page.goBack();
+      await expect(app.button("New plan")).toBeVisible();
+    });
+  });

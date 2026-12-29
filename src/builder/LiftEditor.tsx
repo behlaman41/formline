@@ -15,6 +15,7 @@ import { Sheet } from "../ui/Sheet";
 import { cueOf } from "./descriptions";
 import { blocked, library, search } from "./lifts";
 import { LiftStatus, tellChange, useLastChange } from "./LiftStatus";
+import { LongTitle } from "./LongTitle";
 import {
   moveLift,
   removeLift,
@@ -363,6 +364,7 @@ export default function LiftEditor({
           </button>
         }
       >
+        <LongTitle>{name}</LongTitle>
         {status}
         <p className="be-note">
           Not in the library, so its sets and time are not counted. Choose the

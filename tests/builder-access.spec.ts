@@ -65,6 +65,15 @@ for (const viewport of phones)
         const builder = await start(app, text);
         await builder.open(2);
         await expectAccess(page, "Lifts of an empty day");
+        // Side by side at every text size, to leave the room to the lifts.
+        const tops = await page
+          .getByRole("radiogroup", { name: "Find lifts by" })
+          .locator("label")
+          .evaluateAll((all) =>
+            all.map((label) => Math.round(label.getBoundingClientRect().top)),
+          );
+        expect(tops).toHaveLength(3);
+        expect(new Set(tops).size).toBe(1);
         await builder.tap(app.button("More"));
         const names = app.sheet("Name this day");
         await expect(names).toBeVisible();

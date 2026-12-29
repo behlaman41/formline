@@ -588,3 +588,6 @@
 .sb-filters .ui-cell {
   font-size: min(0.875rem, 7vw);
 }
+.sb-filters .ui-rail {
+  --need: calc(var(--word) * min(0.862rem, 6.9vw));
+}

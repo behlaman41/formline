@@ -584,33 +584,26 @@
   margin-top: 20px;
   container-type: inline-size;
 }
-/* Large text grows until the longest answer fills its cell, never past it. */
+/* Large text grows until the longest answer fills its cell, never past it.
+   The rail measures its words by the same size, or it would wrap too early. */
 .bs-field .ui-cell {
   font-size: min(0.875rem, 6.6cqw);
 }
+.bs-field .ui-rail {
+  --need: calc(var(--word) * min(0.862rem, 6.5cqw));
+}
+/* Three long words grow in full. The rail puts them below each other. */
 .bs-field .is-long .ui-cell {
   font-size: 0.875rem;
 }
-/* Three long words that no longer fit side by side go one below the other. The
-   plate only travels sideways, so here the answer itself has its look. */
-@container (max-width: 18rem) {
-  .is-long > .ui-rail {
-    padding-block: var(--pad);
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .is-long .ui-plate {
-    display: none;
-  }
-  .is-long .ui-cell {
-    --press-inset: 0;
-  }
-  .is-long .ui-cell:has(input:checked) {
-    background: var(--paper);
-    box-shadow: inset 0 0 0 2px var(--moss);
-  }
+.bs-field .is-long .ui-rail {
+  --need: calc(var(--word) * 0.862rem);
 }
 .bs-muscle .ui-cell {
   font-size: min(0.875rem, 7cqw);
+}
+.bs-muscle .ui-rail {
+  --need: calc(var(--word) * min(0.862rem, 6.9cqw));
 }
 .bs-head {
   margin-bottom: 8px;

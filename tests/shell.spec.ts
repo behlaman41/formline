@@ -516,8 +516,7 @@ test.describe("a sheet in motion", () => {
         w.hits.push((target as Element).className),
       );
     });
-    await page.touchscreen.tap(px, py);
-    await page.touchscreen.tap(px, py);
+    await tapTwice(page, px, py);
     expect(
       await page.evaluate(() => (window as unknown as { hits: string[] }).hits),
     ).toEqual(["ui-scrim", "ui-tapped"]);
@@ -779,14 +778,42 @@ test("a view inside a sheet has its step before it is drawn", async ({
   await expect.poll(() => layer(page)).toBe(1);
 });
 
-/** Two taps on one spot, as fast as a thumb makes them. */
-const twice = async (page: Page, target: Locator) => {
-  const box = (await target.boundingBox())!;
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
-  await page.touchscreen.tap(x, y);
-  await page.waitForTimeout(60);
-  await page.touchscreen.tap(x, y);
+/**
+ * Two taps on one spot, 60 ms apart, as fast as a thumb makes them. Waiting for
+ * the first one to be handled would make the second late on a slow machine, and
+ * a late one is a tap of its own. Chrome is also told when each was made.
+ */
+const tapTwice = async (page: Page, x: number, y: number) => {
+  const chrome = page.context().browser()!.browserType().name() === "chromium";
+  const touch = chrome && (await page.context().newCDPSession(page));
+  const start = Date.now() / 1000;
+  const tap = (after: number) => {
+    if (!touch) return page.touchscreen.tap(x, y);
+    const timestamp = start + after / 1000;
+    return Promise.all([
+      touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x, y }],
+        timestamp,
+      }),
+      touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+        timestamp,
+      }),
+    ]);
+  };
+  const first = tap(0);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  await Promise.all([first, tap(60)]);
+  if (touch) await touch.detach();
 };
+const middle = async (target: Locator) => {
+  const box = (await target.boundingBox())!;
+  return [box.x + box.width / 2, box.y + box.height / 2] as const;
+};
+const twice = async (page: Page, target: Locator) =>
+  tapTwice(page, ...(await middle(target)));
 
 for (const [width, height] of [
   [390, 844],
@@ -815,6 +842,93 @@ for (const [width, height] of [
     const plan = page.getByRole("link", { name: "Plan" });
     const box = (await plan.boundingBox())!;
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    expect(await hash(page)).toBe("#/plan");
+  });
+
+/** Keeps the page busy, first while Today is drawn or once it is covered. */
+const busy = (page: Page, when: "drawing" | "covered") =>
+  page.evaluate((when) => {
+    const block = (time: number) => {
+      console.log("busy");
+      for (const end = performance.now() + time; performance.now() < end;);
+    };
+    if (when === "drawing") {
+      const create = document.createElement;
+      document.createElement = function (this: Document, ...what: [string]) {
+        if (what[0] === "nav") {
+          document.createElement = create;
+          // Longer than a new screen has to do with the tap before it.
+          block(1200);
+        }
+        return create.apply(this, what);
+      } as typeof create;
+    } else
+      new MutationObserver((_, watch) => {
+        if (!document.querySelector(".ui-tapped")) return;
+        watch.disconnect();
+        // Its time is running by then, and is over before this is.
+        requestAnimationFrame(() => setTimeout(() => block(700), 20));
+      }).observe(document, { subtree: true, childList: true });
+  }, when);
+
+for (const when of ["drawing", "covered"] as const)
+  test(`a tap that waited for a busy page belongs to the screen it was made on (${when})`, async ({
+    app,
+    browserName,
+  }) => {
+    test.skip(
+      browserName !== "chromium",
+      "Only Chrome takes a tap while the page is busy, and says when it was",
+    );
+    const { page } = app;
+    await page.setViewportSize({ width: 320, height: 568 });
+    await app.open();
+    await app.setup.next("Muscle priorities");
+    await app.setup.next("Plan your time");
+    await app.setup.next("Equipment and effort");
+    await app.setup.build();
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
+    const [x, y] = await middle(app.button("Accept plan"));
+    await page.evaluate(() => {
+      const w = window as unknown as { waits: number[] };
+      w.waits = [];
+      addEventListener(
+        "pointerdown",
+        ({ timeStamp }) => w.waits.push(performance.now() - timeStamp),
+        true,
+      );
+    });
+    await busy(page, when);
+    const touch = await page.context().newCDPSession(page);
+    const tap = () =>
+      Promise.all([
+        touch.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x, y }],
+        }),
+        touch.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        }),
+      ]);
+    const began = page.waitForEvent("console", (m) => m.text() === "busy");
+    const first = tap();
+    await began;
+    await Promise.all([first, tap()]);
+    await expect(app.button(/^Start /)).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await hash(page)).toBe("#/today");
+    // It did wait.
+    const waits = await page.evaluate(
+      () => (window as unknown as { waits: number[] }).waits,
+    );
+    expect(waits).toHaveLength(2);
+    expect(waits[1]).toBeGreaterThan(300);
+    // A tap made now counts, in that spot too.
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
+    await page.touchscreen.tap(
+      ...(await middle(page.getByRole("link", { name: "Plan" }))),
+    );
     expect(await hash(page)).toBe("#/plan");
   });
 

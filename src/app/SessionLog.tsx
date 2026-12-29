@@ -12,6 +12,7 @@ import type {
   Target,
 } from "../model";
 import { Reason } from "../notes";
+import { Whole } from "../ui/Whole";
 import { dayMinutes } from "../planning/dose";
 import { prescribe } from "../progression";
 import { useApp } from "./context";
@@ -242,7 +243,7 @@ export function SessionLog({ session }: { session: Session }) {
     <Page
       title={session.name}
       back={{ page: "history", label: "History" }}
-      meta={sessionMeta(session)}
+      meta={<Whole>{sessionMeta(session)}</Whole>}
     >
       <div className="fl-stack fl-session-entries">
         {session.entries.map((entry) => (

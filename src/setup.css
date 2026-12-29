@@ -715,19 +715,26 @@
   border-radius: var(--radius-control);
   background: var(--warning-wash);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
   font: var(--type-support);
   color: var(--ink);
 }
 .fs-review-gap > svg {
   color: var(--warning);
 }
+/* Room for the longest muscle. With large text Adjust goes below it, while the
+   text stays beside its icon (15px and the gap). */
 .fs-review-gap > span {
-  flex: 1;
+  flex: 1 1 min(6rem, 100% - 23px);
   min-width: 0;
   padding-block: 4px;
   overflow-wrap: anywhere;
+}
+/* On one line wherever it fits on one, and otherwise broken between words. */
+.fs-review-gap-part {
+  display: inline-block;
 }
 .fs-review-gap > span b {
   color: var(--warning);
@@ -735,6 +742,7 @@
 }
 .fs .fs-review-gap-fix {
   flex: none;
+  margin-left: auto;
   min-height: 44px;
   min-width: 44px;
   padding: 0 10px;

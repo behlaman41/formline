@@ -720,3 +720,250 @@ test("Save leaves nothing of the editor behind in the history", async ({
   await expect(app.button(/^Start Heavy day/)).toBeVisible();
   expect(await place()).toMatch(/^#\/today 0 0$/);
 });
+
+/**
+ * Where each control on the page really answers, and what a thumb would miss.
+ * Text can lie a pixel outside its own row and take the tap of the row beside
+ * it, so this asks the browser what is at each point, not how big a box is.
+ */
+const answers = (page: Page) =>
+  page.evaluate(() => {
+    const controls = [
+      ...document.querySelectorAll<HTMLElement>(".fs-page button"),
+    ].filter((el) => el.checkVisibility());
+    const wrong: string[] = [];
+    const heights: Record<string, number> = {};
+    for (const el of controls) {
+      const name = el.getAttribute("aria-label") ?? el.textContent!;
+      el.scrollIntoView({ block: "center" });
+      const box = el.getBoundingClientRect();
+      const { left, right } = box;
+      // The pane cuts off the first pixels of what lies at its very top.
+      const pane = el.closest(".fs-scroll")?.getBoundingClientRect();
+      const top = Math.max(box.top, pane?.top ?? 0);
+      const bottom = Math.min(box.bottom, pane?.bottom ?? innerHeight);
+      const mine = (x: number, y: number) =>
+        el.contains(document.elementFromPoint(x, y));
+      const middle = [(left + right) / 2, (top + bottom) / 2] as const;
+      const reach = (x: number, y: number, dx: number, dy: number) => {
+        let n = 0;
+        while (n < 400 && mine(x + dx * (n + 0.25), y + dy * (n + 0.25)))
+          n += 0.25;
+        return n;
+      };
+      // Down the start, where the text is, as well as down the middle.
+      const tall = Math.min(
+        ...[left + 12, middle[0]].map(
+          (x) => reach(x, middle[1], 0, -1) + reach(x, middle[1], 0, 1),
+        ),
+      );
+      const wide = reach(...middle, -1, 0) + reach(...middle, 1, 0);
+      heights[name] = tall;
+      if (tall < 43.5 || wide < 43.5) wrong.push(`${name}: ${wide} × ${tall}`);
+      for (const x of [left + 12, middle[0], right - 12])
+        for (const [edge, y] of [
+          ["top", top + 1],
+          ["bottom", bottom - 1],
+        ] as const)
+          if (!mine(x, y))
+            wrong.push(
+              `${name}: ${edge} edge at ${x - left}, ${document.elementFromPoint(x, y)?.outerHTML.slice(0, 80)}`,
+            );
+    }
+    return { heights, wrong };
+  });
+
+/** Broken words, and numbers on another line than their unit or their "of". */
+const brokenWords = (page: Page, root = ".fs-page") =>
+  page.evaluate((root) => {
+    const broken: string[] = [];
+    let count = 0;
+    const walk = document.createTreeWalker(
+      document.querySelector(root)!,
+      NodeFilter.SHOW_TEXT,
+    );
+    while (walk.nextNode()) {
+      const node = walk.currentNode;
+      if (node.parentElement!.closest("[class*='-sr']")) continue;
+      // A line may end at a space, a dash or a slash.
+      for (const { 0: word, index } of node.textContent!.matchAll(
+        /\d+\sof\s\d+|\d+\s(sets?|min|days?)\b|[^\s–/-]+/g,
+      )) {
+        const range = document.createRange();
+        range.setStart(node, index);
+        range.setEnd(node, index + word.length);
+        count++;
+        const lines = new Set(
+          [...range.getClientRects()].map((line) => Math.round(line.top)),
+        );
+        if (lines.size > 1) broken.push(word);
+      }
+    }
+    return { count, broken };
+  }, root);
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+])
+  test(`rows on Review and in the editor keep their own taps and words (${width} × ${height})`, async ({
+    app,
+  }, info) => {
+    const { page, setup } = app;
+    await page.setViewportSize({ width, height });
+    const scale = (text: string) =>
+      page.evaluate(
+        (text) => (document.documentElement.style.fontSize = text),
+        text,
+      );
+    const check = async (place: string) => {
+      await expect(app.button(/^Edit volume/)).toBeVisible();
+      await expect(app.button("Adjust")).toBeVisible();
+      // It guards the place of the last tap while the screen changes.
+      await expect(page.locator(".ui-tapped")).toBeHidden();
+      // Desktop WebKit lays a bar over the pane that no phone has there.
+      await page.addStyleTag({ content: ".fs-scroll{scrollbar-width:none}" });
+      for (const text of ["100%", "125%", "150%", "175%", "200%"]) {
+        await scale(text);
+        const { heights, wrong } = await answers(page);
+        info.annotations.push({
+          type: `${place} ${text}`,
+          description: JSON.stringify(heights),
+        });
+        expect.soft(wrong, `${place} at ${text}`).toEqual([]);
+        const { count, broken } = await brokenWords(page);
+        expect(count, place).toBeGreaterThan(20);
+        expect.soft(broken, `${place} at ${text}`).toEqual([]);
+        // The longest muscle and numbers, put in the place of this plan's.
+        const swap = (pairs: [string, string][]) =>
+          page.locator(".fs-review-gap").evaluate((gap, pairs) => {
+            const walk = document.createTreeWalker(gap, NodeFilter.SHOW_TEXT);
+            while (walk.nextNode())
+              for (const [from, to] of pairs)
+                walk.currentNode.nodeValue =
+                  walk.currentNode.nodeValue!.replace(from, to);
+          }, pairs);
+        await swap([
+          ["Calves", "Hamstrings"],
+          ["9", "19"],
+        ]);
+        const long = await brokenWords(page);
+        await swap([
+          ["Hamstrings", "Calves"],
+          ["19", "9"],
+        ]);
+        expect.soft(long.broken, `${place} at ${text}, longest`).toEqual([]);
+        expect.soft(await sideways(page), `${place} at ${text}`).toEqual([]);
+      }
+      await scale("100%");
+    };
+    const build = async () => {
+      await setup.next("Set muscle priorities");
+      await setup.next("Plan your time");
+      await setup.next("Equipment and effort");
+      await setup.build();
+    };
+    const reorder = async (place: string) => {
+      await app.button("Reorder").click();
+      await check(`${place}, reordering`);
+      await app.button("Done").click();
+    };
+
+    await app.open();
+    await build();
+    await check("Review");
+    await reorder("Review");
+    await app.button("Accept plan").click();
+    await app.tab("Plan");
+    await app.button("Edit plan and goals").click();
+    await expect(app.button("Save changes")).toBeVisible();
+    await check("Edit plan");
+    await reorder("Edit plan");
+    await app.button("Cancel").click();
+    await app.button("New plan").click();
+    await app
+      .sheet("Build a new plan?")
+      .getByRole("button", { name: "Build a new plan" })
+      .click();
+    await build();
+    await check("New plan");
+  });
+
+test("the line under a past workout keeps each number with its unit", async ({
+  app,
+}) => {
+  const { page, setup, workout } = app;
+  const [day] = await setup.shortPlan(1);
+  await app.start(day.name);
+  await workout.logAll(day.lifts[0], { kg: "60", rir: "2" });
+  await page.clock.setFixedTime(Date.now() + 52 * 60_000);
+  await workout.finish();
+  await app.button("Done").click();
+  await app.tab("History");
+  await app
+    .region("This block")
+    .getByRole("listitem")
+    .getByRole("button")
+    .click();
+  const line = page.locator(".fl-meta");
+  await expect(line).toHaveText(/\ssets? · \d+\smin$/);
+  for (const text of ["100%", "200%"]) {
+    await page.evaluate(
+      (text) => (document.documentElement.style.fontSize = text),
+      text,
+    );
+    // Where the line wraps follows the date, so every place it can is tried.
+    const split = new Set<string>();
+    let wrapped = false;
+    for (let width = 320; width <= 430; width += 2) {
+      await page.setViewportSize({ width, height: 700 });
+      const { count, broken } = await brokenWords(page, ".fl-meta");
+      expect(count).toBeGreaterThan(4);
+      for (const word of broken) split.add(`${word} at ${width}`);
+      wrapped ||= await line.evaluate(
+        (el) =>
+          el.getBoundingClientRect().height >
+          1.5 * parseFloat(getComputedStyle(el).lineHeight),
+      );
+    }
+    expect([...split], text).toEqual([]);
+    if (text === "200%") expect(wrapped).toBe(true);
+  }
+});
+
+test("the same choices with and without weekdays give the same plan", async ({
+  app,
+}) => {
+  const { page, setup, editor } = app;
+  const places = page.locator(".fs-session-day");
+  const facts = page.locator(".fs-meta > span");
+  await app.open();
+  await setup.next("Set muscle priorities");
+  await setup.next("Plan your time");
+  await setup.next("Equipment and effort");
+  await setup.build();
+  await expect(places).toHaveText(["Day 1", "Day 2", "Day 3", "Day 4"]);
+  const said = await facts.allInnerTexts();
+  const plan = await editor.read();
+
+  await app.button(/^Edit time/).click();
+  await page.getByRole("switch", { name: /Choose weekdays/ }).check();
+  const chosen = await page
+    .locator(".ui-day input:checked, .ui-day[aria-pressed='true']")
+    .count();
+  await setup.next("Equipment and effort");
+  await app.button("Update plan").click();
+  await expect(app.button("Accept plan")).toBeVisible();
+  expect(chosen).toBe(4);
+  // Only the names of the days differ.
+  await expect(places).toHaveText(["Mon", "Tue", "Thu", "Fri"]);
+  expect(await facts.allInnerTexts()).toEqual(said);
+  expect(await editor.read()).toEqual(plan);
+
+  // What was accepted is what Review said.
+  await app.button("Accept plan").click();
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  await expect(places).toHaveText(["Mon", "Tue", "Thu", "Fri"]);
+  expect(await editor.read()).toEqual(plan);
+});

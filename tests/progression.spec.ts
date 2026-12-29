@@ -195,3 +195,45 @@ test("extended blocks keep every week legible on a small phone", async ({
   await expect(week).toBeInViewport({ ratio: 1 });
   expect((await week.boundingBox())!.height).toBe(44);
 });
+
+test("a lift’s own weight step decides how far its next target goes up", async ({
+  app,
+}) => {
+  const { setup, editor, workout } = app;
+  const [one, two] = await setup.shortPlan(1);
+  const [lift] = one.lifts;
+  // Far past the target reps with much left, so more weight is earned.
+  for (let week = 0; week < 2; week++) {
+    await app.start(one.name);
+    await workout.logAll(lift, { kg: "60", reps: "30", rir: "4+" });
+    await workout.finish();
+    await app.button("Done").click();
+    await train(app, two, { kg: "80" });
+    await app.button("Done").click();
+  }
+
+  const next = async () => {
+    await app.tab("Today");
+    const text = await target(app, lift.name).innerText();
+    return parseFloat(/([\d.]+)\s*kg/.exec(text)![1]);
+  };
+  const setStep = async (kg: string) => {
+    await app.tab("Plan");
+    await app.button("Edit plan and goals").click();
+    const day = await editor.openDay(one.name);
+    await day.dialog.locator(".fs-lift-name").first().click();
+    await day.dialog.getByLabel("Smallest weight increase").fill(kg);
+    await day.done();
+    await app.button("Save changes").click();
+    await expect(app.button("Edit plan and goals")).toBeVisible();
+  };
+  const usual = await next();
+  expect(usual).toBeGreaterThan(60);
+  await setStep("7");
+  expect(await next()).toBe(67);
+  await setStep("1.5");
+  expect(await next()).toBe(61.5);
+  // And it is what the next workout opens with.
+  await app.start(one.name);
+  await expect(workout.weight).toHaveValue("61.5");
+});

@@ -35,6 +35,7 @@ import {
 import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
 import { withoutSchedule } from "./setup/schedule";
+import { Whole } from "./ui/Whole";
 import {
   backTrail,
   currentStop,
@@ -70,8 +71,15 @@ const named = (list: Muscle[]) => {
 
 const shortfallDetail = (gap: PlanShortfall) => {
   const [first, ...rest] = gap.short;
-  const label = `${first.focus ? "Focus · " : ""}${muscleNames[first.muscle]}\u00A0${first.planned}\u00A0of\u00A0${first.target}`;
-  return rest.length ? `${label} + ${rest.length} more` : label;
+  return (
+    <>
+      {first.focus && "Focus · "}
+      <span className="fs-review-gap-part">
+        <Whole>{`${muscleNames[first.muscle]} ${first.planned} of ${first.target}`}</Whole>
+      </span>
+      {rest.length > 0 && <Whole>{` + ${rest.length} more`}</Whole>}
+    </>
+  );
 };
 
 export default function Setup({

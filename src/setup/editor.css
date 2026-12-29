@@ -13,9 +13,12 @@
   margin: -5px -13px 0 0;
   padding-bottom: 4px;
 }
+/* The padding keeps large text inside its own row: glyphs reach a little past
+   their line, and would take taps from the row above. */
 .fs .fs-meta {
   width: 100%;
   min-height: 44px;
+  padding-block: 4px;
   display: flex;
   align-items: center;
   justify-content: space-between;

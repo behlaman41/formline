@@ -831,3 +831,8 @@ html[data-input="keys"] .ui-option:has(> input:focus) {
     letter-spacing: -0.015em;
   }
 }
+
+/* A number with its unit, see Whole.tsx. */
+.ui-whole {
+  white-space: nowrap;
+}

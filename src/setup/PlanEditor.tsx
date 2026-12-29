@@ -31,6 +31,7 @@ import { planWarnings } from "../planning/explain";
 import { guardBack } from "../app/route";
 import { Dialog } from "../ui/Dialog";
 import { fit } from "../ui/pane";
+import { Whole } from "../ui/Whole";
 import { Notes } from "../notes";
 import * as edit from "./edit";
 import { refresh } from "./refresh";
@@ -568,7 +569,9 @@ export default function PlanEditor({
               aria-label={`Edit time: ${timeFacts(plan)}`}
               onClick={() => onGoals(2)}
             >
-              <span>{timeFacts(plan)}</span>
+              <span>
+                <Whole>{timeFacts(plan)}</Whole>
+              </span>
               <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
             {volumeLine && (
@@ -578,7 +581,9 @@ export default function PlanEditor({
                 aria-label={`Edit volume: ${volumeLine}`}
                 onClick={() => onGoals(3, "volume")}
               >
-                <span>{volumeLine}</span>
+                <span>
+                  <Whole>{volumeLine}</Whole>
+                </span>
                 <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
             )}

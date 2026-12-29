@@ -11,7 +11,7 @@ import {
   type Priority,
   type Profile,
 } from "../model";
-import { available, overlapsReadonly } from "../movements";
+import { available, directMuscles, helpedMuscles } from "../movements";
 import {
   LEGS,
   askedSets,
@@ -96,7 +96,7 @@ export interface MuscleFact {
   work: Work[];
   /** Days with direct work. */
   days: number;
-  /** Lifts counted for another muscle that train this one as well. */
+  /** Lifts that train this one as well, without a direct set for it. */
   also: Work[];
   alsoSets: number;
 }
@@ -114,11 +114,11 @@ export function muscleFacts(plan: Plan): MuscleFact[] {
   );
   const total = (work: Work[]) => work.reduce((sum, x) => sum + x.sets, 0);
   return muscleOrder.map((muscle) => {
-    const work = all.filter(
-      (x) => exercise(x.exerciseId).muscleGroup === muscle,
+    const work = all.filter((x) =>
+      directMuscles(x.exerciseId).includes(muscle),
     );
     const also = all.filter((x) =>
-      overlapsReadonly(x.exerciseId).includes(muscle),
+      helpedMuscles(x.exerciseId).includes(muscle),
     );
     return {
       muscle,

@@ -1,6 +1,6 @@
 import { dayLimit, exercise, type Day } from "../model";
 import { mustPrecede } from "../movements";
-import { LEGS, dayMinutes, setsByMuscle } from "../planning/dose";
+import { LEGS, dayMinutes, directSets } from "../planning/dose";
 import { counted, moveLift, removeLift, type Draft } from "./model";
 import { sideEffects } from "./observations";
 import { findSlot } from "./slot-edits";
@@ -61,7 +61,7 @@ export function compareMoves(
   const old = counted(was.plan);
   const side = (next: Draft, i: number): Side => {
     const [before, after] = [old.days[i], counted(next.plan).days[i]];
-    const sets = (day: Day) => setsByMuscle([day])[muscle] ?? 0;
+    const sets = (day: Day) => directSets([day])[muscle] ?? 0;
     return {
       day: draft.plan.days[i],
       minutes: { was: dayMinutes(before), now: dayMinutes(after) },

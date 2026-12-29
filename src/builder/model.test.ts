@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Plan, State } from "../model";
+import type { Muscle, Plan, State } from "../model";
 import { defaultProfile } from "../planning/dose";
 import { fresh } from "../session";
 import { exportData } from "../storage";
@@ -48,7 +48,7 @@ const profile = (d: Draft, patch: Partial<Plan["profile"]>): Draft => ({
   ...d,
   plan: { ...d.plan, profile: { ...d.plan.profile, ...patch } },
 });
-const focusOn = (d: Draft, ...muscles: ("glutes" | "calves")[]) => {
+const focusOn = (d: Draft, ...muscles: Muscle[]) => {
   const priorities = { ...d.plan.profile.priorities };
   for (const m of muscles) priorities[m] = "emphasize";
   return profile(d, { goal: "specialize", priorities });
@@ -312,6 +312,13 @@ describe("what stops a save", () => {
     const days = structuredClone(d.plan.days);
     Object.assign(days[0].slots[0], patch);
     expect(saveProblem({ ...d, plan: { ...d.plan, days } })).toMatch(problem);
+  });
+
+  it("sees focus work in a lift the library files under another muscle", () => {
+    const has = (id: string, muscle: Muscle) =>
+      !missingFocus(focusOn(addLift(createDraft(2, null), id), muscle)).length;
+    expect(has("bulgarian-split-squat", "quads")).toBe(true);
+    expect(has("deadlift", "back")).toBe(false);
   });
 
   it("asks about a focus without work, and holds the answer to it", () => {

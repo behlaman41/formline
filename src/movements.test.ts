@@ -8,6 +8,8 @@ import {
   movement,
   mustPrecede,
   needs,
+  directMuscles,
+  helpedMuscles,
   overlaps,
   pattern,
   satisfiedBy,
@@ -153,6 +155,31 @@ describe("movement inventory", () => {
     needs("lat-pulldown").push("rack");
     expect(overlaps("lat-pulldown")).toEqual(["biceps"]);
     expect(needs("lat-pulldown")).toEqual(["pulldown_station"]);
+  });
+});
+
+describe("what a set counts towards", () => {
+  it("is the library muscle, but for the three lifts where that is wrong", () => {
+    const differs = ids.filter(
+      (id) => String(directMuscles(id)) !== muscleOf(id),
+    );
+    expect(
+      Object.fromEntries(differs.map((id) => [id, directMuscles(id)])),
+    ).toEqual({
+      deadlift: [],
+      "bulgarian-split-squat": ["quads", "glutes"],
+      "hammer-curl": ["forearms", "biceps"],
+    });
+  });
+
+  it("never counts a muscle twice, and forgets none that works", () => {
+    for (const id of ids) {
+      const all = [...directMuscles(id), ...helpedMuscles(id)];
+      expect(new Set(all).size).toBe(all.length);
+      expect([...all].sort()).toEqual([muscleOf(id), ...overlaps(id)].sort());
+    }
+    expect(helpedMuscles("deadlift")).toContain("back");
+    expect(directMuscles("nothing")).toEqual([]);
   });
 });
 

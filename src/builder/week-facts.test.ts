@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { muscles, type Muscle, type Plan, type Priority } from "../model";
+import { directSets } from "../planning/dose";
 import {
   addDraftDay,
   addLift,
@@ -55,6 +56,25 @@ describe("week totals", () => {
     expect([triceps.sets, triceps.alsoSets]).toEqual([0, 3]);
     expect(triceps.also[0].exerciseId).toBe("barbell-bench-press");
     expect(of(plan, "chest").work).toMatchObject([{ day: "Day 1", sets: 3 }]);
+  });
+
+  it("counts a lift for what it trains, not only for its library muscle", () => {
+    const { plan } = build(
+      ["deadlift", "bulgarian-split-squat", "hammer-curl"],
+      ["seated-cable-row"],
+    );
+    for (const muscle of ["quads", "glutes", "forearms", "biceps"] as const)
+      expect(of(plan, muscle).sets, muscle).toBe(3);
+    // A deadlift helps, but it is no row.
+    expect(of(plan, "back").work.map((x) => x.exerciseId)).toEqual([
+      "seated-cable-row",
+    ]);
+    expect(of(plan, "back").also.map((x) => x.exerciseId)).toEqual([
+      "deadlift",
+    ]);
+    expect(of(plan, "hamstrings").sets).toBe(0);
+    for (const muscle of muscles)
+      expect(directSets(plan.days)[muscle] ?? 0).toBe(of(plan, muscle).sets);
   });
 
   it("leaves a lift without a match out of sets and time", () => {

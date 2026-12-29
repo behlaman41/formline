@@ -1,6 +1,6 @@
-import { exercise, hasExercise } from "../model";
+import { exercise, hasExercise, muscles } from "../model";
 import type { Day, Muscle, Plan, Slot, State } from "../model";
-import { defaultProfile } from "../planning/dose";
+import { defaultProfile, directSets } from "../planning/dose";
 import { defaultVolume } from "../planning/levels";
 import { planWarnings } from "../planner";
 import {
@@ -15,7 +15,7 @@ import {
   removeDay,
   removeSlot,
 } from "../setup/edit";
-import { applySetup, missingFocus as withoutWork } from "../setup/equipment";
+import { applySetup } from "../setup/equipment";
 import { MIN_DAYS, startSchedule, withoutSchedule } from "../setup/schedule";
 import { cleanedProfile } from "../setup/volume-meta";
 
@@ -48,6 +48,8 @@ export type Draft = {
   /* How Week was left. */
   /** The observations someone put away. */
   dismissed?: string[];
+  /** The findings of `review` that someone keeps as they are, by ID. */
+  kept?: string[];
   /** Whether "Also trained" is open. */
   alsoOpen?: boolean;
   /**
@@ -112,8 +114,12 @@ export const counted = (plan: Plan): Plan =>
       };
 
 /** Focus muscles that no lift in the week trains directly. */
-export const missingFocus = (d: Draft): Muscle[] =>
-  withoutWork(counted(d.plan));
+export function missingFocus({ plan }: Draft): Muscle[] {
+  const sets = directSets(counted(plan).days);
+  return muscles.filter(
+    (m) => plan.profile.priorities[m] === "emphasize" && !sets[m],
+  );
+}
 
 const hasLift = (day: Day, exerciseId: string) =>
   day.slots.some((slot) => slot.exerciseId === exerciseId);

@@ -207,6 +207,13 @@ describe("a draft that is not as it should be", () => {
     expect(kept.get(`${KEY}a`)).toBe(text);
   });
 
+  it("remembers what someone keeps as it is, if it can be read", async () => {
+    stored(({ draft }) => void (draft.kept = ["second-day:quads"]));
+    expect(draftIn(await opened(), "a")!.kept).toEqual(["second-day:quads"]);
+    stored(({ draft }) => void Object.assign(draft, { kept: [1] }));
+    expect(draftIn(await opened(), "a")).not.toHaveProperty("kept");
+  });
+
   it("opens at the start when the place is unknown", async () => {
     stored(({ draft }) => {
       Object.assign(draft, { dayId: "x", view: "x", muscle: "x", scroll: -1 });

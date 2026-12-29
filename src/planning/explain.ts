@@ -805,10 +805,20 @@ export function currentSchedule(plan: Plan): string[] {
     const estimate = day.slots.length ? dayMinutes(day) : 0;
     return `${on[i]} ${estimate} of ${dayLimit(plan, day)} min`;
   });
-  return [budgets.join(" · "), ...spacing(plan.profile, plan.days, on)];
+  const count = countFor(plan);
+  return [
+    budgets.join(" · "),
+    ...spacing(plan.profile, plan.days, on, (day, m) => !!count([day])[m]),
+  ];
 }
 
-function spacing(profile: Profile, days: Day[], on: string[]): string[] {
+/** `works` says which muscles a day has direct work for. */
+function spacing(
+  profile: Profile,
+  days: Day[],
+  on: string[],
+  works = trains,
+): string[] {
   const { schedule } = profile;
   if (days.length < 2) return [];
   if (!schedule)
@@ -827,11 +837,11 @@ function spacing(profile: Profile, days: Day[], on: string[]): string[] {
       .map((s) => s.exerciseId)
       .filter((id) => isCompound(id) && overlaps(id).includes(m));
   for (const [a, b] of pairs) {
-    const both = ORDER.filter((m) => trains(days[a], m) && trains(days[b], m));
+    const both = ORDER.filter((m) => works(days[a], m) && works(days[b], m));
     if (both.length)
       repeats.push(`${list(both.map(label))} on ${on[a]} and ${on[b]}`);
     for (const m of [...ARMS, ...DELTS]) {
-      if (!trains(days[a], m) || both.includes(m)) continue;
+      if (!works(days[a], m) || both.includes(m)) continue;
       const lifts = related(days[b], m);
       if (lifts.length)
         ahead.push(`${label(m)} on ${on[a]} before ${work(lifts)} on ${on[b]}`);
@@ -843,8 +853,8 @@ function spacing(profile: Profile, days: Day[], on: string[]): string[] {
       const lifts = related(days[a], m);
       if (
         priorityOf(profile, m) === "emphasize" &&
-        trains(days[b], m) &&
-        !trains(days[a], m) &&
+        works(days[b], m) &&
+        !works(days[a], m) &&
         lifts.length
       )
         after.push(`${label(m)} on ${on[b]} after ${work(lifts)} on ${on[a]}`);

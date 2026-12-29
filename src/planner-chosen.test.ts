@@ -4,7 +4,7 @@ import { directMuscles } from "./movements";
 import { observe } from "./builder/observations";
 import { review } from "./builder/review";
 import { createDraft } from "./builder/model";
-import { keepWorkouts, planWarnings } from "./planner";
+import { currentSchedule, keepWorkouts, planWarnings } from "./planner";
 import { CHOSEN_REASON, defaultProfile, shortfall } from "./planning/dose";
 import { applySetup } from "./setup/equipment";
 import { planShortfall } from "./setup/volume-meta";
@@ -224,5 +224,60 @@ describe("what a lift is there for", () => {
     expect(keepWorkouts(generated(plan), next).reasons.join()).not.toContain(
       more,
     );
+  });
+});
+
+describe("days in a row, once the week is edited", () => {
+  const dated = (days: Lift[][], patch: Partial<Profile> = {}) =>
+    chosen(days, {
+      schedule: days.map((_, weekday) => ({ weekday, minutes: 60 })),
+      ...patch,
+    });
+  const said = (plan: Plan) => currentSchedule(plan).slice(1).join("\n");
+
+  it("has the curls in common, and no back work from deadlifts", () => {
+    const plan = dated([
+      [
+        ["hammer-curl", 3],
+        ["deadlift", 3],
+      ],
+      [
+        ["cable-curl", 3],
+        ["deadlift", 3],
+      ],
+    ]);
+    expect(said(plan)).toContain("You train biceps on Mon and Tue");
+    expect(said(plan)).not.toContain("back on Mon");
+    expect(said(generated(plan))).toContain("You train back on Mon and Tue");
+  });
+
+  it("names every muscle that the builder does", () => {
+    const plan = dated([
+      [
+        ["dip", 3],
+        ["bulgarian-split-squat", 3],
+      ],
+      [
+        ["barbell-bench-press", 3],
+        ["leg-extension", 3],
+      ],
+    ]);
+    const look = observe(plan).find((x) => x.id.startsWith("dated"));
+    for (const muscle of ["chest", "quads"]) {
+      expect(said(plan)).toMatch(new RegExp(`You train .*${muscle}.* on Mon`));
+      expect(look!.text.toLowerCase()).toContain(muscle);
+    }
+    expect(said(generated(plan))).toContain("No muscle gets direct work on");
+  });
+
+  it("warns a focus on biceps that rows come the day before", () => {
+    const plan = dated(
+      [[["seated-cable-row", 3]], [["hammer-curl", 3]]],
+      levels({ biceps: "emphasize" }),
+    );
+    expect(said(plan)).toContain(
+      "You train biceps on Tue after pulling on Mon",
+    );
+    expect(said(generated(plan))).not.toContain("biceps on Tue");
   });
 });

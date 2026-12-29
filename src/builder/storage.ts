@@ -1,7 +1,7 @@
 import { hasExercise, muscles } from "../model";
-import type { Day, Muscle, Slot, State } from "../model";
+import type { Day, Muscle, Profile, Slot, State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
-import { MIN_DAYS } from "../setup/schedule";
+import { MIN_DAYS, withoutSchedule } from "../setup/schedule";
 import { validateBackup } from "../storage";
 import type { Records } from "../sync/link";
 import { idbStore } from "../sync/store";
@@ -63,27 +63,27 @@ type Fields = Record<string, unknown>;
 const isFields = (value: unknown): value is Fields =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string";
+const isId = (value: unknown): value is string =>
+  isText(value) && !!value.trim();
 const isTexts = (value: unknown): value is Record<string, string> =>
   isFields(value) && Object.values(value).every(isText);
 
 const isSlot = (value: unknown): value is Slot =>
   isFields(value) &&
-  isText(value.id) &&
-  !!value.id &&
+  isId(value.id) &&
   isText(value.exerciseId) &&
   typeof value.sets === "number" &&
   (value.increment === undefined || typeof value.increment === "number");
 
 const isDay = (value: unknown): value is Day =>
   isFields(value) &&
-  isText(value.id) &&
-  !!value.id &&
+  isId(value.id) &&
   isText(value.name) &&
   Array.isArray(value.slots) &&
   value.slots.every(isSlot);
 
 /** The rules for a saved plan, applied to training settings alone. */
-function isProfile(profile: unknown): boolean {
+function isProfile(profile: unknown): profile is Profile {
   const plan = {
     name: "",
     profile,
@@ -123,6 +123,22 @@ function isProfile(profile: unknown): boolean {
   }
 }
 
+/** The library can lose a lift, and then there is nothing left to avoid. */
+function withoutLost(profile: unknown): unknown {
+  if (!isFields(profile)) return profile;
+  const { excluded } = profile;
+  // Anything but a list of different IDs is not for this to put right.
+  if (!Array.isArray(excluded) || !excluded.every(isId) || !unique(excluded))
+    return profile;
+  return { ...profile, excluded: excluded.filter(hasExercise) };
+}
+
+/** Weekdays go by position, so they mean nothing for another number of days. */
+const withDays = (profile: Profile, days: number): Profile =>
+  profile.schedule && profile.schedule.length !== days
+    ? { ...withoutSchedule(profile), days }
+    : profile;
+
 const SCROLLS = [
   "muscleScroll",
   "searchScroll",
@@ -140,6 +156,7 @@ function readDraft(value: unknown): Draft {
   if (!isFields(value) || !isFields(value.plan)) throw bad();
   const { plan } = value;
   const { days } = plan;
+  const profile = withoutLost(plan.profile);
   if (
     !isText(plan.name) ||
     !Array.isArray(days) ||
@@ -148,7 +165,7 @@ function readDraft(value: unknown): Draft {
     !days.every(isDay) ||
     !unique(days.map((day) => day.id)) ||
     !unique(days.flatMap((day) => day.slots.map((slot) => slot.id))) ||
-    !isProfile(plan.profile) ||
+    !isProfile(profile) ||
     !Array.isArray(plan.reasons) ||
     !plan.reasons.every(isText) ||
     !Array.isArray(plan.warnings) ||
@@ -164,6 +181,7 @@ function readDraft(value: unknown): Draft {
     ...(value as Draft),
     plan: {
       ...(plan as unknown as Draft["plan"]),
+      profile: withDays(profile, days.length),
       days: days.map((day) => ({
         ...day,
         // The library can lose a lift. Its name stays, to be matched again.

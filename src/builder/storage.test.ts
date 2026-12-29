@@ -9,6 +9,7 @@ import {
 } from "../sync/link";
 import { fresh } from "../session";
 import type { State } from "../model";
+import { moveToWeekday, setDayMinutes } from "../setup/schedule";
 import { exportData } from "../storage";
 import {
   addDraftDay,
@@ -158,6 +159,9 @@ describe("a stored draft", () => {
   });
 });
 
+const dates = (weekdays: number[], minutes: number) =>
+  weekdays.map((weekday) => ({ weekday, minutes }));
+
 describe("a draft that is not as it should be", () => {
   const stored = (change: (value: any) => void) => {
     const value = { version: 1, base: null, draft: some() as any };
@@ -172,6 +176,27 @@ describe("a draft that is not as it should be", () => {
     ["two days alike", (v) => (v.draft.plan.days[1] = v.draft.plan.days[0])],
     ["a broken goal", (v) => (v.draft.plan.profile.goal = "win")],
     ["a slot without sets", (v) => delete v.draft.plan.days[0].slots[0].sets],
+    ["a blank day ID", (v) => (v.draft.plan.days[1].id = " \t")],
+    ["a blank slot ID", (v) => (v.draft.plan.days[0].slots[0].id = "  ")],
+    ["no list to avoid", (v) => (v.draft.plan.profile.excluded = "dip")],
+    ["a number to avoid", (v) => (v.draft.plan.profile.excluded = ["dip", 4])],
+    ["a blank to avoid", (v) => (v.draft.plan.profile.excluded = [" "])],
+    [
+      "a lost lift to avoid twice",
+      (v) => (v.draft.plan.profile.excluded = ["nordic-curl", "nordic-curl"]),
+    ],
+    [
+      "too long a weekday",
+      (v) => (v.draft.plan.profile.schedule = dates([0, 2, 4], 150)),
+    ],
+    [
+      "too long a weekday, and too few",
+      (v) =>
+        Object.assign(v.draft.plan.profile, {
+          days: 2,
+          schedule: dates([0, 2], 150),
+        }),
+    ],
   ])("is kept but not opened with %s", async (_, change) => {
     stored(change);
     const text = kept.get(`${KEY}a`);
@@ -191,6 +216,52 @@ describe("a draft that is not as it should be", () => {
     expect(draft.dayId).toBe(draft.plan.days[0].id);
     expect(draft).not.toHaveProperty("muscle");
     expect(draft).not.toHaveProperty("acceptedFocus");
+  });
+
+  it.each([
+    [2, [0, 2]],
+    [4, [0, 2, 4, 5]],
+  ])("drops %i weekdays that do not go with 3 days", async (days, on) => {
+    stored(({ draft }) => {
+      const { profile } = draft.plan;
+      Object.assign(profile, { days, minutes: 75, schedule: dates(on, 40) });
+    });
+    const draft = draftIn(await opened(), "a")!;
+    const { schedule, ...profile } = draft.plan.profile;
+    expect(schedule).toBeUndefined();
+    // Everything else is as it was.
+    expect(profile).toEqual({ ...some().plan.profile, days: 3, minutes: 75 });
+    expect(draft.plan.days[0].slots).toHaveLength(2);
+    // Weekdays can be chosen again, and changed.
+    const dated = startWeekdays(draft.plan);
+    const { id } = dated.days[2];
+    expect(setDayMinutes(dated, id, 50).profile.schedule?.[2].minutes).toBe(50);
+    expect(moveToWeekday(dated, id, 6).profile.schedule?.[2].weekday).toBe(6);
+  });
+
+  it("keeps weekdays that go with the days", async () => {
+    const schedule = dates([1, 3, 6], 40);
+    stored(({ draft }) => (draft.plan.profile.schedule = schedule));
+    const draft = draftIn(await opened(), "a")!;
+    expect(draft.plan.profile.schedule).toEqual(schedule);
+  });
+
+  it("avoids what the library still has, and forgets the rest", async () => {
+    stored(({ draft }) => {
+      draft.plan.profile.excluded = ["dip", "nordic-curl", "back-squat"];
+      draft.plan.days[1].slots = [
+        { id: "lost", exerciseId: "nordic-curl", sets: 5 },
+      ];
+    });
+    const draft = draftIn(await opened(), "a")!;
+    expect(draft.plan.profile.excluded).toEqual(["dip", "back-squat"]);
+    // Work for the same lift is not forgotten. It waits for a match.
+    expect(draft.plan.days[1].slots).toEqual([
+      { id: "lost", exerciseId: "", sets: 5 },
+    ]);
+    expect(draft.unknown.lost).toBe("nordic curl");
+    expect(Object.values(draft.unknown)).toContain("Belt squat");
+    expect(saveProblem(draft)).toMatch(/^Choose a library lift for/);
   });
 
   it("keeps the name of a lift the library no longer has", async () => {

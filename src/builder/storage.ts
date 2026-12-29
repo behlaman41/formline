@@ -228,18 +228,25 @@ function readDraft(value: unknown): Draft {
   return draft;
 }
 
-function stored(owner: string): string | null {
+/** Undefined if nobody can tell. */
+function look(owner: string): string | null | undefined {
   try {
     return localStorage.getItem(KEY + owner);
   } catch {
-    // Storage is turned off. The first write will fail too, and say so.
-    return null;
+    return undefined;
   }
 }
+
+/** If storage is turned off, the first write will fail too, and say so. */
+const stored = (owner: string): string | null => look(owner) ?? null;
 
 function read(owner: string): Shelf {
   const text = stored(owner);
   texts.set(owner, text);
+  return open(text);
+}
+
+function open(text: string | null): Shelf {
   if (text === null) return EMPTY;
   try {
     const value: unknown = JSON.parse(text);
@@ -269,9 +276,28 @@ const isAhead = (shelf: Shelf | undefined): boolean =>
 
 /** Also what another window stored a moment ago and this one has yet to hear. */
 function latest(owner: string): Shelf {
-  if (!isAhead(shelves.get(owner)) && stored(owner) !== texts.get(owner))
+  const text = look(owner);
+  // What cannot be read is no reason to forget what is on screen.
+  if (
+    text !== undefined &&
+    text !== texts.get(owner) &&
+    !isAhead(shelves.get(owner))
+  )
     shelves.delete(owner);
   return shelfOf(owner);
+}
+
+/** Whether two drafts would become the same plan. Places in it do not count. */
+export function sameSplit(a: Draft, b: Draft): boolean {
+  const what = ({ plan, unknown, reuseWeights, ...draft }: Draft) =>
+    JSON.stringify([
+      plan,
+      unknown,
+      reuseWeights,
+      !!draft.acceptedFocus,
+      draft.acceptedFor,
+    ]);
+  return a === b || what(a) === what(b);
 }
 
 /* Writing */
@@ -351,6 +377,17 @@ export function putDraft(
   return saved;
 }
 
+/**
+ * As if the browser had just told this window what others stored, which it can
+ * be late with. Not for rendering, because what is shown can change.
+ */
+export function checkDraft(owner: string): Shelf {
+  const before = shelfOf(owner);
+  if (latest(owner) !== before) changed();
+  giveWay(owner);
+  return shelfOf(owner);
+}
+
 /** Tries once more to store what only this window has. */
 export function retryDraft(owner: string): boolean {
   giveWay(owner);
@@ -384,6 +421,40 @@ export function clearDraft(owner: string): boolean {
   handOver(owner);
   changed();
   return true;
+}
+
+/**
+ * Whether what is stored is what this window had there, or was `reviewed`, but
+ * for where someone was in it. Not if it cannot be read.
+ */
+function isKnown(owner: string, reviewed: Draft): boolean {
+  const text = look(owner);
+  if (text === undefined) return false;
+  const known = texts.get(owner) ?? null;
+  if (text === null || text === known) return true;
+  const there = open(text);
+  const here = open(known);
+  return (
+    there.kind === "draft" &&
+    (sameSplit(there.draft, reviewed) ||
+      (here.kind === "draft" && sameSplit(there.draft, here.draft)))
+  );
+}
+
+/**
+ * Lets go of a draft that has become the plan, as it was `reviewed`. What
+ * another window changed or started meanwhile is not in that plan, so it stays.
+ */
+export function finishDraft(owner: string, reviewed: Draft): void {
+  const before = shelfOf(owner);
+  const shelf = latest(owner);
+  if (shelf.kind === "draft" && sameSplit(shelf.draft, reviewed)) {
+    // One on its way to an account knows by itself what is another's there.
+    if (carries.has(owner) || isKnown(owner, reviewed))
+      return void clearDraft(owner);
+    shelves.delete(owner);
+  }
+  if (shelfOf(owner) !== before) changed();
 }
 
 /* When someone says that a log nobody had claimed is theirs */

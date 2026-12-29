@@ -9,9 +9,11 @@ import { finalPlan, saveProblem, settle, type Draft } from "./model";
 import { refusalOf, useOwner, useShelf } from "./owner";
 import {
   blockMark,
-  clearDraft,
+  checkDraft,
+  finishDraft,
   putDraft,
   retryDraft,
+  sameSplit,
   shelfOf,
 } from "./storage";
 import "./entry.css";
@@ -34,13 +36,6 @@ export type Activate = (
 ) => Promise<"stored" | "newer" | "cleared" | "changed" | "workout">;
 
 const UNSAVED = "Draft hasn’t saved. Keep this open and retry.";
-
-/** Whether two drafts would become the same plan. Places in it do not count. */
-const sameSplit = (a: Draft, b: Draft) => {
-  const what = ({ plan, unknown, reuseWeights, acceptedFor }: Draft) =>
-    JSON.stringify([plan, unknown, reuseWeights, acceptedFor]);
-  return a === b || what(a) === what(b);
-};
 
 interface Props {
   state: State | null;
@@ -132,7 +127,7 @@ function Open({
         text: `Your split changed in another window. ${saveProblem(now) ?? "Check it, then save again."}`,
         again: () => {
           setFailed(null);
-          const shelf = shelfOf(owner);
+          const shelf = checkDraft(owner);
           if (shelf.kind === "draft" && shelf.draft.view !== "week")
             putDraft(owner, { ...shelf.draft, view: "week" }, shelf.base);
         },
@@ -151,8 +146,9 @@ function Open({
     setAsking(null);
     setFailed(null);
     setSaving(true);
+    // Another window can have stored a change that this one has yet to hear of.
     const now = () => {
-      const shelf = shelfOf(owner);
+      const shelf = checkDraft(owner);
       return shelf.kind === "draft" ? shelf.draft : null;
     };
     const same = () => {
@@ -165,7 +161,7 @@ function Open({
         ? await onActivate(finalPlan(reviewed), reviewed.reuseWeights, {
             owner,
             same,
-            stored: () => clearDraft(owner),
+            stored: () => finishDraft(owner, reviewed),
           })
         : "changed";
       const current = now();

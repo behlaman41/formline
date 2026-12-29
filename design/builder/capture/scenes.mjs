@@ -1123,7 +1123,7 @@ export const scenes = [
       await finishUpTo(t, 4, "Review week");
       await t.still("finish-large-last", "The last day at 200 %");
       await t.tap(ui.finish, "Finish");
-      await t.find(ui.save);
+      await answers(t, ui.save);
       await t.still("finish-large-week", "Week, all finished, at 200 %");
     },
   },
@@ -2180,6 +2180,28 @@ async function reads(t, ways, words, shown = words) {
   );
   t.check(`${shown} fits its button`, fits);
 }
+/**
+ * Until what a tap opened answers all over. The app covers the spot that was
+ * tapped for 300 ms, and an audit before that finds a button under something.
+ */
+async function answers(t, ways) {
+  const it = await t.find(ways);
+  const open = await it.evaluate(async (el) => {
+    // Closer together than the covered spot is wide.
+    const spots = Array.from({ length: 19 }, (_, i) => (i + 1) / 20);
+    for (const end = performance.now() + 1000; performance.now() < end;) {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      const mine = (part) =>
+        el.contains(
+          document.elementFromPoint(x + width * part, y + height / 2),
+        );
+      if (spots.every(mine)) return true;
+      await new Promise((next) => requestAnimationFrame(next));
+    }
+    return false;
+  });
+  t.check("what leads on can be tapped within a second", open);
+}
 /** The way on from a day that is reviewed, to the next one that is not. */
 const leadsTo = (t, n) =>
   reads(t, ui.finish, `Finish and go to Day ${n}`, `Finish Day ${n}`);
@@ -2241,6 +2263,7 @@ async function finishUpTo(t, n, last) {
     await marked(t, day - 1, "done");
   }
   await reads(t, ui.finish, "Finish & review week", last);
+  await answers(t, ui.finish);
 }
 const DAYS = ["Upper A", "Lower A", "Upper B", "Lower B"];
 /** The lifts of the day in training order. */

@@ -169,3 +169,39 @@ test("three Deadlift sets are none for a back focus, in Week and in Plan", async
   const { short } = await expectPlan(app, counts);
   expect(short.Back).toBe(0);
 });
+
+test("a new focus is only asked about when no lift trains it directly", async ({
+  app,
+}) => {
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await builder.open(2);
+  for (const [i, lift] of ["Hammer Curl", "Deadlift"].entries()) {
+    if (i) await builder.tap(builder.day(i + 1));
+    await builder.find(lift);
+    await builder.pick([lift]);
+    await builder.tap(app.button("Close search"));
+  }
+  await builder.tap(builder.week);
+  await builder.tap(builder.save);
+  await expect(app.button("Start Day 1")).toBeVisible();
+
+  const { setup } = app;
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  await app.button("Goals").click();
+  await setup.next("Set muscle priorities");
+  await setup.choose("Biceps priority", "Focus");
+  await setup.choose("Back priority", "Focus");
+  await setup.next("Plan your time");
+  await setup.next("Equipment and effort");
+  await app.button("Update plan").click();
+  await app.button("Keep my workouts").click();
+  await app.button("Save changes").click();
+  // Hammer Curl is direct biceps work. A deadlift is none for the back.
+  const gap = app.sheet(/^No direct work for/);
+  await expect(gap).toContainText("Your focus includes back.");
+  await expect(gap).not.toContainText(/biceps/i);
+  await gap.getByRole("button", { name: "Continue without back" }).click();
+  await expect(app.button("Edit plan and goals")).toBeVisible();
+});

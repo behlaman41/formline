@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { unfold } from "../app/unfold";
@@ -12,6 +13,7 @@ import { InlineStatus } from "../ui/InlineStatus";
 import { Sheet } from "../ui/Sheet";
 import { coverTap } from "../ui/tap";
 import { tellChange } from "./LiftStatus";
+import { paneOf, putAt, viewOf } from "./in-pane";
 import { LongTitle } from "./LongTitle";
 import type { BuilderProps, Draft } from "./model";
 import {
@@ -52,20 +54,49 @@ interface Spot {
   id: string;
 }
 
+/** What is to be where, once the list is another one. All are selectors. */
+interface Hold {
+  at: string;
+  /** How far below the top edge. */
+  view: number;
+  /** What has to be in sight, whatever that takes. */
+  see?: string;
+}
+
 const rowOf = (id: string) => `[data-finding="${CSS.escape(id)}"]`;
+const SAID = "[data-status]";
 
 const Chevron = () => (
   <ChevronRight size={18} strokeWidth={1.8} aria-hidden="true" />
 );
 
+/**
+ * Goes before everything else, because effects run in that order. InlineStatus
+ * looks where its line is, and by then the list has to be in its place.
+ */
+function First({ run }: { run: () => void }) {
+  useLayoutEffect(run);
+  return null;
+}
+
 /** One finding. What can be done about it goes last. */
-function Row({ item, children }: { item: Finding; children: ReactNode }) {
+function Row({
+  item,
+  open,
+  onWhy,
+  children,
+}: {
+  item: Finding;
+  open: boolean;
+  onWhy: (event: MouseEvent<HTMLElement>) => void;
+  children: ReactNode;
+}) {
   return (
     <article className="rv-row" data-finding={item.id}>
       <h3 tabIndex={-1}>{item.place}</h3>
       <p className="rv-text">{item.text}</p>
-      <details className="rv-why">
-        <summary onClick={unfold}>
+      <details className="rv-why" open={open}>
+        <summary onClick={onWhy}>
           Why<span className="fl-sr">: {item.place}</span>
           <Chevron />
         </summary>
@@ -106,6 +137,8 @@ export default function ReviewSheet({
     advice: !actions.length,
   });
   const [pages, setPages] = useState<Partial<Record<Folded, number>>>({});
+  /** Reasons that are open. A row that goes and comes back has the same one. */
+  const [whys, setWhys] = useState<Record<string, boolean>>({});
   /** For a screen reader only. The rows show it to everyone else. */
   const [told, setTold] = useState("");
 
@@ -114,29 +147,63 @@ export default function ReviewSheet({
   latest.current = { draft, update, saving };
   /** What gets the focus if it goes away with its row. */
   const next = useRef<string | null>(null);
+  const hold = useRef<Hold | null>(null);
+  /** Where the button of the last change was, and where that left the list. */
+  const made = useRef<{ view: number; top: number } | null>(null);
 
+  const find = (selector: string) =>
+    root.current?.querySelector<HTMLElement>(selector);
+  /** However long the list gets, the top edge and Close stay where they are. */
+  const steady = () => {
+    const panel = root.current?.closest<HTMLElement>(".ui-panel");
+    if (panel) panel.style.height = `${panel.offsetHeight}px`;
+  };
+  const toggle = (event: MouseEvent<HTMLElement>) => {
+    steady();
+    return unfold(event);
+  };
   /** The only way to the draft. A second answer can come before the next render,
       so it has to find this one. */
   const write = (draft: Draft, focus: string) => {
     next.current = focus;
-    // As the list gets shorter, the top edge and Close stay where they are.
-    const panel = root.current?.closest<HTMLElement>(".ui-panel");
-    if (panel) panel.style.height = `${panel.offsetHeight}px`;
+    steady();
     latest.current.draft = draft;
     latest.current.update(draft);
+  };
+  /** Nobody has scrolled since the last change. */
+  const untouched = () =>
+    !!made.current &&
+    Math.abs(paneOf(root.current)!.scrollTop - made.current.top) <= 1;
+  const place = () => {
+    const to = hold.current;
+    hold.current = null;
+    const node = to && find(to.at);
+    if (to && node?.offsetParent)
+      putAt(node, to.view, to.see ? find(to.see) : null);
+    if (to?.at === SAID && made.current)
+      made.current.top = paneOf(root.current)!.scrollTop;
   };
   useLayoutEffect(() => {
     // Another row can be under the finger now.
     coverTap();
     const to = next.current;
     next.current = null;
+    if (to === null) return;
+    const dialog = root.current!.closest("dialog")!;
     const { activeElement } = document;
-    if (to === null || (activeElement && activeElement !== document.body))
-      return;
-    const node =
-      (to && root.current?.querySelector<HTMLElement>(to)) ||
-      root.current?.closest("dialog")?.querySelector<HTMLElement>("h2");
-    if (node) focusQuietly(node);
+    // WebKit gives the focus to the dialog when a button in it is tapped.
+    if (
+      !activeElement ||
+      activeElement === document.body ||
+      activeElement === dialog
+    ) {
+      const node = (to && find(to)) || dialog.querySelector<HTMLElement>("h2");
+      if (node) focusQuietly(node);
+    }
+    // Whoever uses the keys has to see what they are on.
+    const on = document.activeElement as HTMLElement | null;
+    if (on && root.current!.contains(on) && !on.hasAttribute("data-quiet"))
+      putAt(on, undefined, on);
   }, [found, pages, error]);
 
   const apply = (item: Finding, group: Spot["group"], index: number) => {
@@ -155,7 +222,10 @@ export default function ReviewSheet({
     );
     setSpot({ group, index, id: item.id });
     setTold("");
-    write(after, "");
+    made.current = { view: viewOf(find(`${rowOf(item.id)} .rv-do`)!), top: 0 };
+    // What was done is said where the row began.
+    hold.current = { at: SAID, view: viewOf(find(rowOf(item.id))!), see: SAID };
+    write(after, `${SAID} button`);
   };
   /** `list` is what the row is in, so the focus can go to the one beside it. */
   const answer = (
@@ -170,7 +240,16 @@ export default function ReviewSheet({
     const at = list.indexOf(item);
     const beside = list[at + 1] ?? list[at - 1];
     setTold(`${said}: ${item.place}`);
-    write(after, beside ? `${rowOf(beside.id)} h3` : "");
+    const heading = beside ? `${rowOf(beside.id)} h3` : "";
+    // The next one takes its place. The one before it stays where it is.
+    const from = find(rowOf((list[at + 1] ? item : (beside ?? item)).id));
+    if (beside && from?.offsetParent)
+      hold.current = {
+        at: rowOf(beside.id),
+        view: viewOf(from),
+        see: heading,
+      };
+    write(after, heading);
   };
 
   // Nothing is said of a change that is not there any more.
@@ -189,7 +268,14 @@ export default function ReviewSheet({
               if (!back) return;
               setChange(null);
               setTold("");
-              write(back, `${rowOf(current.at)} .rv-do`);
+              const row = rowOf(current.at);
+              const button = `${row} .rv-do`;
+              // All is as it was. Someone who scrolled gets the row where the
+              // line is that they tapped.
+              hold.current = untouched()
+                ? { at: button, view: made.current!.view }
+                : { at: row, view: viewOf(find(SAID)!) };
+              write(back, button);
             },
       },
     [current, saving],
@@ -218,10 +304,17 @@ export default function ReviewSheet({
     return rows;
   };
 
+  const whyOf = ({ id }: Finding) => ({
+    open: !!whys[id],
+    onWhy: (event: MouseEvent<HTMLElement>) => {
+      const is = toggle(event);
+      setWhys((was) => ({ ...was, [id]: is }));
+    },
+  });
   const suggestion =
     (group: Spot["group"], list: Finding[]) =>
     (item: Finding, index: number) => (
-      <Row key={item.id} item={item}>
+      <Row key={item.id} item={item} {...whyOf(item)}>
         {item.change && (
           <button
             type="button"
@@ -246,7 +339,7 @@ export default function ReviewSheet({
       </Row>
     );
   const keptRow = (item: Finding) => (
-    <Row key={item.id} item={item}>
+    <Row key={item.id} item={item} {...whyOf(item)}>
       <button
         type="button"
         className="ui-quiet"
@@ -273,7 +366,7 @@ export default function ReviewSheet({
       <details className="rv-fold" key={group} open={!!open[group]}>
         <summary
           onClick={(event) => {
-            const is = unfold(event);
+            const is = toggle(event);
             setOpen((was) => ({ ...was, [group]: is }));
           }}
         >
@@ -288,8 +381,18 @@ export default function ReviewSheet({
           <button
             type="button"
             className="ui-quiet rv-next"
-            onClick={() => {
-              next.current = `${rowOf(items[shown].id)} h3`;
+            onClick={({ currentTarget }) => {
+              const row = rowOf(items[shown].id);
+              // The first new one starts where this was.
+              hold.current = {
+                at: row,
+                view: viewOf(currentTarget),
+                see: `${row} h3`,
+              };
+              next.current = hold.current.see!;
+              steady();
+              // With more to come it stays, further down than anyone is.
+              currentTarget.blur();
               setPages((was) => ({ ...was, [group]: shown + PAGE }));
             }}
           >
@@ -308,7 +411,9 @@ export default function ReviewSheet({
         ? "Some things you could change."
         : "One thing you could change."
       : advice.length
-        ? "No changes to suggest."
+        ? advice.length > 1
+          ? "A few things to consider."
+          : "One thing to consider."
         : spot || kept.length
           ? "Nothing else to suggest."
           : "Nothing to suggest for this week.");
@@ -346,6 +451,7 @@ export default function ReviewSheet({
       }
     >
       <div className="rv" ref={root}>
+        <First run={place} />
         <LongTitle>{TITLE}</LongTitle>
         {/* InlineStatus brings an Undo back that ends up above this. */}
         <i className="rv-edge" data-cover aria-hidden="true" />

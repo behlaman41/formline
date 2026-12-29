@@ -23,6 +23,17 @@
   text-wrap: pretty;
 }
 
+/* Without a suggestion a fold comes first, and its rule needs room. */
+:is(.rv-headline, .rv-note) + .rv-fold {
+  margin-top: 12px;
+}
+
+/* A sheet keeps its height as folds open in it, so it starts with room. */
+.ui-panel:has(.rv-fold) {
+  min-height: 60vh;
+  min-height: 60dvh;
+}
+
 /* What is below a fold travels over what it opens, so all have a ground. */
 .rv :is(.rv-row, .rv-actions, .rv-said, .rv-fold, .rv-next) {
   background: var(--paper);

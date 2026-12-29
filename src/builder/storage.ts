@@ -40,6 +40,8 @@ export type Shelf =
 
 export const EMPTY: Shelf = { kind: "empty" };
 const shelves = new Map<string, Shelf>();
+/** What this window last knew to be stored for each owner, to tell news by. */
+const texts = new Map<string, string | null>();
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((listener) => listener());
 
@@ -208,23 +210,27 @@ function readDraft(value: unknown): Draft {
   return draft;
 }
 
-function read(owner: string): Shelf {
-  let text: string | null;
+function stored(owner: string): string | null {
   try {
-    text = localStorage.getItem(KEY + owner);
+    return localStorage.getItem(KEY + owner);
   } catch {
     // Storage is turned off. The first write will fail too, and say so.
-    return EMPTY;
+    return null;
   }
+}
+
+function read(owner: string): Shelf {
+  const text = stored(owner);
+  texts.set(owner, text);
   if (text === null) return EMPTY;
   try {
-    const stored: unknown = JSON.parse(text);
-    if (!isFields(stored) || stored.version !== VERSION)
+    const value: unknown = JSON.parse(text);
+    if (!isFields(value) || value.version !== VERSION)
       return { kind: "unreadable" };
     return {
       kind: "draft",
-      draft: readDraft(stored.draft),
-      base: isText(stored.base) ? stored.base : null,
+      draft: readDraft(value.draft),
+      base: isText(value.base) ? value.base : null,
       saved: true,
     };
   } catch {
@@ -239,34 +245,97 @@ export function shelfOf(owner: string): Shelf {
   return shelf;
 }
 
+/** Whether this window has changes that are not stored, which are newer. */
+const isAhead = (shelf: Shelf | undefined): boolean =>
+  shelf?.kind === "draft" && !shelf.saved;
+
+/** Also what another window stored a moment ago and this one has yet to hear. */
+function latest(owner: string): Shelf {
+  if (!isAhead(shelves.get(owner)) && stored(owner) !== texts.get(owner))
+    shelves.delete(owner);
+  return shelfOf(owner);
+}
+
 /* Writing */
+
+const textOf = (draft: Draft, base: string | null) =>
+  JSON.stringify({ version: VERSION, base, draft });
 
 function store(owner: string, draft: Draft, base: string | null): boolean {
   try {
-    localStorage.setItem(
-      KEY + owner,
-      JSON.stringify({ version: VERSION, base, draft }),
-    );
+    const text = textOf(draft, base);
+    localStorage.setItem(KEY + owner, text);
+    texts.set(owner, text);
     return true;
   } catch {
     return false;
   }
 }
 
-/** Replaces whatever is there. Returns whether it is stored on the device. */
+/**
+ * The device's draft on its way to an account, until the account has it stored.
+ * The one on the device stays until then, as the only copy that is stored.
+ */
+interface Carry {
+  /** The device's shelf, and what was stored for it. */
+  from: Shelf & { kind: "draft" };
+  text: string | null;
+  /** The same draft as it is stored for the account. */
+  copy: string;
+}
+const carries = new Map<string, Carry>();
+
+/**
+ * Whether another window stored a draft for an account that had none when this
+ * window began to carry one there. The same draft, carried twice, is no other.
+ */
+function isTaken(owner: string): boolean {
+  const text = carries.has(owner) ? stored(owner) : null;
+  return text !== null && text !== carries.get(owner)!.copy;
+}
+
+/** Ends a carry. The device lets go of what was carried, and of nothing else. */
+function handOver(owner: string): void {
+  const carry = carries.get(owner);
+  if (!carry) return;
+  carries.delete(owner);
+  const shelf = shelves.get(DEVICE);
+  const newer = isAhead(shelf) && shelf !== carry.from;
+  if (!newer && stored(DEVICE) === carry.text) clearDraft(DEVICE);
+  else if (shelf === carry.from) shelves.delete(DEVICE);
+}
+
+/** Without changes here, a draft that the account got meanwhile goes first. */
+function giveWay(owner: string): void {
+  const carry = carries.get(owner);
+  const shelf = shelves.get(owner);
+  if (!carry || shelf?.kind !== "draft") return;
+  if (shelf.draft !== carry.from.draft || stored(owner) === null) return;
+  if (isTaken(owner)) carries.delete(owner);
+  else handOver(owner);
+  shelves.delete(owner);
+  changed();
+}
+
+/**
+ * Replaces whatever is there, except a draft that the account got elsewhere
+ * while one was carried to it. Returns whether it is stored on the device.
+ */
 export function putDraft(
   owner: string,
   draft: Draft,
   base: string | null,
 ): boolean {
-  const saved = store(owner, draft, base);
+  const saved = !isTaken(owner) && store(owner, draft, base);
   shelves.set(owner, { kind: "draft", draft, base, saved });
+  if (saved) handOver(owner);
   changed();
   return saved;
 }
 
 /** Tries once more to store what only this window has. */
 export function retryDraft(owner: string): boolean {
+  giveWay(owner);
   const shelf = shelfOf(owner);
   return (
     shelf.kind !== "draft" ||
@@ -277,14 +346,24 @@ export function retryDraft(owner: string): boolean {
 
 /** Returns false, and keeps it, if it could not be removed. */
 export function clearDraft(owner: string): boolean {
+  if (isTaken(owner)) {
+    // What is stored is another draft, so only the one here goes.
+    handOver(owner);
+    shelves.delete(owner);
+    changed();
+    return true;
+  }
   try {
     localStorage.removeItem(KEY + owner);
+    texts.set(owner, null);
   } catch {
     const shelf = shelfOf(owner);
     // It was never stored, so forgetting it is enough.
     if (shelf.kind !== "draft" || shelf.saved) return false;
   }
   shelves.set(owner, EMPTY);
+  // Or the next look at the log would bring it back from the device.
+  handOver(owner);
   changed();
   return true;
 }
@@ -333,9 +412,9 @@ export function tieDraft(
   if (shelf.kind !== "draft" || shelf.base !== null) return;
   // Never equal to a `blockMark`: the plan is still newer than the draft.
   const base = JSON.stringify([blockId, null]);
-  const stored = store(DEVICE, shelf.draft, base);
+  const tied = store(DEVICE, shelf.draft, base);
   // If that failed, the draft itself is as safe as it was before.
-  shelves.set(DEVICE, { ...shelf, base, saved: stored || shelf.saved });
+  shelves.set(DEVICE, { ...shelf, base, saved: tied || shelf.saved });
   changed();
 }
 
@@ -352,22 +431,23 @@ export async function tieToFirstPlan({ blockId }: State): Promise<void> {
  * Gives the device's draft to the account that claimed `state`, the log it was
  * made beside. One that is tied to no block may be anyone's, so it stays. It
  * never replaces a draft that is there. Returns false if it could not be stored
- * yet.
+ * yet, and tries that again on the next call.
  */
 export function carryDraft(owner: string, state: State | null): boolean {
   if (owner === DEVICE || state === null) return true;
-  const own = shelfOf(owner);
+  if (carries.has(owner)) return retryDraft(owner);
+  const own = latest(owner);
   if (own.kind !== "empty") return own.kind !== "draft" || own.saved;
-  const shelf = shelfOf(DEVICE);
+  const shelf = latest(DEVICE);
   if (shelf.kind !== "draft") return true;
   const { draft, base } = shelf;
   // Every base starts with its block.
   const made = (block: string) =>
     base?.startsWith(`[${JSON.stringify(block)},`);
   if (!blocksOf(state).some(made)) return true;
-  if (!putDraft(owner, draft, base)) return false;
-  clearDraft(DEVICE);
-  return true;
+  const text = texts.get(DEVICE) ?? null;
+  carries.set(owner, { from: shelf, text, copy: textOf(draft, base) });
+  return putDraft(owner, draft, base);
 }
 
 /**
@@ -432,7 +512,8 @@ export function draftsAtRisk(): boolean {
 function heard({ key }: StorageEvent) {
   for (const [owner, shelf] of [...shelves])
     if (key === null || key === KEY + owner)
-      if (shelf.kind !== "draft" || shelf.saved) shelves.delete(owner);
+      if (!isAhead(shelf)) shelves.delete(owner);
+  for (const owner of [...carries.keys()]) giveWay(owner);
   changed();
 }
 

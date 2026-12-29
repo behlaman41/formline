@@ -629,6 +629,237 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     expect(later.shelfOf("a")).toMatchObject({ draft, saved: true });
     expect(later.shelfOf(later.DEVICE)).toEqual({ kind: "empty" });
   });
+
+  /** A yes while nothing more fits on the device, with the draft in memory. */
+  const stuck = async () => {
+    const m = await opened();
+    const draft = some();
+    m.putDraft(m.DEVICE, draft, m.blockMark(mine));
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    d.answer("claim", "a");
+    full = true;
+    m.followLog(d.records);
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toMatchObject({ draft, saved: false });
+    // The only copy that would survive a reload.
+    expect(kept.has(`${KEY}${m.DEVICE}`)).toBe(true);
+    expect(m.awaitsDraft("a")).toBe(false);
+    return { m, d, draft };
+  };
+  const NOTE = "formline-builder-unclaimed";
+  const own = `${KEY}a`;
+  const devices = `${KEY}device`;
+  /** What another window with the same data has written by now. */
+  const elsewhere = (draft: Draft, base: string | null = null) =>
+    JSON.stringify({ version: 1, base, draft });
+  const edit = (m: Module, draft: Draft) => {
+    const shelf = m.shelfOf("a");
+    return m.putDraft("a", draft, shelf.kind === "draft" ? shelf.base : null);
+  };
+
+  it("hands the draft over in the same window once there is room", async () => {
+    const { m, d, draft } = await stuck();
+    full = false;
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toMatchObject({ draft, saved: true });
+    expect(m.shelfOf(m.DEVICE)).toEqual({ kind: "empty" });
+    expect(kept.has(devices)).toBe(false);
+    expect(kept.has(NOTE)).toBe(false);
+    expect(m.draftsAtRisk()).toBe(false);
+    // Looking again changes nothing.
+    const text = kept.get(own);
+    m.followLog(d.records);
+    expect(kept.get(own)).toBe(text);
+    expect(draftIn(await opened(), "a")).toEqual(draft);
+  });
+
+  it.each(["Retry", "an edit", "an edit and Retry", "an edit and a look"])(
+    "hands the draft over with %s",
+    async (how) => {
+      const { m, d, draft } = await stuck();
+      const next = addLift(draft, "cable-curl");
+      const edited = how !== "Retry";
+      if (how !== "an edit") {
+        if (edited) expect(edit(m, next)).toBe(false);
+        expect(m.retryDraft("a")).toBe(false);
+      }
+      expect(kept.has(devices)).toBe(true);
+      full = false;
+      if (how === "an edit") expect(edit(m, next)).toBe(true);
+      else if (how === "an edit and a look") m.followLog(d.records);
+      else expect(m.retryDraft("a")).toBe(true);
+      expect(kept.has(devices)).toBe(false);
+      expect(m.shelfOf(m.DEVICE)).toEqual({ kind: "empty" });
+      m.followLog(d.records);
+      expect(kept.has(NOTE)).toBe(false);
+      const later = await opened();
+      expect(draftIn(later, "a")).toEqual(edited ? next : draft);
+      expect(later.shelfOf(later.DEVICE)).toEqual({ kind: "empty" });
+    },
+  );
+
+  it("hands the draft over when the app looks at its log again", async () => {
+    let read = {} as Records;
+    vi.doMock("../sync/store", () => ({
+      idbStore: { read: async () => read, link: async () => read.link },
+    }));
+    try {
+      const { m, d, draft } = await stuck();
+      read = d.records;
+      await m.checkLog();
+      expect(m.shelfOf("a")).toMatchObject({ draft, saved: false });
+      full = false;
+      await m.checkLog();
+      await m.checkLog();
+      expect(m.shelfOf("a")).toMatchObject({ draft, saved: true });
+      expect(kept.has(devices)).toBe(false);
+      expect(kept.has(NOTE)).toBe(false);
+    } finally {
+      vi.doUnmock("../sync/store");
+    }
+  });
+
+  it("lets go of its copy when it hears that another window has it", async () => {
+    let hear = (_: { key: string }) => {};
+    vi.stubGlobal("addEventListener", (_: string, on: typeof hear) => {
+      hear = on;
+    });
+    const { m, d, draft } = await stuck();
+    vi.stubGlobal("addEventListener", undefined);
+    full = false;
+    (await opened()).followLog(d.records);
+    for (const key of [own, devices]) hear({ key });
+    expect(m.shelfOf("a")).toMatchObject({ draft, saved: true });
+    expect(m.shelfOf(m.DEVICE)).toEqual({ kind: "empty" });
+    expect(m.draftsAtRisk()).toBe(false);
+  });
+
+  it("does not bring back a draft that was used up or discarded", async () => {
+    const { m, d } = await stuck();
+    expect(m.clearDraft("a")).toBe(true);
+    full = false;
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toEqual({ kind: "empty" });
+    expect(m.shelfOf(m.DEVICE)).toEqual({ kind: "empty" });
+  });
+
+  it.each(["this window", "another window"])(
+    "leaves a newer draft that %s put on the device",
+    async (where) => {
+      const { m, d, draft } = await stuck();
+      full = false;
+      const newer = createDraft(6, null);
+      if (where === "this window") m.putDraft(m.DEVICE, newer, null);
+      else kept.set(devices, elsewhere(newer));
+      expect(m.retryDraft("a")).toBe(true);
+      m.followLog(d.records);
+      const later = await opened();
+      expect(draftIn(later, "a")).toEqual(draft);
+      expect(draftIn(later, later.DEVICE)).toEqual(newer);
+    },
+  );
+
+  it("hands over what only this window has, and no other window's", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), m.blockMark(mine));
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    d.answer("claim", "a");
+    full = true;
+    const newest = addLift(some(), "cable-curl");
+    m.putDraft(m.DEVICE, newest, m.blockMark(mine));
+    m.followLog(d.records);
+    expect(draftIn(m, "a")).toEqual(newest);
+    const other = createDraft(5, null);
+    kept.set(devices, elsewhere(other));
+    full = false;
+    m.followLog(d.records);
+    expect(draftIn(await opened(), "a")).toEqual(newest);
+    expect(m.draftsAtRisk()).toBe(false);
+    expect(draftIn(m, m.DEVICE)).toEqual(other);
+  });
+
+  it.each(["a look", "Retry"])(
+    "never replaces a draft the account got meanwhile, with %s",
+    async (how) => {
+      const { m, d, draft } = await stuck();
+      const theirs = createDraft(6, null);
+      kept.set(own, elsewhere(theirs));
+      full = false;
+      if (how === "Retry") m.retryDraft("a");
+      m.followLog(d.records);
+      expect(draftIn(m, "a")).toEqual(theirs);
+      const later = await opened();
+      expect(draftIn(later, "a")).toEqual(theirs);
+      // Nobody took this one, so it is not lost.
+      expect(draftIn(later, later.DEVICE)).toEqual(draft);
+    },
+  );
+
+  it("keeps an edited draft apart from another that the account got", async () => {
+    const { m, d, draft } = await stuck();
+    const next = addLift(draft, "cable-curl");
+    edit(m, next);
+    const theirs = createDraft(6, null);
+    kept.set(own, elsewhere(theirs));
+    full = false;
+    m.followLog(d.records);
+    expect(m.retryDraft("a")).toBe(false);
+    expect(edit(m, next)).toBe(false);
+    expect(m.shelfOf("a")).toMatchObject({ draft: next, saved: false });
+    expect(m.draftsAtRisk()).toBe(true);
+    expect(draftIn(await opened(), "a")).toEqual(theirs);
+    // Discarding it is about this one only.
+    expect(m.clearDraft("a")).toBe(true);
+    expect(draftIn(m, "a")).toEqual(theirs);
+  });
+
+  it("saves an edit over the same draft that another window handed over", async () => {
+    const { m, d, draft } = await stuck();
+    const next = addLift(draft, "cable-curl");
+    edit(m, next);
+    full = false;
+    const other = await opened();
+    other.followLog(d.records);
+    expect(draftIn(other, "a")).toEqual(draft);
+    expect(m.retryDraft("a")).toBe(true);
+    m.followLog(d.records);
+    expect(draftIn(await opened(), "a")).toEqual(next);
+    expect(kept.has(devices)).toBe(false);
+  });
+
+  it("goes by what is stored when another window was a moment earlier", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), m.blockMark(mine));
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    expect(m.shelfOf("a")).toEqual({ kind: "empty" });
+    d.answer("claim", "a");
+    // Neither of these was heard of here yet.
+    const theirs = createDraft(6, null);
+    kept.set(own, elsewhere(theirs));
+    m.followLog(d.records);
+    expect(draftIn(await opened(), "a")).toEqual(theirs);
+    expect(kept.has(devices)).toBe(true);
+  });
+
+  it("carries the newest device draft, not the one it remembers", async () => {
+    const m = await opened();
+    m.putDraft(m.DEVICE, some(), m.blockMark(mine));
+    const d = device(mine);
+    d.signIn("a");
+    m.followLog(d.records);
+    d.answer("claim", "a");
+    const newest = addLift(some(), "cable-curl");
+    kept.set(devices, elsewhere(newest, m.blockMark(mine)));
+    m.followLog(d.records);
+    expect(draftIn(await opened(), "a")).toEqual(newest);
+    expect(kept.has(devices)).toBe(false);
+  });
 });
 
 it("tells a changed block from the one a draft began with", async () => {

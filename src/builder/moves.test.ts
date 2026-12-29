@@ -7,6 +7,7 @@ import {
   moveLift,
   type Draft,
 } from "./model";
+import { orderNote } from "../setup/order";
 import { compareMoves } from "./moves";
 import { changeOf, minutesOf, undoChange, weekSets } from "./slot-edits";
 
@@ -219,6 +220,20 @@ describe("what else a move brings", () => {
     ]);
     // With as good a day that has no such lift, that one comes first.
     expect(to.map((x) => x.pick)).toEqual([undefined, "match"]);
+  });
+
+  it("lets a lighter press follow a close-grip bench, as the order does", () => {
+    const draft = build(["dumbbell-bench-press"], ["close-grip-bench"]);
+    const id = slotOf(draft, 0, "dumbbell-bench-press");
+    const [to] = compareMoves(draft, draft, id)!.to;
+    const { plan } = moveLift(draft, id, draft.plan.days[1].id);
+    expect(orderNote(plan.days[1])).toBeNull();
+    expect(to.effects).toEqual([]);
+    // A barbell press still goes first.
+    const heavy = build(["barbell-bench-press"], ["close-grip-bench"]);
+    expect(effects(heavy, "barbell-bench-press")).toEqual([
+      ["Comes after Close-Grip Bench Press, so you may manage fewer reps."],
+    ]);
   });
 
   it("says when days in a row would train the muscle, and only with dates", () => {

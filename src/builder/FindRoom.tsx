@@ -1,9 +1,10 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { dayLimit, exercise, exercises, type Muscle } from "../model";
-import { eligibleExercises, priorityOf } from "../planning/dose";
+import { directMuscles } from "../movements";
+import { priorityOf } from "../planning/dose";
 import { muscleNames } from "../setup/edit";
-import { equipmentNames, restores } from "../setup/equipment";
+import { equipmentNames } from "../setup/equipment";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
 import Slider from "../ui/Slider";
@@ -11,6 +12,7 @@ import { blocked } from "./lifts";
 import { tellChange } from "./LiftStatus";
 import { LongTitle } from "./LongTitle";
 import { counted, type BuilderProps } from "./model";
+import { directOptions, equipmentForDirect } from "./observations";
 import {
   applyRoom,
   findRoom,
@@ -139,7 +141,7 @@ export default function FindRoom({
 
   const what = `Find room for ${lower(muscle)}`;
   const day = plan.days.find((d) => d.id === dayId) ?? plan.days[0];
-  const lifts = eligibleExercises(profile, muscle);
+  const lifts = directOptions(profile, muscle);
   const setsOf = (id: string) =>
     day.slots.find((s) => s.exerciseId === id)?.sets ?? 0;
   const lift =
@@ -148,7 +150,7 @@ export default function FindRoom({
     lifts[0];
 
   if (!lift) {
-    const need = restores(profile, muscle);
+    const need = equipmentForDirect(profile, muscle);
     return (
       <Sheet
         title={what}
@@ -178,7 +180,8 @@ export default function FindRoom({
 
   if (view === "lift") {
     const missing = exercises.flatMap((x) => {
-      const reason = x.muscleGroup === muscle && blocked(profile, x.id);
+      const reason =
+        directMuscles(x.id).includes(muscle) && blocked(profile, x.id);
       return reason ? [{ x, reason }] : [];
     });
     return (

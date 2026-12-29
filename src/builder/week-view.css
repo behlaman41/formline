@@ -47,6 +47,11 @@
 .bw .fl-column {
   padding-bottom: 12px;
 }
+/* A day that moves is no anchor. The browser would scroll along with it, over
+   the place that Week scrolls to. */
+.bw > .fl-scroll {
+  overflow-anchor: none;
+}
 /* Save plan stays above the home indicator, as the days in Lifts do. */
 .bw > .fl-footer {
   padding-bottom: max(12px, env(safe-area-inset-bottom));
@@ -139,6 +144,29 @@
   font: var(--type-target);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
+}
+
+/* An offer, as quiet as the advice below the days. Save plan stays the primary.
+   The heading of the days gives up most of the height it takes. */
+
+.bw-ask.bw-row {
+  --press-radius: var(--radius-card);
+  min-height: 48px;
+  margin-top: 8px;
+  border-radius: var(--radius-card);
+  background: var(--moss-wash);
+  font: var(--type-row);
+  color: var(--moss-ink);
+}
+.bw-ask + .bw-section {
+  margin-top: 4px;
+}
+.bw-ask > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bw-ask.bw-row > svg {
+  color: inherit;
 }
 
 /* Days */
@@ -336,7 +364,7 @@
   color: var(--moss);
 }
 /* Last, because each kind of row starts without an edge. */
-.bw-day + :is(.bw-day, .bw-hint, .bw-add) {
+:is(.bw-day, .bw-told) + :is(.bw-day, .bw-hint, .bw-add) {
   border-top: 1px solid var(--hairline-soft);
 }
 /* What a day leaves behind once its message is gone. */
@@ -346,8 +374,15 @@
 .bw-day.is-gone:first-child:not(:has(.ui-status)) + .bw-day {
   border-top: 0;
 }
+/* The line about a day, below it. Its margins are its own. */
+.bw-told {
+  display: flow-root;
+}
 .bw-said > .ui-status {
   margin: 6px 8px;
+}
+.bw-said.is-overtaken > .ui-status {
+  display: none;
 }
 .bw
   :is(.bw-open, .bw-pick, .bw-add, .bw-row, .bw-muscle, summary):focus-visible {
@@ -536,6 +571,7 @@
   font: var(--type-section);
 }
 /* What travels over something else needs a ground of its own. */
+.bw [data-moves="days"],
 .bw [data-moves="direct"],
 .bw-weights {
   background: var(--pearl);
@@ -578,6 +614,9 @@
   font: var(--type-support);
   color: var(--ink-secondary);
   text-wrap: pretty;
+}
+.bw-counts {
+  margin: 8px 12px 0;
 }
 .bw-sub {
   margin: 20px 0 0;

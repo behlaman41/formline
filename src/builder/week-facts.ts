@@ -11,7 +11,7 @@ import {
   type Priority,
   type Profile,
 } from "../model";
-import { available, overlapsReadonly } from "../movements";
+import { available, directMuscles, helpedMuscles } from "../movements";
 import {
   LEGS,
   askedSets,
@@ -20,7 +20,7 @@ import {
   priorityOf,
   recentOf,
 } from "../planning/dose";
-import { floorSets, levelOf } from "../planning/levels";
+import { EXPERIENCE, dayCap, floorSets, levelOf } from "../planning/levels";
 import { muscleNames, reconcileGoal } from "../setup/edit";
 import { gymName } from "./lifts";
 import { applySetup, confirmedFrom } from "../setup/equipment";
@@ -96,7 +96,7 @@ export interface MuscleFact {
   work: Work[];
   /** Days with direct work. */
   days: number;
-  /** Lifts counted for another muscle that train this one as well. */
+  /** Lifts that train this one as well, without a direct set for it. */
   also: Work[];
   alsoSets: number;
 }
@@ -114,11 +114,11 @@ export function muscleFacts(plan: Plan): MuscleFact[] {
   );
   const total = (work: Work[]) => work.reduce((sum, x) => sum + x.sets, 0);
   return muscleOrder.map((muscle) => {
-    const work = all.filter(
-      (x) => exercise(x.exerciseId).muscleGroup === muscle,
+    const work = all.filter((x) =>
+      directMuscles(x.exerciseId).includes(muscle),
     );
     const also = all.filter((x) =>
-      overlapsReadonly(x.exerciseId).includes(muscle),
+      helpedMuscles(x.exerciseId).includes(muscle),
     );
     return {
       muscle,
@@ -142,6 +142,13 @@ export const isComplete = (plan: Plan): boolean =>
       day.slots.every((slot) => hasExercise(slot.exerciseId)),
   );
 
+/**
+ * Direct sets for one muscle in a workout before the review mentions it: the
+ * planner's own limit, so that nobody hears that a plan it made is too much.
+ */
+export const dayMost = (profile: Pick<Profile, "volume">): number =>
+  dayCap(profile);
+
 const RECENT = "Your recent training";
 
 export interface Guide {
@@ -162,8 +169,10 @@ export function guideFor(
   const priority = priorityOf(profile, muscle);
   if (priority === "off") return null;
   const hold = priority === "maintain";
+  const start = askedSets(profile, muscle, days);
+  const top = ceilingOf(profile, muscle, Math.max(2, days));
   return {
-    start: askedSets(profile, muscle, days),
+    start,
     from: hold
       ? "Hold"
       : recentOf(profile, muscle) !== undefined
@@ -175,7 +184,10 @@ export function guideFor(
       ? null
       : [
           floorSets(muscle, profile.experience),
-          ceilingOf(profile, muscle, Math.max(2, days)),
+          // The range is for trained lifters. A beginner grows on less.
+          profile.experience === "beginner"
+            ? Math.max(start, Math.round(top * EXPERIENCE.beginner))
+            : top,
         ],
   };
 }

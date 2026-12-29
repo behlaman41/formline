@@ -1,0 +1,607 @@
+[
+  {
+    "id": "W01",
+    "title": "Classic Push/Pull/Legs x2",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 2, 3, 4, 5],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Push A": "barbell-bench-press 4, dumbbell-bench-press 3, incline-dumbbell-press 3, db-lateral-raise 4, triceps-pushdown 3, overhead-triceps-ext 3",
+      "Pull A": "pull-up 4, barbell-row 4, lat-pulldown 3, barbell-curl 3, hammer-curl 3",
+      "Legs A": "back-squat 4, leg-press 3, lying-leg-curl 4, standing-calf-raise 4",
+      "Push B": "incline-barbell-press 4, pec-deck 3, db-shoulder-press 3, cable-lateral-raise 3, skullcrusher 3",
+      "Pull B": "seated-cable-row 4, lat-pulldown 4, cable-pullover 3, incline-db-curl 3, preacher-curl 3",
+      "Legs B": "romanian-deadlift 4, hack-squat 4, seated-leg-curl 3, leg-extension 3, seated-calf-raise 4"
+    }
+  },
+  {
+    "id": "W02",
+    "title": "Upper/Lower 4-Day",
+    "minutes": 65,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps abs",
+    "hold": "",
+    "days": {
+      "Upper A": "triceps-pushdown 3, barbell-bench-press 4, barbell-curl 3, pull-up 4, seated-cable-row 3, db-lateral-raise 4, face-pull 3",
+      "Lower A": "back-squat 4, leg-press 3, leg-extension 3, standing-calf-raise 4, cable-crunch 3",
+      "Upper B": "incline-dumbbell-press 4, lat-pulldown 4, pec-deck 3, dumbbell-row 3, machine-lateral-raise 4, reverse-pec-deck 3, incline-db-curl 3, overhead-triceps-ext 3",
+      "Lower B": "romanian-deadlift 4, bulgarian-split-squat 3, seated-leg-curl 3, standing-calf-raise 4, hanging-leg-raise 3"
+    }
+  },
+  {
+    "id": "W03",
+    "title": "Classic Bro Split 5-Day",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 2, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts front_delts traps biceps triceps",
+    "hold": "",
+    "days": {
+      "Chest": "barbell-bench-press 4, incline-dumbbell-press 4, machine-chest-press 3, pec-deck 3, cable-fly 3",
+      "Back": "deadlift 3, barbell-row 4, lat-pulldown 4, seated-cable-row 3, cable-pullover 3",
+      "Shoulders": "overhead-press 4, db-shoulder-press 3, db-lateral-raise 4, cable-lateral-raise 3, reverse-pec-deck 4, barbell-shrug 3",
+      "Arms": "barbell-curl 4, incline-db-curl 3, preacher-curl 3, close-grip-bench 3, skullcrusher 3, triceps-pushdown 3, overhead-triceps-ext 3",
+      "Legs": "back-squat 4, leg-press 4, leg-extension 3, lying-leg-curl 4, standing-calf-raise 4"
+    }
+  },
+  {
+    "id": "W04",
+    "title": "Three-Day Full Body",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 2, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Full Body A": "back-squat 3, barbell-bench-press 3, lat-pulldown 3, seated-leg-curl 3, db-lateral-raise 3, cable-curl 2",
+      "Full Body B": "romanian-deadlift 3, incline-dumbbell-press 3, seated-cable-row 3, leg-press 3, overhead-triceps-ext 3, standing-calf-raise 3",
+      "Full Body C": "hack-squat 3, machine-chest-press 3, pull-up 3, lying-leg-curl 2, cable-lateral-raise 3, incline-db-curl 2, triceps-pushdown 2"
+    }
+  },
+  {
+    "id": "W05",
+    "title": "Five-Day with Arm Specialisation",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 2, 3, 4],
+    "focus": "biceps triceps",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts forearms",
+    "hold": "",
+    "goal": "specialize",
+    "days": {
+      "Upper A": "incline-dumbbell-press 3, lat-pulldown 3, pec-deck 2, seated-cable-row 3, cable-curl 3, overhead-triceps-ext 3",
+      "Lower A": "back-squat 3, romanian-deadlift 3, leg-extension 2, standing-calf-raise 3",
+      "Arms & Delts": "incline-db-curl 3, preacher-curl 3, hammer-curl 3, skullcrusher 3, triceps-pushdown 3, db-lateral-raise 4",
+      "Upper B": "barbell-bench-press 3, barbell-row 3, machine-lateral-raise 3, face-pull 3, reverse-pec-deck 3",
+      "Lower B + Arms": "leg-press 3, seated-leg-curl 3, standing-calf-raise 3, barbell-curl 3, overhead-triceps-ext 3"
+    }
+  },
+  {
+    "id": "W06",
+    "title": "Beginner Mirror-Muscle Week (Too Much Chest/Arms, Almost No Legs)",
+    "minutes": 60,
+    "volume": "lean",
+    "experience": "beginner",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts biceps triceps abs",
+    "hold": "",
+    "days": {
+      "Chest & Biceps": "barbell-bench-press 4, dumbbell-bench-press 4, incline-dumbbell-press 4, pec-deck 3, barbell-curl 4, dumbbell-curl 4, cable-curl 3",
+      "Back & Triceps": "lat-pulldown 3, seated-cable-row 3, skullcrusher 4, triceps-pushdown 4, overhead-triceps-ext 4",
+      "Chest & Arms": "barbell-bench-press 4, machine-chest-press 4, cable-fly 3, barbell-curl 4, preacher-curl 3, triceps-pushdown 4, dip 3",
+      "Legs & Abs": "leg-extension 3, standing-calf-raise 3, cable-crunch 4"
+    }
+  },
+  {
+    "id": "W07",
+    "title": "Well-Built Upper/Lower by Competent Lifter",
+    "minutes": 80,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "incline-dumbbell-press 3, lat-pulldown 3, machine-chest-press 3, seated-cable-row 3, db-lateral-raise 4, face-pull 3, incline-db-curl 4, overhead-triceps-ext 4",
+      "Lower A": "back-squat 3, romanian-deadlift 3, leg-extension 3, seated-leg-curl 2, standing-calf-raise 4",
+      "Upper B": "barbell-bench-press 3, barbell-row 3, pec-deck 3, pull-up 3, machine-lateral-raise 4, reverse-pec-deck 3, preacher-curl 4, triceps-pushdown 4",
+      "Lower B": "hack-squat 3, stiff-leg-deadlift 3, leg-extension 3, lying-leg-curl 2, leg-press-calf-raise 4"
+    }
+  },
+  {
+    "id": "W08",
+    "title": "Powerlifting-Flavoured S/B/D Week",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings side_delts rear_delts front_delts biceps triceps abs",
+    "hold": "",
+    "days": {
+      "Squat Day": "back-squat 5, leg-press 3, romanian-deadlift 3, lying-leg-curl 3, ab-wheel 3",
+      "Bench Day": "barbell-bench-press 5, incline-dumbbell-press 3, overhead-press 3, triceps-pushdown 3, db-lateral-raise 4",
+      "Deadlift Day": "deadlift 4, front-squat 3, barbell-row 4, seated-leg-curl 3, pull-up 3",
+      "Secondary Bench & Upper": "close-grip-bench 4, dumbbell-bench-press 3, seated-cable-row 4, barbell-curl 3, face-pull 4"
+    }
+  },
+  {
+    "id": "W09",
+    "title": "Home Gym (Dumbbells & Bodyweight Only)",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings glutes calves side_delts rear_delts biceps triceps abs",
+    "hold": "",
+    "equipment": ["dumbbell", "bodyweight"],
+    "accessories": ["bench", "incline_bench", "support", "pullup_bar"],
+    "days": {
+      "Upper A": "dumbbell-bench-press 4, pull-up 4, incline-dumbbell-press 3, dumbbell-row 3, db-lateral-raise 4, dumbbell-curl 3, db-overhead-triceps-ext 3",
+      "Lower A": "goblet-squat 4, db-romanian-deadlift 4, bulgarian-split-squat 3, db-calf-raise 4, hanging-leg-raise 3",
+      "Upper B": "push-up 4, dumbbell-row 4, db-shoulder-press 3, dumbbell-pullover 3, db-reverse-fly 4, incline-db-curl 3, hammer-curl 3",
+      "Lower B": "bulgarian-split-squat 4, db-romanian-deadlift 3, hamstring-walkout 3, bodyweight-glute-bridge 3, bodyweight-calf-raise 4"
+    }
+  },
+  {
+    "id": "W10",
+    "title": "Two-Day Minimalist Week",
+    "minutes": 65,
+    "volume": "lean",
+    "experience": "intermediate",
+    "rir": 1,
+    "weekdays": [0, 3],
+    "focus": "",
+    "grow": "chest back quads hamstrings side_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Full Body A": "back-squat 3, barbell-bench-press 3, barbell-row 3, romanian-deadlift 3, db-lateral-raise 3, cable-curl 2, triceps-pushdown 2",
+      "Full Body B": "leg-press 3, incline-dumbbell-press 3, lat-pulldown 3, seated-leg-curl 3, overhead-press 3, hammer-curl 2, overhead-triceps-ext 2"
+    }
+  },
+  {
+    "id": "W11",
+    "title": "Six-Day High Volume Everywhere (Arnold Split)",
+    "minutes": 75,
+    "volume": "high",
+    "experience": "advanced",
+    "rir": 1,
+    "weekdays": [0, 1, 2, 3, 4, 5],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts front_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Chest & Back A": "barbell-bench-press 5, incline-dumbbell-press 5, cable-fly 4, pull-up 5, barbell-row 5, seated-cable-row 4",
+      "Shoulders & Arms A": "overhead-press 4, db-lateral-raise 5, cable-lateral-raise 4, reverse-pec-deck 4, barbell-curl 4, incline-db-curl 4, skullcrusher 4, triceps-pushdown 4",
+      "Legs A": "back-squat 5, leg-press 5, leg-extension 4, romanian-deadlift 4, seated-leg-curl 4, standing-calf-raise 5",
+      "Chest & Back B": "dumbbell-bench-press 5, machine-chest-press 5, pec-deck 4, lat-pulldown 5, dumbbell-row 5, cable-pullover 4",
+      "Shoulders & Arms B": "db-shoulder-press 4, machine-lateral-raise 5, face-pull 5, cable-curl 4, preacher-curl 4, overhead-triceps-ext 4, dip 4",
+      "Legs B": "hack-squat 5, bulgarian-split-squat 4, leg-extension 4, stiff-leg-deadlift 4, lying-leg-curl 4, seated-calf-raise 5"
+    }
+  },
+  {
+    "id": "W12",
+    "title": "Cutting Week (Calorie Deficit)",
+    "minutes": 60,
+    "volume": "lean",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts biceps triceps",
+    "hold": "rear_delts",
+    "cutting": true,
+    "days": {
+      "Upper A": "barbell-bench-press 3, barbell-row 3, incline-dumbbell-press 2, lat-pulldown 3, db-lateral-raise 3, cable-curl 2, triceps-pushdown 2",
+      "Lower A": "back-squat 3, romanian-deadlift 3, leg-extension 2, standing-calf-raise 3",
+      "Upper B": "overhead-press 3, pull-up 3, machine-chest-press 3, seated-cable-row 3, reverse-pec-deck 3, incline-db-curl 2, overhead-triceps-ext 2",
+      "Lower B": "leg-press 3, lying-leg-curl 3, bulgarian-split-squat 2, seated-calf-raise 3"
+    }
+  },
+  {
+    "id": "W13",
+    "title": "Several Muscles Deliberately Marked Off",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "back quads hamstrings side_delts triceps",
+    "hold": "chest",
+    "days": {
+      "Upper A": "pull-up 4, seated-cable-row 3, incline-dumbbell-press 3, db-lateral-raise 4, triceps-pushdown 4, cable-curl 3",
+      "Lower A": "back-squat 4, leg-press 3, leg-extension 3",
+      "Upper B": "lat-pulldown 4, barbell-row 3, machine-chest-press 2, cable-lateral-raise 4, overhead-triceps-ext 4, wrist-curl 3",
+      "Lower B": "hack-squat 4, seated-leg-curl 3, lying-leg-curl 3"
+    }
+  },
+  {
+    "id": "W14",
+    "title": "Deliberate Lower-Body Specialisation (5-Day)",
+    "minutes": 70,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 2, 3, 4],
+    "focus": "quads hamstrings glutes",
+    "grow": "chest back calves side_delts",
+    "hold": "biceps triceps",
+    "goal": "specialize",
+    "days": {
+      "Lower A (Quads)": "back-squat 4, leg-press 4, leg-extension 4, hip-thrust 3, standing-calf-raise 4",
+      "Upper A": "incline-dumbbell-press 3, lat-pulldown 3, db-lateral-raise 3, cable-curl 2, triceps-pushdown 2",
+      "Lower B (Glutes & Hams)": "romanian-deadlift 4, hip-thrust 4, seated-leg-curl 4, bulgarian-split-squat 3, cable-kickback 3",
+      "Upper B": "machine-chest-press 3, seated-cable-row 3, machine-lateral-raise 3, incline-db-curl 2, overhead-triceps-ext 2",
+      "Lower C (Full Lower)": "hack-squat 4, stiff-leg-deadlift 3, lying-leg-curl 3, glute-bridge 4, standing-calf-raise 4"
+    }
+  },
+  {
+    "id": "W15",
+    "title": "Sensible Deadlift Used for Strength",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 4, barbell-row 4, incline-dumbbell-press 3, lat-pulldown 3, db-lateral-raise 4, cable-curl 3, triceps-pushdown 3",
+      "Lower A": "back-squat 4, romanian-deadlift 3, leg-extension 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Upper B": "machine-chest-press 4, pull-up 3, pec-deck 3, seated-cable-row 3, cable-lateral-raise 4, preacher-curl 3, overhead-triceps-ext 3",
+      "Lower B (Deadlift)": "deadlift 3, leg-press 4, lying-leg-curl 4, standing-calf-raise 4"
+    }
+  },
+  {
+    "id": "W16",
+    "title": "Deliberate Exercise Variety (Non-Redundant Pairings)",
+    "minutes": 90,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 3, barbell-row 3, incline-dumbbell-press 3, seated-cable-row 3, db-lateral-raise 4, reverse-pec-deck 3, incline-db-curl 3, overhead-triceps-ext 3",
+      "Lower A": "back-squat 3, romanian-deadlift 3, leg-press 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Upper B": "machine-chest-press 3, lat-pulldown 3, pec-deck 3, dumbbell-row 3, machine-lateral-raise 4, face-pull 3, preacher-curl 3, hammer-curl 2, triceps-pushdown 3, db-overhead-triceps-ext 2",
+      "Lower B": "hack-squat 3, stiff-leg-deadlift 3, leg-extension 3, lying-leg-curl 3, standing-calf-raise 2, seated-calf-raise 2"
+    }
+  },
+  {
+    "id": "N01",
+    "title": "Sound Classic 6-Day Push/Pull/Legs (Must Stay Silent)",
+    "minutes": 65,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 2, 3, 4, 5],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Push A": "barbell-bench-press 4, incline-dumbbell-press 3, db-lateral-raise 4, overhead-triceps-ext 3, triceps-pushdown 2",
+      "Pull A": "pull-up 4, seated-cable-row 4, reverse-pec-deck 3, incline-db-curl 3, hammer-curl 2",
+      "Legs A": "back-squat 4, romanian-deadlift 3, leg-extension 3, seated-leg-curl 2, standing-calf-raise 4",
+      "Push B": "incline-barbell-press 4, pec-deck 3, cable-lateral-raise 4, skullcrusher 3, triceps-pushdown 2",
+      "Pull B": "barbell-row 4, lat-pulldown 4, face-pull 3, preacher-curl 3, cable-curl 2",
+      "Legs B": "hack-squat 4, stiff-leg-deadlift 3, leg-press 2, lying-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": []
+  },
+  {
+    "id": "N02",
+    "title": "Sound 4-Day Upper/Lower with Glutes & Abs (Must Stay Silent)",
+    "minutes": 80,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings glutes calves side_delts rear_delts biceps triceps abs",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 3, pull-up 3, incline-dumbbell-press 3, seated-cable-row 3, db-lateral-raise 4, face-pull 3, barbell-curl 3, overhead-triceps-ext 3",
+      "Lower A": "back-squat 3, romanian-deadlift 3, bulgarian-split-squat 4, seated-leg-curl 3, standing-calf-raise 4, cable-crunch 3",
+      "Upper B": "machine-chest-press 3, barbell-row 3, cable-fly 3, lat-pulldown 3, machine-lateral-raise 4, reverse-pec-deck 3, incline-db-curl 3, triceps-pushdown 3",
+      "Lower B": "leg-press 3, hip-thrust 4, leg-extension 3, lying-leg-curl 4, standing-calf-raise 4, hanging-leg-raise 3"
+    },
+    "coach": []
+  },
+  {
+    "id": "N03",
+    "title": "Beginner 3-Day Full Body (Chest-Heavy, Zero Hamstrings)",
+    "minutes": 55,
+    "volume": "lean",
+    "experience": "beginner",
+    "rir": 2,
+    "weekdays": [0, 2, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts biceps triceps abs",
+    "hold": "",
+    "days": {
+      "Full Body A": "barbell-bench-press 4, dumbbell-bench-press 3, incline-dumbbell-press 3, lat-pulldown 3, leg-press 3, barbell-curl 3",
+      "Full Body B": "back-squat 3, seated-cable-row 3, machine-chest-press 3, db-lateral-raise 3, triceps-pushdown 3, cable-crunch 3",
+      "Full Body C": "barbell-bench-press 4, pec-deck 2, pull-up 3, leg-press 3, standing-calf-raise 3, dumbbell-curl 3"
+    },
+    "coach": [
+      "high: Zero direct hamstring work (0 sets) despite hamstrings marked Grow.",
+      "high: Excessive beginner chest volume (19 direct sets/week) and crowded Day 1 (10 chest sets in one session with duplicate Barbell Bench + DB Bench).",
+      "medium: Low 1x/week volume on side_delts (3 sets), calves (3 sets), and abs (3 sets) — all marked Grow (triceps 3 sets 1x is minor because 19 pressing sets provide heavy indirect triceps, though worth a 2nd touch once chest is trimmed).",
+      "low: Day 1 runs slightly over the 55-minute cap (~59 min) due to the chest bloat."
+    ]
+  },
+  {
+    "id": "N04",
+    "title": "Home Gym Dumbbell/Bodyweight Only (No Pull-Up Bar)",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings glutes calves side_delts rear_delts biceps triceps abs",
+    "hold": "",
+    "equipment": ["dumbbell", "bodyweight"],
+    "accessories": ["bench", "incline_bench", "support"],
+    "days": {
+      "Upper A": "dumbbell-bench-press 3, dumbbell-row 4, incline-dumbbell-press 3, db-lateral-raise 4, db-reverse-fly 3, dumbbell-curl 3, db-overhead-triceps-ext 3",
+      "Lower A": "goblet-squat 4, db-romanian-deadlift 4, bulgarian-split-squat 3, db-calf-raise 4",
+      "Upper B": "dumbbell-bench-press 3, dumbbell-floor-press 3, dumbbell-row 4, dumbbell-pullover 3, db-shoulder-press 3, incline-db-curl 3",
+      "Lower B": "bodyweight-squat 4, db-romanian-deadlift 4, bodyweight-glute-bridge 4, db-calf-raise 4"
+    },
+    "coach": [
+      "high: Abs marked Grow have 0 direct sets across the entire week despite room on Lower A/B.",
+      "high: Hard-to-load bodyweight exercises (Bodyweight Squat, Bodyweight Glute Bridge) used on Lower B even though dumbbells and a bench are available.",
+      "medium: Side delts (4 sets, 1x), rear delts (3 sets, 1x), and triceps (3 sets, 1x) miss a second touch on Upper B while Upper B doubles up flat DB presses (DB Bench + DB Floor Press) and uses DB Shoulder Press (front_delts: off).",
+      "medium: Upper A runs over the 60-minute limit (~67 min)."
+    ]
+  },
+  {
+    "id": "N05",
+    "title": "Side-Delt Specialisation (Deliberate High Volume on One Focus Muscle)",
+    "minutes": 65,
+    "volume": "high",
+    "experience": "advanced",
+    "rir": 2,
+    "weekdays": [0, 1, 2, 3, 4],
+    "focus": "side_delts",
+    "grow": "chest back quads hamstrings calves rear_delts biceps triceps",
+    "hold": "",
+    "goal": "specialize",
+    "days": {
+      "Upper A + Delts": "incline-dumbbell-press 3, lat-pulldown 3, db-lateral-raise 5, cable-lateral-raise 4, face-pull 3, cable-curl 3",
+      "Lower A": "back-squat 3, romanian-deadlift 3, leg-extension 2, standing-calf-raise 4",
+      "Upper B + Delts": "barbell-bench-press 3, seated-cable-row 3, machine-lateral-raise 5, triceps-pushdown 3, overhead-triceps-ext 3",
+      "Lower B": "hack-squat 3, seated-leg-curl 4, standing-calf-raise 4, barbell-curl 3",
+      "Upper C + Delts": "machine-chest-press 3, barbell-row 3, cable-lateral-raise 6, reverse-pec-deck 3"
+    },
+    "coach": [
+      "low: Triceps direct work (6 sets) is stacked onto 1 day (Wed) instead of split across 2 days, even though Mon/Fri have plenty of time (mild because Mon/Fri pressing adds indirect triceps)."
+    ]
+  },
+  {
+    "id": "N06",
+    "title": "Powerlifting-Style 4-Day S/B/D (Mon/Wed/Fri/Sat)",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "advanced",
+    "rir": 2,
+    "weekdays": [0, 2, 4, 5],
+    "focus": "",
+    "grow": "chest back quads hamstrings glutes side_delts rear_delts biceps triceps abs",
+    "hold": "",
+    "days": {
+      "Comp Squat + Bench": "back-squat 5, barbell-bench-press 4, romanian-deadlift 3, leg-extension 3, ab-wheel 3",
+      "Comp Bench + Upper": "barbell-bench-press 5, incline-barbell-press 3, barbell-row 4, face-pull 4, db-lateral-raise 4",
+      "Comp Deadlift + Legs": "deadlift 5, front-squat 3, seated-leg-curl 4, pull-up 4, hanging-leg-raise 3",
+      "Bench Acc + Arms": "close-grip-bench 4, dip 3, seated-cable-row 4, barbell-curl 4, reverse-pec-deck 3"
+    },
+    "coach": [
+      "medium: Side delts (4 sets, Wed only) and Biceps (4 sets, Sat only) are trained only 1x/week at low volume despite being marked Grow and other days having 10-19 min free.",
+      "low: Glutes marked Grow have 0 direct sets (heavy Squat/RDL/Deadlift/Front Squat give substantial indirect glute work, so either add a light glute slot with proper spacing or set glutes to Off/Hold — NEVER dump glutes onto Sat immediately after Fri Deadlift).",
+      "low: Mild Fri -> Sat back/grip overlap (Deadlift + Pull-Up on Fri followed by Seated Cable Row + Barbell Curl on Sat)."
+    ]
+  },
+  {
+    "id": "N07",
+    "title": "Dips & Close-Grip Bench as Main Triceps Work (4-Day U/L)",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 3, pull-up 4, dip 4, seated-cable-row 3, db-lateral-raise 4, face-pull 3, barbell-curl 3",
+      "Lower A": "back-squat 4, romanian-deadlift 3, leg-extension 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Upper B": "incline-dumbbell-press 3, barbell-row 4, close-grip-bench 4, lat-pulldown 3, machine-lateral-raise 4, reverse-pec-deck 3, incline-db-curl 3",
+      "Lower B": "hack-squat 4, stiff-leg-deadlift 3, leg-press 2, lying-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": [
+      "optional: Optional coaching polish only: Dip + Close-Grip Bench cover triceps well overall (8 direct + 6 pressing sets), though an overhead isolation would add extra long-head stretch stimulus. Not a programming error."
+    ]
+  },
+  {
+    "id": "N08",
+    "title": "Deliberately Bad Week (Order, Redundancy, Off-Muscles, Missing Posterior Chain, Time Bloat)",
+    "minutes": 55,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 2, 3],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps abs",
+    "hold": "",
+    "days": {
+      "Push & Arms": "triceps-pushdown 4, barbell-bench-press 4, dumbbell-bench-press 4, machine-chest-press 4, cable-fly 3, pec-deck 3, overhead-press 3, db-shoulder-press 3",
+      "Pull & Abs": "barbell-curl 4, dumbbell-curl 4, cable-curl 3, lat-pulldown 4, pull-up 4, deadlift 4, wrist-curl 3",
+      "Legs": "leg-extension 4, back-squat 3, bodyweight-squat 4, bodyweight-calf-raise 4",
+      "Random Upper": "db-lateral-raise 4, barbell-shrug 4, cable-front-raise 3"
+    },
+    "coach": [
+      "high: Zero direct hamstrings (0 sets, with Deadlift on Day 2 not covering hamstrings), zero rear delts (0 sets), and zero abs (0 sets) despite all three marked Grow.",
+      "high: Severe exercise order mistakes on Days 1, 2, and 3: Triceps Pushdown before 3 chest presses (Day 1); 11 sets of curls before Lat Pulldown, Pull-Up, and Deadlift (Day 2); Leg Extension before Back Squat (Day 3).",
+      "high: Massive same-day redundancy and junk volume: Day 1 has 18 chest sets (3 flat presses + 2 flies) plus duplicate OHP + DB Shoulder Press; Day 2 has 3 straight curls (11 sets) and Pull-Up + Lat Pulldown.",
+      "high: Multiple wasted off-muscle lifts: Barbell Wrist Curl (forearms: off), Barbell Shrug (traps: off), Cable Front Raise (front_delts: off), plus OHP & DB Shoulder Press (front_delts: off).",
+      "medium: Hard-to-load bodyweight exercises (Bodyweight Squat, Bodyweight Calf Raise) on Day 3 despite full-gym equipment.",
+      "medium: Severe time overruns on Day 1 (~86/55 min) and Day 2 (~79/55 min), while Day 4 is only ~28 min.",
+      "medium: 1x/week low-volume gaps on side_delts (4), calves (4), triceps (4), back (8), and consecutive-day Deadlift (Tue) -> Back Squat (Wed) fatigue."
+    ]
+  },
+  {
+    "id": "M01",
+    "title": "Sound 5-Day Upper/Lower/Push/Pull/Legs (Must Stay Silent)",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4, 5],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper": "barbell-bench-press 3, pull-up 3, incline-dumbbell-press 3, seated-cable-row 3, db-lateral-raise 4, face-pull 3, preacher-curl 3, overhead-triceps-ext 3",
+      "Lower": "back-squat 4, romanian-deadlift 3, leg-extension 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Push": "incline-barbell-press 3, machine-chest-press 3, pec-deck 2, cable-lateral-raise 4, skullcrusher 3, triceps-pushdown 3",
+      "Pull": "barbell-row 4, lat-pulldown 4, reverse-pec-deck 4, incline-db-curl 3, hammer-curl 3",
+      "Legs": "hack-squat 4, stiff-leg-deadlift 3, leg-press 3, lying-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": []
+  },
+  {
+    "id": "M02",
+    "title": "Sound 3-Day Full Body for an Intermediate (Must Stay Silent)",
+    "minutes": 80,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 2, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Full Body A": "back-squat 3, barbell-bench-press 4, pull-up 4, seated-leg-curl 3, db-lateral-raise 4, barbell-curl 4, standing-calf-raise 4",
+      "Full Body B": "romanian-deadlift 3, incline-dumbbell-press 3, seated-cable-row 4, leg-press 4, face-pull 3, overhead-triceps-ext 4, incline-db-curl 3",
+      "Full Body C": "hack-squat 3, machine-chest-press 3, lat-pulldown 3, lying-leg-curl 3, cable-lateral-raise 4, reverse-pec-deck 3, triceps-pushdown 4, leg-press-calf-raise 4"
+    },
+    "coach": []
+  },
+  {
+    "id": "M03",
+    "title": "Obvious Same-Day Duplicates Across Multiple Muscles",
+    "minutes": 70,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts front_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 4, dumbbell-bench-press 3, pull-up 4, lat-pulldown 3, db-lateral-raise 5, cable-lateral-raise 4, face-pull 3, triceps-pushdown 3",
+      "Lower A": "back-squat 4, hack-squat 4, leg-press 4, lying-leg-curl 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Upper B": "overhead-press 4, db-shoulder-press 3, barbell-row 4, pec-deck 3, cable-fly 3, reverse-pec-deck 3, barbell-curl 4, dumbbell-curl 4, overhead-triceps-ext 3",
+      "Lower B": "romanian-deadlift 4, leg-extension 4, seated-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": [
+      "high: Upper A stacks three obvious duplicate pairs: Barbell Bench + Dumbbell Bench (7 sets flat press), Pull-Up + Lat Pulldown (7 sets vertical pull), and DB Lateral Raise 5 + Cable Lateral Raise 4 (9 sets lateral raises in one day), pushing Upper A well over 70 min.",
+      "high: Upper B stacks three more obvious duplicate pairs: Overhead Press + DB Shoulder Press (7 sets vertical press), Pec Deck + Cable Fly (6 sets chest flies), and Barbell Curl + Dumbbell Curl (8 sets straight curls, 1x/week), pushing Upper B over 70 min.",
+      "medium: Lower A crowds 12 quad sets into one session across three squat/press lifts (Back Squat + Hack Squat + Leg Press) and doubles up Lying + Seated Leg Curl (6 sets knee flexion).",
+      "medium: Side delts (9 sets, Upper A only) and Biceps (8 sets, Upper B only) are trained only 1x/week despite 2 Upper days."
+    ]
+  },
+  {
+    "id": "M04",
+    "title": "Full-Day Swap Only (Every Day Full Inside Time Cap, Missing Side & Rear Delts)",
+    "minutes": 60,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 2, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Full Body A": "back-squat 3, barbell-bench-press 3, overhead-press 3, pull-up 3, seated-leg-curl 3, barbell-curl 3",
+      "Full Body B": "romanian-deadlift 3, incline-dumbbell-press 3, db-shoulder-press 3, seated-cable-row 3, leg-press 2, overhead-triceps-ext 2, standing-calf-raise 3",
+      "Full Body C": "hack-squat 3, machine-chest-press 3, lat-pulldown 3, lying-leg-curl 2, incline-db-curl 2, triceps-pushdown 2, standing-calf-raise 3"
+    },
+    "coach": [
+      "high: Side delts (0 direct sets) and Rear delts (0 direct sets) are both marked Grow yet completely missing, while all 3 days sit right near the 60-minute limit with no spare room to simply add exercises.",
+      "high: Day 1 (Overhead Press) and Day 2 (DB Shoulder Press) spend 6 sets and ~20 minutes on front_delts (marked Off) ahead of core compounds — swapping these off-muscle presses for side-delt and rear-delt lifts is the clean fix, and any swapped-in isolation MUST land after compounds (never ahead of Pull-Up, Seated Cable Row, or Leg Press).",
+      "low: Biceps (5 direct sets across 2x) and Triceps (4 direct sets across 2x) are slightly lean, though supported by 9 pressing and 9 pulling sets on a tight 3x60m schedule."
+    ]
+  },
+  {
+    "id": "M05",
+    "title": "Over 50 Minutes on Every Day (4-Day Upper/Lower)",
+    "minutes": 50,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 4],
+    "focus": "",
+    "grow": "chest back quads hamstrings calves side_delts rear_delts biceps triceps",
+    "hold": "",
+    "days": {
+      "Upper A": "barbell-bench-press 3, pull-up 3, incline-dumbbell-press 3, seated-cable-row 3, db-lateral-raise 3, face-pull 3, barbell-curl 3, triceps-pushdown 3",
+      "Lower A": "back-squat 4, romanian-deadlift 3, leg-press 3, seated-leg-curl 3, standing-calf-raise 4",
+      "Upper B": "machine-chest-press 3, barbell-row 4, pec-deck 3, lat-pulldown 3, cable-lateral-raise 4, reverse-pec-deck 3, incline-db-curl 3, overhead-triceps-ext 3",
+      "Lower B": "hack-squat 4, stiff-leg-deadlift 3, leg-extension 3, lying-leg-curl 3, leg-press-calf-raise 4"
+    },
+    "coach": [
+      "high: Every single session exceeds the lifter's 50-minute cap: Upper A (~66m) and Upper B (~68m) are roughly 15-18 minutes over; Lower A (~56m) and Lower B (~55m) are 5-6 minutes over."
+    ]
+  },
+  {
+    "id": "M06",
+    "title": "Unusual But Legitimate Heavy Glute Specialisation (4-Day: 3 Lower/Glute + 1 Upper Maintenance)",
+    "minutes": 75,
+    "volume": "standard",
+    "experience": "intermediate",
+    "rir": 2,
+    "weekdays": [0, 1, 3, 5],
+    "focus": "glutes",
+    "grow": "quads hamstrings calves abs",
+    "hold": "chest back side_delts rear_delts",
+    "goal": "specialize",
+    "days": {
+      "Glutes & Quads": "hip-thrust 4, back-squat 3, bulgarian-split-squat 3, cable-kickback 3, standing-calf-raise 4",
+      "Upper Maintenance & Abs": "incline-dumbbell-press 3, lat-pulldown 3, machine-chest-press 3, seated-cable-row 3, db-lateral-raise 4, face-pull 4, cable-crunch 3",
+      "Glutes & Hamstrings": "romanian-deadlift 4, glute-bridge 4, seated-leg-curl 3, cable-kickback 3, hanging-leg-raise 3",
+      "Glutes & Lower B": "hip-thrust 3, leg-press 3, lying-leg-curl 3, leg-extension 2, leg-press-calf-raise 4"
+    },
+    "coach": []
+  }
+]

@@ -14,7 +14,14 @@ import {
 import { onLeave } from "../app/route";
 import { Page, Section } from "../app/ui";
 import { unfold } from "../app/unfold";
-import { exercise, type Day, type Muscle, type Slot } from "../model";
+import {
+  exercise,
+  type Day,
+  type Muscle,
+  type Profile,
+  type Slot,
+} from "../model";
+import { directMuscles } from "../movements";
 import { priorityOf } from "../planning/dose";
 import { MAX_DAYS, muscleNames } from "../setup/edit";
 import { MIN_DAYS, weekdays } from "../setup/schedule";
@@ -22,10 +29,12 @@ import { Dialog } from "../ui/Dialog";
 import { focusQuietly } from "../ui/focus";
 import { InlineStatus, type Message } from "../ui/InlineStatus";
 import { Modal } from "../ui/Modal";
+import { play, presentY } from "../ui/motion";
 import { coverTap } from "../ui/tap";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
+import { createAway } from "./away";
 import { dayState, startDay, type DayState } from "./days-done";
 import FindRoom from "./FindRoom";
 import { useReorderInFront } from "./in-front";
@@ -50,9 +59,9 @@ import {
   type BuilderProps,
   type Draft,
 } from "./model";
-import type { Fix } from "./observations";
+import { directOptions, equipmentForDirect, type Fix } from "./observations";
 import Repeats from "./Repeats";
-import { reviewWeek, type Finding } from "./review";
+import ReviewSheet from "./ReviewSheet";
 import Settings from "./Settings";
 import {
   changeOf,
@@ -73,16 +82,18 @@ import {
   plural,
   rangeText,
   settingsSummary,
-  stillAway,
   type DayFact,
   type MuscleFact,
   type Work,
 } from "./week-facts";
+import { reviewWeek, type WeekObservation } from "./week-observations";
 import "./week-view.css";
 
 type View =
   | { kind: "name" }
   | { kind: "settings"; nested?: boolean }
+  /** Suggestions for the whole week, for when someone asks. */
+  | { kind: "review" }
   | { kind: "all" }
   | { kind: "gap" }
   /** What stops a save, while the place for it says that the draft is unsaved. */
@@ -99,6 +110,10 @@ interface Said extends Message {
   dayId: string;
   /** Where the row was, once it is gone. */
   index?: number;
+  /** The day changed places, so it is what passes the others on its way back. */
+  moved?: boolean;
+  /** The week that this led to. Undo is only for that one. */
+  plan: Draft["plan"];
 }
 
 const Chevron = () => (
@@ -138,8 +153,8 @@ function useLeft(
   latest.current = { draft, update, saving, error };
 
   /** Also what no longer applies, for when an Undo brings it back. */
-  const away = useRef(new Set<string>());
-  for (const id of draft.dismissed ?? []) away.current.add(id);
+  const [away] = useState(createAway);
+  away.read(draft);
   /** Opened or closed since the draft was last written. */
   const open = useRef<boolean>(undefined);
   /** The draft does not have all of this yet. */
@@ -152,14 +167,11 @@ function useLeft(
     if (saving) return;
     if (!restoring.current && pane.current)
       known.current = Math.max(0, Math.round(pane.current.scrollTop));
-    const left: Draft = {
+    const left = away.write(draft, {
       ...next,
       weekScroll: known.current,
-      dismissed: away.current.size
-        ? stillAway(next.plan, reviewWeek(next), away.current)
-        : undefined,
       alsoOpen: open.current ?? draft.alsoOpen,
-    };
+    });
     open.current = undefined;
     owed.current = false;
     // A second change can come before the next render.
@@ -180,10 +192,12 @@ function useLeft(
   latestKeep.current = keep;
 
   const putAway = (id: string) => {
-    away.current.add(id);
+    away.add(id);
     owed.current = true;
     show((n) => n + 1);
-    keep();
+    // An answer like any in the review, so an error does not hold it back. If
+    // it did, the review would still ask what was answered here.
+    put(latest.current.draft);
   };
   const toggleAlso = (event: MouseEvent<HTMLElement>) => {
     open.current = unfold(event);
@@ -249,8 +263,13 @@ function useLeft(
     put,
     keep,
     putAway,
+    /** What the review leaves out by now, for an Undo that puts an older draft
+        back. */
+    kept: () => latest.current.draft.kept,
+    /** Nothing can change until the split is saved. */
+    busy: () => !!latest.current.saving,
     toggleAlso,
-    isAway: (id: string) => away.current.has(id),
+    isAway: (id: string) => away.has(id),
     alsoOpen: open.current ?? draft.alsoOpen ?? false,
   };
 }
@@ -303,7 +322,7 @@ function DayFigures({
   );
 }
 
-function ObservationText({ item }: { item: Finding }) {
+function ObservationText({ item }: { item: WeekObservation }) {
   return (
     <>
       <p className="bw-look-text">{item.text}</p>
@@ -399,8 +418,10 @@ export default function Week({
   /** Order and removal are a mode, so a tap never both opens and moves. */
   const [editing, setEditing] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
-  const [moved, setMoved] = useState("");
   const [said, setSaid] = useState<Said | null>(null);
+  /** The days travel already, so a line that goes now goes at once. If it closed
+      up by itself after that, they would make room twice. */
+  const [overtaken, setOvertaken] = useState(false);
   const [gone, setGone] = useState<{ id: string; index: number } | null>(null);
   const [tried, setTried] = useState(false);
   const { list, mark, markFront } = useReorderInFront<HTMLDivElement>();
@@ -437,9 +458,14 @@ export default function Week({
   const states = plan.days.map((day) => dayState(draft, day));
   const done = states.filter((is) => is === "done").length;
   const next = states.indexOf("empty");
-  const lead = waiting[0] as Finding | undefined;
+  const lead = waiting[0] as WeekObservation | undefined;
   const problem = saveProblem(draft);
   if (!problem && tried) setTried(false);
+  // Another window changed the week, and Undo would take that back too.
+  if (said?.undo && said.plan !== plan) {
+    setSaid(null);
+    setOvertaken(false);
+  }
   // Put right elsewhere, so the next problem does not open it by itself.
   if (!problem && view?.kind === "stop") setView(null);
   /** Another window can remove the day whose order is open here. */
@@ -448,6 +474,8 @@ export default function Week({
       ? plan.days.find((day) => day.id === view.dayId)
       : undefined;
   if (view?.kind === "order" && !ordered) setView(null);
+  // Or empty one, and a week with a gap in it is not ready for a review.
+  if (view?.kind === "review" && !complete) setView(null);
   // Or end a repeat, which would open here by itself once it is there again.
   if (
     view?.kind === "repeat" &&
@@ -460,6 +488,10 @@ export default function Week({
     0,
   );
   const total = days.reduce((sum, day) => sum + day.sets, 0);
+  /** Lifts whose sets are not simply one muscle's, so the sums can differ. */
+  const special = [
+    ...new Set(known.days.flatMap((day) => day.slots.map((s) => s.exerciseId))),
+  ].filter((id) => directMuscles(id).length !== 1);
   const minutes = days.reduce((sum, day) => sum + day.minutes, 0);
   const lifts = days.reduce((sum, day) => sum + day.lifts, 0);
   const also = facts
@@ -471,21 +503,57 @@ export default function Week({
       `[data-item="${dayId}"] button`,
     );
     if (row) focusQuietly(row);
+    return row;
+  };
+  /**
+   * Also brings the day into view with what is said of it. If both are too
+   * high, the Undo goes first. The screen travels there together with the days,
+   * so that no row turns back on its way.
+   */
+  const showDay = (dayId: string) => {
+    const row = focusDay(dayId)?.closest(".bw-day");
+    const pane = row?.closest<HTMLElement>("[data-pane]");
+    const screen = pane?.firstElementChild;
+    if (!row || !pane || !screen) return;
+    // The message can have scrolled already. This is where that comes to rest.
+    const moving = presentY(screen);
+    const edge = pane.getBoundingClientRect();
+    const said = row.nextElementSibling!.getBoundingClientRect();
+    const above = row.getBoundingClientRect().top - moving - edge.top;
+    // As far from the edge as the message keeps by itself.
+    const below = said.bottom - moving + 2 - edge.bottom;
+    const was = pane.scrollTop;
+    if (below > 0) pane.scrollTop += Math.ceil(below);
+    else if (above < 0) pane.scrollTop += Math.floor(Math.max(above, below));
+    const by = moving + pane.scrollTop - was;
+    if (!by) return;
+    for (const motion of screen.getAnimations()) motion.cancel();
+    play(
+      screen,
+      [{ transform: `translateY(${by}px)` }, { transform: "none" }],
+      "--t-move",
+      "--e-move",
+    );
   };
   /** Its Undo puts back this very draft, so the next change ends it. */
-  const change = (next: Draft, done?: Omit<Said, "undo">) => {
+  const change = (next: Draft, done?: Omit<Said, "undo" | "plan">) => {
     if (next === draft || saving) return;
     if (done) {
       setSaid({
         ...done,
+        plan: next.plan,
         undo: () => {
-          mark(
-            // The line where a day was goes at once, and the day takes its place.
-            done.index === undefined ? undefined : () => focusDay(done.dayId),
-          );
+          if (left.busy()) return;
+          if (done.moved) markFront(done.dayId, () => showDay(done.dayId));
+          else
+            mark(
+              // The line where a day was goes at once, and the day takes its place.
+              done.index === undefined ? undefined : () => focusDay(done.dayId),
+            );
           setSaid(null);
+          setOvertaken(true);
           setMoving(null);
-          update(draft);
+          update({ ...draft, kept: left.kept() });
           // The day comes up where Undo was, with Remove at the same edge.
           coverTap();
         },
@@ -493,8 +561,12 @@ export default function Week({
       setGone(
         done.index === undefined ? null : { id: done.dayId, index: done.index },
       );
-    } else setSaid((was) => was && { ...was, undo: undefined });
-    setMoved("");
+    } else
+      // Where a day is now can be another place after the next change.
+      setSaid((was) =>
+        was?.moved ? null : was && { ...was, undo: undefined },
+      );
+    setOvertaken(!!done);
     update(next);
   };
   /** A sheet changes the same draft, which ends the Undo of a day. */
@@ -544,7 +616,6 @@ export default function Week({
   const stopEditing = () => {
     setEditing(false);
     setMoving(null);
-    setMoved("");
   };
   const placeOf = (i: number, long = false) => {
     const at = plan.profile.schedule?.[i];
@@ -557,15 +628,22 @@ export default function Week({
   const source = plan.days.find((day) => day.id === moving);
   /** Focus stays with the day that moved. */
   const pickDay = (day: Day, i: number) => {
-    if (!source || source.id === day.id) {
-      setMoved("");
+    if (!source || source.id === day.id)
       return setMoving(source ? null : day.id);
-    }
-    markFront(source.id, () => focusDay(source.id));
+    if (saving) return;
     const next = moveDraftDay(draft, source.id, i);
-    change(next);
+    const [at, { name }] = [placeOf(i, true), next.plan.days[i]];
+    // A day without a name of its own is called after its place.
+    const named = name === source.name || name === at ? "" : `, named ${name}`;
+    // One Undo at a time, also after a change to a lift.
+    tellChange(null);
+    markFront(source.id, () => showDay(source.id));
+    change(next, {
+      text: `${source.name} is now ${at}${named}`,
+      dayId: source.id,
+      moved: true,
+    });
     setMoving(null);
-    setMoved(`${next.plan.days[i].name} is now ${placeOf(i, true)}.`);
   };
   const removeDay = (day: Day, index: number) => {
     const next = removeDraftDay(draft, day.id);
@@ -590,6 +668,10 @@ export default function Week({
   const onlyGap =
     !!problem && missing.length > 0 && !saveProblem(acceptFocus(draft));
   const without = `Save without direct ${listed(missing.map(lower))}?`;
+  /** The first of them that a lift can be added for. */
+  const fillable =
+    missing.find((muscle) => directOptions(plan.profile, muscle).length) ??
+    missing[0];
   const accepting = useRef(false);
   useEffect(() => {
     // Saves the draft that carries the answer, not the one before it.
@@ -616,14 +698,19 @@ export default function Week({
   const unstick = () =>
     stuck.slot ? openLift(stuck.day.id, stuck.slot.id) : openDay(stuck.day.id);
 
+  const saidClass = (here: boolean) =>
+    `bw-said ${overtaken && !here ? "is-overtaken" : ""}`;
   const statusAt = (dayId: string) => (
     <Fragment key="status">
       <InlineStatus
         message={said?.dayId === dayId ? said : null}
-        onDone={() => setSaid(null)}
+        onDone={() => {
+          setSaid(null);
+          setOvertaken(false);
+        }}
         vacated={gone?.id === dayId}
         returnTo={`[data-item="${dayId}"] button`}
-        className="bw-said"
+        className={saidClass(said?.dayId === dayId)}
       />
       {/* A lift that was changed from here is spoken of at its day. */}
       <LiftStatus
@@ -631,7 +718,8 @@ export default function Week({
         update={shared.update}
         at={lift?.dayId === dayId && !roomed ? lift.at : ""}
         returnTo={`[data-item="${dayId}"] button`}
-        className="bw-said"
+        onExpire={() => setOvertaken(false)}
+        className={saidClass(lift?.dayId === dayId && !roomed)}
       />
     </Fragment>
   );
@@ -694,10 +782,6 @@ export default function Week({
                 ...(uncounted
                   ? [<strong>{plural(uncounted, "lift")} uncounted</strong>]
                   : []),
-                // The advice is below the days, which can fill the screen.
-                ...(complete && waiting.length
-                  ? [`${waiting.length} to check`]
-                  : []),
               ]}
             />
           </span>
@@ -744,8 +828,22 @@ export default function Week({
         }
       >
         <div ref={list}>
+          {/* Above the days, which can fill the screen. It stays while they are
+              put in order, so nothing moves under the thumb. */}
+          {complete && (
+            <button
+              type="button"
+              className="bw-row bw-ask"
+              data-moves="ask"
+              onClick={() => setView({ kind: "review" })}
+            >
+              <span>Review my week</span>
+              <Chevron />
+            </button>
+          )}
+
           <section className="bw-section" aria-labelledby="bw-days">
-            <div className="bw-head">
+            <div className="bw-head" data-moves="days">
               <h2 id="bw-days">Days</h2>
               {!editing && done > 0 && (
                 <span className="bw-count bw-progress">
@@ -765,9 +863,6 @@ export default function Week({
                 {editing ? "Done" : "Reorder or remove"}
               </button>
             </div>
-            <p className="fl-sr" role="status">
-              {moved}
-            </p>
             <div
               className={`fl-card bw-days ${plan.profile.schedule ? "has-dates" : ""}`}
             >
@@ -796,55 +891,70 @@ export default function Week({
                   </>
                 );
                 return (
-                  <div
-                    className="bw-day"
-                    key={day.id}
-                    data-item={day.id}
-                    data-moves={day.id}
-                  >
-                    {editing ? (
-                      <div className="bw-edit">
+                  <Fragment key={day.id}>
+                    <div
+                      className="bw-day"
+                      data-item={day.id}
+                      data-moves={day.id}
+                    >
+                      {editing ? (
+                        <div className="bw-edit">
+                          <button
+                            type="button"
+                            className="bw-pick"
+                            aria-pressed={moving === day.id}
+                            aria-label={
+                              source && source.id !== day.id
+                                ? `Move ${source.name} to ${placeOf(i).length > 1 ? placeOf(i, true) : i + 1}, now ${day.name}`
+                                : `${day.name}, now ${placeOf(i, true)}`
+                            }
+                            onClick={() => pickDay(day, i)}
+                          >
+                            {content}
+                          </button>
+                          <button
+                            type="button"
+                            className="ui-icon"
+                            aria-label={`Remove ${day.name}`}
+                            // Its slot stays, so no row changes width.
+                            style={
+                              source ? { visibility: "hidden" } : undefined
+                            }
+                            disabled={plan.days.length <= MIN_DAYS}
+                            onClick={() => removeDay(day, i)}
+                          >
+                            <Trash2
+                              size={18}
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          className="bw-pick"
-                          aria-pressed={moving === day.id}
-                          aria-label={
-                            source && source.id !== day.id
-                              ? `Move ${source.name} to ${placeOf(i).length > 1 ? placeOf(i, true) : i + 1}, now ${day.name}`
-                              : `${day.name}, now ${placeOf(i, true)}`
-                          }
-                          onClick={() => pickDay(day, i)}
+                          className="bw-open"
+                          onClick={() => openDay(day.id)}
                         >
                           {content}
+                          <Chevron />
                         </button>
-                        <button
-                          type="button"
-                          className="ui-icon"
-                          aria-label={`Remove ${day.name}`}
-                          // Its slot stays, so no row changes width.
-                          style={source ? { visibility: "hidden" } : undefined}
-                          disabled={plan.days.length <= MIN_DAYS}
-                          onClick={() => removeDay(day, i)}
-                        >
-                          <Trash2
-                            size={18}
-                            strokeWidth={1.8}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="bw-open"
-                        onClick={() => openDay(day.id)}
-                      >
-                        {content}
-                        <Chevron />
-                      </button>
-                    )}
-                    {statusAt(day.id)}
-                  </div>
+                      )}
+                    </div>
+                    {/* Apart from the day, so that only the day is in front. What
+                        says that it moved is at its new place from the start:
+                        it scrolls to where it is, not to where it came from. */}
+                    <div
+                      className="bw-told"
+                      data-moves={
+                        said?.moved && said.dayId === day.id
+                          ? undefined
+                          : `${day.id}:said`
+                      }
+                    >
+                      {statusAt(day.id)}
+                    </div>
+                  </Fragment>
                 );
               })}
               {editing && plan.days.length <= MIN_DAYS && (
@@ -916,7 +1026,7 @@ export default function Week({
             <div className="bw-head">
               <h2 id="bw-direct">Direct sets per week</h2>
               <span className="bw-count">
-                <b>{total}</b> total
+                Weekly total <b>{total}</b>
               </span>
             </div>
             <div className="fl-card bw-muscles">
@@ -948,12 +1058,18 @@ export default function Week({
                 })}
               </div>
             </div>
+            {special.length > 0 && (
+              <p className="bw-guide bw-counts">
+                {special.map(countsFor).join(" ")}
+              </p>
+            )}
             <LiftStatus
               draft={draft}
               update={shared.update}
               at={roomed ? lift.at : ""}
               returnTo={`[data-muscle="${room?.muscle}"]`}
-              className="bw-said"
+              onExpire={() => setOvertaken(false)}
+              className={saidClass(roomed)}
             />
           </section>
 
@@ -963,7 +1079,7 @@ export default function Week({
                 <summary onClick={left.toggleAlso}>
                   <span className="ui-row-text">
                     <b>Also trained</b>
-                    <small>Already counted for another muscle</small>
+                    <small>Work that helps, not counted as direct sets</small>
                   </span>
                   <Chevron />
                 </summary>
@@ -1037,6 +1153,17 @@ export default function Week({
           onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
         />
       )}
+      {view?.kind === "review" && complete && (
+        <ReviewSheet
+          draft={draft}
+          update={shared.update}
+          saving={saving}
+          error={error}
+          retry={retry}
+          waiting={waiting.length}
+          onClose={close}
+        />
+      )}
       {view?.kind === "lift" && (
         <LiftEditor
           {...shared}
@@ -1074,7 +1201,8 @@ export default function Week({
           looks={looks}
           addTo={dayFor(known, view.muscle)}
           onOpen={(work) => openLift(work.dayId, work.slotId)}
-          onAdd={(dayId) => follow({ kind: "add", dayId, muscle: view.muscle })}
+          onAdd={(dayId, muscle) => follow({ kind: "add", dayId, muscle })}
+          onSettings={() => setView({ kind: "settings" })}
           onRoom={() => setView({ ...view, kind: "room" })}
           onClose={close}
           onBack={view.nested ? () => setView({ kind: "all" }) : undefined}
@@ -1168,12 +1296,15 @@ export default function Week({
                 type="button"
                 className="ui-primary"
                 onClick={() => {
-                  const [muscle] = missing;
-                  const { id } = dayFor(known, muscle);
-                  follow({ kind: "add", dayId: id, muscle });
+                  const [lift] = directOptions(plan.profile, fillable);
+                  if (!lift) return setView({ kind: "settings" });
+                  const { id } = dayFor(known, fillable);
+                  follow({ kind: "add", dayId: id, muscle: lift.muscleGroup });
                 }}
               >
-                Add {lower(missing[0])}
+                {directOptions(plan.profile, fillable).length
+                  ? `Add ${lower(fillable)}`
+                  : "Open settings"}
               </button>
               <button
                 type="button"
@@ -1192,7 +1323,8 @@ export default function Week({
           <LongTitle>{without}</LongTitle>
           <p className="ui-panel-text">
             You set {missing.length === 1 ? "it" : "them"} to Focus, but no lift
-            in this week trains {missing.length === 1 ? "it" : "them"} directly.
+            in this week trains {missing.length === 1 ? "it" : "them"} directly.{" "}
+            {directNote(plan.profile, fillable)}
           </p>
         </Modal>
       )}
@@ -1200,12 +1332,31 @@ export default function Week({
   );
 }
 
+/** What a lift counts towards, when that is not exactly one muscle. */
+const countsFor = (id: string) => {
+  const direct = directMuscles(id);
+  const { name } = exercise(id);
+  return direct.length
+    ? `Each ${name} set counts once in your weekly total and once each for ${listed(direct.map(lower))}.`
+    : `${name} sets count toward your weekly total. They don’t count as direct sets for any one muscle.`;
+};
+
 const alsoNames = ({ also }: MuscleFact) => {
   const names = [...new Set(also.map((x) => exercise(x.exerciseId).name))];
   return names.length > 3
     ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`
     : listed(names);
 };
+
+/** Where to find a lift that counts, when it is not under the muscle itself. */
+function directNote(profile: Profile, muscle: Muscle): string | null {
+  const [lift] = directOptions(profile, muscle);
+  if (lift?.muscleGroup === muscle) return null;
+  if (lift)
+    return `${lift.name} trains ${lower(muscle)} directly. Find it under ${muscleNames[lift.muscleGroup]}.`;
+  const need = equipmentForDirect(profile, muscle);
+  return `No lift you can use trains ${lower(muscle)} directly. ${need ? `Add ${need}, or allow a lift you avoid.` : "Allow a lift you avoid first."}`;
+}
 
 /** Where a count comes from, and straight to any lift in it. */
 function MuscleSheet({
@@ -1215,22 +1366,28 @@ function MuscleSheet({
   addTo,
   onOpen,
   onAdd,
+  onSettings,
   onRoom,
   onClose,
   onBack,
 }: {
   fact: MuscleFact;
   draft: Draft;
-  looks: Finding[];
+  looks: WeekObservation[];
   addTo: Day;
   onOpen: (work: Work) => void;
-  onAdd: (dayId: string) => void;
+  /** `group` is where the list has the lift. */
+  onAdd: (dayId: string, group: Muscle) => void;
+  onSettings: () => void;
   onRoom: () => void;
   onClose: () => void;
   onBack?: () => void;
 }) {
   const { muscle, sets, work, also, days } = fact;
-  const guide = guideFor(draft.plan.profile, muscle, days);
+  const { profile } = draft.plan;
+  const guide = guideFor(profile, muscle, days);
+  const [lift] = directOptions(profile, muscle);
+  const note = directNote(profile, muscle);
   // The count and the guide are above already.
   const notes = looks.filter(
     (item) => item.muscle === muscle && item.id.startsWith("day:"),
@@ -1243,14 +1400,20 @@ function MuscleSheet({
       onBack={onBack}
       footer={
         <div className="fr-pair">
-          <button
-            type="button"
-            className="ui-secondary"
-            onClick={() => onAdd(addTo.id)}
-          >
-            <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
-            Add to {addTo.name}
-          </button>
+          {lift ? (
+            <button
+              type="button"
+              className="ui-secondary"
+              onClick={() => onAdd(addTo.id, lift.muscleGroup)}
+            >
+              <Plus size={18} strokeWidth={1.8} aria-hidden="true" />
+              Add to {addTo.name}
+            </button>
+          ) : (
+            <button type="button" className="ui-secondary" onClick={onSettings}>
+              Open settings
+            </button>
+          )}
           <button type="button" className="ui-secondary" onClick={onRoom}>
             Find room
           </button>
@@ -1265,6 +1428,7 @@ function MuscleSheet({
           ? `${guideText(guide)} ${rangeText(guide)}`
           : "Set to Off, so no direct work is expected."}
       </p>
+      {note && <p className="bw-guide">{note}</p>}
       {notes.map((item) => (
         <p className="bw-guide" key={item.id}>
           <strong>{item.place}:</strong> {item.text} {item.detail}
@@ -1275,7 +1439,7 @@ function MuscleSheet({
         <>
           <h3 className="bw-sub">Also trained by</h3>
           <p className="bw-guide">
-            These sets already count for another muscle.
+            These lifts help. Their sets are not in the total above.
           </p>
           <WorkRows work={also} onOpen={onOpen} />
         </>

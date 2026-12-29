@@ -17,7 +17,7 @@ import {
 } from "./model";
 import { overlaps, pattern } from "./movements";
 import { dayMinutes } from "./planner";
-import { MAX_SLOT_SETS, ceilingOf } from "./planning/dose";
+import { MAX_SLOT_SETS, ceilingOf, countFor, loadOn } from "./planning/dose";
 import { dayCap } from "./planning/levels";
 import {
   comparablePlaces,
@@ -1360,11 +1360,7 @@ function burdens(
 function fits(state: State, day: Day, slot: Slot, delta: 1 | -1): boolean {
   if (!hasFuture(state, day)) return false;
   if (delta === -1) return slot.sets > 1;
-  const muscle = muscleOf(slot);
-  const daily = day.slots.reduce(
-    (total, s) => total + (muscleOf(s) === muscle ? s.sets : 0),
-    0,
-  );
+  const daily = loadOn(state.plan, [day], muscleOf(slot));
   return (
     slot.sets < MAX_SLOT_SETS &&
     daily < dayCap(state.plan.profile) &&
@@ -1441,17 +1437,13 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
     const source = delta === 1 ? reserved : state.plan;
     if (delta === 1 && state.plan.profile.volume) {
       // Plans from before volume levels never had a weekly ceiling.
-      const today = source.days.map((day) =>
-        day.slots.reduce(
-          (n, s) => n + (muscleOf(s) === muscle ? s.sets : 0),
-          0,
-        ),
-      );
+      const today = source.days.map((day) => loadOn(state.plan, [day], muscle));
       const weekly = today.reduce((a, b) => a + b, 0);
       const { profile } = state.plan;
       if (weekly >= ceilingOf(profile, muscle, today.filter(Boolean).length)) {
+        const shown = countFor(state.plan)(source.days)[muscle] ?? 0;
         explain(
-          `No extra ${label} set for now. You already have ${plural(weekly, "direct set")} a week, at or above the top of the range Formline plans for this muscle. You can still add sets yourself.`,
+          `No extra ${label} set for now. You already have ${plural(shown, "direct set")} a week, at or above the top of the range Formline plans for this muscle. You can still add sets yourself.`,
         );
         continue;
       }

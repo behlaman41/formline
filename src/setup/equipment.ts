@@ -12,7 +12,11 @@ import {
   type Profile,
 } from "../model";
 import { available, missing, movement, needs, pattern } from "../movements";
-import { eligibleExercises } from "../planning/dose";
+import {
+  countFor,
+  eligibleExercises,
+  type directOptions,
+} from "../planning/dose";
 
 export const equipmentNames: Record<Equipment, string> = {
   barbell: "Barbell",
@@ -121,9 +125,16 @@ export function setupSummary(profile: Profile, confirmed: Confirmed): string {
 export const exercisesFor = (item: Accessory, types: Equipment[]): Exercise[] =>
   exercises.filter((x) => types.includes(x.type) && needs(x.id).includes(item));
 
-/** The smallest additions that would allow direct work for a muscle again. */
-export function restores(profile: Profile, muscle: Muscle): string | null {
-  const options = eligibleExercises(
+/**
+ * The smallest additions that would allow direct work for a muscle again.
+ * `optionsOf` says which lifts give it that.
+ */
+export function restores(
+  profile: Profile,
+  muscle: Muscle,
+  optionsOf: typeof directOptions = eligibleExercises,
+): string | null {
+  const options = optionsOf(
     { ...profile, equipment: [...equipment], accessories: [...accessories] },
     muscle,
   ).map((x) => {
@@ -146,15 +157,9 @@ export function restores(profile: Profile, muscle: Muscle): string | null {
 
 /** Focus muscles that would get no direct sets at all. */
 export function missingFocus(plan: Plan): Muscle[] {
-  const trained = new Set(
-    plan.days.flatMap((d) =>
-      d.slots
-        .filter((s) => s.sets > 0)
-        .map((s) => exercise(s.exerciseId).muscleGroup),
-    ),
-  );
+  const sets = countFor(plan)(plan.days);
   return muscles.filter(
-    (m) => plan.profile.priorities[m] === "emphasize" && !trained.has(m),
+    (m) => plan.profile.priorities[m] === "emphasize" && !sets[m],
   );
 }
 

@@ -7,7 +7,7 @@ import {
   type Plan,
   type Slot,
 } from "../model";
-import { dayMinutes, setsByMuscle } from "../planning/dose";
+import { dayMinutes, directSets } from "../planning/dose";
 import { move, parseStep, same } from "../setup/edit";
 import { suggestedOrder } from "../setup/order";
 import { counted, missingFocus, withoutEmptyMarks, type Draft } from "./model";
@@ -49,7 +49,7 @@ export function minutesOf(plan: Plan, dayId: string): number {
 }
 
 export const weekSets = (plan: Plan, muscle: Muscle): number =>
-  setsByMuscle(counted(plan).days)[muscle] ?? 0;
+  directSets(counted(plan).days)[muscle] ?? 0;
 
 // A number stays with its unit, and the arrow with what it leads to.
 const kg = (n: number) => (n ? `${n}\u00a0kg` : "none");
@@ -138,8 +138,9 @@ export function changeOf(
     draft.plan.days.find((d) => d.id === id)?.slots ?? [];
   const was = slots(before, dayId).findIndex((s) => s.id === at);
   const stays = slots(after, dayId).some((s) => s.id === at);
+  // A swap can empty a day and fill it again, so its lifts alone do not tell.
   const marks = Object.entries(before.done ?? {}).filter(
-    ([id]) => slots(before, id).length && !slots(after, id).length,
+    ([id]) => !Object.hasOwn(after.done ?? {}, id),
   );
   return {
     text,

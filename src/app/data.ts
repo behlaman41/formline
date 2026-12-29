@@ -1,4 +1,5 @@
 import { exercise } from "../model";
+import { directMuscles } from "../movements";
 import {
   earlierEffort,
   performedContext,
@@ -342,14 +343,18 @@ export function whenNext(state: State, day: Day): State | null {
   return pass > totalPasses(state) ? null : { ...state, pass };
 }
 
-export function setsPerMuscle(days: Day[]): Map<Muscle, number> {
+/** `chosen` counts a week that someone built as the builder and its notes do. */
+export function setsPerMuscle(
+  days: Day[],
+  chosen = false,
+): Map<Muscle, number> {
   const sets = new Map<Muscle, number>();
-  for (const day of days) {
-    for (const slot of day.slots) {
-      const muscle = exercise(slot.exerciseId).muscleGroup;
-      sets.set(muscle, (sets.get(muscle) ?? 0) + slot.sets);
-    }
-  }
+  for (const day of days)
+    for (const { exerciseId, sets: count } of day.slots)
+      for (const muscle of chosen
+        ? directMuscles(exerciseId)
+        : [exercise(exerciseId).muscleGroup])
+        sets.set(muscle, (sets.get(muscle) ?? 0) + count);
   return sets;
 }
 

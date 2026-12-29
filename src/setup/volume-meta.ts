@@ -5,7 +5,7 @@ import {
   type Profile,
   type VolumeLevel,
 } from "../model";
-import { priorityOf, shortfall } from "../planning/dose";
+import { countFor, priorityOf, shortfall } from "../planning/dose";
 import { clearOtherVolume } from "./edit";
 
 const MAX_MINUTES = 120;
@@ -93,7 +93,7 @@ export interface PlanShortfall {
 export function planShortfall(plan: Plan): PlanShortfall | null {
   const { profile } = plan;
   if (!profile.volume || profile.goal === "maintain") return null;
-  const raw = shortfall(profile, plan.days);
+  const raw = shortfall(profile, plan.days, countFor(plan));
   if (!raw.length) return null;
   const short = raw
     .map((item) => ({

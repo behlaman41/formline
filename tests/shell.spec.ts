@@ -845,6 +845,47 @@ for (const [width, height] of [
     expect(await hash(page)).toBe("#/plan");
   });
 
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+])
+  test(`a second tap that is taken leaves focus where it was (${width} × ${height})`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width, height });
+    await app.open();
+    const [x, y] = await middle(app.button("Continue"));
+    await page.evaluate(() => {
+      const w = window as unknown as { taps: object[] };
+      w.taps = [];
+      let had: Element | null;
+      addEventListener("pointerdown", () => (had = document.activeElement), {
+        capture: true,
+      });
+      addEventListener("click", ({ target }) =>
+        w.taps.push({
+          on: (target as Element).className,
+          had: had?.textContent,
+          kept: document.activeElement === had,
+        }),
+      );
+    });
+    const first = page.touchscreen.tap(x, y);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await Promise.all([first, page.touchscreen.tap(x, y)]);
+    // The new step had focus on its heading, and the cover took the tap.
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          (window as unknown as { taps: object[] }).taps.slice(1),
+        ),
+      )
+      .toEqual([{ on: "ui-tapped", had: "Muscle priorities", kept: true }]);
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
+    await expect(app.heading("Muscle priorities")).toBeFocused();
+  });
+
 /** Keeps the page busy, first while Today is drawn or once it is covered. */
 const busy = (page: Page, when: "drawing" | "covered") =>
   page.evaluate((when) => {

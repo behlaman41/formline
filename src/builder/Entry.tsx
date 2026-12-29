@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { message, totalPasses } from "../app/data";
-import { leave } from "../app/route";
+import { here, leave } from "../app/route";
 import type { Plan, State } from "../model";
 import { idbStore } from "../sync/store";
 import { Dialog } from "../ui/Dialog";
@@ -54,15 +54,18 @@ export default function Entry({ state, onActivate }: Props) {
   // It would show a split beside a plan that may be someone else's.
   const barred = state !== null && doubt !== null;
   useEffect(() => {
+    // Back can land between drawing this and now. Leaving again would then
+    // replace the screen it led to.
+    const exit = () => here().page === "build" && leave(parent);
     // An address without a draft, or one that another window finished with. One
     // that came along with the log this very moment counts.
     if (!barred) {
-      if (gone && shelfOf(owner).kind !== "draft") leave(parent);
+      if (gone && shelfOf(owner).kind !== "draft") exit();
       return;
     }
     // They may have said this very moment, elsewhere, that the log is theirs.
     let current = true;
-    const out = () => current && leave(parent);
+    const out = () => current && exit();
     void idbStore
       .link()
       .then((link) => owner !== null && refusalOf(owner, link) && out(), out);

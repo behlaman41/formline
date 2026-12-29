@@ -63,6 +63,7 @@ export function coverTap() {
   node.setAttribute("popover", "manual");
   node.style.left = `${x}px`;
   node.style.top = `${y}px`;
+  node.addEventListener("mousedown", (event) => event.preventDefault());
   // Everything outside an open dialog is inert, and so would this be.
   const open = document.querySelectorAll("dialog[open]");
   (open[open.length - 1] ?? document.body).append(node);

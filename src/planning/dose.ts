@@ -1,6 +1,14 @@
 import { equipment, exercises, muscles } from "../model";
-import type { Day, Exercise, Muscle, Priority, Profile, Slot } from "../model";
-import { available } from "../movements";
+import type {
+  Day,
+  Exercise,
+  Muscle,
+  Plan,
+  Priority,
+  Profile,
+  Slot,
+} from "../model";
+import { available, directMuscles, isFor } from "../movements";
 import {
   EXPERIENCE,
   VOLUME,
@@ -295,7 +303,10 @@ export function dayMinutes(day: Day): number {
   );
 }
 
-/** Direct sets only, counting a one-sided pair once. */
+/**
+ * Direct sets by the muscle each lift was picked for, counting a one-sided pair
+ * once. What the planner fills and explains.
+ */
 export function setsByMuscle(days: Day[]): Partial<Record<Muscle, number>> {
   const totals: Partial<Record<Muscle, number>> = {};
   for (const slot of days.flatMap((d) => d.slots)) {
@@ -304,6 +315,65 @@ export function setsByMuscle(days: Day[]): Partial<Record<Muscle, number>> {
   }
   return totals;
 }
+
+/**
+ * Direct sets by what the lifts really train, for a week someone built. The
+ * same as above but for the few lifts in `directMuscles` that differ.
+ */
+export function directSets(days: Day[]): Partial<Record<Muscle, number>> {
+  const totals: Partial<Record<Muscle, number>> = {};
+  for (const slot of days.flatMap((d) => d.slots))
+    for (const muscle of directMuscles(slot.exerciseId))
+      totals[muscle] = (totals[muscle] ?? 0) + validSets(slot);
+  return totals;
+}
+
+/** The sets of lifts that are for the muscle. What makes it too much of one. */
+export const setsFor = (days: Day[], muscle: Muscle): number =>
+  sum(
+    days
+      .flatMap((d) => d.slots)
+      .filter((s) => isFor(s, muscle))
+      .map(validSets),
+  );
+
+/** The reason that a plan keeps for as long as its workouts are someone's own. */
+export const CHOSEN_REASON = "You chose these workouts.";
+
+/**
+ * How to count this plan. A week that someone built says the same after it is
+ * saved as it did in the builder. A generated one is held to what the planner
+ * filled.
+ */
+export const countFor = (plan: Pick<Plan, "reasons">): typeof directSets =>
+  plan.reasons.includes(CHOSEN_REASON) ? directSets : setsByMuscle;
+
+/**
+ * The lifts someone can use that train a muscle directly, those of its own group
+ * first. The list of lifts has each under one muscle, and some train another one
+ * directly too.
+ */
+export function directOptions(profile: Profile, muscle: Muscle): Exercise[] {
+  const direct = eligibleExercises(profile).filter(({ id }) =>
+    directMuscles(id).includes(muscle),
+  );
+  const own = (x: Exercise) => x.muscleGroup === muscle;
+  return [...direct.filter(own), ...direct.filter((x) => !own(x))];
+}
+
+/** The usable lifts whose sets this way of counting gives to a muscle. */
+export const optionsBy = (count: typeof directSets): typeof directOptions =>
+  count === directSets ? directOptions : eligibleExercises;
+
+/** The sets that can be too many for a muscle, as this plan is counted. */
+export const loadOn = (
+  plan: Pick<Plan, "reasons">,
+  days: Day[],
+  muscle: Muscle,
+): number =>
+  countFor(plan) === setsByMuscle
+    ? (setsByMuscle(days)[muscle] ?? 0)
+    : setsFor(days, muscle);
 
 export function priorityOf(profile: Profile, muscle: Muscle): Priority {
   const chosen = profile.priorities[muscle] ?? "off";
@@ -421,14 +491,19 @@ export interface Shortfall {
 }
 
 /** Muscles with fewer sets than the week is held to, in the usual order. */
-export function shortfall(profile: Profile, days: Day[]): Shortfall[] {
-  const totals = setsByMuscle(days);
+export function shortfall(
+  profile: Profile,
+  days: Day[],
+  count = setsByMuscle,
+): Shortfall[] {
+  const totals = count(days);
+  const options = optionsBy(count);
   return ORDER.flatMap((muscle) => {
     if (!targetSets(profile, muscle)) return [];
     const planned = totals[muscle] ?? 0;
-    const on = days.filter((d) => setsByMuscle([d])[muscle]).length;
+    const on = days.filter((d) => count([d])[muscle]).length;
     const target = askedSets(profile, muscle, on);
-    return planned < target && eligibleExercises(profile, muscle).length
+    return planned < target && options(profile, muscle).length
       ? [{ muscle, planned, target }]
       : [];
   });

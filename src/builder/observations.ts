@@ -5,18 +5,27 @@ import {
   type Exercise,
   type Muscle,
   type Plan,
+  type Profile,
   type Slot,
 } from "../model";
-import { available, missing, pattern } from "../movements";
+import {
+  available,
+  directMuscles,
+  isFor,
+  missing,
+  pattern,
+} from "../movements";
 import { neighbours, readSchedule } from "../planning/calendar";
 import {
   MAX_SLOT_SETS,
   dayMinutes,
+  directOptions,
+  directSets,
   eligibleExercises,
   priorityOf,
+  setsFor,
   targetSets,
 } from "../planning/dose";
-import { dayCap } from "../planning/levels";
 import {
   accessoryNames,
   equipmentNames,
@@ -29,6 +38,7 @@ import {
   capital,
   dayFacts,
   dayFor,
+  dayMost,
   guideFor,
   guideText,
   isComplete,
@@ -39,7 +49,10 @@ import {
   rangeText,
 } from "./week-facts";
 import { muscleNames } from "../setup/edit";
+import { cheapestCut } from "./cheapest-cut";
 import { counted } from "./model";
+
+export { cheapestCut };
 
 /* What is worth a look in a week someone built. Each one names a fact about
    the lifts that are there and one place to act on it. None of them changes
@@ -87,36 +100,13 @@ const RANK = {
   low: 10,
   undated: 11,
 } as const;
-type Ranked = Observation & { rank: number };
+type Ranked = Observation & {
+  rank: number;
+  /** What two days in a row have in common, in the words of `text`. */
+  shared?: string[];
+};
 
 const nameOf = (slot: Slot) => exercise(slot.exerciseId).name;
-
-/** The set whose removal gives the most time back. Later lifts give way first. */
-export function cheapestCut(
-  day: Day,
-  protects: (slot: Slot) => boolean = () => false,
-): { slot: Slot; saves: number } | null {
-  const now = dayMinutes(day);
-  return day.slots
-    .filter((slot) => slot.sets > 1)
-    .map((slot) => ({
-      slot,
-      saves:
-        now -
-        dayMinutes({
-          ...day,
-          slots: day.slots.map((s) =>
-            s === slot ? { ...s, sets: s.sets - 1 } : s,
-          ),
-        }),
-    }))
-    .reduce<{ slot: Slot; saves: number } | null>((best, next) => {
-      if (!best) return next;
-      const [kept, keeps] = [protects(best.slot), protects(next.slot)];
-      if (kept !== keeps) return kept ? next : best;
-      return next.saves >= best.saves ? next : best;
-    }, null);
-}
 
 function unmatched(plan: Plan, unknown: Record<string, string>): Ranked[] {
   return plan.days.flatMap((day) =>
@@ -171,11 +161,10 @@ function overtime(plan: Plan): Ranked[] {
   return dayFacts(plan)
     .filter(({ over }) => over > 0)
     .map(({ day, minutes, over }) => {
-      const cut = cheapestCut(
-        day,
-        (slot) =>
-          priorityOf(plan.profile, exercise(slot.exerciseId).muscleGroup) ===
-          "emphasize",
+      const cut = cheapestCut(day, ({ exerciseId }) =>
+        directMuscles(exerciseId).some(
+          (muscle) => priorityOf(plan.profile, muscle) === "emphasize",
+        ),
       );
       const left = cut ? over - cut.saves : over;
       return {
@@ -211,6 +200,12 @@ function tiring(plan: Plan): Ranked[] {
   });
 }
 
+export { directOptions };
+
+/** What to add for direct work. A lift that gives its own muscle none is no answer. */
+export const equipmentForDirect = (profile: Profile, muscle: Muscle) =>
+  restores(profile, muscle, directOptions);
+
 function volume(plan: Plan, complete: boolean): Ranked[] {
   const { profile } = plan;
   return muscleFacts(plan).flatMap((fact): Ranked[] => {
@@ -220,7 +215,8 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
     const focus = priorityOf(profile, muscle) === "emphasize";
     const about = { place: muscleNames[muscle], muscle };
     const high = guide.range?.[1] ?? Infinity;
-    if (sets > high)
+    // The same week as `ceiling` in ./review.
+    if (setsFor(plan.days, muscle) > high)
       return [
         {
           ...about,
@@ -234,9 +230,11 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
       ];
     if (!complete || !targetSets(profile, muscle)) return [];
     if (!sets) {
-      const usable = eligibleExercises(profile, muscle).length > 0;
+      const lift = directOptions(profile, muscle)[0];
+      const usable = !!lift;
+      const elsewhere = lift && lift.muscleGroup !== muscle ? lift : undefined;
       const day = dayFor(plan, muscle);
-      const need = usable ? null : restores(profile, muscle);
+      const need = usable ? null : equipmentForDirect(profile, muscle);
       const indirect = [
         ...new Set(also.map((x) => exercise(x.exerciseId).name)),
       ];
@@ -249,15 +247,18 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
           text: usable
             ? "No direct sets yet."
             : "No lift you can use trains it directly.",
-          detail: usable
-            ? indirect.length
-              ? `${listed(indirect.slice(0, 2))} also ${indirect.length === 1 ? "trains" : "train"} it.`
-              : undefined
-            : need
-              ? `Add ${need}, or allow a lift you avoid.`
-              : "Allow a lift you avoid, or set it to Off.",
-          fix: usable
-            ? { kind: "add", dayId: day.id, muscle }
+          detail: elsewhere
+            ? `${elsewhere.name} trains it directly. Find it under ${muscleNames[elsewhere.muscleGroup]}.`
+            : usable
+              ? indirect.length
+                ? `${listed(indirect.slice(0, 2))} also ${indirect.length === 1 ? "trains" : "train"} it.`
+                : undefined
+              : need
+                ? `Add ${need}, or allow a lift you avoid.`
+                : "Allow a lift you avoid, or set it to Off.",
+          // The list opens on the muscle that has the lift.
+          fix: lift
+            ? { kind: "add", dayId: day.id, muscle: lift.muscleGroup }
             : { kind: "settings" },
           action: usable ? `Add to ${day.name}` : "Open settings",
         },
@@ -280,15 +281,24 @@ function volume(plan: Plan, complete: boolean): Ranked[] {
   });
 }
 
-/** A lot of one thing in one workout. */
+/**
+ * A lot of one thing in one workout, on the same days as `crowded` in ./review.
+ * Only lifts that are for the muscle make a day too full of it. The text has all
+ * its direct sets, as the review does.
+ */
 function crowded(plan: Plan): Ranked[] {
-  const cap = dayCap(plan.profile);
+  const cap = dayMost(plan.profile);
   return plan.days.flatMap((day): Ranked[] => [
     ...muscleFacts({ ...plan, days: [day] })
       .filter(({ sets }) => sets > cap)
-      .map(({ muscle, sets, work }): Ranked => {
+      .map((fact) => ({
+        ...fact,
+        main: fact.work.filter((x) => isFor(x, fact.muscle)),
+      }))
+      .filter(({ main }) => main.reduce((sum, x) => sum + x.sets, 0) > cap)
+      .map(({ muscle, sets, main }): Ranked => {
         // Later lifts give way first. The only one stays.
-        const last = work.length > 1 ? work[work.length - 1] : undefined;
+        const last = main.length > 1 ? main[main.length - 1] : undefined;
         const moves =
           last &&
           plan.days.some(
@@ -412,15 +422,38 @@ const repeated = (plan: Plan): Ranked[] =>
       : "See these lifts",
   }));
 
+const HINGES = "hip hinges";
+const isHinge = ({ exerciseId }: Slot) => pattern(exerciseId) === "hinge";
+const trained = (day: Day) => ({
+  sets: directSets([day]),
+  hinges: day.slots.filter(isHinge),
+});
+type Trained = ReturnType<typeof trained>;
+
+/**
+ * What two days both train directly. A deadlift has no direct sets, so next to
+ * rows it says nothing, but it makes its day a hinge day. Two days with another
+ * hinge have the hamstrings in common already.
+ */
+function inCommon(a: Trained, b: Trained): string[] {
+  const muscles = (Object.keys(a.sets) as Muscle[]).filter(
+    (m) => a.sets[m] && b.sets[m],
+  );
+  const hinged =
+    a.hinges.length > 0 &&
+    b.hinges.length > 0 &&
+    ![a, b].every(({ hinges }) =>
+      hinges.some((s) => directMuscles(s.exerciseId).length),
+    );
+  return [...muscles.map(lower), ...(hinged ? [HINGES] : [])];
+}
+
 /** Days in a row that train the same muscles, also into the next week. */
 function spacing(plan: Plan): Ranked[] {
   const { days, profile } = plan;
   if (days.length < 2) return [];
-  const direct = days.map(
-    (day) => new Set(day.slots.map((s) => exercise(s.exerciseId).muscleGroup)),
-  );
-  const shared = ([a, b]: [number, number]) =>
-    [...direct[a]].filter((m) => direct[b].has(m)).map(lower);
+  const work = days.map(trained);
+  const shared = ([a, b]: [number, number]) => inCommon(work[a], work[b]);
   const schedule = readSchedule(profile, days.length);
   const fix = { kind: "settings" as const };
 
@@ -436,6 +469,7 @@ function spacing(plan: Plan): Ranked[] {
       return both.length
         ? {
             rank: RANK.dated,
+            shared: both,
             id: `dated:${on(a)}:${on(b)}:${both}`,
             place: listed([days[a].name, days[b].name]),
             dayIds: [days[a].id, days[b].id],
@@ -489,14 +523,30 @@ export function sideEffects(
       ({ dayIds }) => dayIds.includes(dayId),
     );
   };
-  const said = new Set(local(before).map(({ text }) => text));
+  const old = local(before);
+  const said = new Set(old.map(({ text }) => text));
+  const slotsOf = (plan: Plan) =>
+    counted(plan).days.find(({ id }) => id === dayId)?.slots ?? [];
+  /** What the new lifts train, which can be more than the muscle asked for. */
+  const added = () => {
+    const there = new Set(slotsOf(before).map((s) => s.exerciseId));
+    return slotsOf(after)
+      .filter((s) => !there.has(s.exerciseId))
+      .flatMap((s) => [
+        ...directMuscles(s.exerciseId).map(lower),
+        ...(isHinge(s) ? [HINGES] : []),
+      ]);
+  };
+  // Two days in a row can also say something new because they share less.
+  const adds = ({ shared, dayIds }: Ranked) => {
+    const had = old.find((x) => x.shared && `${x.dayIds}` === `${dayIds}`);
+    const more = shared?.filter((x) => !had?.shared?.includes(x)) ?? [];
+    return (
+      more.includes(lower(muscle)) || added().some((x) => more.includes(x))
+    );
+  };
   return local(after)
-    .filter(
-      ({ rank, text }) =>
-        !said.has(text) &&
-        // Two days in a row can also say something new because they share less.
-        (rank !== RANK.dated || text.toLowerCase().includes(lower(muscle))),
-    )
+    .filter((x) => !said.has(x.text) && (x.rank !== RANK.dated || adds(x)))
     .map(({ text }) => text);
 }
 
@@ -521,5 +571,5 @@ export function observe(
   ]
     .map((item, i) => ({ item, i }))
     .sort((a, b) => a.item.rank - b.item.rank || a.i - b.i)
-    .map(({ item: { rank: _, ...observation } }) => observation);
+    .map(({ item: { rank: _, shared: __, ...observation } }) => observation);
 }

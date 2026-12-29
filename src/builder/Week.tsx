@@ -1,4 +1,4 @@
-import { ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   Fragment,
   useContext,
@@ -26,6 +26,7 @@ import { coverTap } from "../ui/tap";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
+import { dayState, startDay, type DayState } from "./days-done";
 import FindRoom from "./FindRoom";
 import { useReorderInFront } from "./in-front";
 import LiftEditor from "./LiftEditor";
@@ -49,8 +50,9 @@ import {
   type BuilderProps,
   type Draft,
 } from "./model";
-import { observe, type Fix, type Observation } from "./observations";
+import type { Fix } from "./observations";
 import Repeats from "./Repeats";
+import { reviewWeek, type Finding } from "./review";
 import Settings from "./Settings";
 import {
   changeOf,
@@ -154,7 +156,7 @@ function useLeft(
       ...next,
       weekScroll: known.current,
       dismissed: away.current.size
-        ? stillAway(next.plan, observe(next.plan, next.unknown), away.current)
+        ? stillAway(next.plan, reviewWeek(next), away.current)
         : undefined,
       alsoOpen: open.current ?? draft.alsoOpen,
     };
@@ -253,28 +255,55 @@ function useLeft(
   };
 }
 
-/** Sums up one day in a place that does not move as the numbers change. */
-function DayFigures({ fact }: { fact: DayFact }) {
-  if (!fact.lifts) return <em className="bw-empty">Add lifts</em>;
+const STATES: Record<Exclude<DayState, "empty">, string> = {
+  open: "Started",
+  changed: "Changed",
+  done: "Done",
+};
+
+/**
+ * Sums up one day in a place that does not move as the numbers change. How far
+ * it is comes after them, and says nothing about its time.
+ */
+function DayFigures({
+  fact,
+  state,
+  next,
+}: {
+  fact: DayFact;
+  state: DayState;
+  /** The first day that still needs lifts. */
+  next: boolean;
+}) {
+  if (state === "empty")
+    return <em className={`bw-empty ${next ? "is-next" : ""}`}>Add lifts</em>;
   return (
-    <span className={`bw-figures ${fact.over ? "is-over" : ""}`}>
-      <span>
-        <b>{fact.sets}</b> {fact.sets === 1 ? "set" : "sets"}
+    <>
+      <span className={`bw-figures ${fact.over ? "is-over" : ""}`}>
+        <span>
+          <b>{fact.sets}</b> {fact.sets === 1 ? "set" : "sets"}
+        </span>{" "}
+        <span>
+          ~<b>{fact.minutes}</b> min
+          {fact.over > 0 && (
+            <strong>
+              <i> · </i>
+              {fact.over} over
+            </strong>
+          )}
+        </span>
       </span>{" "}
-      <span>
-        ~<b>{fact.minutes}</b> min
-        {fact.over > 0 && (
-          <strong>
-            <i> · </i>
-            {fact.over} over
-          </strong>
+      <span className={`bw-state is-${state}`}>
+        {state === "done" && (
+          <Check size={14} strokeWidth={2.5} aria-hidden="true" />
         )}
+        {STATES[state]}
       </span>
-    </span>
+    </>
   );
 }
 
-function ObservationText({ item }: { item: Observation }) {
+function ObservationText({ item }: { item: Finding }) {
   return (
     <>
       <p className="bw-look-text">{item.text}</p>
@@ -365,7 +394,7 @@ export default function Week({
   onBack,
   ...builder
 }: BuilderProps & { onBack: () => void }) {
-  const { draft, state, onSave, error, retry, saving } = builder;
+  const { draft, state, onSave, saved, error, retry, saving } = builder;
   const [view, setView] = useState<View | null>(null);
   /** Order and removal are a mode, so a tap never both opens and moves. */
   const [editing, setEditing] = useState(false);
@@ -400,12 +429,15 @@ export default function Week({
   const days = useMemo(() => dayFacts(known), [known]);
   const facts = useMemo(() => muscleFacts(known), [known]);
   const looks = useMemo(
-    () => observe(plan, draft.unknown),
+    () => reviewWeek({ plan, unknown: draft.unknown }),
     [plan, draft.unknown],
   );
   const complete = isComplete(plan);
   const waiting = looks.filter(({ id, blocks }) => blocks || !left.isAway(id));
-  const lead = waiting[0] as Observation | undefined;
+  const states = plan.days.map((day) => dayState(draft, day));
+  const done = states.filter((is) => is === "done").length;
+  const next = states.indexOf("empty");
+  const lead = waiting[0] as Finding | undefined;
   const problem = saveProblem(draft);
   if (!problem && tried) setTried(false);
   // Put right elsewhere, so the next problem does not open it by itself.
@@ -469,7 +501,11 @@ export default function Week({
   const shared: BuilderProps = { ...builder, update: (next) => change(next) };
 
   const close = () => setView(null);
-  const openDay = (dayId: string) => update({ ...draft, dayId, view: "day" });
+  /** One without lifts opens on the list, from its top. */
+  const openDay = (dayId: string) => {
+    const started = startDay(draft, dayId);
+    update(started === draft ? { ...draft, dayId, view: "day" } : started);
+  };
   const openLift = (
     dayId: string,
     slotId: string,
@@ -578,9 +614,7 @@ export default function Week({
       .filter((day) => !day.slots.length)
       .map((day) => ({ day, slot: undefined }))[0];
   const unstick = () =>
-    stuck.slot
-      ? openLift(stuck.day.id, stuck.slot.id)
-      : update({ ...draft, dayId: stuck.day.id, view: "lifts" });
+    stuck.slot ? openLift(stuck.day.id, stuck.slot.id) : openDay(stuck.day.id);
 
   const statusAt = (dayId: string) => (
     <Fragment key="status">
@@ -628,6 +662,18 @@ export default function Week({
             </span>
           ),
         }}
+        action={
+          // An error has its own words. Until the draft is kept, nothing is.
+          saved &&
+          !error && (
+            <span className="bw-kept">
+              <Check size={14} strokeWidth={2.5} aria-hidden="true" />
+              <span>
+                Draft saved<span className="fl-sr"> on this device</span>
+              </span>
+            </span>
+          )
+        }
         title={plan.name}
         beside={
           <button
@@ -647,6 +693,10 @@ export default function Week({
                 `~${minutes} min a week`,
                 ...(uncounted
                   ? [<strong>{plural(uncounted, "lift")} uncounted</strong>]
+                  : []),
+                // The advice is below the days, which can fill the screen.
+                ...(complete && waiting.length
+                  ? [`${waiting.length} to check`]
                   : []),
               ]}
             />
@@ -680,7 +730,8 @@ export default function Week({
             )}
             <button
               type="button"
-              className="ui-primary"
+              // Second to what is missing, and there to say what that is.
+              className={problem && !onlyGap ? "ui-secondary" : "ui-primary"}
               // Not disabled, which would lose the focus.
               aria-disabled={saving || undefined}
               aria-busy={saving || undefined}
@@ -696,6 +747,11 @@ export default function Week({
           <section className="bw-section" aria-labelledby="bw-days">
             <div className="bw-head">
               <h2 id="bw-days">Days</h2>
+              {!editing && done > 0 && (
+                <span className="bw-count bw-progress">
+                  <b>{done}</b> of {plan.days.length} done
+                </span>
+              )}
               {editing && (
                 <span className="bw-how" aria-live="polite">
                   {source ? "Tap its new place" : "Tap a day to move it"}
@@ -730,7 +786,12 @@ export default function Week({
                   <>
                     <span className="bw-place">{placeOf(i)}</span>{" "}
                     <span className="bw-day-text">
-                      <b>{day.name}</b> <DayFigures fact={fact} />
+                      <b>{day.name}</b>{" "}
+                      <DayFigures
+                        fact={fact}
+                        state={states[i]}
+                        next={!editing && i === next}
+                      />
                     </span>
                   </>
                 );
@@ -1160,7 +1221,7 @@ function MuscleSheet({
 }: {
   fact: MuscleFact;
   draft: Draft;
-  looks: Observation[];
+  looks: Finding[];
   addTo: Day;
   onOpen: (work: Work) => void;
   onAdd: (dayId: string) => void;

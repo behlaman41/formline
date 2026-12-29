@@ -24,6 +24,7 @@
   }
 }
 .bw .fl-back {
+  flex: none;
   font-size: 1rem;
 }
 .bw .fl-back > svg {
@@ -80,6 +81,22 @@
   font-style: normal;
 }
 
+/* Level with Back, so it takes no height from the days. */
+.bw-kept {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: var(--type-unit);
+  color: var(--ink-secondary);
+}
+:is(.bw-kept, .bw-state) > svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+  color: var(--moss);
+}
+
 .bw-section {
   margin-top: 16px;
 }
@@ -100,6 +117,9 @@
   flex: 1;
   font: var(--type-support);
   color: var(--ink-secondary);
+}
+.bw-progress {
+  margin-right: auto;
 }
 .bw-head > .ui-quiet {
   margin-inline: -8px;
@@ -165,21 +185,23 @@
   white-space: nowrap;
   color: var(--moss);
 }
+/* The state is below the name, beside figures that can take two lines. */
 .bw-day-text {
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
-  gap: 2px 12px;
+  gap: 0 12px;
 }
 .bw-day-text > b {
+  grid-column: 1;
   min-width: 0;
   font: var(--type-row);
   overflow-wrap: anywhere;
 }
 /* Two columns of figures, so the eye can run down either. */
 .bw-figures {
-  flex: none;
+  grid-area: 1 / 2 / span 2;
   display: grid;
   grid-template-columns: 3.25rem 5rem;
   gap: 0 4px;
@@ -197,21 +219,51 @@
 .bw-figures i {
   display: none;
 }
+.bw-state {
+  grid-area: 2 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: var(--type-unit);
+  white-space: nowrap;
+  color: var(--ink-muted);
+}
+.bw-state.is-changed {
+  color: var(--ink);
+}
+.bw-state.is-done {
+  color: var(--moss);
+}
 .bw-empty {
-  font: var(--type-support);
+  font: var(--type-segment);
   font-style: normal;
   font-weight: 700;
-  color: var(--warning);
+  color: var(--moss);
 }
-/* A long week of names, a small phone or large text: figures get a line. */
+/* Where to go on. The whole row is still the button. */
+.bw-empty.is-next {
+  padding: 6px 12px;
+  border-radius: var(--radius-inner);
+  background: var(--moss);
+  color: #fff;
+}
+/* A long week of names, a small phone or large text: figures get a line, and
+   the state shares the one of the name if both fit. */
 @container (max-width: 20.5rem) {
   .bw-day-text {
-    display: block;
+    display: flex;
+    flex-wrap: wrap;
   }
   .bw-day-text > b {
-    display: block;
+    flex: 0 1 auto;
+  }
+  .bw-day-text > :is(.bw-state, .bw-empty) {
+    margin-left: auto;
   }
   .bw-figures {
+    order: 1;
+    flex: 1 0 100%;
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     gap: 0 12px;

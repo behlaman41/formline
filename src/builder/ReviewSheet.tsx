@@ -148,8 +148,9 @@ export default function ReviewSheet({
   /** What gets the focus if it goes away with its row. */
   const next = useRef<string | null>(null);
   const hold = useRef<Hold | null>(null);
-  /** Where the button of the last change was, and where that left the list. */
-  const made = useRef<{ view: number; top: number } | null>(null);
+  /** Where the button of the last change was, and where that left the list. It
+      has no `top` until everything that moves the list for it has done so. */
+  const made = useRef<{ view: number; top?: number } | null>(null);
 
   const find = (selector: string) =>
     root.current?.querySelector<HTMLElement>(selector);
@@ -172,7 +173,7 @@ export default function ReviewSheet({
   };
   /** Nobody has scrolled since the last change. */
   const untouched = () =>
-    !!made.current &&
+    made.current?.top !== undefined &&
     Math.abs(paneOf(root.current)!.scrollTop - made.current.top) <= 1;
   const place = () => {
     const to = hold.current;
@@ -180,8 +181,6 @@ export default function ReviewSheet({
     const node = to && find(to.at);
     if (to && node?.offsetParent)
       putAt(node, to.view, to.see ? find(to.see) : null);
-    if (to?.at === SAID && made.current)
-      made.current.top = paneOf(root.current)!.scrollTop;
   };
   useLayoutEffect(() => {
     // Another row can be under the finger now.
@@ -204,6 +203,9 @@ export default function ReviewSheet({
     const on = document.activeElement as HTMLElement | null;
     if (on && root.current!.contains(on) && !on.hasAttribute("data-quiet"))
       putAt(on, undefined, on);
+    // Last, because a row that has more to offer keeps the focus, and that can
+    // have moved the list just now. From here on only a person does.
+    if (made.current) made.current.top ??= paneOf(root.current)!.scrollTop;
   }, [found, pages, error]);
 
   const apply = (item: Finding, group: Spot["group"], index: number) => {
@@ -222,7 +224,7 @@ export default function ReviewSheet({
     );
     setSpot({ group, index, id: item.id });
     setTold("");
-    made.current = { view: viewOf(find(`${rowOf(item.id)} .rv-do`)!), top: 0 };
+    made.current = { view: viewOf(find(`${rowOf(item.id)} .rv-do`)!) };
     // What was done is said where the row began.
     hold.current = { at: SAID, view: viewOf(find(rowOf(item.id))!), see: SAID };
     write(after, `${SAID} button`);

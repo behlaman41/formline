@@ -180,6 +180,8 @@ const SPARE = 2;
 const [FEWEST, MOST] = [2, 4];
 /** Fewer sets than this solve a long day, or it needs another look. */
 const MOST_CUTS = 3;
+/** The part of the minutes over the limit that a first step has to give back. */
+const WORTH = 0.25;
 /** Movements that nobody needs while the muscle gets its main one. */
 const SECOND_CHOICE = new Set(["upright_row", "front_raise"]);
 /** This many pressing sets a week give the front delts all they need. */
@@ -403,6 +405,7 @@ const hinge: Check = (week) => {
             pattern(x.id) === "hinge" &&
             !day.slots.some((s) => s.exerciseId === x.id),
         );
+        // One hinge for another, so it can keep the place.
         const change =
           to &&
           safely(
@@ -531,7 +534,7 @@ const sameJob: Check = (week) => {
         other &&
         safely(
           week,
-          [{ kind: "swap", slotId: weak.id, exerciseId: other.id }],
+          replacing(plan, day, weak, other.id),
           `Swap for ${other.name}`,
           `${other.name} replaced ${name}`,
         );
@@ -641,6 +644,30 @@ function placeFor(plan: Plan, day: Day, exerciseId: string): number {
       )
     : length;
   return first < 0 ? last : Math.min(first, last);
+}
+
+/** Nothing in the rules on order tells two such lifts apart. */
+const sameTurn = (a: string, b: string) =>
+  muscleOf(a) === muscleOf(b) &&
+  pattern(a) === pattern(b) &&
+  isCompound(a) === isCompound(b);
+
+/** Another lift for the same sets, in the old place only if it belongs there. */
+function replacing(
+  plan: Plan,
+  day: Day,
+  old: Slot,
+  exerciseId: string,
+): Edit[] {
+  const { id: slotId, sets } = old;
+  if (sameTurn(old.exerciseId, exerciseId))
+    return [{ kind: "swap", slotId, exerciseId }];
+  const rest = { ...day, slots: day.slots.filter((s) => s !== old) };
+  const at = placeFor(plan, rest, exerciseId);
+  return [
+    { kind: "remove", slotId },
+    { kind: "add", dayId: day.id, exerciseId, sets, at },
+  ];
 }
 
 /**
@@ -808,7 +835,10 @@ function swapsFor(week: Week, short: Short, spare: number) {
   const repeats = new Set(
     week.frees
       .filter((x) => x.kind === "same-job")
-      .flatMap((x) => x.change!.edits)
+      .map((x) => x.change!.edits)
+      // One that another lift replaces still has its sets to do.
+      .filter((edits) => edits.every((e) => e.kind !== "add"))
+      .flat()
       .flatMap((x) => (x.kind === "remove" ? x.slotId : [])),
   );
   const isOff = (m: Muscle) => priorityOf(profile, m) === "off";
@@ -1050,18 +1080,22 @@ const longDay: Check = (week) =>
       const label = dayName(week, day);
       // A repeat or unwanted lift goes before sets of anything else. Then this
       // day is looked at again, so the order of taps does not matter.
-      const freed = week.frees.filter((x) =>
-        x.change!.edits.some(
-          (e) => "slotId" in e && day.slots.some((s) => s.id === e.slotId),
-        ),
-      );
-      const after = Math.min(
-        minutes,
-        ...freed.map((x) => {
-          const { plan } = x.change!.edits.reduce(edit, week.draft);
-          return dayMinutes(counted(plan).days.find((d) => d.id === day.id)!);
-        }),
-      );
+      // One that gives back little of the time is no first step.
+      const freed = week.frees.flatMap((x) => {
+        const { edits } = x.change!;
+        if (
+          !edits.some(
+            (e) => "slotId" in e && day.slots.some((s) => s.id === e.slotId),
+          )
+        )
+          return [];
+        const { plan } = edits.reduce(edit, week.draft);
+        const left = dayMinutes(
+          counted(plan).days.find((d) => d.id === day.id)!,
+        );
+        return minutes - left >= over * WORTH ? [{ x, left }] : [];
+      });
+      const after = Math.min(minutes, ...freed.map(({ left }) => left));
       if (after <= limit) return [];
       /** One set at a time, never from a muscle that has none to spare. */
       let plan = week.plan;
@@ -1100,7 +1134,7 @@ const longDay: Check = (week) =>
             )
           : undefined;
       const other = freed.length
-        ? `${freed[0].change!.action} first, then look at this day again.`
+        ? `${freed[0].x.change!.action} first, then look at this day again.`
         : "Move a lift to another day, or allow more time.";
       return [
         {

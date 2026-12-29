@@ -1,11 +1,12 @@
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Copy } from "lucide-react";
 import { useState } from "react";
 import type { Day } from "../model";
 import { dayMinutes, plural } from "../planning/dose";
 import { Mark } from "../ui/marks";
 import { Sheet } from "../ui/Sheet";
 import { shapes, type Shape } from "./lifts";
-import { counted, isUnnamed, type Draft } from "./model";
+import { copyDay, counted, isUnnamed, type Draft } from "./model";
+import "./quick-name.css";
 
 /** Days whose lifts an empty day can take. */
 export const sourcesFor = (draft: Draft, target: Day): Day[] =>
@@ -15,7 +16,8 @@ export const sourcesFor = (draft: Draft, target: Day): Day[] =>
 
 /**
  * Names an empty day in one tap, or fills it with a copy. On a day with lifts
- * the same buttons open the lifts for a shape and leave its name alone.
+ * the same buttons open the lifts for a shape and leave its name alone. The word
+ * before them says which. It takes no line of its own, so no row moves with it.
  */
 export function QuickName({
   naming,
@@ -37,35 +39,54 @@ export function QuickName({
   const near: Shape[] = ["Upper", "Lower"];
   const other = open && !near.includes(open) ? open : undefined;
   return (
-    <div
-      className="sb-quick"
-      role="group"
-      aria-label={naming ? "Start this day" : "Lifts to show first"}
-    >
-      {near.map((shape) => (
+    <div className="sb-quick">
+      <div
+        className="qn-row"
+        role="group"
+        aria-label={
+          naming
+            ? copies
+              ? "Name or copy a day, optional"
+              : "Name this day, optional"
+            : "Lifts to show first"
+        }
+      >
+        <span className="qn-lead" aria-hidden>
+          {naming ? "Name" : "Show"}
+        </span>
+        {near.map((shape) => (
+          <button
+            type="button"
+            className="qn-shape"
+            key={shape}
+            aria-pressed={open === shape || (naming ? undefined : false)}
+            onClick={() => onShape(shape)}
+          >
+            {shape}
+          </button>
+        ))}
         <button
           type="button"
-          key={shape}
-          aria-pressed={open === shape || (naming ? undefined : false)}
-          onClick={() => onShape(shape)}
+          className="qn-shape qn-more"
+          aria-haspopup="dialog"
+          aria-label={other && `More, ${other} is open`}
+          data-open={other && true}
+          onClick={onMore}
         >
-          {shape}
+          More
         </button>
-      ))}
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-label={other && `More, ${other} is open`}
-        data-open={other && true}
-        onClick={onMore}
-      >
-        More
-      </button>
-      {copies && (
-        <button type="button" aria-haspopup="dialog" onClick={onCopy}>
-          Copy day
-        </button>
-      )}
+        {copies && (
+          <button
+            type="button"
+            className="qn-copy"
+            aria-haspopup="dialog"
+            onClick={onCopy}
+          >
+            <Copy size={16} strokeWidth={1.8} aria-hidden />
+            Copy from…
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -82,6 +103,7 @@ export function ShortlistSheet({
 }) {
   return (
     <Sheet title="Lifts to show first" view="shortlist" onClose={onClose}>
+      <p className="ui-panel-text qn-note">The day keeps its name.</p>
       <div className="ui-chips" role="group" aria-label="Kinds of day">
         {shapes.map((shape) => (
           <button
@@ -137,6 +159,11 @@ export function NameSheet({
         </button>
       }
     >
+      {!day.slots.length && isUnnamed(draft, day) && (
+        <p className="ui-panel-text qn-note">
+          Optional. A common name also puts its lifts first.
+        </p>
+      )}
       <div className="ui-chips" role="group" aria-label="Common names">
         {shapes.map((shape) => (
           <button
@@ -174,6 +201,20 @@ export function NameSheet({
   );
 }
 
+/** What a copy does to the names, read from the copy it makes. */
+function namesAfter(draft: Draft, source: Day, target: Day): string {
+  const { days } = copyDay(draft, source.id, target.id).plan;
+  const own = days.find((day) => day.id === target.id)!.name;
+  return [
+    `This day ${own === target.name ? "stays" : "becomes"} ${own}.`,
+    ...draft.plan.days.flatMap((day, i) =>
+      day.id === target.id || day.name === days[i].name
+        ? []
+        : [`${day.name} becomes ${days[i].name}.`],
+    ),
+  ].join(" ");
+}
+
 export function CopySheet({
   draft,
   day,
@@ -190,6 +231,9 @@ export function CopySheet({
   const { days } = counted(draft.plan);
   return (
     <Sheet title="Copy a day" view="copy" onBack={onBack} onClose={onClose}>
+      <p className="ui-panel-text qn-note">
+        Its lifts go into {day.name}. After that, each day changes on its own.
+      </p>
       <div className="sb-rows">
         {sourcesFor(draft, day).map((source) => {
           const at = draft.plan.days.indexOf(source);
@@ -206,6 +250,7 @@ export function CopySheet({
                   {plural(source.slots.length, "lift")} · ~
                   {dayMinutes(days[at])} min
                 </small>
+                <small>{namesAfter(draft, source, day)}</small>
               </span>
             </button>
           );
@@ -230,7 +275,7 @@ export function MenuSheet({
 }) {
   const rows = [
     ["Rename this day", onName],
-    ...(copies ? [["Copy another day here", onCopy] as const] : []),
+    ...(copies ? [["Copy from another day", onCopy] as const] : []),
     ["Equipment and time", onSetup],
   ] as const;
   return (

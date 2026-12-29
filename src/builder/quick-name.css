@@ -1,0 +1,93 @@
+/* The shortcuts above the lifts, and the sheets they open. */
+
+/* Every state has the same number of lines, or the lifts below would move with a
+   pick or another day. The width alone decides how many that is. */
+.sb-quick {
+  container-type: inline-size;
+}
+.qn-row {
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+.qn-lead {
+  flex: none;
+  /* As wide for either word. */
+  min-width: 2.375rem;
+  margin-right: 8px;
+  font: var(--type-support);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  color: var(--ink-secondary);
+}
+.qn-row > .qn-shape,
+.qn-row > .qn-copy {
+  min-width: 48px;
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+/* One control, so that the lifts below stay the thing to tap. */
+.qn-row > .qn-shape {
+  border-radius: 0;
+}
+.qn-shape + .qn-shape {
+  margin-left: -1px;
+}
+.qn-lead + .qn-shape {
+  border-start-start-radius: var(--radius-inner);
+  border-end-start-radius: var(--radius-inner);
+}
+.qn-row > .qn-more {
+  border-start-end-radius: var(--radius-inner);
+  border-end-end-radius: var(--radius-inner);
+}
+/* It fills the day, where the others only name it. */
+.qn-row > .qn-copy {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  padding-inline: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: none;
+  box-shadow: none;
+  color: var(--moss-ink);
+}
+.qn-copy > svg {
+  flex: none;
+}
+@container (max-width: 19.5rem) {
+  .qn-copy > svg {
+    display: none;
+  }
+}
+@container (max-width: 18rem) {
+  .qn-lead {
+    display: none;
+  }
+}
+/* Two lines, with and without Copy. */
+@container (max-width: 15.25rem) {
+  .qn-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .qn-row > .qn-shape,
+  .qn-row > .qn-more {
+    flex: 1 1 calc(50% - 4px);
+    margin-left: 0;
+    border-radius: var(--radius-inner);
+  }
+  /* Beside Copy, whose words need more than half. */
+  .qn-row > .qn-more,
+  .qn-row > .qn-copy {
+    flex: 1 1 auto;
+    margin-left: 0;
+  }
+}
+
+.ui-panel-text.qn-note {
+  padding-bottom: 12px;
+}

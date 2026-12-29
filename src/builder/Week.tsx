@@ -23,6 +23,7 @@ import { Dialog } from "../ui/Dialog";
 import { focusQuietly } from "../ui/focus";
 import { InlineStatus, type Message } from "../ui/InlineStatus";
 import { Modal } from "../ui/Modal";
+import { play, presentY } from "../ui/motion";
 import { coverTap } from "../ui/tap";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
@@ -104,6 +105,10 @@ interface Said extends Message {
   dayId: string;
   /** Where the row was, once it is gone. */
   index?: number;
+  /** The day changed places, so it is what passes the others on its way back. */
+  moved?: boolean;
+  /** The week that this led to. Undo is only for that one. */
+  plan: Draft["plan"];
 }
 
 const Chevron = () => (
@@ -261,6 +266,8 @@ function useLeft(
     /** What the review leaves out by now, for an Undo that puts an older draft
         back. */
     kept: () => latest.current.draft.kept,
+    /** Nothing can change until the split is saved. */
+    busy: () => !!latest.current.saving,
     toggleAlso,
     isAway: (id: string) => away.current.has(id),
     alsoOpen: open.current ?? draft.alsoOpen ?? false,
@@ -411,8 +418,10 @@ export default function Week({
   /** Order and removal are a mode, so a tap never both opens and moves. */
   const [editing, setEditing] = useState(false);
   const [moving, setMoving] = useState<string | null>(null);
-  const [moved, setMoved] = useState("");
   const [said, setSaid] = useState<Said | null>(null);
+  /** The days travel already, so a line that goes now goes at once. If it closed
+      up by itself after that, they would make room twice. */
+  const [overtaken, setOvertaken] = useState(false);
   const [gone, setGone] = useState<{ id: string; index: number } | null>(null);
   const [tried, setTried] = useState(false);
   const { list, mark, markFront } = useReorderInFront<HTMLDivElement>();
@@ -452,6 +461,11 @@ export default function Week({
   const lead = waiting[0] as WeekObservation | undefined;
   const problem = saveProblem(draft);
   if (!problem && tried) setTried(false);
+  // Another window changed the week, and Undo would take that back too.
+  if (said?.undo && said.plan !== plan) {
+    setSaid(null);
+    setOvertaken(false);
+  }
   // Put right elsewhere, so the next problem does not open it by itself.
   if (!problem && view?.kind === "stop") setView(null);
   /** Another window can remove the day whose order is open here. */
@@ -489,19 +503,55 @@ export default function Week({
       `[data-item="${dayId}"] button`,
     );
     if (row) focusQuietly(row);
+    return row;
+  };
+  /**
+   * Also brings the day into view with what is said of it. If both are too
+   * high, the Undo goes first. The screen travels there together with the days,
+   * so that no row turns back on its way.
+   */
+  const showDay = (dayId: string) => {
+    const row = focusDay(dayId)?.closest(".bw-day");
+    const pane = row?.closest<HTMLElement>("[data-pane]");
+    const screen = pane?.firstElementChild;
+    if (!row || !pane || !screen) return;
+    // The message can have scrolled already. This is where that comes to rest.
+    const moving = presentY(screen);
+    const edge = pane.getBoundingClientRect();
+    const said = row.nextElementSibling!.getBoundingClientRect();
+    const above = row.getBoundingClientRect().top - moving - edge.top;
+    // As far from the edge as the message keeps by itself.
+    const below = said.bottom - moving + 2 - edge.bottom;
+    const was = pane.scrollTop;
+    if (below > 0) pane.scrollTop += Math.ceil(below);
+    else if (above < 0) pane.scrollTop += Math.floor(Math.max(above, below));
+    const by = moving + pane.scrollTop - was;
+    if (!by) return;
+    for (const motion of screen.getAnimations()) motion.cancel();
+    play(
+      screen,
+      [{ transform: `translateY(${by}px)` }, { transform: "none" }],
+      "--t-move",
+      "--e-move",
+    );
   };
   /** Its Undo puts back this very draft, so the next change ends it. */
-  const change = (next: Draft, done?: Omit<Said, "undo">) => {
+  const change = (next: Draft, done?: Omit<Said, "undo" | "plan">) => {
     if (next === draft || saving) return;
     if (done) {
       setSaid({
         ...done,
+        plan: next.plan,
         undo: () => {
-          mark(
-            // The line where a day was goes at once, and the day takes its place.
-            done.index === undefined ? undefined : () => focusDay(done.dayId),
-          );
+          if (left.busy()) return;
+          if (done.moved) markFront(done.dayId, () => showDay(done.dayId));
+          else
+            mark(
+              // The line where a day was goes at once, and the day takes its place.
+              done.index === undefined ? undefined : () => focusDay(done.dayId),
+            );
           setSaid(null);
+          setOvertaken(true);
           setMoving(null);
           update({ ...draft, kept: left.kept() });
           // The day comes up where Undo was, with Remove at the same edge.
@@ -511,8 +561,12 @@ export default function Week({
       setGone(
         done.index === undefined ? null : { id: done.dayId, index: done.index },
       );
-    } else setSaid((was) => was && { ...was, undo: undefined });
-    setMoved("");
+    } else
+      // Where a day is now can be another place after the next change.
+      setSaid((was) =>
+        was?.moved ? null : was && { ...was, undo: undefined },
+      );
+    setOvertaken(!!done);
     update(next);
   };
   /** A sheet changes the same draft, which ends the Undo of a day. */
@@ -562,7 +616,6 @@ export default function Week({
   const stopEditing = () => {
     setEditing(false);
     setMoving(null);
-    setMoved("");
   };
   const placeOf = (i: number, long = false) => {
     const at = plan.profile.schedule?.[i];
@@ -575,15 +628,22 @@ export default function Week({
   const source = plan.days.find((day) => day.id === moving);
   /** Focus stays with the day that moved. */
   const pickDay = (day: Day, i: number) => {
-    if (!source || source.id === day.id) {
-      setMoved("");
+    if (!source || source.id === day.id)
       return setMoving(source ? null : day.id);
-    }
-    markFront(source.id, () => focusDay(source.id));
+    if (saving) return;
     const next = moveDraftDay(draft, source.id, i);
-    change(next);
+    const [at, { name }] = [placeOf(i, true), next.plan.days[i]];
+    // A day without a name of its own is called after its place.
+    const named = name === source.name || name === at ? "" : `, named ${name}`;
+    // One Undo at a time, also after a change to a lift.
+    tellChange(null);
+    markFront(source.id, () => showDay(source.id));
+    change(next, {
+      text: `${source.name} is now ${at}${named}`,
+      dayId: source.id,
+      moved: true,
+    });
     setMoving(null);
-    setMoved(`${next.plan.days[i].name} is now ${placeOf(i, true)}.`);
   };
   const removeDay = (day: Day, index: number) => {
     const next = removeDraftDay(draft, day.id);
@@ -634,14 +694,19 @@ export default function Week({
   const unstick = () =>
     stuck.slot ? openLift(stuck.day.id, stuck.slot.id) : openDay(stuck.day.id);
 
+  const saidClass = (here: boolean) =>
+    `bw-said ${overtaken && !here ? "is-overtaken" : ""}`;
   const statusAt = (dayId: string) => (
     <Fragment key="status">
       <InlineStatus
         message={said?.dayId === dayId ? said : null}
-        onDone={() => setSaid(null)}
+        onDone={() => {
+          setSaid(null);
+          setOvertaken(false);
+        }}
         vacated={gone?.id === dayId}
         returnTo={`[data-item="${dayId}"] button`}
-        className="bw-said"
+        className={saidClass(said?.dayId === dayId)}
       />
       {/* A lift that was changed from here is spoken of at its day. */}
       <LiftStatus
@@ -649,7 +714,8 @@ export default function Week({
         update={shared.update}
         at={lift?.dayId === dayId && !roomed ? lift.at : ""}
         returnTo={`[data-item="${dayId}"] button`}
-        className="bw-said"
+        onExpire={() => setOvertaken(false)}
+        className={saidClass(lift?.dayId === dayId && !roomed)}
       />
     </Fragment>
   );
@@ -793,9 +859,6 @@ export default function Week({
                 {editing ? "Done" : "Reorder or remove"}
               </button>
             </div>
-            <p className="fl-sr" role="status">
-              {moved}
-            </p>
             <div
               className={`fl-card bw-days ${plan.profile.schedule ? "has-dates" : ""}`}
             >
@@ -824,55 +887,70 @@ export default function Week({
                   </>
                 );
                 return (
-                  <div
-                    className="bw-day"
-                    key={day.id}
-                    data-item={day.id}
-                    data-moves={day.id}
-                  >
-                    {editing ? (
-                      <div className="bw-edit">
+                  <Fragment key={day.id}>
+                    <div
+                      className="bw-day"
+                      data-item={day.id}
+                      data-moves={day.id}
+                    >
+                      {editing ? (
+                        <div className="bw-edit">
+                          <button
+                            type="button"
+                            className="bw-pick"
+                            aria-pressed={moving === day.id}
+                            aria-label={
+                              source && source.id !== day.id
+                                ? `Move ${source.name} to ${placeOf(i).length > 1 ? placeOf(i, true) : i + 1}, now ${day.name}`
+                                : `${day.name}, now ${placeOf(i, true)}`
+                            }
+                            onClick={() => pickDay(day, i)}
+                          >
+                            {content}
+                          </button>
+                          <button
+                            type="button"
+                            className="ui-icon"
+                            aria-label={`Remove ${day.name}`}
+                            // Its slot stays, so no row changes width.
+                            style={
+                              source ? { visibility: "hidden" } : undefined
+                            }
+                            disabled={plan.days.length <= MIN_DAYS}
+                            onClick={() => removeDay(day, i)}
+                          >
+                            <Trash2
+                              size={18}
+                              strokeWidth={1.8}
+                              aria-hidden="true"
+                            />
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          className="bw-pick"
-                          aria-pressed={moving === day.id}
-                          aria-label={
-                            source && source.id !== day.id
-                              ? `Move ${source.name} to ${placeOf(i).length > 1 ? placeOf(i, true) : i + 1}, now ${day.name}`
-                              : `${day.name}, now ${placeOf(i, true)}`
-                          }
-                          onClick={() => pickDay(day, i)}
+                          className="bw-open"
+                          onClick={() => openDay(day.id)}
                         >
                           {content}
+                          <Chevron />
                         </button>
-                        <button
-                          type="button"
-                          className="ui-icon"
-                          aria-label={`Remove ${day.name}`}
-                          // Its slot stays, so no row changes width.
-                          style={source ? { visibility: "hidden" } : undefined}
-                          disabled={plan.days.length <= MIN_DAYS}
-                          onClick={() => removeDay(day, i)}
-                        >
-                          <Trash2
-                            size={18}
-                            strokeWidth={1.8}
-                            aria-hidden="true"
-                          />
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="bw-open"
-                        onClick={() => openDay(day.id)}
-                      >
-                        {content}
-                        <Chevron />
-                      </button>
-                    )}
-                    {statusAt(day.id)}
-                  </div>
+                      )}
+                    </div>
+                    {/* Apart from the day, so that only the day is in front. What
+                        says that it moved is at its new place from the start:
+                        it scrolls to where it is, not to where it came from. */}
+                    <div
+                      className="bw-told"
+                      data-moves={
+                        said?.moved && said.dayId === day.id
+                          ? undefined
+                          : `${day.id}:said`
+                      }
+                    >
+                      {statusAt(day.id)}
+                    </div>
+                  </Fragment>
                 );
               })}
               {editing && plan.days.length <= MIN_DAYS && (
@@ -986,7 +1064,8 @@ export default function Week({
               update={shared.update}
               at={roomed ? lift.at : ""}
               returnTo={`[data-muscle="${room?.muscle}"]`}
-              className="bw-said"
+              onExpire={() => setOvertaken(false)}
+              className={saidClass(roomed)}
             />
           </section>
 

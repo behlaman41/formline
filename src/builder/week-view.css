@@ -47,6 +47,11 @@
 .bw .fl-column {
   padding-bottom: 12px;
 }
+/* A day that moves is no anchor. The browser would scroll along with it, over
+   the place that Week scrolls to. */
+.bw > .fl-scroll {
+  overflow-anchor: none;
+}
 /* Save plan stays above the home indicator, as the days in Lifts do. */
 .bw > .fl-footer {
   padding-bottom: max(12px, env(safe-area-inset-bottom));
@@ -359,7 +364,7 @@
   color: var(--moss);
 }
 /* Last, because each kind of row starts without an edge. */
-.bw-day + :is(.bw-day, .bw-hint, .bw-add) {
+:is(.bw-day, .bw-told) + :is(.bw-day, .bw-hint, .bw-add) {
   border-top: 1px solid var(--hairline-soft);
 }
 /* What a day leaves behind once its message is gone. */
@@ -369,8 +374,15 @@
 .bw-day.is-gone:first-child:not(:has(.ui-status)) + .bw-day {
   border-top: 0;
 }
+/* The line about a day, below it. Its margins are its own. */
+.bw-told {
+  display: flow-root;
+}
 .bw-said > .ui-status {
   margin: 6px 8px;
+}
+.bw-said.is-overtaken > .ui-status {
+  display: none;
 }
 .bw
   :is(.bw-open, .bw-pick, .bw-add, .bw-row, .bw-muscle, summary):focus-visible {

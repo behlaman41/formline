@@ -351,6 +351,39 @@ test("what is opened and kept while the plan saves outlives a failure", async ({
   await expect(app.button("Start Upper")).toBeVisible();
 });
 
+test("a first split saved after a reload leads to Today, however slow Back is", async ({
+  app,
+}) => {
+  const { page } = app;
+  const builder = new BuilderScreen(app);
+  await app.open();
+  await shortWeek(builder);
+  await builder.kept();
+  await app.reload();
+  await expect(builder.save).toBeVisible();
+  await page.evaluate(() => {
+    const go = history.go.bind(history);
+    history.go = (by) => void setTimeout(go, 300, by);
+    // Every address on the way, also one that is only there for a moment.
+    const seen: string[] = [];
+    const replace = history.replaceState.bind(history);
+    history.replaceState = (state, unused, url) => {
+      seen.push(String(url));
+      replace(state, unused, url);
+    };
+    Object.assign(window, { seen });
+  });
+  await builder.save.tap();
+  await expect(app.button("Start Upper")).toBeVisible();
+  await expect(page).toHaveURL(/#\/today$/);
+  expect(await page.evaluate(() => Reflect.get(window, "seen"))).not.toContain(
+    "#/plan",
+  );
+  // It stays there, and the split is not waiting behind it.
+  await app.reload();
+  await expect(app.button("Start Upper")).toBeVisible();
+});
+
 test("a retry also stores what was kept after the draft failed to", async ({
   app,
 }) => {

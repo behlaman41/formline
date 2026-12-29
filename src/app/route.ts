@@ -297,6 +297,8 @@ export function goBack(parent: string) {
 /** Leaves a task for a tab, without a second copy of it in the history. */
 export function leave(page: string) {
   const now = start();
+  // Still on the way out. What the screen says until then comes too late.
+  if (expected !== "none") return;
   const before = visits[now.index - 1];
   // After a reload only its name is known.
   if (now.from === page && (before?.page ?? page) === page) goBack(page);

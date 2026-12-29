@@ -1,6 +1,6 @@
 import { equipment, exercises, muscles } from "../model";
 import type { Day, Exercise, Muscle, Priority, Profile, Slot } from "../model";
-import { available } from "../movements";
+import { available, directMuscles } from "../movements";
 import {
   EXPERIENCE,
   VOLUME,
@@ -295,13 +295,28 @@ export function dayMinutes(day: Day): number {
   );
 }
 
-/** Direct sets only, counting a one-sided pair once. */
+/**
+ * Direct sets by the muscle each lift was picked for, counting a one-sided pair
+ * once. What the planner fills and explains.
+ */
 export function setsByMuscle(days: Day[]): Partial<Record<Muscle, number>> {
   const totals: Partial<Record<Muscle, number>> = {};
   for (const slot of days.flatMap((d) => d.slots)) {
     const muscle = muscleOf(slot.exerciseId);
     if (muscle) totals[muscle] = (totals[muscle] ?? 0) + validSets(slot);
   }
+  return totals;
+}
+
+/**
+ * Direct sets by what the lifts really train, for a week someone built. The
+ * same as above but for the few lifts in `directMuscles` that differ.
+ */
+export function directSets(days: Day[]): Partial<Record<Muscle, number>> {
+  const totals: Partial<Record<Muscle, number>> = {};
+  for (const slot of days.flatMap((d) => d.slots))
+    for (const muscle of directMuscles(slot.exerciseId))
+      totals[muscle] = (totals[muscle] ?? 0) + validSets(slot);
   return totals;
 }
 

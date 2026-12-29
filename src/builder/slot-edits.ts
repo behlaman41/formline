@@ -7,7 +7,7 @@ import {
   type Plan,
   type Slot,
 } from "../model";
-import { dayMinutes, setsByMuscle } from "../planning/dose";
+import { dayMinutes, directSets } from "../planning/dose";
 import { move, parseStep, same } from "../setup/edit";
 import { suggestedOrder } from "../setup/order";
 import { counted, missingFocus, type Draft } from "./model";
@@ -49,7 +49,7 @@ export function minutesOf(plan: Plan, dayId: string): number {
 }
 
 export const weekSets = (plan: Plan, muscle: Muscle): number =>
-  setsByMuscle(counted(plan).days)[muscle] ?? 0;
+  directSets(counted(plan).days)[muscle] ?? 0;
 
 // A number stays with its unit, and the arrow with what it leads to.
 const kg = (n: number) => (n ? `${n}\u00a0kg` : "none");

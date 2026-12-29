@@ -9,7 +9,7 @@ import {
   TORSO,
   dayMinutes,
   priorityOf,
-  setsByMuscle,
+  directSets,
 } from "../planning/dose";
 import { addSlot, muscleNames, patchSlot, same } from "../setup/edit";
 import { orderNote } from "../setup/order";
@@ -108,7 +108,7 @@ const nameOf = (slot: Slot) => exercise(slot.exerciseId).name;
 const dayIn = (plan: Plan, id: string) => plan.days.find((d) => d.id === id)!;
 const stepOf = (slot: Slot) =>
   slot.increment ?? exercise(slot.exerciseId).loadIncrement;
-const totalSets = (plan: Plan) => setsByMuscle(counted(plan).days);
+const totalSets = (plan: Plan) => directSets(counted(plan).days);
 
 const regionOf = (muscle: Muscle) =>
   [LEGS, TORSO, ARMS, DELTS].findIndex((region) => region.includes(muscle));

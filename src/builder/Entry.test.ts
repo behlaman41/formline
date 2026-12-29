@@ -391,6 +391,40 @@ describe("a draft on its way to an account that got another one", () => {
     expect(inStorage(DEVICES)).toEqual(draft);
   });
 
+  it.each(["Retry", "a save"])(
+    "is no other draft for being looked around in elsewhere, with %s",
+    async (how) => {
+      const draft = split();
+      const next = edited(draft);
+      const w = await opened(carried(draft, next));
+      const look = () => elsewhere(moved(draft));
+      if (how === "Retry") {
+        look();
+        w.builder().retry();
+        expect(inStorage()).toEqual(next);
+        expect(w.storage.draftsAtRisk()).toBe(false);
+      } else {
+        expect(await w.save({ before: look })).toBe("stored");
+        expect(kept.has(OWN)).toBe(false);
+      }
+      expect(kept.has(DEVICES)).toBe(false);
+    },
+  );
+
+  it("does not ask for a retry that cannot work", async () => {
+    const draft = split();
+    const conflict = await opened((m) => {
+      carried(draft, edited(draft))(m);
+      elsewhere(createDraft(6, null));
+      expect(m.retryDraft("a")).toBe(false);
+    });
+    expect(conflict.builder().error).toMatch(/already has another draft/);
+    expect(conflict.builder().error).not.toMatch(/retry/i);
+    kept.clear();
+    const noRoom = await opened(carried(draft));
+    expect(noRoom.builder().error).toMatch(/Keep this open and retry/);
+  });
+
   it("is used up if nobody got another", async () => {
     const w = await opened(carried(split()));
     expect(await w.save()).toBe("stored");

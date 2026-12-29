@@ -331,11 +331,15 @@ const carries = new Map<string, Carry>();
 
 /**
  * Whether another window stored a draft for an account that had none when this
- * window began to carry one there. The same draft, carried twice, is no other.
+ * window began to carry one there. The same draft, carried twice, is no other,
+ * wherever someone was in it. Until it is gone, no Retry can store the one here.
  */
-function isTaken(owner: string): boolean {
-  const text = carries.has(owner) ? stored(owner) : null;
-  return text !== null && text !== carries.get(owner)!.copy;
+export function isTaken(owner: string): boolean {
+  const carry = carries.get(owner);
+  const text = carry ? stored(owner) : null;
+  if (!carry || text === null || text === carry.copy) return false;
+  const there = open(text);
+  return there.kind !== "draft" || !sameSplit(there.draft, carry.from.draft);
 }
 
 /** Ends a carry. The device lets go of what was carried, and of nothing else. */

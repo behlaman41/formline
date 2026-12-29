@@ -11,6 +11,7 @@ import {
   blockMark,
   checkDraft,
   finishDraft,
+  isTaken,
   putDraft,
   retryDraft,
   sameSplit,
@@ -36,6 +37,8 @@ export type Activate = (
 ) => Promise<"stored" | "newer" | "cleared" | "changed" | "workout">;
 
 const UNSAVED = "Draft hasn’t saved. Keep this open and retry.";
+const TAKEN =
+  "Your account already has another draft, so this one is only in this window. Save it as your plan to keep it.";
 
 interface Props {
   state: State | null;
@@ -201,7 +204,9 @@ function Open({
         state={state}
         onExit={() => leave(state ? "plan" : "today")}
         onSave={save}
-        error={failed?.text ?? (saved ? undefined : UNSAVED)}
+        error={
+          failed?.text ?? (saved ? undefined : isTaken(owner) ? TAKEN : UNSAVED)
+        }
         retry={() => (failed ? failed.again() : void retryDraft(owner))}
         saving={saving}
       />

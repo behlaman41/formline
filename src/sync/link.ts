@@ -1,5 +1,5 @@
 import type { State } from "../model";
-import type { StoredLog, SyncChanges } from "../storage";
+import { nextRevision, type StoredLog, type SyncChanges } from "../storage";
 import { sameJson } from "./document";
 
 /*
@@ -36,7 +36,10 @@ export type AskReason = "both" | "first" | "restored" | "unknown";
 
 export type Pause =
   | { kind: "ask"; reason: AskReason; remote: Remote }
-  /** Someone else signed in than the one this data belongs to. */
+  /**
+   * Someone else signed in than the one this data belongs to. Only earlier
+   * versions of the app waited here. The next run puts the log away.
+   */
   | { kind: "account"; account: Account }
   /** This data was never in any account. Asked before the first upload. */
   | { kind: "claim"; account: Account }
@@ -96,6 +99,20 @@ export const NO_LINK: Link = {
   seenSecurityAt: null,
 };
 
+/** What has to be known about a log to go on with it where it was left. */
+type Place = Pick<
+  Link,
+  | "storeId"
+  | "baseRevision"
+  | "baseUpdatedAt"
+  | "sent"
+  | "replacing"
+  | "paused"
+  | "lastSyncAt"
+  | "lastUploadAt"
+  | "seenSecurityAt"
+>;
+
 /** A copy of a log that was replaced, here or in the account. */
 export interface Kept {
   /** When it was set aside. Also names it, so no two are the same. */
@@ -105,8 +122,19 @@ export interface Kept {
   unsynced: boolean;
   /** Whether it was this device's log or the account's. Older ones: device. */
   from?: "device" | "account";
+  /** Whose it is. Nobody else is shown it. Null or absent: not known. */
+  accountId?: string | null;
+  /**
+   * It is this account's log, put away because someone else signed in. It
+   * comes back with its owner, who then goes on as if nothing had happened.
+   */
+  away?: Place & { clean: boolean; worked: boolean };
   state: State;
 }
+
+/** What may be shown on a device that holds the log of `accountId`. */
+export const isOwn = (copy: Kept, accountId: string | null) =>
+  (copy.accountId ?? null) === null || copy.accountId === accountId;
 
 export interface Records {
   log: StoredLog | null;
@@ -144,14 +172,22 @@ function lacksWorkout(next: State, old: State): boolean {
  * The rule for how long copies stay. One that may hold something the account
  * does not is never removed here, whatever their number or age: the person does
  * that. If the device is full, the whole change fails and nothing is replaced.
- * Of the others only the newest stays. Identical copies are kept once.
+ * Of the others only the newest stays. Identical copies are kept once. Each
+ * account has its own, and a log that was put away is not one of them.
  */
 function keep(kept: Kept[], copy: Kept): Kept[] {
-  const same = kept.filter((other) => sameJson(other.state, copy.state));
+  const owner = copy.accountId ?? null;
+  const touches = (other: Kept) =>
+    !other.away && (owner === null || isOwn(other, owner));
+  const same = kept.filter(
+    (other) => touches(other) && sameJson(other.state, copy.state),
+  );
   let { keptAt } = copy;
   while (kept.some((other) => other.keptAt === keptAt)) keptAt++;
   return [
-    ...kept.filter((other) => other.unsynced && !same.includes(other)),
+    ...kept.filter(
+      (other) => !touches(other) || (other.unsynced && !same.includes(other)),
+    ),
     {
       ...copy,
       keptAt,
@@ -164,6 +200,7 @@ function keep(kept: Kept[], copy: Kept): Kept[] {
 export function afterChanges(records: Records, changes: SyncChanges): Records {
   const { log, nextSaveId } = records;
   const { state } = changes;
+  const revision = nextRevision(log, changes.worked);
   return {
     ...records,
     link: (changes.link as Link | undefined) ?? records.link,
@@ -175,17 +212,15 @@ export function afterChanges(records: Records, changes: SyncChanges): Records {
             state,
             saveId: nextSaveId,
             savedAt: Date.now(),
-            first: log === null,
-            version: {
-              revision: (log?.version.revision ?? 0) + 1,
-              saveId: nextSaveId,
-            },
+            first: revision === 1,
+            version: { revision, saveId: nextSaveId },
           },
   };
 }
 
 export type Write =
-  | { type: "signedIn"; account: Account }
+  /** If it is someone else, the log here is put away and theirs comes back. */
+  | { type: "signedIn"; account: Account; now: number }
   /** `byServer`: nobody here asked for it, so they have to be told. */
   | { type: "signedOut"; byServer?: boolean }
   /** The server confirmed that it has the base this device has. */
@@ -244,22 +279,12 @@ export type Write =
       state: State;
       now: number;
     }
-  | { type: "moveToAccount"; accountId: string; saveId: string | null }
   /** This device's data goes to the account, or makes room for a new log. */
   | { type: "claim"; accountId: string; saveId: string | null }
   | {
       type: "startFresh";
       accountId: string;
       saveId: string | null;
-      now: number;
-    }
-  /** `remote` and `state` are null if the account has nothing. */
-  | {
-      type: "switchAccount";
-      accountId: string;
-      saveId: string | null;
-      remote: Remote | null;
-      state: State | null;
       now: number;
     }
   /** Goes back to an earlier copy, as a change made on this device. */
@@ -308,6 +333,68 @@ const NO_BASE = {
   seenSecurityAt: null,
 };
 
+/** Puts the log of the account that was here away, with where it stood. */
+function putAway({ log, link, kept }: Records, now: number): Kept[] {
+  const { accountId } = link;
+  // Copies from before they had an owner were made while it was here.
+  const owned = kept.map((copy) => ({
+    ...copy,
+    accountId: copy.accountId ?? accountId,
+  }));
+  if (!log) return owned;
+  let keptAt = now;
+  while (kept.some((copy) => copy.keptAt === keptAt)) keptAt++;
+  const { storeId, baseRevision, baseUpdatedAt, sent, replacing } = link;
+  const { lastSyncAt, lastUploadAt, seenSecurityAt } = link;
+  return [
+    ...owned,
+    {
+      keptAt,
+      savedAt: log.savedAt,
+      unsynced: true,
+      from: "device",
+      accountId,
+      away: {
+        storeId,
+        baseRevision,
+        baseUpdatedAt,
+        sent,
+        replacing,
+        paused: link.paused?.kind === "account" ? null : link.paused,
+        lastSyncAt,
+        lastUploadAt,
+        seenSecurityAt,
+        clean: !isDirty({ log, link }),
+        worked: !log.first,
+      },
+      state: log.state,
+    },
+  ];
+}
+
+/** The records with a log that was put away in place again. */
+function bringBack(
+  copy: Kept & { away: object },
+  kept: Kept[],
+  nextSaveId: string,
+): { link: Partial<Link>; others: Omit<SyncChanges, "link"> } {
+  const { clean, worked, ...place } = copy.away;
+  return {
+    link: {
+      ...NO_BASE,
+      ...place,
+      cleanSaveId: clean ? nextSaveId : null,
+      accountId: copy.accountId ?? null,
+    },
+    others: {
+      state: copy.state,
+      worked,
+      kept: kept.filter(({ keptAt }) => keptAt !== copy.keptAt),
+    },
+  };
+}
+const isAway = (copy: Kept): copy is Kept & { away: object } => !!copy.away;
+
 export function applyWrite(records: Records, write: Write): Verdict {
   const { log, link, nextSaveId } = records;
   const dirty = isDirty(records);
@@ -318,13 +405,21 @@ export function applyWrite(records: Records, write: Write): Verdict {
     ok: true,
     changes: { ...others, link: { ...link, ...change } },
   });
+  /** Nobody has said yet whose a log is that was here before the account. */
+  const owner = link.unclaimed ? null : link.accountId;
   /** The log about to be replaced. Only a copy the account has too may go. */
   const setAside = (now: number, unsynced: boolean): { kept?: Kept[] } => {
     if (!log) return {};
     const { state, savedAt } = log;
-    const from = "device";
     return {
-      kept: keep(records.kept, { keptAt: now, savedAt, unsynced, from, state }),
+      kept: keep(records.kept, {
+        keptAt: now,
+        savedAt,
+        unsynced,
+        from: "device",
+        accountId: owner,
+        state,
+      }),
     };
   };
   const still = (base: string | null) => link.baseRevision === base;
@@ -337,7 +432,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
 
   switch (write.type) {
     case "signedIn": {
-      const { account } = write;
+      const { account, now } = write;
       const signedIn = { signedIn: account, endedByServer: false };
       if (link.accountId === account.id)
         return yes({
@@ -345,14 +440,31 @@ export function applyWrite(records: Records, write: Write): Verdict {
           paused: link.paused?.kind === "account" ? null : link.paused,
         });
       // The data is nobody's yet, or there is none.
-      if (link.accountId === null || link.unclaimed || log === null)
+      if (link.accountId === null || link.unclaimed)
         return yes({
           ...NO_BASE,
           ...signedIn,
           accountId: account.id,
           unclaimed: !isEmpty(records),
         });
-      return yes({ ...signedIn, paused: { kind: "account", account } });
+      // It is someone else's. They must find it as they left it, and nobody
+      // else may see it, change it or have it in their account.
+      const kept = putAway(records, now);
+      const back = kept.find(
+        (copy) => isAway(copy) && copy.accountId === account.id,
+      ) as (Kept & { away: object }) | undefined;
+      if (back) {
+        const { link: place, others } = bringBack(back, kept, nextSaveId);
+        return yes({ ...place, ...signedIn }, others);
+      }
+      return yes(
+        {
+          ...NO_BASE,
+          ...signedIn,
+          accountId: account.id,
+        },
+        { kept, ...(log && { state: null }) },
+      );
     }
 
     case "signedOut": {
@@ -458,6 +570,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
             savedAt: Date.parse(updatedAt),
             unsynced: true,
             from: "account",
+            accountId: link.accountId,
             state: write.state,
           }),
         },
@@ -484,14 +597,6 @@ export function applyWrite(records: Records, write: Write): Verdict {
       );
     }
 
-    case "moveToAccount": {
-      const { paused } = link;
-      if (paused?.kind !== "account" || paused.account.id !== write.accountId)
-        return no("changed");
-      if (!shown(write.saveId)) return no("changed");
-      return yes({ ...NO_BASE, accountId: paused.account.id });
-    }
-
     case "claim": {
       const { paused } = link;
       if (paused?.kind !== "claim" || paused.account.id !== write.accountId)
@@ -509,26 +614,6 @@ export function applyWrite(records: Records, write: Write): Verdict {
       return yes(
         { unclaimed: false, paused: null },
         { state: null, ...setAside(write.now, true) },
-      );
-    }
-
-    case "switchAccount": {
-      const { paused } = link;
-      if (paused?.kind !== "account" || paused.account.id !== write.accountId)
-        return no("changed");
-      const refusal = refuse(write.saveId);
-      if (refusal) return refusal;
-      return yes(
-        {
-          ...NO_BASE,
-          accountId: paused.account.id,
-          ...(write.remote && {
-            ...baseFields(write.remote),
-            cleanSaveId: nextSaveId,
-            lastSyncAt: write.now,
-          }),
-        },
-        { state: write.state, ...setAside(write.now, true) },
       );
     }
 

@@ -29,7 +29,7 @@
 /* Training figures. Condensed, so a target reads at arm's length. */
 .fl-figure {
   font-family: var(--font-num);
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 600;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -40,12 +40,12 @@
 
 .fl-times {
   font-weight: 500;
-  opacity: 0.6;
+  opacity: 0.75;
 }
 
 .fl-unit {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0;
   color: var(--ink-secondary);
@@ -60,7 +60,7 @@
 
 .fl-figures small {
   max-width: 132px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.3;
   color: var(--ink-muted);
@@ -79,7 +79,7 @@
 
 .fl-eyebrow {
   margin: 24px 0 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.4;
   color: var(--ink-secondary);
@@ -88,7 +88,7 @@
 .fl-title {
   margin: 10px 0 0;
   font-family: var(--font-display);
-  font-size: 27px;
+  font-size: 1.6875rem;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.022em;
@@ -110,7 +110,7 @@
 
 .fl-meta {
   margin: 6px 0 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 500;
   line-height: 1.5;
   color: var(--ink-secondary);
@@ -118,7 +118,7 @@
 
 .fl-lead {
   margin: 14px 0 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   color: var(--ink-secondary);
   text-wrap: pretty;
@@ -130,7 +130,7 @@
 
 .fl-hint {
   margin: 10px 0 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
   color: var(--ink-muted);
 }
@@ -141,7 +141,7 @@
   border-radius: 14px;
   background: var(--moss-wash);
   color: var(--ink);
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   line-height: 1.5;
 }
 
@@ -171,13 +171,13 @@
 .fl-section-head h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
   letter-spacing: -0.005em;
 }
 
 .fl-section-head > span {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--ink-muted);
 }
 
@@ -191,14 +191,14 @@
   border-radius: 8px;
   background: none;
   color: var(--moss);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   text-align: left;
 }
 
 .fl-text {
   margin-top: 8px;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 /* Full 44px target without pushing the heading row apart. */
@@ -281,14 +281,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.35;
   color: var(--ink-muted);
 }
 
 .fl-row-text strong {
   font-family: var(--font-display);
-  font-size: 15.5px;
+  font-size: 0.96875rem;
   font-weight: 600;
   line-height: 1.28;
   letter-spacing: -0.01em;
@@ -298,7 +298,7 @@
 .fl-row-date {
   width: 54px;
   flex-shrink: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.3;
   color: var(--ink-muted);
 }
@@ -312,7 +312,7 @@
 /* Today: facts, the block, the week, then the lineup */
 
 .fl-summary .fl-title {
-  font-size: 34px;
+  font-size: 2.125rem;
   letter-spacing: -0.03em;
 }
 
@@ -322,7 +322,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 18px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ink-secondary);
 }
@@ -330,7 +330,7 @@
 .fl-facts-line b {
   margin-right: 2px;
   font-family: var(--font-num);
-  font-size: 23px;
+  font-size: 1.4375rem;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: 0.01em;
@@ -428,7 +428,7 @@
   border: 0;
   border-top: 1px solid var(--hairline);
   background: none;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   text-align: left;
 }
@@ -439,7 +439,7 @@
 }
 
 .fl-line-link strong + span {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ink-muted);
 }
@@ -463,6 +463,33 @@
 
 .fl-facts-sep {
   color: var(--ink-muted);
+}
+
+/* Every set done: the same mark as on each of them. */
+.fl-facts-line.is-full,
+.fl-facts-line.is-full b {
+  color: var(--moss-ink);
+}
+
+.fl-done-mark {
+  width: 1.375rem;
+  height: 1.375rem;
+  margin-right: var(--space-4);
+  display: grid;
+  place-items: center;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--moss);
+  color: #fff;
+}
+
+.fl-nextup-card.is-complete {
+  border-color: transparent;
+  background: var(--moss-wash);
+}
+
+.is-complete .fl-nextup-copy > span {
+  color: var(--moss-ink);
 }
 
 .fl-summary .fl-ticks {
@@ -528,12 +555,14 @@
 .fl-nextup-card {
   padding: var(--space-16);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
 }
 
 .fl-nextup-copy {
+  flex: 1 1 8rem;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -559,7 +588,8 @@
 
 .fl-nextup-card .fl-figure {
   flex-shrink: 0;
-  font-size: 26px;
+  margin-left: auto;
+  font-size: 1.625rem;
 }
 
 .fl-best {
@@ -572,6 +602,7 @@
   min-height: 52px;
   padding: var(--space-12) var(--space-16);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-12);
@@ -582,6 +613,7 @@
 }
 
 .fl-best-name {
+  flex: 1 1 8rem;
   min-width: 0;
   font: var(--type-row);
   color: var(--ink);
@@ -589,18 +621,12 @@
 }
 
 .fl-best .fl-figure {
-  font-size: 22px;
-}
-
-/* Reps share a column, so weights line up too. */
-.fl-best .fl-reps {
-  min-width: 1.15em;
-  display: inline-block;
-  text-align: right;
+  font-size: 1.375rem;
 }
 
 .fl-best .fl-figures {
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .fl-none {
@@ -613,8 +639,9 @@
   color: var(--ink-secondary);
 }
 
-.fl-delta-up {
-  color: var(--moss-ink);
+/* The one thing in the list worth stopping at. */
+.fl-best .fl-delta-up {
+  color: var(--moss);
   font-weight: 600;
 }
 
@@ -642,11 +669,12 @@
 .fl-change > summary {
   min-height: 56px;
   padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16);
+  flex-wrap: wrap;
   gap: var(--space-12);
 }
 
 .fl-change-name {
-  flex: 1;
+  flex: 1 1 7rem;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -695,7 +723,7 @@ details[open] > summary > .fl-disclosure-chevron {
 }
 
 .fl-card summary > .fl-num {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 
@@ -764,11 +792,11 @@ details[open] > summary > .fl-disclosure-chevron {
 .fl-ex-top {
   color: var(--ink-secondary);
   font-weight: 600;
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .fl-ex-delta {
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .fl-trend-lead {
@@ -820,16 +848,14 @@ details[open] > summary > .fl-disclosure-chevron {
 .fl-chart-cue {
   font: var(--type-unit);
   color: var(--ink-muted);
-  white-space: nowrap;
+  overflow-wrap: break-word;
 }
 
 .fl-chart-date {
   min-height: 1.1875rem;
   font: var(--type-support);
   color: var(--ink-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .fl-chart-note {
@@ -837,9 +863,7 @@ details[open] > summary > .fl-disclosure-chevron {
   font: var(--type-unit);
   font-weight: 500;
   color: var(--ink-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
 }
 
 .fl-plot {
@@ -870,7 +894,7 @@ details[open] > summary > .fl-disclosure-chevron {
 
 .fl-plot text {
   fill: var(--ink-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -913,6 +937,7 @@ details[open] > summary > .fl-disclosure-chevron {
 
 .fl-cross.is-engaged {
   background: var(--moss);
+  will-change: transform;
 }
 
 .fl-selected-dot {
@@ -938,8 +963,13 @@ details[open] > summary > .fl-disclosure-chevron {
   pointer-events: none;
 }
 
+.fl-selected-dot.is-engaged {
+  will-change: transform;
+}
+
 .fl-selected-dot.is-engaged::after {
   opacity: 1;
+  will-change: opacity;
 }
 
 .fl-selected-dot.is-deload {
@@ -999,7 +1029,7 @@ details[open] > summary > .fl-disclosure-chevron {
 .fl-entry table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 15px;
+  font-size: 0.9375rem;
 }
 
 .fl-entry th,
@@ -1009,6 +1039,10 @@ details[open] > summary > .fl-disclosure-chevron {
   vertical-align: top;
   font-weight: 500;
   border-top: 1px solid var(--hairline-soft);
+}
+
+.fl-entry {
+  container-type: inline-size;
 }
 
 .fl-entry th:first-child {
@@ -1026,16 +1060,32 @@ details[open] > summary > .fl-disclosure-chevron {
   text-align: left;
 }
 
+/* Large text: four columns only fit without the air between them. */
+@container (max-width: 15rem) {
+  .fl-entry :is(th, td) {
+    padding-inline: 3px;
+  }
+
+  .fl-entry th:first-child {
+    width: auto;
+    padding-left: 10px;
+  }
+
+  .fl-entry :is(td, thead th):last-child {
+    padding-right: 10px;
+  }
+}
+
 .fl-entry thead th,
 .fl-entry tbody th,
 .fl-entry .is-skipped td {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ink-muted);
 }
 
 .fl-entry small {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--ink-muted);
 }
@@ -1054,7 +1104,7 @@ details[open] > summary > .fl-disclosure-chevron {
   padding: 11px var(--space-16);
   border-top: 1px solid var(--hairline-soft);
   background: var(--stone-soft);
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--ink-secondary);
 }
 
@@ -1064,11 +1114,12 @@ details[open] > summary > .fl-disclosure-chevron {
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.4;
 }
 
 .fl-facts dt {
+  flex-shrink: 0;
   color: var(--ink-secondary);
 }
 
@@ -1082,16 +1133,32 @@ details[open] > summary > .fl-disclosure-chevron {
   color: var(--warning);
 }
 
+/* Large text: an answer needs the whole width, below what it is about. */
+.fl-facts {
+  container-type: inline-size;
+}
+
+@container (max-width: 15rem) {
+  .fl-facts > div {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .fl-facts dd {
+    text-align: left;
+  }
+}
+
 .fl-facts small {
   display: block;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   color: var(--ink-muted);
 }
 
 .fl-panel {
   padding: 16px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   color: var(--ink-secondary);
 }
@@ -1112,7 +1179,7 @@ details[open] > summary > .fl-disclosure-chevron {
 
 .fl-sheet-note {
   margin: 6px 0 16px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   line-height: 1.5;
   color: var(--ink-secondary);
 }
@@ -1133,8 +1200,8 @@ details[open] > summary > .fl-disclosure-chevron {
   background: #fbeeea;
   color: #6f2517;
   border-bottom: 1px solid #ecc9bf;
-  font-size: 14px;
-  line-height: 19px;
+  font-size: 0.875rem;
+  line-height: 1.1875rem;
 }
 
 .fl-unsaved p {
@@ -1186,7 +1253,7 @@ details[open] > summary > .fl-disclosure-chevron {
   }
 
   .fl-title {
-    font-size: 24px;
+    font-size: 1.5rem;
   }
 
   .fl-facts-line {
@@ -1214,7 +1281,7 @@ details[open] > summary > .fl-disclosure-chevron {
 
 @media (min-width: 840px) {
   .fl-title {
-    font-size: 32px;
+    font-size: 2rem;
   }
 }
 

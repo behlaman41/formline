@@ -73,7 +73,7 @@ add("time", "Time: weekdays, limits, back and forth", async (t) => {
   text.judgeOnly("60 shown", { seen: "", said: "60 minutes" });
   await text.now();
   const toggle = t.page.getByRole("switch", { name: /Choose weekdays/ });
-  const seven = t.probe("seven-days", "S03.C S03.E I12.E", "All seven weekdays are on screen at once, each at least 44 px high and wide", async () => t.page.locator("label, button").evaluateAll((all) => all.filter((el) => /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test((el.getAttribute("aria-label") || el.querySelector("input")?.getAttribute("aria-label") || el.innerText).trim()) && el.getBoundingClientRect().width).map((el) => { const b = el.getBoundingClientRect(); return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height), in: b.left >= 0 && b.right <= innerWidth }; })), (v) => v.length >= 7 && v.slice(0, 7).every((b) => b.w >= 40 && b.h >= 43.5 && b.in), { budget: "7 in view, ≥ 44 px high" });
+  const seven = t.probe("seven-days", "S03.C S03.E I12.E", "All seven weekdays are on screen at once, each at least 44 px high and wide", async () => t.page.locator("label, button").evaluateAll((all) => all.filter((el) => /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)/.test((el.getAttribute("aria-label") || el.querySelector("input")?.getAttribute("aria-label") || el.innerText).trim()) && el.getBoundingClientRect().width).map((el) => { const b = el.getBoundingClientRect(); return { w: Math.round(b.width * 10) / 10, h: Math.round(b.height), in: b.left >= 0 && b.right <= innerWidth }; })), (v) => v.length >= 7 && v.slice(0, 7).every((b) => b.w >= 43.5 && b.h >= 43.5 && b.in), { budget: "7 in view, each ≥ 44 × 44 px" });
   await seven.wrong("before the switch");
   await t.tap(toggle, { settle: 600 });
   await seven.now();
@@ -144,6 +144,43 @@ add("system-back", "The phone’s own Back in the middle of Setup", async (t) =>
   await held.now();
 });
 
+add("calculating", "While sets are being worked out", async (t) => {
+  // The worker does its work, only the question reaches it later.
+  await t.page.addInitScript(() => {
+    const send = Worker.prototype.postMessage;
+    window.__hold = 0;
+    Worker.prototype.postMessage = function (...message) {
+      if (window.__hold) setTimeout(() => send.apply(this, message), window.__hold);
+      else send.apply(this, message);
+    };
+  });
+  await toStep(t, 2);
+  await minutes(t, 45);
+  await t.tap("Continue", { settle: 0 });
+  await solved(t);
+  await t.settle(1200);
+  const read = async () => ({ cards: (await t.page.locator(".fs-vol-option").allInnerTexts()).map((x) => x.replace(/\s+/g, " ")), spoken: await t.page.locator(".fs-vol-option input").evaluateAll((all) => all.map((el) => el.getAttribute("aria-label"))), busy: await t.page.locator(".fs-volume").getAttribute("aria-busy") });
+  const old = await read();
+  const proxy = "The app’s own worker, asked 4 s late, because on this machine it answers too fast to be seen";
+  const honest = t.probe("no-old-numbers", "I04.E I04.B S04.E", "After the time was changed, no card shows a number of sets until the new one is there, and it is said that they are being worked out", read, (v) => v.cards.length >= 3 && v.cards.every((x) => !/\d+ (of \d+ )?sets/.test(x)) && v.spoken.every((x) => /Calculating/.test(x)) && v.busy === "true", { proxy });
+  await honest.wrong("with the numbers for 45 minutes");
+  await t.page.evaluate(() => (window.__hold = 4000));
+  await stepBack(t);
+  await minutes(t, 100);
+  await t.tap("Continue", { settle: 700 });
+  await honest.now();
+  const still = await t.anchors("arrive", "I04.C S04.C", "The cards do not move when the numbers arrive", { first: t.page.locator(".fs-vol-option").nth(0), last: t.page.locator(".fs-vol-option").nth(2), foot: t.page.locator(".fs-foot button").last() });
+  const came = t.probe("arrived", "I04.E", "Then the numbers for the new time are there", read, (v) => v.busy !== "true" && v.cards.every((x) => /\d+ (of \d+ )?sets/.test(x)) && v.cards.join() !== old.cards.join(), { proxy });
+  await came.wrong("while waiting");
+  await came.now({ within: 7000 });
+  await still.now();
+  await still.prove();
+  const building = t.probe("building", "I04.E S04.E", "“Build my plan” says that it is building until the plan is there", async () => ({ button: await t.page.locator(".fs-foot button").last().innerText({ timeout: 500 }).catch(() => ""), busy: await t.page.locator(".fs-foot button").last().getAttribute("aria-busy", { timeout: 500 }).catch(() => null) }), (v) => /Building/.test(v.button) && v.busy === "true", { proxy });
+  await building.wrong("before the tap");
+  await t.tap("Build my plan", { settle: 400 });
+  await building.now();
+});
+
 add("worker-blocked", "The planner’s worker cannot start", async (t) => {
   await t.page.addInitScript(() => {
     window.Worker = class {
@@ -157,9 +194,9 @@ add("worker-blocked", "The planner’s worker cannot start", async (t) => {
   const options = t.probe("estimate", "S04.E I13.E", "Step 4 still shows sets and time for every level", async () => ({ blocked: await t.page.evaluate(() => window.__blocked ?? 0), levels: (await t.page.locator(".fs-vol-option").allInnerTexts()).filter((x) => /\d+ sets/.test(x)).length }), (v) => v.blocked > 0 && v.levels >= 3);
   options.judgeOnly("no numbers", { blocked: 1, levels: 0 });
   await options.now({ within: 15000 });
-  await t.tap("Build my plan", { settle: 0 });
   const built = t.probe("built", "S04.E S05.E", "“Build my plan” still builds one", async () => t.button("Accept plan").count(), (n) => n === 1);
-  await built.wrong("the moment after the tap");
+  await built.wrong("before the tap");
+  await t.tap("Build my plan", { settle: 0 });
   await built.now({ within: 20000 });
 });
 
@@ -271,9 +308,10 @@ add("review-edit", "Review: edit, back and accept without losing anything", asyn
   await t.settle(400);
   const names = () => t.page.locator(".fs-session").allInnerTexts().then((all) => all.map((x) => x.replace(/\s+/g, " ")).join(" | "));
   const before = await names();
-  const back = t.probe("back", "S05.C S05.E I04.C", "Back to equipment and forward again gives the same workouts", names, (v) => v === before && v !== "");
-  await stepBack(t);
-  await back.wrong("on step 4");
+  const back = t.probe("back", "S05.C S05.E I04.C", "Edit time, on, and back to the plan gives the same workouts", names, (v) => v === before && v !== "");
+  await t.tap(/^Edit time/, { settle: 700 });
+  await back.wrong("on the time step");
+  await t.tap("Continue", { settle: 900 });
   await t.tap(t.page.locator(".fs-foot button").last(), { settle: 0 });
   await t.visible(t.button("Accept plan"), 20000);
   await t.settle(400);

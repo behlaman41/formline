@@ -2,8 +2,10 @@
 // proven on the very screen it judges, by damaging that screen and reading it
 // again with the same code.
 
+import { uncovered } from "./kit.mjs";
+
 export const TARGET_RULE =
-  "A target is the area that really answers a touch, found by walking outward from the control’s centre with elementFromPoint, so padding and invisible hit areas count and anything lying on top does not. It must reach 44 × 44 CSS px (0.5 px allowed for rounding). Corners: a point is taken on each corner’s 45° line, 1 px inside the drawn curve, so a square corner is tested 1 px in and a pill where its curve really is. If a rounded card clips the control, the card’s curve counts too. Middle and four corners must all answer with the control itself or something inside it. An ancestor answering is a miss.";
+  "A target is the area that really answers a touch, found by walking outward from the control’s centre with elementFromPoint, so padding and invisible hit areas count and anything lying on top does not. It must reach 44 × 44 CSS px (0.5 px allowed for rounding). Corners: a point is taken on each corner’s 45° line, 1 px inside the drawn curve, so a square corner is tested 1 px in and a pill where its curve really is. If a rounded card clips the control, the card’s curve counts too. Middle and four corners must all answer with the control itself or something inside it. An ancestor answering is a miss. A text field whose own element is too small is measured again with real touches: every point that opens the field counts, so a tappable box around it does too. In a pane that scrolls, a point counts as answering if it does so at one of six places a finger can scroll it to, so a bar that sticks to the top of the pane does not count against what can be scrolled clear of it.";
 
 /** Runs in the page. `only` limits the walk to one marked control (for proofs). */
 async function inPageAudit({ only }) {
@@ -57,12 +59,13 @@ async function inPageAudit({ only }) {
       .trim()
       .slice(0, 60);
   const scrollerOf = (el) => {
-    for (let at = el.parentElement; at; at = at.parentElement)
+    // Never the page behind an open sheet.
+    for (let at = el.parentElement; at && at.tagName !== "DIALOG"; at = at.parentElement)
       if (/auto|scroll/.test(getComputedStyle(at).overflowY) && at.scrollHeight > at.clientHeight + 1) return at;
     return null;
   };
 
-  const out = { targets: 0, small: [], corners: [], limits: [], names: [], text: 0, faint: [], unsure: 0, bounds: 0, dim: [], inline: [], cut: [] };
+  const out = { fields: [], targets: 0, small: [], corners: [], limits: [], names: [], text: 0, faint: [], unsure: 0, bounds: 0, dim: [], inline: [], cut: [] };
   const controls = [
     ...root.querySelectorAll(
       "a[href], button, summary, input:not([type=hidden]):not([type=file]), select, textarea, [role=button], [role=link], [role=switch], [role=slider]",
@@ -98,7 +101,7 @@ async function inPageAudit({ only }) {
     const slider = el.closest(".fl-slider");
     const mine = (x, y) => {
       const hit = document.elementFromPoint(x, y);
-      return Boolean(hit && (zone.contains(hit) || (slider && slider.contains(hit) && !hit.contains(zone)) || hit.closest("label")?.contains(el)));
+      return Boolean(hit && (zone.contains(hit) || (slider && slider.contains(hit) && !hit.contains(zone)) || hit.closest("label")?.contains(el) || [...(el.labels ?? [])].some((l) => l.contains(hit))));
     };
     const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
     // Desktop WebKit lays a scroll bar over the last pixels of a pane.
@@ -119,8 +122,14 @@ async function inPageAudit({ only }) {
     const width = Math.min(48, walk(-1, 0) + walk(1, 0));
     const height = Math.min(48, walk(0, -1) + walk(0, 1));
     const flowing = el.tagName === "A" && getComputedStyle(el).display === "inline";
-    if (width < 43.5 || height < 43.5)
-      (flowing ? out.inline : out.small).push(`${label(el)} (${width} × ${height})`);
+    if (width < 43.5 || height < 43.5) {
+      const line = `${label(el)} (${width} × ${height})`;
+      (flowing ? out.inline : out.small).push(line);
+      if (!only && !el.disabled && el.matches("textarea, input:is([type=text], [type=search], [type=email], [type=tel], [type=number], :not([type]))")) {
+        el.setAttribute("data-gate-field", line);
+        out.fields.push(line);
+      }
+    }
     if (hidden16) out.limits.push(`${label(el)} · part of its width`);
     // What is really drawn: its own curves, and those of any box that clips it.
     const px = (v, whole) => (v.endsWith("%") ? (parseFloat(v) / 100) * whole : parseFloat(v)) || 0;
@@ -161,8 +170,23 @@ async function inPageAudit({ only }) {
       ["bottom left", ...cornerAt(-1, 1)],
       ["bottom right", ...cornerAt(1, 1)],
     ];
+    const clear = (x, y) => {
+      if (!pane || !/auto|scroll/.test(getComputedStyle(pane).overflowY)) return false;
+      const start = pane.scrollTop;
+      const view = pane.getBoundingClientRect();
+      let ok = false;
+      for (const part of [0.5, 0.05, 0.25, 0.75, 0.95, 1]) {
+        pane.scrollTop = start + y - (view.top + view.height * part - (part === 1 ? 2 : 0));
+        if (mine(x, y + zone.getBoundingClientRect().top - box.top)) {
+          ok = true;
+          break;
+        }
+      }
+      pane.scrollTop = start;
+      return ok;
+    };
     for (const [where, x, y] of points) {
-      if (mine(x, y)) continue;
+      if (mine(x, y) || clear(x, y)) continue;
       const hit = document.elementFromPoint(x, y);
       const line = `${label(el)} · ${where} → ${hit ? `${hit.tagName.toLowerCase()}.${String(hit.className?.baseVal ?? hit.className).split(" ")[0]}` : "outside the window"}`;
       if (underBar(x, y)) out.limits.push(line);
@@ -257,7 +281,15 @@ async function inPageAudit({ only }) {
     const before = el.scrollTop;
     // A pane that is locked while everything fits has no travel for a finger.
     if (open) el.scrollTop = 1e6;
-    if (open && el.scrollTop) await drawn();
+    // Parts laid out late make the pane longer: go on until its end stays put.
+    if (open && el.scrollTop)
+      for (let i = 0, still = 0, end = ""; i < 60 && still < 4; i++) {
+        await drawn();
+        el.scrollTop = 1e6;
+        const now = [el.scrollTop, el.scrollHeight].join();
+        still = now === end ? still + 1 : 0;
+        end = now;
+      }
     const far = el.scrollTop;
     const frame = el.getBoundingClientRect();
     // The last thing a person can see or use inside it.
@@ -283,7 +315,8 @@ async function inPageAudit({ only }) {
       travel: Math.round(far),
       // Scrolled to the end, how much emptiness is under the last thing.
       blank: Math.round(el.clientHeight - last - bottom),
-      sideways: el.scrollWidth - el.clientWidth,
+      // Overflow that no finger can reach is judged by what lies in it ("wide", "cut").
+      sideways: /hidden|clip/.test(getComputedStyle(el).overflowX) ? 0 : el.scrollWidth - el.clientWidth,
     });
   }
   return { ...out, wide: [...new Set(wide)].slice(0, 8), sideways: page.scrollWidth - innerWidth, travel, panes };
@@ -326,14 +359,67 @@ export async function auditScreen(t, name, row, { also = [], scrolls = false } =
     t.page.evaluate(() => {
       document.querySelector("[data-gate-only]")?.removeAttribute("data-gate-only");
       const root = [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body;
-      const fine = [...root.querySelectorAll("button, a[href], summary")].find((el) => {
+      const all = [...root.querySelectorAll("button, a[href], summary")];
+      const good = (el) => {
         const box = el.getBoundingClientRect();
         const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
         return box.width >= 44 && box.height >= 44 && box.top >= 0 && box.bottom <= innerHeight && el.contains(hit) && el.textContent.trim();
-      });
+      };
+      let fine = all.find(good);
+      // With large text the first button may lie further down.
+      if (!fine)
+        fine = all.find((el) => {
+          if (!el.checkVisibility?.() || el.closest("[inert]")) return false;
+          el.scrollIntoView({ block: "center" });
+          return good(el);
+        });
       fine?.setAttribute("data-gate-only", "");
       return Boolean(fine);
     });
+  /** Text fields that seem small: how far from the middle does a touch open them? */
+  const byTouch = async (dead) => {
+    const boxes = t.page.locator("[data-gate-field]");
+    const found = [];
+    for (let i = 0; i < (await boxes.count()); i++) {
+      const field = boxes.nth(i);
+      const opens = async (dx, dy) => {
+        const at = await field.evaluate((el, [dx, dy]) => {
+          el.blur();
+          const b = el.getBoundingClientRect();
+          const [x, y] = [b.x + b.width / 2 + dx, b.y + b.height / 2 + dy];
+          const hit = document.elementFromPoint(x, y);
+          // Never press another control to find out.
+          const other = hit?.closest("button, a, summary, select, input, textarea");
+          return hit && (!other || other === el) ? [x, y] : null;
+        }, [dx, dy]);
+        if (!at) return false;
+        await t.page.touchscreen.tap(...at);
+        await t.page.waitForTimeout(30);
+        return field.evaluate((el) => {
+          const yes = document.activeElement === el;
+          el.blur();
+          return yes;
+        });
+      };
+      if (dead) await field.evaluate((el) => (el.parentElement.style.pointerEvents = "none"));
+      const reach = async (x, y) => {
+        let [lo, hi] = [0, 24];
+        if (!(await opens(0, 0))) return 0;
+        if (await opens(x * 23.5, y * 23.5)) return 23.5;
+        while (hi - lo > 0.5) {
+          const mid = (lo + hi) / 2;
+          if (await opens(x * mid, y * mid)) lo = mid;
+          else hi = mid;
+        }
+        return lo;
+      };
+      const width = (await reach(-1, 0)) + (await reach(1, 0));
+      const height = (await reach(0, -1)) + (await reach(0, 1));
+      if (dead) await field.evaluate((el) => (el.parentElement.style.pointerEvents = ""));
+      found.push({ line: await field.getAttribute("data-gate-field"), width: Math.round(width * 2) / 2, height: Math.round(height * 2) / 2 });
+    }
+    return found;
+  };
   const unpick = () => t.page.evaluate(() => document.querySelector("[data-gate-only]")?.removeAttribute("data-gate-only"));
   const style = (css) => () =>
     t.page.evaluate((css) => {
@@ -344,10 +430,20 @@ export async function auditScreen(t, name, row, { also = [], scrolls = false } =
     }, css);
   const unstyle = () => t.page.evaluate(() => (document.adoptedStyleSheets = window.__gateSheets ?? []));
 
+  await uncovered(t.page);
   const clean = await t.page.evaluate(() => [document.adoptedStyleSheets.length, 0].join());
-  const marked = await pick();
   const image = await t.shot(name);
+  const start = await t.page.evaluate(() => (window.__gatePlaces = [...document.querySelectorAll("*")].filter((el) => el.scrollHeight > el.clientHeight + 1).map((el) => [el, el.scrollTop])).length);
+  const marked = await pick();
   const whole = await read();
+  if (whole.fields.length) {
+    if ((await byTouch(true)).some((f) => f.width || f.height)) throw new Error("A field that cannot be touched was measured as if it could");
+    for (const { line, width, height } of await byTouch(false)) {
+      if (width >= 43.5 && height >= 43.5) whole.small.splice(whole.small.indexOf(line), 1);
+      else whole.small[whole.small.indexOf(line)] = `${line}, by touch ${width} × ${height}`;
+    }
+    await t.page.evaluate(() => document.querySelectorAll("[data-gate-field]").forEach((el) => el.removeAttribute("data-gate-field")));
+  }
 
   const targets = t.probe(id("targets"), e, "Every control answers over at least 44 × 44", async () => (targets.only ? await read(true) : whole), (v) => v.targets > 0 && !v.small.length, { budget: "≥ 44 × 44 px" });
   const corners = t.probe(id("corners"), e, "Middle and all four corners of every control answer", async () => (corners.only ? await read(true) : whole), (v) => {
@@ -365,13 +461,21 @@ export async function auditScreen(t, name, row, { also = [], scrolls = false } =
       () =>
         t.page.evaluate(() => {
           const el = document.querySelector("[data-gate-only]");
-          const box = el.getBoundingClientRect();
+          // Tied to the button, so that scrolling cannot get it out of the way.
+          const home = el.parentElement;
+          window.__gateHome = [home, home.style.position];
+          if (getComputedStyle(home).position === "static") home.style.position = "relative";
+          const [box, base] = [el.getBoundingClientRect(), home.getBoundingClientRect()];
           const patch = document.createElement("div");
           patch.id = "gate-patch";
-          patch.style.cssText = `position:fixed;z-index:9999;width:14px;height:14px;left:${box.right - 14}px;top:${box.top}px`;
-          (el.closest("dialog") ?? document.body).append(patch);
+          patch.style.cssText = `position:absolute;z-index:9999;width:14px;height:14px;margin:0;padding:0;left:${box.left - base.left - home.clientLeft + home.scrollLeft}px;top:${box.top - base.top - home.clientTop + home.scrollTop}px`;
+          home.append(patch);
         }),
-      () => t.page.evaluate(() => document.getElementById("gate-patch")?.remove()),
+      () =>
+        t.page.evaluate(() => {
+          document.getElementById("gate-patch")?.remove();
+          window.__gateHome[0].style.position = window.__gateHome[1];
+        }),
     );
     corners.only = false;
   }
@@ -463,6 +567,7 @@ export async function auditScreen(t, name, row, { also = [], scrolls = false } =
     await put(blank, (v) => v.panes);
   }
   await unpick();
+  if (start) await t.page.evaluate(() => window.__gatePlaces.forEach(([el, top]) => (el.scrollTop = top)));
   // The damage must be gone, else a later proof would lean on an earlier one.
   const left = await t.page.evaluate(() => [document.adoptedStyleSheets.length, document.querySelectorAll(".gate-block, #gate-patch, [data-gate-only]").length].join());
   if (left !== clean) throw new Error(`The damage was not undone: ${clean} → ${left}`);

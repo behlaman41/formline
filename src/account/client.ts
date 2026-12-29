@@ -60,7 +60,10 @@ export interface SignUpSettings {
  * Whether the app may be shown to whoever holds this device.
  * - `open`: someone is signed in, the server ended their session, or this site
  *   has no accounts.
- * - `shut`: nobody is, and the server is there to change that.
+ * - `locked`: nobody is, and what is here belongs to an account, or someone just
+ *   signed out. Only signing in opens it, also without a connection and in the
+ *   middle of a workout.
+ * - `shut`: nobody is, what is here was never in an account, and the server is there to change that.
  * - `barred`: nobody is, and this browser cannot make an account here, because
  *   sign-ups are closed or full, or it has no passkeys. Whoever has a log here
  *   keeps it open, and is told why it is not backed up.
@@ -68,7 +71,7 @@ export interface SignUpSettings {
  *   here must be able to train.
  * - `wait`: not known yet. It never lasts longer than PATIENCE.
  */
-export type Gate = "open" | "shut" | "barred" | "unreached" | "wait";
+export type Gate = "open" | "locked" | "shut" | "barred" | "unreached" | "wait";
 
 export interface AccountsView {
   /**
@@ -87,6 +90,8 @@ export interface AccountsView {
   signUp: SignUps | null;
   /** An account is being made. Its screen stays until that is over. */
   entering: boolean;
+  /** Someone signed out during this visit, and nobody signed in since. */
+  left: boolean;
   sync: SyncView;
   /** From the server in this visit. Null while offline. */
   me: SessionInfo | null;
@@ -150,6 +155,7 @@ export class Accounts {
       answered: false,
       signUp: null,
       entering: false,
+      left: false,
       sync: this.engine.view,
       me: null,
     };
@@ -163,11 +169,13 @@ export class Accounts {
   getView = () => this.view;
   getGate = (): Gate => {
     const { available, ready, asked, answered, entering, sync } = this.view;
-    const { passkeys, signUp } = this.view;
-    if (entering) return "shut";
+    const { passkeys, signUp, left } = this.view;
+    const linked = left || sync.link.accountId !== null;
+    if (entering) return linked ? "locked" : "shut";
     // Asking someone who may be signed in to make an account would be wrong.
     if (available === false || this.#unreadable) return "open";
     if (sync.link.signedIn || sync.link.endedByServer) return "open";
+    if (linked) return "locked";
     if (!ready || available === null) return asked ? "open" : "wait";
     if (answered)
       return passkeys && signUp !== "closed" && signUp !== "full"
@@ -184,8 +192,10 @@ export class Accounts {
     if (before && !signedIn && !endedByServer) {
       this.view.answered = true;
       this.view.signUp = null;
+      this.view.left = true;
       void this.find();
     }
+    if (signedIn) this.view.left = false;
     if (this.view.me && this.view.me.account.id !== signedIn?.id)
       this.view.me = null;
     // The feature hides itself if a server that had accounts has none now.
@@ -213,7 +223,9 @@ export class Accounts {
     }
     if (this.engine.active) this.#set({ ready: true, available: true });
     else {
-      this.#set({ ready: true });
+      // Whoever has an account here has it on a site with accounts.
+      const linked = this.view.sync.link.accountId !== null;
+      this.#set({ ready: true, ...(linked && { available: true }) });
       await this.find();
     }
     clearTimeout(timer);
@@ -266,7 +278,7 @@ export class Accounts {
     // Only the latest question may answer. An earlier one that fails late,
     // such as a request that hung, would otherwise undo what is known since.
     const mine = ++this.#asking;
-    const known = remembered();
+    const known = this.view.sync.link.accountId !== null || remembered();
     if (known === false && !again) {
       this.#set({ available: false });
       return;

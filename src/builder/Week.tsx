@@ -21,7 +21,7 @@ import { MIN_DAYS, weekdays } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
 import { focusQuietly } from "../ui/focus";
 import { InlineStatus, type Message } from "../ui/InlineStatus";
-import { coverTap } from "../ui/Modal";
+import { coverTap } from "../ui/tap";
 import { PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
@@ -535,11 +535,6 @@ export default function Week({
   /** The gap is all that is left, so it is a question and not a problem. */
   const onlyGap =
     !!problem && missing.length > 0 && !saveProblem(acceptFocus(draft));
-  // Its answers come up right where Save plan was tapped.
-  const asking = view?.kind === "gap";
-  useLayoutEffect(() => {
-    if (asking) coverTap();
-  }, [asking]);
   const accepting = useRef(false);
   useEffect(() => {
     // Saves the draft that carries the answer, not the one before it.

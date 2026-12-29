@@ -86,6 +86,87 @@ for (const way of ["the Back button", "the system's Back"])
     await expect.poll(() => hash(page)).toBe("#/history");
   });
 
+/** What leaves the screen has not finished arriving. */
+test.describe("in the middle of a push", () => {
+  test.use({
+    reducedMotion: "no-preference",
+    contextOptions: { reducedMotion: "no-preference" },
+  });
+  for (const way of ["the Back button", "the system's Back"])
+    test(`${way} returns to the same place, however often`, async ({ app }) => {
+      const { page } = app;
+      await open(app);
+      await app.tab("History");
+      await scroller(page).evaluate((node) => (node.scrollTop = 170));
+      const row = page.locator("[data-item]").nth(3).getByRole("button");
+      const before = { top: await top(page), y: await y(row) };
+      const place = () => page.evaluate(() => history.state.formline.index);
+      const index = await place();
+      // The first visit also loads the screen, which can outlast the push.
+      await row.click();
+      await expect(page.locator(".fl-back")).toHaveText("History");
+      await page.goBack();
+      await expect(row).toBeFocused();
+
+      const seen = await page.evaluate(async (system) => {
+        const frame = () => new Promise((done) => requestAnimationFrame(done));
+        const moving = () => {
+          const pane = document.querySelector("main [data-pane]")!;
+          return pane.getAnimations().some((a) => a.playState === "running");
+        };
+        const wrong: string[] = [];
+        let caught = 0;
+        const look = (title: RegExp) => {
+          const titles = [...document.querySelectorAll("main h1")];
+          const text = titles.map((node) => node.textContent).join("|");
+          if (titles.length !== 1 || !title.test(text)) wrong.push(text);
+        };
+        for (let i = 0; i < 4; i++) {
+          document
+            .querySelectorAll<HTMLElement>("[data-item] button")[3]
+            .click();
+          // Another part of the way each time.
+          for (let n = 0; n <= i * 2; n++) {
+            await frame();
+            look(/^(?!History$)/);
+          }
+          if (moving()) caught++;
+          if (system) {
+            const gone = new Promise((done) =>
+              addEventListener("popstate", done, { once: true }),
+            );
+            history.back();
+            await gone;
+          } else document.querySelector<HTMLElement>(".fl-back")!.click();
+          for (let n = 0; n < 3; n++) {
+            await frame();
+            look(/^History$/);
+          }
+        }
+        return { wrong, caught };
+      }, way !== "the Back button");
+      expect(seen).toEqual({ wrong: [], caught: 4 });
+
+      await expect(row).toBeFocused();
+      await expect.poll(place).toBe(index);
+      expect(await hash(page)).toBe("#/history");
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              document.querySelector("main [data-pane]")!.getAnimations()
+                .length,
+          ),
+        )
+        .toBe(0);
+      expect(Math.abs((await top(page)) - before.top)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await y(row)) - before.y)).toBeLessThanOrEqual(1);
+      // One more leads out of History, not back into a workout.
+      await page.goBack();
+      await expect(app.button(/^Start /)).toBeVisible();
+    });
+});
+
 test("Back leads to where a workout was opened from", async ({ app }) => {
   const { page } = app;
   await open(app);
@@ -260,6 +341,62 @@ for (const [width, height] of [
     await expect(page.locator(":focus")).toHaveCount(1);
     await expect(said(page)).toHaveCount(0, { timeout: 9_000 });
   });
+
+test.describe("a message that appears", () => {
+  test.use({
+    reducedMotion: "no-preference",
+    contextOptions: { reducedMotion: "no-preference" },
+  });
+  test("can be read from its first frame and overlaps nothing", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.button(/Deload after/).click();
+    const choice = page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^(?!Close)/ })
+      .first();
+    await expect(choice).toBeVisible();
+    await page.waitForTimeout(300);
+    const frames = await choice.evaluate(async (button: HTMLElement) => {
+      const seen: { shows: number; opacity: number; over: number }[] = [];
+      button.click();
+      const until = performance.now() + 400;
+      while (performance.now() < until) {
+        await new Promise((done) => requestAnimationFrame(done));
+        const line = document.querySelector<HTMLElement>("main .ui-status");
+        if (!line) continue;
+        let opacity = 1;
+        for (
+          let node: Element | null = line.querySelector("span");
+          node;
+          node = node.parentElement
+        )
+          opacity *= Number(getComputedStyle(node).opacity);
+        const box = line.getBoundingClientRect();
+        const cut = /inset\(\S+ \S+ (-?[\d.]+)px/.exec(
+          getComputedStyle(line).clipPath,
+        );
+        const end = box.bottom - (cut ? Number(cut[1]) : 0);
+        let next = line.parentElement!;
+        while (!next.nextElementSibling) next = next.parentElement!;
+        const { top } = next.nextElementSibling!.getBoundingClientRect();
+        seen.push({
+          shows: Math.min(end, box.bottom) - box.top,
+          opacity,
+          over: Math.min(end, box.bottom) - top,
+        });
+      }
+      return seen;
+    });
+    expect(frames.length).toBeGreaterThan(5);
+    expect(Math.min(...frames.map(({ opacity }) => opacity))).toBe(1);
+    // The two travel together, so at most a rounded pixel lies between them.
+    expect(Math.max(...frames.map(({ over }) => over))).toBeLessThanOrEqual(1);
+    expect(frames.at(-1)!.shows).toBeGreaterThanOrEqual(48);
+  });
+});
 
 test("a message that runs out with focus on Undo hands focus back", async ({
   app,
@@ -459,6 +596,87 @@ for (const way of ["Escape", "the backdrop", "the system's Back"])
     expect(await hash(page)).toBe("#/plan");
   });
 
+for (const way of ["two steps back at once", "a typed address"])
+  test(`a question does not follow ${way}`, async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await app.tab("Plan");
+    await app.button("New plan").click();
+    await expect(app.sheet("Build a new plan?")).toBeVisible();
+    await expect.poll(() => layer(page)).toBe(1);
+    await page.evaluate((typed) => {
+      if (typed) location.hash = "#/history";
+      else history.go(-2);
+    }, way === "a typed address");
+    await expect(app.heading("History")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect.poll(() => layer(page)).toBe(0);
+    expect(await hash(page)).toBe("#/history");
+  });
+
+test("a reload in between leaves no second copy of a tab to go back through", async ({
+  app,
+}) => {
+  const { page } = app;
+  await open(app);
+  await app.tab("Plan");
+  await app.button("New plan").click();
+  await app
+    .sheet("Build a new plan?")
+    .getByRole("button", { name: "Build a new plan" })
+    .click();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect.poll(() => hash(page)).toBe("#/new");
+  await app.reload();
+  await app.button("Cancel").click();
+  await expect(app.button("New plan")).toBeVisible();
+  await expect.poll(() => hash(page)).toBe("#/plan");
+  await page.goBack();
+  await expect(app.button(/^Start /)).toBeVisible();
+
+  await app.button(/^Start /).click();
+  await expect(app.workout.screen).toBeVisible();
+  await app.reload();
+  await app.button(/^Today, workout/).click();
+  await expect(app.button(/^Resume/)).toBeVisible();
+  const index = () => page.evaluate(() => history.state.formline.index);
+  await expect.poll(index).toBe(0);
+});
+
+test("Back pressed twice after a reload is one step", async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  await app.tab("History");
+  await page.locator("[data-item]").first().getByRole("button").click();
+  await expect(page.locator(".fl-back")).toHaveText("History");
+  await app.reload();
+  await page.locator(".fl-back").evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+  await expect(app.heading("History")).toBeVisible();
+  // Time enough for a second one to arrive.
+  await page.waitForTimeout(300);
+  expect(await hash(page)).toBe("#/history");
+});
+
+test("an address that has nothing to open leads to Today", async ({ app }) => {
+  const { page } = app;
+  await open(app);
+  const type = (to: string) =>
+    page.evaluate((next) => void (location.hash = next), to);
+  await type("#/workout");
+  await expect.poll(() => hash(page)).toBe("#/today");
+  await app.button(/^Start /).click();
+  await expect(app.workout.screen).toBeVisible();
+  for (const to of ["#/new", "#/edit"]) {
+    await type(to);
+    await expect.poll(() => hash(page)).toBe("#/today");
+    await expect(app.button(/^Resume/)).toBeVisible();
+  }
+});
+
 test("rapid tabs and an interrupted Back end where the last tap said", async ({
   app,
 }) => {
@@ -494,3 +712,453 @@ test("rapid tabs and an interrupted Back end where the last tap said", async ({
   await app.tab("History");
   expect(Math.abs((await top(page)) - 170)).toBeLessThanOrEqual(1);
 });
+
+/**
+ * iOS keeps a picture of the screen at the moment a step is added, and shows
+ * it while someone swipes back. Whatever is already there is in the picture.
+ */
+test("a step is added before what it leads to is on the screen", async ({
+  app,
+}) => {
+  const { page } = app;
+  await open(app);
+  await app.tab("Plan");
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const push = history.pushState.bind(history);
+    history.pushState = (...step) => {
+      const title =
+        document.querySelector("dialog[open] h2") ??
+        document.querySelector("main h1")!;
+      seen.push(title.textContent!);
+      push(...step);
+    };
+  });
+  const seen = () =>
+    page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  await app.button("New plan").click();
+  const question = app.sheet("Build a new plan?");
+  await expect.poll(() => layer(page)).toBe(1);
+  expect(await seen()).toEqual(["Synthetic"]);
+  await question.getByRole("button", { name: "Build a new plan" }).click();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await app.setup.next("Set muscle priorities");
+  await expect.poll(() => layer(page)).toBe(1);
+  expect(await seen()).toEqual(["Synthetic", "Choose your goal"]);
+
+  await page.goBack();
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await page.goBack();
+  await expect(app.button("New plan")).toBeVisible();
+  await expect(question).toHaveCount(0);
+  expect(await hash(page)).toBe("#/plan");
+});
+
+test("a view inside a sheet has its step before it is drawn", async ({
+  app,
+}) => {
+  const { page, editor } = app;
+  await open(app);
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  const [first] = await editor.dayNames();
+  await editor.openDay(first);
+  await expect.poll(() => layer(page)).toBe(1);
+  const add = app.sheet(first).getByRole("button", { name: "Add exercise" });
+  // Nothing is painted before the microtasks of a tap are done.
+  const step = await add.evaluate(async (button: HTMLElement) => {
+    button.click();
+    await null;
+    const title = document.querySelector("dialog[open] h2")!.textContent;
+    return `${title} ${history.state.formline.layer}`;
+  });
+  expect(step).toBe("Add exercise 2");
+  await page.goBack();
+  await expect(app.sheet(first)).toBeVisible();
+  await expect.poll(() => layer(page)).toBe(1);
+});
+
+/** Two taps on one spot, as fast as a thumb makes them. */
+const twice = async (page: Page, target: Locator) => {
+  const box = (await target.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.touchscreen.tap(x, y);
+  await page.waitForTimeout(60);
+  await page.touchscreen.tap(x, y);
+};
+
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+])
+  test(`a double tap in Setup never reaches the next screen (${width} × ${height})`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width, height });
+    await app.open();
+    await twice(page, app.button("Continue"));
+    await page.waitForTimeout(500);
+    await expect(app.heading("Muscle priorities")).toBeVisible();
+    await app.setup.next("Plan your time");
+    await app.setup.next("Equipment and effort");
+    await app.setup.build();
+    // Faster than anyone could have seen Accept, it would still be covered.
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
+    await twice(page, app.button("Accept plan"));
+    await expect(app.button(/^Start /)).toBeVisible();
+    await page.waitForTimeout(700);
+    expect(await hash(page)).toBe("#/today");
+    // The new screen is live, in that spot too.
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
+    const plan = page.getByRole("link", { name: "Plan" });
+    const box = (await plan.boundingBox())!;
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    expect(await hash(page)).toBe("#/plan");
+  });
+
+test("a second tap reaches neither a new sheet nor a new screen, and another spot answers at once", async ({
+  app,
+}) => {
+  const { page } = app;
+  await open(app);
+  // Opens a sheet. The second tap lands where its scrim or paper now is.
+  await page.evaluate(() => {
+    const w = window as unknown as { hits: string[] };
+    w.hits = [];
+    addEventListener("click", ({ target }) =>
+      w.hits.push(String((target as Element).className)),
+    );
+  });
+  const hits = () =>
+    page.evaluate(() => (window as unknown as { hits: string[] }).hits);
+  const row = app.button(/Deload after/);
+  await row.scrollIntoViewIfNeeded();
+  await twice(page, row);
+  expect((await hits()).at(-1)).toBe("ui-tapped");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".ui-tapped")).toHaveCount(0);
+
+  const start = app.button(/^Start /);
+  await twice(page, start);
+  await expect(page.locator(".wk-top")).toBeVisible();
+  expect((await hits()).at(-1)).toBe("ui-tapped");
+  expect(await hash(page)).toBe("#/workout");
+  await page.goBack();
+
+  // Two different tabs, one right after the other.
+  await expect(page.locator(".ui-tapped")).toHaveCount(0);
+  const spots = [];
+  for (const name of ["History", "Settings"]) {
+    const box = (await page.getByRole("link", { name }).boundingBox())!;
+    spots.push([box.x + box.width / 2, box.y + box.height / 2]);
+  }
+  for (const [x, y] of spots) await page.touchscreen.tap(x, y);
+  expect(await hash(page)).toBe("#/settings");
+});
+
+/** Every text on screen: how large it is, and whether something cuts it. */
+const texts = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector("dialog[open]") ?? document.body;
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const all: { text: string; at: string; size: number; right: number }[] = [];
+    while (walk.nextNode()) {
+      const node = walk.currentNode;
+      const parent = node.parentElement!;
+      if (!node.textContent!.trim() || !parent.getClientRects().length)
+        continue;
+      if (parent.closest("[class*='-sr'], script, style")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = range.getBoundingClientRect();
+      if (box.width < 2 || box.height < 2) continue;
+      all.push({
+        text: node.textContent!.trim(),
+        at: `${parent.closest("[class]")?.className}: ${parent.textContent}`,
+        size: parseFloat(getComputedStyle(parent).fontSize),
+        right: box.right,
+      });
+    }
+    return all;
+  });
+
+test("all text follows the person's text size, and nothing leaves the screen", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await open(app);
+  const scale = (size: string) =>
+    page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, size);
+  const compare = async (place: string) => {
+    await scale("");
+    await page.waitForTimeout(150);
+    const normal = await texts(page);
+    await scale("200%");
+    await page.waitForTimeout(150);
+    const large = await texts(page);
+    expect(normal.length, place).toBeGreaterThan(3);
+    const small = normal
+      .map((was, i) => ({ place, was, now: large[i] }))
+      .filter(
+        ({ was, now }) =>
+          !now || now.text !== was.text || now.size < was.size * 1.95,
+      );
+    expect(small).toEqual([]);
+    expect(
+      large.filter(({ right }) => right > 321).map(({ at }) => at),
+      `${place}, past the edge`,
+    ).toEqual([]);
+  };
+  await compare("Today");
+  await expect(app.button(/^Start /)).toBeInViewport({ ratio: 1 });
+  await app.button(/Deload after/).click();
+  await compare("sheet");
+  await app.button("Close").click();
+  for (const tab of ["Plan", "History", "Settings"] as const) {
+    await app.tab(tab);
+    await compare(tab);
+    // Whole names, full targets, and most of the screen is still the page.
+    const bar = await page.locator(".fl-tabs").evaluate((nav) => ({
+      height: nav.getBoundingClientRect().height,
+      cut: nav.scrollWidth > nav.clientWidth,
+      links: [...nav.querySelectorAll("a")].map((a) => {
+        const { width, height } = a.getBoundingClientRect();
+        return Math.min(width, height) >= 44 && a.scrollWidth <= a.clientWidth;
+      }),
+    }));
+    expect(bar.links).toEqual([true, true, true, true]);
+    expect(bar.cut).toBe(false);
+    expect(bar.height).toBeLessThan(568 / 5);
+  }
+});
+
+/** The faintest "×" on screen against what is behind it. */
+const faintest = (page: Page) =>
+  page.evaluate(() => {
+    const paint = document.createElement("canvas").getContext("2d", {
+      willReadFrequently: true,
+    })!;
+    const over = (layers: { color: string; alpha: number }[]) => {
+      paint.globalAlpha = 1;
+      paint.fillStyle = "#fff";
+      paint.fillRect(0, 0, 1, 1);
+      for (const { color, alpha } of layers) {
+        paint.globalAlpha = alpha;
+        paint.fillStyle = color;
+        paint.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].map((v) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratios = [...document.querySelectorAll<HTMLElement>("main *")]
+      .filter(
+        (node) =>
+          !node.children.length &&
+          node.textContent!.trim() === "×" &&
+          node.getClientRects().length,
+      )
+      .map((node) => {
+        const back: { color: string; alpha: number }[] = [];
+        let alpha = 1;
+        for (let at: HTMLElement | null = node; at; at = at.parentElement) {
+          const style = getComputedStyle(at);
+          back.unshift({ color: style.backgroundColor, alpha: 1 });
+          alpha *= Number(style.opacity);
+        }
+        const [a, b] = [
+          over(back),
+          over([...back, { color: getComputedStyle(node).color, alpha }]),
+        ].sort((x, y) => y - x);
+        return (a + 0.05) / (b + 0.05);
+      });
+    return { count: ratios.length, least: Math.min(...ratios) };
+  });
+
+test('the "×" between weight and reps can be read everywhere', async ({
+  app,
+}) => {
+  const { page } = app;
+  await open(app);
+  const check = async (place: string) => {
+    const { count, least } = await faintest(page);
+    expect(count, place).toBeGreaterThan(0);
+    expect(least, place).toBeGreaterThanOrEqual(4.5);
+  };
+  await check("Today");
+  await app.button(/^Start /).click();
+  await expect(page.locator(".wk-top")).toBeVisible();
+  await check("Workout");
+});
+
+test.describe("with motion", () => {
+  test.use({
+    reducedMotion: "no-preference",
+    contextOptions: { reducedMotion: "no-preference" },
+  });
+
+  test("Undo below the fold comes into view and no further", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width: 320, height: 568 });
+    await open(app);
+    await app.tab("Plan");
+    const opener = app.button(/^Swap /).first();
+    await opener.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    await opener.click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Use / })
+      .first()
+      .click();
+    await expect(said(page)).toHaveCount(1);
+    await page.waitForTimeout(600);
+    const under = await said(page).evaluate(
+      (line) =>
+        line.closest(".fl-scroll")!.getBoundingClientRect().bottom -
+        line.getBoundingClientRect().bottom,
+    );
+    // The 8px it is given, and the margin of the line itself.
+    expect(under).toBeGreaterThan(7);
+    expect(under).toBeLessThan(17);
+  });
+});
+
+test("a step back that the browser is slow to take is not taken twice", async ({
+  app,
+}) => {
+  const { page } = app;
+  await app.open();
+  await app.setup.next("Set muscle priorities");
+  await app.setup.next("Plan your time");
+  await app.setup.next("Equipment and effort");
+  const layer = () =>
+    page.evaluate(
+      () => (history.state as { formline: { layer: number } }).formline.layer,
+    );
+  await expect.poll(layer).toBe(3);
+  await page.evaluate(() => {
+    const go = history.go.bind(history);
+    history.go = (by) => void setTimeout(() => go(by), 900);
+  });
+  await app.button("Time").click();
+  await expect.poll(layer).toBe(2);
+  // Time enough for a second one to arrive.
+  await page.waitForTimeout(1500);
+  expect(await layer()).toBe(2);
+  await expect(app.heading("Plan your time")).toBeVisible();
+});
+
+/** Words in Setup's answers that are broken, or leave the control they are in. */
+const cutWords = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector("dialog[open]") ?? document;
+    const cut: string[] = [];
+    const answers = root.querySelectorAll<HTMLElement>(
+      ".ui-chip, .ui-day, .ui-cell, .ui-option, .ui-check-row, .fs-pick",
+    );
+    for (const answer of answers) {
+      const box = answer.getBoundingClientRect();
+      if (!box.height || !answer.checkVisibility()) continue;
+      const mark = answer.querySelector(".ui-mark");
+      const edge = answer.matches(".ui-chip")
+        ? mark!.getBoundingClientRect().left
+        : box.right;
+      if (Math.min(box.width, box.height) < 44)
+        cut.push(`${answer.textContent}: ${box.width} × ${box.height}`);
+      const walk = document.createTreeWalker(answer, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) {
+        const node = walk.currentNode;
+        if (node.parentElement!.closest("[class*='-sr']")) continue;
+        for (const { 0: word, index } of node.textContent!.matchAll(
+          /[^\s–]+/g,
+        )) {
+          const range = document.createRange();
+          range.setStart(node, index);
+          range.setEnd(node, index + word.length);
+          const at = range.getBoundingClientRect();
+          if (range.getClientRects().length > 1) cut.push(`${word}: broken`);
+          if (at.right > edge + 1 || at.left < box.left - 1)
+            cut.push(`${word}: ${at.left}–${at.right} in ${box.left}–${edge}`);
+          if (at.bottom > box.bottom + 1 || at.top < box.top - 1)
+            cut.push(`${word}: taller than its control`);
+        }
+      }
+    }
+    return { count: answers.length, cut };
+  });
+
+for (const [width, height] of [
+  [390, 844],
+  [320, 568],
+])
+  test(`every answer in Setup is whole at 200% text (${width} × ${height})`, async ({
+    app,
+  }) => {
+    const { page, setup } = app;
+    await page.setViewportSize({ width, height });
+    await app.open();
+    const check = async (place: string) => {
+      await page.waitForTimeout(100);
+      const { count, cut } = await cutWords(page);
+      expect(count, place).toBeGreaterThan(1);
+      expect.soft(cut, place).toEqual([]);
+    };
+    // Three in a row at the usual size on an ordinary phone, two on a small one.
+    await setup.next("Set muscle priorities");
+    const columns = () =>
+      page
+        .locator(".ui-chips")
+        .evaluate(
+          (grid) =>
+            getComputedStyle(grid).gridTemplateColumns.split(" ").length,
+        );
+    expect(await columns()).toBe(width > 370 ? 3 : 2);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await check("priorities");
+    await app.button(/^Adjust all muscles/).click();
+    await check("all muscles");
+    await page.keyboard.press("Escape");
+    await setup.next("Plan your time");
+    await page.getByRole("switch", { name: /Choose weekdays/ }).check();
+    await check("weekdays");
+    await setup.next("Equipment and effort");
+    await check("equipment");
+    const past = await page.locator(".fs-link-row").evaluateAll((rows) =>
+      rows.flatMap((row) => {
+        const name = row.querySelector("b")!;
+        const range = document.createRange();
+        const broken = [...name.textContent!.matchAll(/\S+/g)].filter(
+          ({ 0: word, index }) => {
+            range.setStart(name.firstChild!, index);
+            range.setEnd(name.firstChild!, index + word.length);
+            return range.getClientRects().length > 1;
+          },
+        );
+        const end = row.lastElementChild!.getBoundingClientRect().right;
+        return [
+          ...broken.map(([word]) => `${word}: broken`),
+          ...(end > row.getBoundingClientRect().right + 0.5
+            ? [`${name.textContent}: too wide`]
+            : []),
+        ];
+      }),
+    );
+    expect(past).toEqual([]);
+    await app.button(/^Exercises to avoid/).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("avoid.png") });
+    await check("avoid");
+  });

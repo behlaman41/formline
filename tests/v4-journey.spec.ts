@@ -56,9 +56,7 @@ test("a focused week survives an offline substitution and returns to the planned
   const sheet = app.sheet(`Swap ${second}`);
   await expect(sheet.getByRole("radio", { name: "Just today" })).toBeChecked();
   const replacement = sheet.getByRole("button", { name: /^Use / }).first();
-  const name = (await replacement
-    .locator(".swap-choice-name")
-    .textContent())!.replace(/^Use /, "");
+  const name = (await replacement.locator(".swap-choice-name").textContent())!;
   await capture("swap");
   await replacement.click();
   await expect(app.heading(name)).toBeVisible();
@@ -107,8 +105,13 @@ test("a bodyweight substitution keeps added kilos separate from the planned lift
   await setup.build();
   await app.button("Accept plan").click();
   await app.start("Push");
-  // Beside the number, and again where the set is committed.
-  await expect(page.getByText("kg each", { exact: true })).toHaveCount(2);
+  // Beside the number, and again where the set is committed once it has one.
+  const each = page.getByText("kg each", { exact: true });
+  await expect(each).toHaveCount(1);
+  await workout.fill({ kg: "20" });
+  await expect(each).toHaveCount(2);
+  await workout.fill({ kg: "" });
+  await expect(each).toHaveCount(1);
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   await app

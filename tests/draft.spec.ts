@@ -91,7 +91,9 @@ test("a typed set is still there after the phone closes the app", async ({
   await app.workout.set(2).click();
   await app.workout.fill(typed);
   let now = await reopened(app);
-  await expect(now.workout.set(1)).toHaveAccessibleName(/^Set 1, current\. –/);
+  await expect(now.workout.set(1)).toHaveAccessibleName(
+    /^Set 1, current\. Add weight/,
+  );
   await expect(now.workout.set(2)).toHaveAccessibleName(
     /^Set 2, planned\. 62\.5 kg × 9/,
   );
@@ -109,7 +111,9 @@ test("a typed set is still there after the phone closes the app", async ({
   await expect(now.workout.set(2)).toHaveAccessibleName(/^Set 2, logged\./);
   expect(await stored(now)).toBeNull();
   now = await reopened(now);
-  await expect(now.workout.set(1)).toHaveAccessibleName(/^Set 1, current\. –/);
+  await expect(now.workout.set(1)).toHaveAccessibleName(
+    /^Set 1, current\. Add weight/,
+  );
   await expect(now.workout.set(3)).toHaveAccessibleName(
     /^Set 3, planned\. 62\.5 kg × (?!9)/,
   );

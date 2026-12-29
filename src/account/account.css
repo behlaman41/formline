@@ -17,6 +17,9 @@
   border-color: color-mix(in srgb, var(--danger) 22%, transparent);
   background: var(--danger-wash);
 }
+.ac-notice.is-hidden {
+  visibility: hidden;
+}
 .ac-notice-inner {
   max-width: calc(560px + 2 * var(--gutter));
   min-height: 52px;
@@ -79,16 +82,84 @@
   }
 }
 
-/* ── Entry: hangs from the top, so nothing moves above a message ── */
+/* ── Entry: what it is about, and below it a sheet with what to do ── */
 
 .ui-stage > .fl-alone.ac-enter {
   width: 100%;
-  padding-top: var(--space-24);
-  padding-bottom: max(var(--space-24), env(safe-area-inset-bottom));
+  padding: 0;
 }
 .ui-stage > .fl-alone.ac-enter::before,
 .ui-stage > .fl-alone.ac-enter::after {
   display: none;
+}
+.ac-enter > * {
+  padding-inline: max(var(--gutter), calc((100% - 400px) / 2));
+}
+.ac-enter-head {
+  padding-block: var(--space-24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ac-enter-mark {
+  display: none;
+}
+.ac-enter-panel {
+  flex: 1 0 auto;
+  padding-block: var(--space-24)
+    max(var(--space-24), env(safe-area-inset-bottom));
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  background: var(--paper);
+}
+.ac-enter-panel:empty {
+  display: none;
+}
+.ac-enter-panel > :first-child {
+  margin-top: 0;
+}
+.ac-enter .ac-device-logs .ac-row {
+  background: none;
+}
+/* A tall phone: the title stands on the sheet, and the sheet starts where the
+   thumb can reach it. A small one, or large text, has no height to give away. */
+@media (min-height: 700px) {
+  .ac-enter-head {
+    min-height: 52vh;
+    min-height: 52dvh;
+  }
+  .has-form > .ac-enter-head {
+    min-height: 43vh;
+    min-height: 43dvh;
+  }
+  .ac-enter-head > .ac-brand {
+    margin-bottom: 0;
+  }
+  /* Only the room that is left between the name and the title, so none at all
+     with large text. It runs off the edge a little. */
+  .ac-enter-mark {
+    min-height: 0;
+    margin: 0 calc(-1 * var(--gutter) - 12px) var(--space-24) 0;
+    flex: 1 1 0;
+    display: block;
+    fill: none;
+    stroke: var(--moss-wash);
+    stroke-width: 44;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+/* Next to more screen it is a card. */
+@media (min-width: 600px) {
+  .ac-enter-mark {
+    visibility: hidden;
+  }
+  .ac-enter-panel {
+    width: 480px;
+    margin: 0 auto var(--space-32);
+    flex: none;
+    padding: var(--space-32) 40px;
+    border-radius: var(--radius-sheet);
+  }
 }
 .ac-brand {
   margin: 0 0 var(--space-16);
@@ -539,10 +610,11 @@
   font: var(--type-section);
   letter-spacing: var(--track-section);
 }
-.ac-leave {
-  margin-top: var(--space-24);
+/* Right under the name. The first list starts below it. */
+.ac-out {
+  margin-top: var(--space-8);
 }
-.ac-leave + .ac-leave {
+.ac-leave {
   margin-top: var(--space-32);
   padding-bottom: var(--space-24);
 }
@@ -575,39 +647,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-16);
 }
-.ac-compare {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-8);
-}
-.ac-side {
-  min-height: 116px;
-  padding: var(--space-12);
-  border-radius: var(--radius-control);
-  background: var(--stone);
-}
-.ac-prompt-body > .ac-side {
-  min-height: 0;
-}
-.ac-side > * {
-  margin: 0;
-  font: var(--type-unit);
-  font-weight: 500;
-  color: var(--ink-secondary);
-  overflow-wrap: anywhere;
-}
-.ac-side > p + p {
-  margin-top: 2px;
-}
-.ac-side > h3 {
-  font-weight: 600;
-}
-.ac-side > .ac-side-count {
-  margin: 2px 0 var(--space-4);
-  font: var(--type-section);
-  letter-spacing: var(--track-section);
-  color: var(--ink);
-}
 .ac-choices {
   display: grid;
   gap: var(--space-8);
@@ -632,43 +671,62 @@
 .ac-choice small {
   color: var(--ink-secondary);
 }
-/* Two of these, the reason and the way out fit 320 × 568 without scrolling. */
+/* How much and how recent is what tells two logs apart, so that comes first and
+   large. What an answer does stands below, on paper of its own. Two of these,
+   the reason and the way out fit 320 × 568 without scrolling. */
 .ac-choice.is-direction {
-  padding: var(--space-8) var(--space-12);
+  padding: 0;
+  display: block;
+  overflow: hidden;
+}
+.is-direction > span {
+  padding: var(--space-6) var(--space-12);
   display: block;
 }
-.is-direction > b {
+.is-direction > span:first-child {
+  background: var(--stone);
+}
+.ac-facts-log {
   display: block;
-  font: var(--type-row);
-}
-.is-direction > span > span {
-  display: block;
-  font: var(--type-unit);
-}
-.is-direction .ac-route {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-  color: var(--moss-ink);
-}
-.is-direction .ac-log {
   color: var(--ink);
 }
-.is-direction small {
+.ac-amount {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-12);
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.ac-where {
   display: block;
   font: var(--type-unit);
   font-weight: 500;
   color: var(--ink-secondary);
+  text-wrap: pretty;
 }
-/* Both choices still fit on the smallest phone, so taller ones get more air. */
+.ac-does > b {
+  display: block;
+  font: var(--type-row);
+  color: var(--moss);
+}
+.ac-does > small {
+  display: block;
+  font: var(--type-unit);
+  font-weight: 500;
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.is-direction:disabled .ac-does > b {
+  color: inherit;
+}
 @media (min-height: 700px) {
-  .ac-choice.is-direction {
+  .is-direction > span {
     padding-block: var(--space-12);
   }
-  .is-direction .ac-log,
-  .is-direction small {
-    margin-top: var(--space-4);
+  .is-direction .ac-where,
+  .ac-does > small {
+    margin-top: var(--space-2);
     font: var(--type-support);
   }
 }
@@ -677,11 +735,6 @@
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-inner);
   background: var(--stone);
-  font: var(--type-support);
-}
-/* The sheet asks what the notice behind it says. It keeps its room. */
-:root:has(dialog[open] .ac-prompt-body) .ac-notice.is-attention {
-  visibility: hidden;
 }
 .ac-choice:disabled {
   border-color: transparent;
@@ -694,10 +747,6 @@
 @media (max-height: 680px) {
   .ac-prompt-body {
     gap: var(--space-12);
-  }
-  .ac-side {
-    min-height: 0;
-    padding: var(--space-8) var(--space-12);
   }
   .ac-choice {
     padding-block: var(--space-8);

@@ -77,11 +77,9 @@
   margin: 0;
   padding: 9px 0;
   font-family: var(--font-display);
-  /* 21 on 26. Larger text takes it along part of the way, and less on a narrow
-     phone, where a long name would leave no room for what is below it. */
-  font-size: clamp(21px, 8px + 0.8125rem, min(28px, 7.5vw));
+  font-size: 1.3125rem;
   font-weight: 700;
-  line-height: calc(1em + 5px);
+  line-height: 1.625rem;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
@@ -139,9 +137,9 @@
 
 .ui-panel-text {
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 500;
-  line-height: 23px;
+  line-height: 1.4375rem;
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
@@ -155,7 +153,7 @@
 }
 
 /* Leaving. What is behind it is live again at once, except where the paper
-   still is. Modal.tsx stops a second tap that was meant for the sheet. */
+   still is. tap.ts stops a second tap that was meant for the sheet. */
 .ui-modal.is-leaving {
   z-index: 100;
   pointer-events: none;
@@ -171,7 +169,8 @@
   inset: auto;
   width: 48px;
   height: 48px;
-  margin: 0;
+  /* Around the point where the tap was. */
+  margin: -24px 0 0 -24px;
   padding: 0;
   border: 0;
   background: none;

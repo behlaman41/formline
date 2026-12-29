@@ -52,12 +52,13 @@ import {
   replaceState,
   saveState,
 } from "./storage";
+import { dropOtherDrafts, forgetSetup } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
 import { PaneContext } from "./ui/pane";
 import { Shell } from "./ui/Shell";
 import { Toast } from "./ui/Toast";
-import { carryDrafts } from "./workout/drafts";
+import { carryDrafts, forgetWorkout } from "./workout/drafts";
 
 const Setup = loadable(() => import("./Setup"));
 const SplitBuilder = loadable(() => import("./builder/Entry"));
@@ -136,8 +137,14 @@ export default function App() {
     (next: Notice | null) => setMessage(next && { ...next, on: here().key }),
     [],
   );
-  const [startingOver, setStartingOver] = useState(false);
+  const [overAgreed, setStartingOver] = useState(false);
   const route = useRoute();
+  // A place of its own, so Back returns to what is said about the data. A split
+  // of one's own is another way to the new plan.
+  const startingOver =
+    overAgreed &&
+    load.kind === "failed" &&
+    ["new", "build"].includes(route.page);
   // What follows a workout is drawn between frames, while the workout stays on
   // screen as it was. Everything is saved before that.
   const wasWorkout = useDeferredValue(route.page === "workout");
@@ -193,8 +200,33 @@ export default function App() {
    * which says so, instead of either side being lost.
    */
   const refresh = useRef(async () => {});
+  /** The account whose log is on screen. Undefined until that is known. */
+  const shownOf = useRef<string | null | undefined>(undefined);
+  /** Goes up when the log changes hands, so nothing on screen lives on. */
+  const [hands, setHands] = useState(0);
   refresh.current = async () => {
     const before = latest.current;
+    const { accountId } = accounts.engine.view.link;
+    if (shownOf.current && accountId && accountId !== shownOf.current) {
+      // It is someone else's now, whatever this window was doing. What was not
+      // saved belongs to the log that was put away.
+      const theirs = await peekState().catch(() => null);
+      if (accounts.engine.view.link.accountId !== accountId) return;
+      shownOf.current = accountId;
+      saver.drop();
+      finished.current = false;
+      forgetWorkout();
+      forgetSetup();
+      acceptVersion(theirs?.version ?? null);
+      latest.current = theirs?.state ?? null;
+      setState(latest.current);
+      setStatus({ kind: "saved" });
+      setQuestion(null);
+      setNotice(null);
+      setHands((n) => n + 1);
+      if (EDITING.includes(here().page)) go("today", undefined, true);
+      return;
+    }
     const stored = await peekState().catch(() => undefined);
     if (stored === undefined || load.kind !== "ready") return;
     const version = stored?.version ?? null;
@@ -252,13 +284,22 @@ export default function App() {
         go("today", undefined, true);
     } catch (error) {
       setLoad({ kind: "failed", error });
+      if (["new", "build"].includes(here().page)) leave("today");
     }
   }, []);
   useEffect(() => void open(), [open]);
 
   // Accounts come after the log, and nothing here waits for them.
   useEffect(() => {
-    if (load.kind === "ready") void accounts.start();
+    if (load.kind !== "ready") return;
+    // Someone else can only have signed in after this.
+    const know = () => {
+      if (accounts.view.ready)
+        shownOf.current ??= accounts.engine.view.link.accountId;
+    };
+    const forget = accounts.subscribe(know);
+    void accounts.start();
+    return forget;
   }, [load.kind, accounts]);
 
   // Warm-preload all remaining lazy chunks once the first screen is usable,
@@ -365,6 +406,9 @@ export default function App() {
     [route.key],
   );
 
+  // A question belongs to the screen that asked it.
+  useEffect(() => setQuestion(null), [route.key]);
+
   // An undo goes with its change, not at the moment someone taps it.
   useEffect(() => {
     if (!notice?.valid) return;
@@ -379,8 +423,22 @@ export default function App() {
 
   // Where a site has accounts, the app is for people who have one. That never
   // comes between someone and a workout, their log while the server is away, or
-  // their log when they cannot get an account.
+  // their log when they cannot get an account. It does once they signed out: a
+  // log that belongs to an account only opens for whoever signs in to it.
   const gate = useSyncExternalStore(accounts.subscribe, accounts.getGate);
+  const known = useSyncExternalStore(
+    accounts.subscribe,
+    () => accounts.view.ready,
+  );
+  const locked = load.kind === "ready" && gate === "locked";
+  useEffect(() => {
+    if (!locked) return;
+    // By now the screens that write these are gone.
+    forgetWorkout();
+    forgetSetup();
+    setQuestion(null);
+    setNotice(null);
+  }, [locked]);
   /** The editor or workout that was on screen before the gate shut. */
   const held = useRef<string | null>(null);
   const training =
@@ -392,11 +450,13 @@ export default function App() {
   const undecided =
     load.kind === "ready" &&
     gate === "wait" &&
-    !training &&
-    (state === null || accounts.view.available === true);
+    // Whose log it is takes a moment to read, and comes before anything else.
+    (!known ||
+      (!training && (state === null || accounts.view.available === true)));
   const gated =
     load.kind === "ready" &&
-    ((gate === "shut" && !training) ||
+    (locked ||
+      (gate === "shut" && !training) ||
       ((gate === "unreached" || gate === "barred") && !state));
   const entering = isEnterPage(route.page) ? route.page : gated && "create";
   useEffect(() => {
@@ -412,6 +472,17 @@ export default function App() {
     if (shown) held.current = route.page;
     else if (held.current !== route.page) held.current = null;
   });
+  // Such as a typed address. Today is what is shown then.
+  const nothing =
+    load.kind === "ready" &&
+    state !== null &&
+    !entering &&
+    !undecided &&
+    EDITING.includes(route.page) &&
+    (route.page === "workout") !== !!state.active;
+  useEffect(() => {
+    if (nothing) leave("today");
+  }, [nothing]);
 
   /** Domain functions throw readable errors. Nothing is saved when they do. */
   const attempt = useCallback((work: () => void) => {
@@ -576,10 +647,15 @@ export default function App() {
    * Stores the plan before showing it, so a failed save leaves the current
    * block and the draft as they were.
    */
-  const startSplit: Activate = async (plan, reuseWeights, stored) => {
+  const startSplit: Activate = async (plan, reuseWeights, draft) => {
     /** Shows a log that another window or sync stored since this one opened. */
     const newer = async () => {
       const log = await peekState();
+      // Another window can have signed someone else in, before this one knows.
+      if (!(await draft.mine()))
+        throw new Error(
+          "Someone else signed in here. Your split wasn’t saved.",
+        );
       const version = log?.version ?? null;
       if (holdsVersion(version)) return false;
       acceptVersion(version);
@@ -591,9 +667,9 @@ export default function App() {
     try {
       if (!saver.idle())
         throw new Error("An earlier change hasn’t saved yet. Try again.");
+      const { fresh } = await import("./session");
       // What could not be opened is about to be replaced, not read.
       if (!startingOver && (await newer())) return false;
-      const { fresh } = await import("./session");
       const current = latest.current;
       if (current?.active)
         throw new Error("Finish your workout before changing the plan.");
@@ -612,7 +688,7 @@ export default function App() {
           return false;
         throw error;
       }
-      stored();
+      draft.stored();
       latest.current = next;
       setState(next);
       setLoad({ kind: "ready" });
@@ -657,6 +733,12 @@ export default function App() {
     else void once();
   };
 
+  // Also after a backup or an account brought the plan, not only after Setup.
+  const hasPlan = !!state;
+  useEffect(() => {
+    if (load.kind === "ready") dropOtherDrafts(hasPlan);
+  }, [load.kind, hasPlan]);
+
   let view: ReactNode;
   /** Tells apart the kinds of screen that share an address. */
   const screen =
@@ -681,12 +763,16 @@ export default function App() {
             title: "Start with a new plan?",
             body: "Saving the plan replaces the data that couldn’t be opened. If you have a backup, restore it instead.",
             action: "Build a new plan",
-            onConfirm: () => setStartingOver(true),
+            onConfirm: () => {
+              setStartingOver(true);
+              go("new");
+            },
           })
         }
       />
     );
   else if (entering) {
+    const linked = accounts.engine.view.link.accountId !== null;
     const leave = () =>
       go(latest.current?.active ? "workout" : "today", undefined, true);
     view = (
@@ -696,7 +782,7 @@ export default function App() {
         code={route.id}
         onDone={leave}
         onSkip={gated || undecided ? undefined : leave}
-        onBackup={state ? backup : undefined}
+        onBackup={state && !linked ? backup : undefined}
       />
     );
   } else if (undecided) view = <Loading />;
@@ -706,8 +792,9 @@ export default function App() {
   else if (!context)
     view = (
       <Setup
+        key={`first ${hands}`}
         onRestore={restore}
-        onCancel={startingOver ? () => setStartingOver(false) : undefined}
+        onCancel={startingOver ? () => goBack("today") : undefined}
         onSave={(plan) =>
           withSession(({ fresh }) =>
             attempt(() => {
@@ -717,7 +804,7 @@ export default function App() {
               if (!startingOver) void saved.then(() => tieToFirstPlan(next));
               setLoad({ kind: "ready" });
               setStartingOver(false);
-              go("today", undefined, true);
+              leave("today");
             }),
           )
         }
@@ -795,7 +882,7 @@ export default function App() {
         screen={screen}
         notices={
           <>
-            {status.kind === "failed" && (
+            {status.kind === "failed" && !locked && (
               <SaveFailed
                 error={status.error}
                 onRetry={saver.retry}
@@ -841,7 +928,7 @@ export default function App() {
       >
         <Guard
           resetKey={`${route.page}/${route.id}`}
-          onExport={state ? backup : undefined}
+          onExport={state && !locked ? backup : undefined}
         >
           {view}
         </Guard>
@@ -1012,16 +1099,22 @@ function Tabbed({
           style={{ transform: `translateX(${current * 100}%)` }}
           aria-hidden
         />
-        {TABS.map(({ page: to, label, Icon }) => (
-          <a
-            key={to}
-            href={`#/${to}`}
-            aria-current={tab === to ? "page" : undefined}
-          >
-            <Icon size={20} strokeWidth={tab === to ? 2.25 : 1.8} aria-hidden />
-            {label}
-          </a>
-        ))}
+        <div className="fl-tabs-row">
+          {TABS.map(({ page: to, label, Icon }) => (
+            <a
+              key={to}
+              href={`#/${to}`}
+              aria-current={tab === to ? "page" : undefined}
+            >
+              <Icon
+                size={20}
+                strokeWidth={tab === to ? 2.25 : 1.8}
+                aria-hidden
+              />
+              {label}
+            </a>
+          ))}
+        </div>
       </nav>
       <PaneContext.Provider value={paneId}>{view}</PaneContext.Provider>
     </div>

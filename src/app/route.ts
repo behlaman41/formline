@@ -118,6 +118,9 @@ type Step =
   | { kind: "push" | "replace"; visit: Visit; layer: number }
   | { kind: "travel"; by: number };
 const steps: Step[] = [];
+/** A step that takes longer than this was dropped by the browser, and is taken
+    again. Too soon on a slow phone, and one Back would become two. */
+const LOST = 2000;
 let travelling: ReturnType<typeof setTimeout> | undefined;
 /** Layers that the browser's history has, once every step is done. */
 let layered = 0;
@@ -141,7 +144,7 @@ function run() {
     const step = steps.shift()!;
     if (step.kind !== "travel") write(step);
     else {
-      travelling = setTimeout(arrived, 600);
+      travelling = setTimeout(arrived, LOST);
       history.go(step.by);
     }
   }
@@ -275,6 +278,8 @@ export const backName = (parent: string) => {
  */
 export function goBack(parent: string) {
   const now = start();
+  // Still on the way there. A second one would leave that screen as well.
+  if (expected !== "none") return;
   if (now.from === null || !now.index || !NAMES[now.from]) {
     // The browser has nothing of ours to go back to.
     open(parent, "", true, "back");
@@ -293,7 +298,8 @@ export function goBack(parent: string) {
 export function leave(page: string) {
   const now = start();
   const before = visits[now.index - 1];
-  if (now.from === page && before?.page === page) goBack(page);
+  // After a reload only its name is known.
+  if (now.from === page && (before?.page ?? page) === page) goBack(page);
   else go(page, "", true);
 }
 
@@ -311,6 +317,16 @@ const overlays: Overlay[] = [];
 const wanted = () => overlays.reduce((sum, { layers }) => sum + layers, 0);
 let balancing: ReturnType<typeof setTimeout> | undefined;
 
+/**
+ * Steps for what opens are added at once, before it is drawn: iOS keeps a
+ * picture of the screen at that moment and shows it during a swipe back.
+ */
+function deepen() {
+  if (travelling !== undefined || steps.length) return;
+  while (layered < wanted())
+    write({ kind: "push", visit: start(), layer: ++layered });
+}
+
 /** Soon, so a sheet that takes over from another changes nothing. */
 function balance() {
   if (balancing !== undefined) return;
@@ -322,9 +338,7 @@ function balance() {
       travel(target - layered);
       layered = target;
       run();
-    } else
-      while (layered < target)
-        write({ kind: "push", visit: start(), layer: ++layered });
+    } else deepen();
   });
 }
 
@@ -333,11 +347,13 @@ export function openOverlay(dismiss: () => void, layers = 1) {
   start();
   const overlay: Overlay = { layers, dismiss };
   overlays.push(overlay);
+  deepen();
   balance();
   watchers.forEach((watcher) => watcher());
   return {
     setLayers(next: number) {
       overlay.layers = next;
+      deepen();
       balance();
     },
     close() {
@@ -351,18 +367,29 @@ export function openOverlay(dismiss: () => void, layers = 1) {
 
 /**
  * Asks before the system's Back leaves a screen with unsaved work. It sits
- * below every sheet, so Back still closes those first. Returns how to stop.
+ * below every sheet, so Back still closes those first. One that takes the
+ * place of another adds no step. Returns how to stop.
  */
-export function guardBack(ask: () => void) {
+export function guardBack(ask: () => void, instead = false) {
   start();
   const overlay: Overlay = { layers: 1, dismiss: ask, guard: true };
   overlays.unshift(overlay);
+  if (!instead) deepen();
   balance();
   return () => {
     const at = overlays.indexOf(overlay);
     if (at >= 0) overlays.splice(at, 1);
     balance();
   };
+}
+
+/**
+ * The sheet on top was answered with something that leaves this screen. It
+ * stays in sight until the next one is drawn, but Back has nothing to close.
+ */
+export function answerOverlay() {
+  overlays.pop();
+  watchers.forEach((watcher) => watcher());
 }
 
 /** Whether a sheet or a dialog waits for an answer. One that leaves does not. */

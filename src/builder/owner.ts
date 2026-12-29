@@ -34,6 +34,20 @@ export const readerOf = (
 ): string => link.signedIn?.id ?? ownerOf(link);
 
 /**
+ * The same while nobody checks who may see the log, as when it does not open.
+ * Then someone who signed out is not here, and what is made is the device's.
+ */
+export const visitorOf = (
+  link: Pick<Link, "accountId" | "unclaimed" | "signedIn" | "endedByServer">,
+): string => (link.signedIn || link.endedByServer ? readerOf(link) : DEVICE);
+
+/** Whether the split of `owner` may become the plan of the log that is here. */
+export const holds = (
+  owner: string,
+  link: Pick<Link, "accountId" | "unclaimed" | "signedIn">,
+): boolean => owner === ownerOf(link) || owner === readerOf(link);
+
+/**
  * Null until it is known, so one person's split never shows for another, not
  * even for a moment.
  */
@@ -62,7 +76,8 @@ export function useOwner(): string | null {
   // replaces meanwhile, when someone signs in in another window.
   const ownerIn = (link: Link) => {
     const log = ownerOf(link);
-    return building && log === shown.current ? log : readerOf(link);
+    if (building && log === shown.current) return log;
+    return read ? readerOf(link) : visitorOf(link);
   };
   const seen = known && ownerIn(known);
   // An open draft that leaves the device was used up, or went to an account

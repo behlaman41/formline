@@ -1,4 +1,4 @@
-import { AlertTriangle, TrendingUp } from "lucide-react";
+import { AlertTriangle, Check, TrendingUp } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
 import { exercise } from "../model";
 import type {
@@ -47,6 +47,7 @@ import {
 } from "./Screen";
 import { Page, Section } from "./ui";
 import { unfold } from "./unfold";
+import { summaryTitle } from "./warm";
 
 const stops: Record<NonNullable<LoggedSet["stop"]>, string> = {
   effort: "Reached target effort",
@@ -84,11 +85,6 @@ const DisclosureChevron = ({ className }: { className?: string }) => (
     <path d="m9 18 6-6-6-6" />
   </svg>
 );
-
-/** Keep compound names such as "Lower + arms" together instead of dangling "+". */
-export function summaryTitle(name: string): string {
-  return `${name.replace(/ ([+&/]) /g, "\u00A0$1\u00A0")} finished`;
-}
 
 const EntryLog = memo(function EntryLog({
   entry,
@@ -476,6 +472,17 @@ export function Summary({ session }: { session: Session }) {
     });
   }, [state.history, session]);
 
+  // Said once above the list, so that only what changed stands out in it.
+  const same = bestRows.filter(
+    ({ hasComparison, rawDelta }) =>
+      hasComparison && rawDelta === "Same top set",
+  ).length;
+  const sameText = !same
+    ? undefined
+    : same === bestRows.length
+      ? "Same as last time"
+      : `${same} unchanged`;
+
   // Keep the first paint after confirming Finish featherweight: defer the
   // below-the-fold Next <day> prescriptions and closed disclosure trees by one
   // animation frame so the accepted finished state paints immediately.
@@ -515,7 +522,12 @@ export function Summary({ session }: { session: Session }) {
         </button>
       }
     >
-      <p className="fl-facts-line">
+      <p className={`fl-facts-line${fullFinish ? " is-full" : ""}`}>
+        {fullFinish && (
+          <span className="fl-done-mark" aria-hidden>
+            <Check size={14} strokeWidth={3} />
+          </span>
+        )}
         {fullFinish ? (
           <Fact value={stats.logged}>
             {stats.logged === 1 ? "set" : "sets"}
@@ -555,7 +567,10 @@ export function Summary({ session }: { session: Session }) {
       )}
 
       {state.blockComplete ? (
-        <section className="fl-card fl-nextup-card" aria-label="Block complete">
+        <section
+          className="fl-card fl-nextup-card is-complete"
+          aria-label="Block complete"
+        >
           <div className="fl-nextup-copy">
             <span className="fl-nextup-kicker">Block complete</span>
             <strong>All workouts finished</strong>
@@ -587,7 +602,7 @@ export function Summary({ session }: { session: Session }) {
 
       <Offers />
 
-      <Section title="Best sets">
+      <Section title="Best sets" hint={sameText}>
         <ul className="fl-card fl-best">
           {bestRows.map(
             ({
@@ -611,7 +626,7 @@ export function Summary({ session }: { session: Session }) {
                       {partialOnly ? "Partial" : "Skipped"}
                     </span>
                   )}
-                  {hasComparison && (
+                  {hasComparison && rawDelta !== "Same top set" && (
                     <small
                       className={
                         !sameCtx
@@ -621,11 +636,7 @@ export function Summary({ session }: { session: Session }) {
                             : undefined
                       }
                     >
-                      {sameCtx
-                        ? rawDelta === "Same top set"
-                          ? "Unchanged"
-                          : rawDelta
-                        : "New comparison"}
+                      {sameCtx ? rawDelta : "New comparison"}
                     </small>
                   )}
                 </span>

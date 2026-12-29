@@ -40,6 +40,7 @@ import {
   type Confirmed,
 } from "./equipment";
 import { useFit } from "../ui/pane";
+import { coverTap } from "../ui/tap";
 import { Mark, SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
 import { GoalGlyph, Sheet } from "./parts";
@@ -244,10 +245,15 @@ function MuscleStep({
                 onClick={() => toggle(m)}
               >
                 <Mark />
-                <span>{muscleNames[m]}</span>
-                {!on && level !== usual && (
-                  <small> {levels.find((l) => l.value === level)!.label}</small>
-                )}
+                <span className="ui-chip-text">
+                  <span>{muscleNames[m]}</span>
+                  {!on && level !== usual && (
+                    <small>
+                      {" "}
+                      {levels.find((l) => l.value === level)!.label}
+                    </small>
+                  )}
+                </span>
               </button>
             );
           })}
@@ -602,7 +608,8 @@ const STEP_MIN_MS = 70;
 const STEP_EASE = "cubic-bezier(0.22, 0.7, 0.2, 1)";
 
 export default function Goals({
-  startStep = 0,
+  step,
+  onStep,
   startSection,
   profile,
   confirmed,
@@ -624,7 +631,8 @@ export default function Goals({
   onRestore,
   own,
 }: {
-  startStep?: number;
+  step: number;
+  onStep: (step: number) => void;
   startSection?: "volume";
   profile: Profile;
   confirmed: Confirmed;
@@ -648,7 +656,6 @@ export default function Goals({
   /** The way to a split of one's own, instead of a suggestion. */
   own?: ReactNode;
 }) {
-  const [step, setStep] = useState(startStep);
   const [tuning, setTuning] = useState(false);
   const [avoiding, setAvoiding] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -677,6 +684,8 @@ export default function Goals({
       void import("../planner").catch(() => {});
     }
   }, [step]);
+  // Each step is a screen of its own to whoever taps twice.
+  useLayoutEffect(coverTap, [step]);
   useLayoutEffect(() => {
     const prev = prevStepRef.current;
     prevStepRef.current = step;
@@ -832,7 +841,7 @@ export default function Goals({
       const reconciled = reconcileGoal(profile);
       if (!same(reconciled, profile)) onChange(reconciled);
     }
-    if (step < steps.length - 1) setStep(step + 1);
+    if (step < steps.length - 1) onStep(step + 1);
     else onFinish();
   };
 
@@ -857,7 +866,7 @@ export default function Goals({
           <button
             type="button"
             className="fs-back"
-            onClick={() => setStep(step - 1)}
+            onClick={() => onStep(step - 1)}
           >
             <ChevronLeft size={22} aria-hidden="true" />
             {steps[step - 1].name}
@@ -1159,7 +1168,7 @@ export default function Goals({
                       onApplyMinutes={(extra) =>
                         onChange(applyExtraMinutes(profile, extra))
                       }
-                      onEditTime={() => setStep(2)}
+                      onEditTime={() => onStep(2)}
                     />
                   </Field>
                 ))}

@@ -21,6 +21,7 @@ import {
   hasActiveRecent,
   loggedAriaLabel,
   minutesRange,
+  noExtraSetsLabel,
   orderedShort,
   peekVolumeOption,
   peekVolumeOptions,
@@ -55,9 +56,11 @@ function shortSummary(option: VolumeOption, profile: Profile): string {
 function OptionMetrics({
   option,
   profile,
+  noExtra,
 }: {
   option: VolumeOption | null;
   profile: Profile;
+  noExtra?: string | null;
 }) {
   if (!option) {
     return (
@@ -84,7 +87,7 @@ function OptionMetrics({
       {!option.fits && (
         <span className="fs-vol-short" aria-hidden="true">
           <TriangleAlert size={14} strokeWidth={2.2} />
-          <span>{shortSummary(option, profile)}</span>
+          <span>{noExtra ?? shortSummary(option, profile)}</span>
         </span>
       )}
     </>
@@ -380,8 +383,9 @@ export default function VolumePicker({
           const checked = !usingLogged && activeLevel === level;
           const isDefault = option ? option.isDefault : level === defaultLevel;
           const meta = volumeMeta[level];
+          const noExtra = noExtraSetsLabel(option, options, profile);
           const ariaLabel = option
-            ? volumeAriaLabel(option, profile.experience)
+            ? volumeAriaLabel(option, profile.experience, noExtra)
             : `${meta.name}${
                 isDefault
                   ? `, suggested for ${experienceNames[profile.experience]}`
@@ -420,7 +424,11 @@ export default function VolumePicker({
                   </span>
                   <Mark shape="circle" />
                 </span>
-                <OptionMetrics option={option} profile={profile} />
+                <OptionMetrics
+                  option={option}
+                  profile={profile}
+                  noExtra={noExtra}
+                />
               </span>
             </label>
           );
@@ -469,6 +477,9 @@ export default function VolumePicker({
           role="region"
           aria-label="Volume time warning"
         >
+          <h3 className="fs-vol-caution-head">
+            To fit all {selectedOption.sets} sets
+          </h3>
           {notes.length > 0 && <Notes caution items={notes} />}
           <div className="fs-vol-fixes">
             {selectedOption.extraMinutes !== null && (

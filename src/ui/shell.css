@@ -124,7 +124,7 @@ body {
   border-radius: 10px;
   background: none;
   color: var(--ink);
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
   line-height: 1.25;
 }
@@ -217,9 +217,9 @@ body {
 
 .ui-wordmark {
   margin: 0;
-  font-size: 21px;
+  font-size: 1.3125rem;
   font-weight: 700;
-  line-height: 26px;
+  line-height: 1.625rem;
   letter-spacing: -0.02em;
   color: var(--moss);
 }
@@ -227,8 +227,8 @@ body {
 .ui-opening [role="status"] {
   min-height: 19px;
   margin: 0;
-  font-size: 14px;
-  line-height: 19px;
+  font-size: 0.875rem;
+  line-height: 1.1875rem;
   color: var(--ink-muted);
 }
 
@@ -239,15 +239,20 @@ body {
   position: relative;
   z-index: 4;
   flex-shrink: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 0 var(--side) env(safe-area-inset-bottom);
+  /* What the text may take depends on this width, in the person's text size. */
+  container-type: inline-size;
   border-top: 1px solid var(--hairline);
   background: var(--paper);
 }
 
+.fl-tabs-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
 .fl-tabs a {
-  height: 55px;
+  min-height: 55px;
   padding-top: 2px;
   display: flex;
   flex-direction: column;
@@ -255,9 +260,9 @@ body {
   justify-content: center;
   gap: 2px;
   color: var(--ink-muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
-  line-height: 17px;
+  line-height: 1.0625rem;
   text-decoration: none;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -294,30 +299,57 @@ body {
   background: var(--moss);
 }
 
+/* Large text: the four names no longer fit beside each other. Two rows keep
+   them whole, with the symbol beside the name so that both rows stay low. */
+@container (max-width: 17rem) {
+  .fl-tabs-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .fl-tabs a {
+    min-height: 44px;
+    padding: 4px;
+    flex-direction: row;
+    gap: 6px;
+    border-radius: 12px;
+  }
+
+  .fl-tabs a[aria-current] {
+    background: var(--moss-wash);
+    color: var(--moss-ink);
+  }
+
+  .fl-tabs-mark {
+    display: none;
+  }
+}
+
 @media (min-width: 840px) {
   .fl-app {
     flex-direction: row;
   }
 
   .fl-tabs {
-    width: 208px;
+    width: max(208px, 11rem);
     padding: 26px 14px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
     border-top: 0;
     border-right: 1px solid var(--hairline);
     background: none;
   }
 
+  .fl-tabs-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
   .fl-tabs a {
-    height: 46px;
+    min-height: 46px;
     padding: 0 12px;
     flex-direction: row;
     justify-content: flex-start;
     gap: 12px;
     border-radius: 12px;
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
 
   .fl-tabs a[aria-current] {
@@ -331,7 +363,7 @@ body {
 
   /* Centred on the content, not on the tabs beside it. */
   body:has(.fl-tabs) .fl-toasts {
-    left: calc(208px + var(--gutter));
+    left: calc(max(208px, 11rem) + var(--gutter));
   }
 }
 
@@ -344,15 +376,25 @@ body {
 /* What changed, said in its row or in the place that row left. */
 
 .ui-status {
+  position: relative;
+  isolation: isolate;
   min-height: 48px;
   padding: 2px 4px 2px 12px;
   display: flex;
   align-items: center;
   gap: 8px;
   border-radius: var(--radius-inner);
-  background: var(--moss-wash);
   color: var(--ink);
   font: var(--type-support);
+}
+
+/* A layer of its own, so it can arrive without the words fading. */
+.ui-status > i {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--moss-wash);
 }
 
 .ui-status > svg {
@@ -407,9 +449,9 @@ body {
   border-radius: var(--radius-control);
   background: var(--ink);
   color: #fff;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
-  line-height: 19px;
+  line-height: 1.1875rem;
   box-shadow: var(--shadow-toast);
 }
 

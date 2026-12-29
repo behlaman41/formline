@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { play } from "./motion";
 
 /** Where the plate is, and how it got there. */
 interface Plate {
@@ -32,6 +33,33 @@ const follow = (was: Plate, index: number, count: number): Plate => ({
 
 /** Position in cells of a plate whose screen was replaced, and when. */
 const left = new Map<string, { at: number; time: number }>();
+/** Where the plate of the screen before this one was, if it can go on. */
+function carried(carry: string | undefined, index: number) {
+  const from = carry && left.get(carry);
+  return from && from.at !== index && performance.now() - from.time < 250
+    ? from.at
+    : null;
+}
+
+/** About how wide a letter is, in parts of its size. */
+const wide = (letter: string) =>
+  /[ijlI.,’']/.test(letter)
+    ? 0.27
+    : /[frt]/.test(letter)
+      ? 0.4
+      : /[mwMW]/.test(letter)
+        ? 0.88
+        : /[A-Z]/.test(letter)
+          ? 0.68
+          : 0.6;
+/** The longest word of all answers. CSS never makes a cell narrower. */
+const longest = (labels: readonly string[]) =>
+  Math.max(
+    0,
+    ...labels
+      .flatMap((label) => label.split(/\s+/))
+      .map((word) => [...word].reduce((sum, letter) => sum + wide(letter), 0)),
+  );
 
 /**
  * The rail and its one travelling plate. Changing `index` slides the plate from
@@ -39,24 +67,26 @@ const left = new Map<string, { at: number; time: number }>();
  */
 function Rail({
   index,
-  count,
+  labels,
   carry,
   className = "",
   children,
 }: {
   index: number;
-  count: number;
+  labels: readonly string[];
   /** Lets a rail on the next screen pick the plate up from this one. */
   carry?: string;
   className?: string;
   children: ReactNode;
 }) {
+  const count = labels.length;
   const plateRef = useRef<HTMLElement>(null);
+  const [from] = useState(() => carried(carry, index));
   const [plate, setPlate] = useState<Plate>({
     index,
     count,
     at: Math.max(index, 0),
-    how: "still",
+    how: from === null ? "still" : "slide",
   });
   if (plate.index !== index || plate.count !== count)
     setPlate(follow(plate, index, count));
@@ -64,25 +94,14 @@ function Rail({
   useLayoutEffect(() => {
     const el = plateRef.current;
     if (!el || !carry) return;
-    const from = left.get(carry);
     left.delete(carry);
-    if (
-      from &&
-      from.at !== index &&
-      performance.now() - from.time < 250 &&
-      !matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      const style = getComputedStyle(el);
-      el.animate(
-        [from.at, index].map((at) => ({
-          transform: `translateX(${at * 100}%)`,
-        })),
-        {
-          duration: parseFloat(style.getPropertyValue("--t-select")) || 160,
-          easing: style.getPropertyValue("--e-out").trim() || "ease-out",
-        },
+    if (from !== null)
+      play(
+        el,
+        [from, index].map((at) => ({ transform: `translateX(${at * 100}%)` })),
+        "--t-select",
+        "--e-out",
       );
-    }
     return () => {
       const { transform, width } = getComputedStyle(el);
       if (parseFloat(width))
@@ -101,14 +120,16 @@ function Rail({
   return (
     <div
       className={`ui-rail ${className}`}
-      style={{ "--cells": count } as CSSProperties}
+      style={{ "--cells": count, "--word": longest(labels) } as CSSProperties}
     >
       <i
         ref={plateRef}
         className="ui-plate"
         data-how={plate.how}
         data-empty={plate.index < 0 || undefined}
-        style={{ transform: `translateX(${plate.at * 100}%)` }}
+        // Not in percent: WebKit rounds the plate first, and is 2px off by the
+        // fifth cell.
+        style={{ transform: `translateX(calc(${plate.at} * var(--one)))` }}
         aria-hidden="true"
       />
       {children}
@@ -135,7 +156,7 @@ export function Segments<T extends string | number>({
     <div role="radiogroup" aria-label={label} className={className}>
       <Rail
         index={options.findIndex((o) => o.value === value)}
-        count={options.length}
+        labels={options.map((o) => o.label)}
       >
         {options.map((o) => (
           <label className="ui-cell" key={o.value}>
@@ -177,7 +198,7 @@ export function Choice<T extends string | number | boolean | null>({
   const rail = (shown: typeof options) => (
     <Rail
       index={shown.findIndex(([option]) => option === value)}
-      count={shown.length}
+      labels={shown.map(([, text]) => text)}
     >
       {shown.map(([option, text]) => (
         <button
@@ -224,7 +245,7 @@ export function SegmentLinks({
     <nav aria-label={label}>
       <Rail
         index={links.findIndex((link) => link.href === current)}
-        count={links.length}
+        labels={links.map((link) => link.label)}
         carry={label}
       >
         {links.map((link) => (

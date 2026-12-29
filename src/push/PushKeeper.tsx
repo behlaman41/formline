@@ -4,7 +4,7 @@ import { useAccounts } from "../account/context";
 import { go, here, parseRoute } from "../app/route";
 import type { State } from "../model";
 import { push } from "./client";
-import { Outbox, RestWatch } from "./outbox";
+import { isOwnLog, Outbox, RestWatch } from "./outbox";
 import { reminders } from "./words";
 
 export const usePush = () => useSyncExternalStore(push.subscribe, push.getView);
@@ -43,7 +43,8 @@ function Keeper({ state }: { state: State | null }) {
 
   // New ones after each change, because turning either off empties its list on
   // the server.
-  const resting = me !== null && view.rest;
+  const own = isOwnLog(link);
+  const resting = own && view.rest;
   const rest = useMemo(
     () =>
       resting
@@ -66,13 +67,7 @@ function Keeper({ state }: { state: State | null }) {
   // Only from the log that is in the account, once this device has the newest.
   // A laptop with last week's log would otherwise remind of a workout that was
   // done on the phone.
-  const current =
-    me !== null &&
-    link.accountId === me &&
-    !link.unclaimed &&
-    !link.paused &&
-    !running &&
-    outcome !== null;
+  const current = own && !running && outcome !== null;
   useEffect(() => {
     if (!current || !state || !view.reminders) return;
     const update = () =>

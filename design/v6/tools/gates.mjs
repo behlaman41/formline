@@ -7,7 +7,8 @@
 // runs next to each other afterwards. Each case is saved when it ends, so
 // --resume carries on where a run stopped. Results: gates.md and gates.json.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildApp, DEFAULT_GATES_ROOT, getBuildInfo, loadAppModules, REPO_ROOT } from "./lib/build.mjs";
 import { buildFixtures } from "./lib/fixtures.mjs";
@@ -91,13 +92,30 @@ if (args.reportOnly) {
   process.exit(0);
 }
 
+/** One label speaks for one version of the app. A changed tree needs a new label. */
+const source = (() => {
+  const hash = createHash("sha256");
+  for (const part of ["index.html", "package-lock.json", "vite.config.ts", "public", "pwa", "src"]) {
+    const at = join(args.app, part);
+    if (!existsSync(at)) continue;
+    const files = statSync(at).isDirectory() ? readdirSync(at, { recursive: true }).map((f) => join(at, f)).filter((f) => statSync(f).isFile()) : [at];
+    for (const f of files.sort()) if (!/\.test\.tsx?$|\.DS_Store$/.test(f)) hash.update(f.slice(args.app.length)).update(readFileSync(f));
+  }
+  return hash.digest("hex").slice(0, 12);
+})();
+if (earlier?.source && earlier.source !== source && readdirSync(saved).length) {
+  console.error(`[gates] The app has changed since the results of “${args.label}” were taken (${earlier.source} → ${source}). Take a new --label, else two versions would share one report.`);
+  process.exit(1);
+}
+
 const load = () => sampleMachineLoad();
-async function quiet(limitMinutes) {
+/** Waits for a quiet machine. Between cases a little more is allowed, because the last case still counts in the one-minute load. */
+async function quiet(limitMinutes, limit = load().startThreshold) {
   if (args.anyLoad) return;
   const until = Date.now() + limitMinutes * 60000;
   let said = false;
-  while (!load().isQuiet && Date.now() < until) {
-    if (!said) console.log(`[gates] Load ${load().load1m} is over ${load().quietThreshold}. Waiting for a quiet machine…`);
+  while (load().load1m > limit && Date.now() < until) {
+    if (!said) console.log(`[gates] Load ${load().load1m} is over ${limit}. Waiting for a quiet machine…`);
     said = true;
     await sleep(5000);
   }
@@ -112,6 +130,7 @@ const meta = {
   label: args.label,
   app: args.app,
   sha: info.gitSha,
+  source,
   dirty: info.gitDirty,
   buildSeconds: build.buildMs / 1000,
   command: `node design/v6/tools/gates.mjs ${process.argv.slice(2).join(" ")}`,
@@ -122,14 +141,19 @@ const meta = {
   reps: args.reps,
   machine: load(),
   loads: args.resume && earlier ? earlier.loads : [],
-  browsers: args.resume && earlier ? earlier.browsers : {},
+  browsers: earlier?.browsers ?? {},
 };
 const keep = () => writeFileSync(metaFile, JSON.stringify({ ...meta, minutes: meta.minutes + (Date.now() - began) / 60000 }, null, 1));
 
 let failed = 0;
 let done = 0;
 const todo = jobs.filter((job) => {
-  if (args.resume && existsSync(job.file)) return false;
+  if (args.resume && existsSync(job.file)) {
+    // A run that stopped or failed on a very busy machine is worth another try.
+    const old = JSON.parse(readFileSync(job.file, "utf8"));
+    const busy = Math.max(...old.load) > load().quietThreshold;
+    if (!busy || !(old.error || old.probes.some((p) => p.status === "fail"))) return false;
+  }
   rmSync(job.file, { force: true });
   return true;
 });
@@ -142,18 +166,25 @@ const open = async (engine) => {
   return browsers[engine];
 };
 
-async function run(job, server) {
+const LIMIT = { contact: 50, key: 50, release: 80, "release-held": 80 };
+const narrow = (r) => {
+  const limit = LIMIT[r.id.split("/").at(-1)];
+  return Boolean(limit) && (JSON.parse(r.value).p95 ?? 0) > limit * 0.9;
+};
+
+async function run(job, server, attempts = []) {
   const { case: c, env, file } = job;
   const results = [];
   const at = Date.now();
   const before = load();
   let error = null;
   let session;
+  const cleanups = [];
   try {
     session = await openPage(await open(env.engine), env, { cpu: c.timed && env.engine === "chrome" ? args.cpu : 1, context: c.context });
     server.clearApiOverrides();
     const t = new Tester({ ...session, env, server, fx, caseId: c.id, owner: c.owner, evidenceDir: join(out, "evidence"), results });
-    Object.assign(t, { reps: args.reps, quiet: () => quiet(2), browser: browsers[env.engine] });
+    Object.assign(t, { cleanups, appDir: args.app, dist: build.outDir, reps: args.reps, quiet: () => quiet(2, load().quietThreshold * 0.77), browser: browsers[env.engine] });
     const limit = c.timed ? 900_000 : 150_000;
     let timer;
     await Promise.race([
@@ -166,13 +197,22 @@ async function run(job, server) {
       await session.page.screenshot({ path: join(out, "evidence", `stopped-${c.id}-${env.key}.png`) }).catch(() => {});
   }
   await session?.context.close().catch(() => {});
+  for (const clean of cleanups) await clean().catch(() => {});
   const after = load();
   meta.loads.push([Math.round((Date.now() - Date.parse(meta.startedAt)) / 1000), after.load1m]);
   writeFileSync(
     file,
-    JSON.stringify({ case: c.id, owner: c.owner, title: c.title, rows: c.rows ?? "", env: env.key, timed: Boolean(c.timed), seconds: (Date.now() - at) / 1000, load: [before.load1m, after.load1m], error, probes: results }, null, 1),
+    JSON.stringify({ case: c.id, owner: c.owner, title: c.title, rows: c.rows ?? "", env: env.key, timed: Boolean(c.timed), seconds: (Date.now() - at) / 1000, load: [before.load1m, after.load1m], attempts, error, probes: results }, null, 1),
   );
   keep();
+  // A timing that failed, or passed by less than a tenth of its budget, while
+  // something else was running is taken once or twice more, when it is quiet.
+  const shaky = c.timed && !args.anyLoad && after.load1m > after.startThreshold && results.some((r) => r.timing && (r.busy || r.status === "fail" || narrow(r)));
+  if (shaky && attempts.length < 2) {
+    console.log(`[gates] ${c.id} ${env.key}: load ${after.load1m}, taken again when it is quiet`);
+    await quiet(10);
+    return run(job, server, [...attempts, { load: [before.load1m, after.load1m], results: results.filter((r) => r.timing).map((r) => ({ id: r.id, status: r.status, value: r.value })) }]);
+  }
   done++;
   const bad = results.filter((r) => r.status === "fail").length;
   const weak = results.filter((r) => r.status === "unproven").length;

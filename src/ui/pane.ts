@@ -191,7 +191,9 @@ export function useKept<T>(name: string, initial: T | (() => T)) {
 export function fit(node: HTMLElement | null) {
   if (!node) return;
   const measure = () => {
-    const end = parseFloat(getComputedStyle(node).paddingBottom) || 0;
+    const { overflowY, paddingBottom } = getComputedStyle(node);
+    // Its height includes the padding below only while it can scroll.
+    const end = overflowY === "clip" ? 0 : parseFloat(paddingBottom) || 0;
     const fits = node.scrollHeight - end <= node.clientHeight + 0.5;
     // The keyboard covers the screen without making it smaller.
     const typing = node.contains(
@@ -207,14 +209,18 @@ export function fit(node: HTMLElement | null) {
   };
   const children = new MutationObserver(watch);
   children.observe(node, { childList: true });
-  node.addEventListener("focusin", measure);
-  node.addEventListener("focusout", measure);
+  // Only a field brings the keyboard. Any other focus would measure for nothing.
+  const typed = ({ target }: Event) => {
+    if ((target as Element).matches(FIELDS)) measure();
+  };
+  node.addEventListener("focusin", typed);
+  node.addEventListener("focusout", typed);
   watch();
   return () => {
     sizes.disconnect();
     children.disconnect();
-    node.removeEventListener("focusin", measure);
-    node.removeEventListener("focusout", measure);
+    node.removeEventListener("focusin", typed);
+    node.removeEventListener("focusout", typed);
   };
 }
 

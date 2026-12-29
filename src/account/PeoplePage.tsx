@@ -7,14 +7,7 @@ import { SwitchRow } from "../ui/marks";
 import "./account.css";
 import type { Person, SecretLink } from "./client";
 import { useAccounts, useFetched, useTask } from "./context";
-import {
-  isSettled,
-  Item,
-  Loaded,
-  Problem,
-  TaskButton,
-  useInOrder,
-} from "./parts";
+import { isSettled, Item, Loaded, Problem, TaskButton, inOrder } from "./parts";
 import { moment } from "./words";
 
 /** Never broken over two lines. */
@@ -51,7 +44,7 @@ function People() {
   const signUps = useFetched(() => accounts.signUpSettings(), "sign-ups");
   const invites = useFetched(() => accounts.invites(), "invites");
   const people = useFetched(() => accounts.people(), "people");
-  const shown = useInOrder([signUps, invites, people].map(isSettled));
+  const shown = inOrder([signUps, invites, people].map(isSettled));
   const switching = useTask();
   const inviting = useTask();
   const withdrawing = useTask();
@@ -102,11 +95,15 @@ function People() {
           <Problem text={switching.error} />
         </div>
       </Section>
-      <Section title="Invites">
-        <div className="fl-card">
-          <div className="ac-pad">
+      {shown > 0 && (
+        <Section title="Invites">
+          <p className="ac-over">
+            Each link works once, until its date or until you withdraw it.
+            Invites also work when sign-ups are off or Formline is full.
+          </p>
+          <div className="fl-card">
             <TaskButton
-              className="ui-primary"
+              className="ac-row is-action"
               busy={inviting.busy}
               doing="Creating invite…"
               onClick={(trigger) => {
@@ -122,108 +119,108 @@ function People() {
             >
               Create invite
             </TaskButton>
-            <p className="ac-hint">
-              Each link works once, until its date or until you withdraw it.
-              That goes for a full or closed Formline too.
-            </p>
-          </div>
-          <Problem text={inviting.error || withdrawing.error} />
-          <Loaded from={invites} show={shown > 1}>
-            {(all) => {
-              const open = all.filter(({ status }) => status === "open");
-              return (
-                <ul className="fl-list ac-ruled" aria-label="Open invites">
-                  {open.map((invite) => {
-                    const made = `Made ${moment(Date.parse(invite.createdAt))}`;
-                    return (
-                      <Item
-                        key={invite.id}
-                        title={made}
-                        detail={`Not used yet. Works until ${day(invite.expiresAt)}`}
-                      >
-                        <TaskButton
-                          className="ui-quiet ac-danger"
-                          label={`Withdraw the invite. ${made}`}
-                          busy={withdrawing.busy && about === invite.id}
-                          doing="Withdrawing…"
-                          disabled={inviting.busy || withdrawing.busy}
-                          onClick={() => {
-                            setAbout(invite.id);
-                            void withdrawing.run(async () => {
-                              try {
-                                await accounts.revokeInvite(invite.id);
-                              } finally {
-                                await invites.reload();
-                              }
-                            });
-                          }}
+            <Problem text={inviting.error || withdrawing.error} />
+            <Loaded from={invites} show={shown > 1}>
+              {(all) => {
+                const open = all.filter(({ status }) => status === "open");
+                return (
+                  <ul className="fl-list ac-ruled" aria-label="Open invites">
+                    {open.map((invite) => {
+                      const made = `Made ${moment(Date.parse(invite.createdAt))}`;
+                      return (
+                        <Item
+                          key={invite.id}
+                          title={made}
+                          detail={`Not used yet. Works until ${day(invite.expiresAt)}`}
                         >
-                          Withdraw
-                        </TaskButton>
-                      </Item>
-                    );
-                  })}
-                  {!open.length && (
-                    <li className="ac-empty">No open invites.</li>
-                  )}
-                </ul>
-              );
-            }}
-          </Loaded>
-        </div>
-      </Section>
-      <Section title="People">
-        <div className="fl-card">
-          <Loaded from={people} show={shown > 2}>
-            {(all) => (
-              <ul className="fl-list" aria-label="People">
-                {all.map((person) => (
-                  <Item
-                    key={person.id}
-                    title={
-                      person.isAdmin
-                        ? `${person.displayName} (admin)`
-                        : person.displayName
-                    }
-                    detail={
-                      <>
-                        {joined(person)}, <span>{seen(person)}</span>
-                      </>
-                    }
-                  >
-                    <TaskButton
-                      className="ui-quiet"
-                      label={`Recovery link for ${person.displayName}`}
-                      busy={recovering.busy && about === person.id}
-                      doing="Creating…"
-                      disabled={recovering.busy}
-                      onClick={(trigger) => {
-                        openerRef.current = trigger;
-                        setAbout(person.id);
-                        ask({
-                          title: `Let ${person.displayName} back in?`,
-                          body: `${joined(person)}, ${seen(person)}. Anyone can choose any name, so check that this is the right person. The link lets whoever opens it into ${person.displayName}’s account, with their training. Send it only to them. They’ll see that you made it. It replaces any earlier link.`,
-                          action: "Create recovery link",
-                          onConfirm: () =>
-                            void recovering.run(async () =>
-                              setPendingLink({
-                                ...(await accounts.recoveryLink(person.id)),
-                                title: `Recovery link for ${person.displayName}`,
-                              }),
-                            ),
-                        });
-                      }}
+                          <TaskButton
+                            className="ui-quiet ac-danger"
+                            label={`Withdraw the invite. ${made}`}
+                            busy={withdrawing.busy && about === invite.id}
+                            doing="Withdrawing…"
+                            disabled={inviting.busy || withdrawing.busy}
+                            onClick={() => {
+                              setAbout(invite.id);
+                              void withdrawing.run(async () => {
+                                try {
+                                  await accounts.revokeInvite(invite.id);
+                                } finally {
+                                  await invites.reload();
+                                }
+                              });
+                            }}
+                          >
+                            Withdraw
+                          </TaskButton>
+                        </Item>
+                      );
+                    })}
+                    {!open.length && (
+                      <li className="ac-empty">No open invites.</li>
+                    )}
+                  </ul>
+                );
+              }}
+            </Loaded>
+          </div>
+        </Section>
+      )}
+      {shown > 1 && (
+        <Section title="People">
+          <div className="fl-card">
+            <Loaded from={people} show={shown > 2}>
+              {(all) => (
+                <ul className="fl-list" aria-label="People">
+                  {all.map((person) => (
+                    <Item
+                      key={person.id}
+                      title={
+                        person.isAdmin
+                          ? `${person.displayName} (admin)`
+                          : person.displayName
+                      }
+                      detail={
+                        <>
+                          {joined(person)}, <span>{seen(person)}</span>
+                        </>
+                      }
                     >
-                      Recovery link
-                    </TaskButton>
-                  </Item>
-                ))}
-              </ul>
-            )}
-          </Loaded>
-          <Problem text={recovering.error} />
-        </div>
-      </Section>
+                      <TaskButton
+                        className="ui-quiet"
+                        label={`Recovery link for ${person.displayName}`}
+                        busy={recovering.busy && about === person.id}
+                        doing="Creating…"
+                        disabled={recovering.busy}
+                        onClick={(trigger) => {
+                          openerRef.current = trigger;
+                          setAbout(person.id);
+                          ask({
+                            title: `Let ${person.displayName} back in?`,
+                            body: `${joined(person)}, ${seen(person)}. Anyone can choose any name, so check that this is the right person. The link lets whoever opens it into ${person.displayName}’s account, with their training. Send it only to them. They’ll see that you made it. It replaces any earlier link.`,
+                            action: "Create recovery link",
+                            // It opens someone's account, so it is no plain next step.
+                            danger: true,
+                            onConfirm: () =>
+                              void recovering.run(async () =>
+                                setPendingLink({
+                                  ...(await accounts.recoveryLink(person.id)),
+                                  title: `Recovery link for ${person.displayName}`,
+                                }),
+                              ),
+                          });
+                        }}
+                      >
+                        Recovery link
+                      </TaskButton>
+                    </Item>
+                  ))}
+                </ul>
+              )}
+            </Loaded>
+            <Problem text={recovering.error} />
+          </div>
+        </Section>
+      )}
       {link && <LinkSheet {...link} onClose={() => setLink(null)} />}
     </Page>
   );

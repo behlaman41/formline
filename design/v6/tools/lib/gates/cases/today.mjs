@@ -4,10 +4,16 @@ const add = (id, title, run, more = {}) => cases.push({ id: `today-${id}`, owner
 const rows = (t) => t.page.locator("main .td-lineup summary, main details.fl-target > summary");
 
 add("optional-reps", "Optional reps on Today and in the workout", async (t) => {
+  // Said once, inside an opened lift, and not on every closed row.
+  const tip = /even if you try\s+\d+|or \d+ on set\s\d|optional/gi;
+  const read = async () => ({ closed: (await rows(t).allInnerTexts()).join(" ").match(tip)?.length ?? 0, all: (await t.region("Targets").innerText()).match(tip)?.length ?? 0 });
+  const said = t.probe("said", "S06.E S08.E", "An optional rep is explained once, in the opened lift it is for, and the closed rows stay plain", read, (v) => v.closed === 0 && v.all === 1);
   await t.seed("fresh");
-  const said = t.probe("said", "S06.E S08.E", "An optional rep is said on Today, on the lift it is for", async () => (await t.region("Targets").innerText()).match(/or \d+ on set \d|optional/i)?.[0] ?? "nothing", (v) => v !== "nothing");
+  await t.tap(rows(t).first(), { settle: 500 });
   await said.wrong("a first week, which has none");
   await t.seed("month");
+  await said.wrong("before a lift is opened");
+  await t.tap(rows(t).first(), { settle: 500 });
   await said.now();
   await t.tap(/^Start /, { settle: 700 });
   const there = t.probe("in-workout", "S08.E", "The workout shows the same optional rep on that set", async () => (await t.page.getByRole("list", { name: "Working sets" }).innerText()).match(/.{0,8}optional/i)?.[0] ?? "nothing", (v) => v !== "nothing");
@@ -188,6 +194,31 @@ add("block-end", "The end of a block", async (t) => {
   await next.now({ within: 1000 });
   await same.wrong("after pressing");
 });
+
+add("block-panel", "Block complete: what the block came to", async (t) => {
+  await t.seed("complete");
+  const s = await t.state();
+  // Counted here from the stored workouts, not with the app's own function.
+  const all = s.history.filter((x) => x.blockId === s.blockId);
+  const done = (x) => x.entries.reduce((n, e) => n + e.sets.filter((q) => q && (q.reps ?? 0) > 0).length, 0);
+  const want = { workouts: all.length, sets: all.reduce((n, x) => n + done(x), 0), weeks: new Set(all.filter((x) => !x.deload).map((x) => x.pass)).size, deload: all.some((x) => x.deload) };
+  const panel = t.page.locator(".td-totals");
+  const read = async () => {
+    const words = (await panel.innerText({ timeout: 800 }).catch(() => "")).replace(/\s+/g, " ");
+    return { words, workouts: Number(words.match(/(\d+) workouts?/)?.[1]), sets: Number(words.match(/(\d+) sets?/)?.[1]), weeks: Number(words.match(/(\d+) weeks?/)?.[1]), deload: /a deload/.test(words), marks: await panel.locator(".td-marks > span").count() };
+  };
+  const sums = t.probe("sums", "S07.E", "The panel counts this block's weeks, workouts and sets as they are stored, with one mark for each week and one for the deload", read, (v) => v.workouts === want.workouts && v.sets === want.sets && v.weeks === want.weeks && v.deload === want.deload && v.marks === want.weeks + (want.deload ? 1 : 0), { budget: JSON.stringify(want) });
+  await sums.sabotage("one workout more", () => t.page.evaluate(() => { const b = document.querySelector(".td-sums b"); b.dataset.was = b.textContent; b.firstChild.data = String(Number(b.textContent) + 1); }), () => t.page.evaluate(() => { const b = document.querySelector(".td-sums b"); b.firstChild.data = b.dataset.was; }));
+  await sums.now();
+  const fits = t.probe("fits", "S07.C", "Marks and words of the panel stay inside it, and the marks do not touch", () => panel.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    const parts = [...el.querySelectorAll(".td-marks > span, p, b")].map((x) => x.getBoundingClientRect());
+    const marks = [...el.querySelectorAll(".td-marks > span")].map((x) => x.getBoundingClientRect());
+    return { out: parts.filter((b) => b.left < box.left - 0.5 || b.right > box.right + 0.5 || b.bottom > box.bottom + 0.5).length, touch: marks.filter((b, i) => i && b.left < marks[i - 1].right).length, narrowest: Math.round(Math.min(...marks.map((b) => b.width))) };
+  }), (v) => v.out === 0 && v.touch === 0);
+  await fits.sabotage("a mark pushed out", () => t.page.evaluate(() => (document.querySelector(".td-marks > span:last-child").style.transform = "translateX(80px)")), () => t.page.evaluate(() => document.querySelector(".td-marks > span:last-child").removeAttribute("style")));
+  await fits.now();
+}, { envs: (e) => e.kind === "plain" || e.kind === "text200" });
 
 add("return-gap", "Back after two weeks", async (t) => {
   await t.seed("month");

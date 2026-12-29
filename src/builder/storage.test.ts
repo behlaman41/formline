@@ -204,7 +204,7 @@ describe("when the log gets another owner", () => {
     const link = { accountId: "a", unclaimed: false, signedIn: null };
     expect(readerOf(NO_LINK)).toBe(DEVICE);
     expect(readerOf(link)).toBe("a");
-    // "Is this training yours?" and "Whose log is this?"
+    // "Is this training yours?", and before their own log is here.
     expect(readerOf({ ...link, unclaimed: true, signedIn: person("a") })).toBe(
       "a",
     );
@@ -275,7 +275,7 @@ describe("when someone signs in beside a log nobody has claimed", () => {
       },
       /** Up to "Is this training yours?" */
       signIn(id: string) {
-        this.write({ type: "signedIn", account: person(id) });
+        this.write({ type: "signedIn", account: person(id), now: 1 });
         if (records.link.unclaimed)
           this.write({
             type: "pause",
@@ -319,15 +319,14 @@ describe("when someone signs in beside a log nobody has claimed", () => {
     expect(draftIn(later, "a")).toEqual(draft);
     expect(later.shelfOf(later.DEVICE)).toEqual({ kind: "empty" });
     expect(later.awaitsDraft("a")).toBe(false);
-    // Whoever has the log after that gets nothing.
-    d.write({ type: "signedIn", account: person("b") });
-    d.write({
-      type: "moveToAccount",
-      accountId: "b",
-      saveId: d.records.log!.saveId,
-    });
-    later.followLog(d.records);
-    expect(later.shelfOf("b")).toEqual({ kind: "empty" });
+    // Whoever signs in after that gets nothing, and it waits for its owner.
+    for (const id of ["b", "a"]) {
+      d.write({ type: "signedIn", account: person(id), now: 2 });
+      expect(d.records.log === null).toBe(id === "b");
+      later.followLog(d.records);
+      expect(later.shelfOf("b")).toEqual({ kind: "empty" });
+      expect(draftIn(later, "a")).toEqual(draft);
+    }
   });
 
   it.each([
@@ -364,15 +363,11 @@ describe("when someone signs in beside a log nobody has claimed", () => {
       // Not even if this moment was missed.
       if (after) d.store(after);
       d.write({ type: "signedOut" });
-      d.write({ type: "signedIn", account: person("b") });
+      d.write({ type: "signedIn", account: person("b"), now: 2 });
       // The device's own log is history, so this is never asked again.
       expect(d.records.link.unclaimed).toBe(false);
-      if (after)
-        d.write({
-          type: "moveToAccount",
-          accountId: "b",
-          saveId: d.records.log!.saveId,
-        });
+      // What the first one trained is put away for them.
+      expect(d.records.log).toBeNull();
       expect(d.records.link.accountId).toBe("b");
       m.followLog(d.records);
       for (const owner of ["a", "b"]) {

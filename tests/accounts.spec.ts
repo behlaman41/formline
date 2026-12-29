@@ -92,11 +92,8 @@ test("signing out keeps the training here, and signing in is one tap", async ({
   );
   await ann.confirm("Sign out?", "Sign out");
   await expect(ann.welcome).toBeVisible();
-  const backup = () =>
-    ann.downloading(() =>
-      ann.button("Download a backup of this device’s log").click(),
-    );
-  expect((await backup()).data.state.history).toHaveLength(1);
+  // Whoever is here now may not be Ann, so there is nothing to take along.
+  await expect(ann.button(/^Download/)).toHaveCount(0);
 
   // Launching signed out never asks for the session, and has no way past.
   site.seen = [];
@@ -181,13 +178,19 @@ test("two devices used offline: keeping this device's log", async ({
   await laptop.reload();
   const question = laptop.sheet("Choose what to keep");
   await expect(question).toContainText("both used before they could sync");
-  for (const [name, route] of [
-    ["Keep this device’s log", /This device.*Your account.*2 workouts/],
-    ["Use the account’s log", /Your account.*This device.*2 workouts/],
+  for (const [name, says] of [
+    [
+      "Keep this device’s log",
+      /^2 workoutsLatest .*This device, changed.*Replaces your account’s log/,
+    ],
+    [
+      "Use the account’s log",
+      /^2 workoutsLatest .*Your account, backed up.*Replaces the log on this device/,
+    ],
   ] as const) {
     const choice = question.getByRole("button", { name });
     await expect(choice).toBeInViewport({ ratio: 1 });
-    await expect(choice).toContainText(route);
+    await expect(choice).toHaveText(says);
   }
 
   // Not answering is fine, and nothing is uploaded meanwhile.
@@ -267,10 +270,7 @@ test("two devices used offline: using the account's log", async ({
   );
   expect(again.data).toEqual(saved.data);
   await laptop.signOut();
-  const signedOut = await laptop.downloading(() =>
-    laptop.button(/^Download the log kept on/).click(),
-  );
-  expect(signedOut.data).toEqual(saved.data);
+  await expect(laptop.button(/^Download/)).toHaveCount(0);
 });
 
 test("a restored server never silently replaces newer training", async ({
@@ -303,88 +303,39 @@ test("a restored server never silently replaces newer training", async ({
   expect((await site.stored(ann.page)).map(history)).toEqual([1, 2]);
 });
 
-/** Bob, with his own passkey, on a device that has Ann's log. */
-async function bobOnAnnsDevice(site: AccountServer, ann: Device) {
-  const days = await owner(site, ann);
-  const annsPasskeys = await ann.passkeys.list();
-  await ann.button("Invites and people").click();
-  await ann.button("Create invite").click();
-  const link = await ann.page.getByTestId("secret-link").innerText();
-  await ann.page.goto(link);
-  await ann.page.getByRole("textbox", { name: "Your name" }).fill("Bob");
-  await ann.button("Create passkey and join").click();
-  const question = ann.sheet("Whose log is this?");
-  await expect(question).toBeVisible();
-  expect(await site.stored(ann.page)).toEqual([]);
-  return { days, annsPasskeys, question };
-}
-
-test("another person on a device with training: always asked", async ({
+test("another person on a device with training starts with nothing, and leaves it alone", async ({
   site,
   device,
 }) => {
   const shared = await device();
-  const { question } = await bobOnAnnsDevice(site, shared);
-
-  // Nothing is uploaded, whatever happens before the answer.
-  await question.getByRole("button", { name: "Decide later" }).click();
-  await shared.sheetsClosed();
-  await shared.reload();
-  await expect(question).toBeVisible();
-  expect(await site.stored(shared.page)).toEqual([]);
-
-  // Cancelling leaves the device as it was.
-  await question.getByRole("button", { name: "Cancel and sign out" }).click();
-  await expect(question).toBeHidden();
-  await expect(shared.welcome).toBeVisible();
-  const { data } = await shared.downloading(() =>
-    shared.button("Download a backup of this device’s log").click(),
+  const days = await owner(site, shared);
+  const annsPasskeys = await shared.passkeys.list();
+  await shared.button("Invites and people").click();
+  await shared.button("Create invite").click();
+  // Joining takes the place of Ann's session, without her signing out.
+  await shared.join(
+    await shared.page.getByTestId("secret-link").innerText(),
+    "Bob",
   );
-  expect(data.state.history).toHaveLength(1);
-});
-
-test("another person can take the log over, or start with their own", async ({
-  site,
-  device,
-}) => {
-  const shared = await device();
-  const { days, annsPasskeys, question } = await bobOnAnnsDevice(site, shared);
-  await question.getByRole("button", { name: "Use Bob’s log instead" }).click();
-  const replace = shared.sheet("Replace this device’s log?");
-  await expect(replace).toContainText("Nothing backed up yet");
-  await replace.getByRole("button", { name: "Cancel" }).click();
-  await question
-    .getByRole("button", { name: "Keep it and back it up to Bob’s account" })
-    .click();
-  await shared.expectStatus(/^Backed up/);
-  expect((await site.stored(shared.page)).map(history)).toEqual([1]);
-
-  // Ann comes back and wants her own log, not what is now Bob's. Meanwhile
-  // someone trained here without a connection.
-  await shared.readyOffline();
-  await shared.signOut();
-  await site.stop();
+  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.page.getByRole("dialog")).toHaveCount(0);
+  expect(await site.stored(shared.page)).toEqual([]);
   await shared.reload();
-  await shared.train(days[1]);
-  await site.start();
-  await shared.reload();
+  await expect(shared.heading("Choose your goal")).toBeVisible();
+
+  await shared.page.goto(`${site.url}#/account`);
+  await shared.button("Sign out").click();
+  await shared.confirm("Sign out?", "Sign out");
   await expect(shared.welcome).toBeVisible();
+  await expect(shared.button(/^Download/)).toHaveCount(0);
+
   await shared.passkeys.replace(annsPasskeys);
   await shared.signIn();
-  await question
-    .getByRole("button", { name: "Use Owner’s log instead" })
-    .click();
-  await expect(replace).toContainText("were never backed up");
-  await expect(
-    replace.getByRole("region", { name: "Owner’s account" }),
-  ).toContainText("1 workout");
-  const saved = await shared.downloading(() =>
-    replace.getByRole("button", { name: "Replace this device’s log" }).click(),
-  );
-  expect(saved.data.state.history).toHaveLength(2);
   await shared.expectStatus(/^Backed up/);
   expect(await shared.workouts()).toBe(1);
-  expect((await site.stored(shared.page)).map(history)).toEqual([1]);
+  await shared.train(days[1]);
+  await shared.expectStatus(/^Backed up/);
+  expect((await site.stored(shared.page)).map(history)).toEqual([1, 2]);
 });
 
 test("a busy or broken server is left alone, and nothing is lost", async ({
@@ -582,7 +533,7 @@ test("a recovery link gets someone back in, and they see that it was made", asyn
   await expect(notice).toBeHidden();
 });
 
-test("deleting the account leaves the training on the device", async ({
+test("deleting the account saves the training as a file, and closes the device", async ({
   site,
   device,
 }) => {
@@ -591,13 +542,16 @@ test("deleting the account leaves the training on the device", async ({
   const id = await accountId(ann.page);
   await ann.manage();
   await ann.button("Delete account").click();
-  await ann.confirm("Delete your account?", "Delete account");
-  // Without an admin nobody can sign up, so this device keeps its log open.
-  await expect(notice(ann)).toContainText("New accounts are closed");
+  const { data } = await ann.downloading(() =>
+    ann.confirm("Delete your account?", "Delete account"),
+  );
+  expect(data.state.history).toHaveLength(1);
+  await expect(ann.welcome).toBeVisible();
   await expect(site.ops("export", id)).rejects.toThrow(/There is no account/);
   await ann.reload();
-  await expect(notice(ann)).toContainText("New accounts are closed");
-  expect(await ann.workouts()).toBe(1);
+  await expect(ann.page.getByText("New accounts are closed.")).toBeVisible();
+  await expect(ann.page.getByRole("navigation")).toHaveCount(0);
+  await expect(ann.button(/^Download/)).toHaveCount(0);
 });
 
 test("two windows: a sign-out in one stops the other", async ({
@@ -658,6 +612,38 @@ test("a session that the server ended leaves the app open and is said on every l
   await ann.reload();
   await expect(ann.welcome).toBeVisible();
   await expect(notice(ann)).toBeHidden();
+});
+
+test("a session that ends during a workout does not touch the workout", async ({
+  site,
+  device,
+}) => {
+  const ann = await device();
+  const days = await owner(site, ann);
+  await ann.tab("Today");
+  await ann.start(days[1].name);
+  await ann.workout.log(1, { kg: "60", reps: "10", rir: "2" });
+  await site.backup("same.sqlite");
+  await site.restore("same.sqlite");
+  await ann.reload();
+  await expect(ann.workout.screen).toBeVisible();
+  await expect
+    .poll(() => site.seen.some(({ status }) => status === 401))
+    .toBe(true);
+  await expect(notice(ann)).toBeHidden();
+  for (const [i, lift] of days[1].lifts.entries())
+    for (let n = i ? 1 : 2; n <= lift.sets; n++)
+      await ann.workout.log(n, { kg: "60", reps: "10", rir: "2" });
+  await ann.workout.finish();
+  await expect(ann.workout.summary(days[1].name)).toBeVisible();
+  await expect(notice(ann)).toBeHidden();
+  await ann.button("Done").click();
+  // Only now it is said, and signing in sends the whole workout.
+  await expect(notice(ann)).toContainText("You’ve been signed out");
+  await notice(ann).getByRole("button", { name: "Sign in" }).click();
+  await ann.button("Sign in with a passkey").click();
+  await ann.expectStatus(/^Backed up/);
+  expect((await site.stored(ann.page)).at(-1)!.history).toHaveLength(2);
 });
 
 test("a backup that cannot go through says so everywhere", async ({
@@ -739,25 +725,6 @@ test("someone else's training can make room for a fresh start", async ({
   await kept.getByRole("button", { name: "Remove" }).click();
   await ann.confirm("Remove this copy?", "Remove copy");
   await expect(kept).toBeHidden();
-});
-
-test("another person on a device with only a plan is asked too", async ({
-  site,
-  device,
-}) => {
-  const ann = await device();
-  await ann.join(site.firstLink, "Owner");
-  await ann.setup.shortPlan(1);
-  await ann.tab("Settings");
-  await ann.button("Invites and people").click();
-  await ann.button("Create invite").click();
-  const link = await ann.page.getByTestId("secret-link").innerText();
-  await ann.page.goto(link);
-  await ann.page.getByRole("textbox", { name: "Your name" }).fill("Bob");
-  await ann.button("Create passkey and join").click();
-  const question = ann.sheet("Whose log is this?");
-  await expect(question).toContainText("No workouts yet");
-  expect(await site.stored(ann.page)).toEqual([]);
 });
 
 test("restoring a backup file says what it does to the account, and can be undone", async ({
@@ -1010,20 +977,25 @@ test("training from before the site had accounts: asked for an account, and neve
   expect((await site.stored(bob.page)).map(history)).toEqual([2]);
 });
 
-test("signed out without a connection, a device with training opens", async ({
+test("without a connection, training that was never in an account opens", async ({
   site,
   device,
 }) => {
-  const ann = await device();
-  const days = await owner(site, ann);
-  await ann.readyOffline();
-  await ann.signOut();
+  await owner(site, await device());
+  const bob = await device();
+  await bob.openWithoutAccounts();
+  const days = await bob.setup.shortPlan(1);
+  await bob.train(days[0]);
+  await bob.forgetNoAccounts();
+  await bob.reload();
+  await expect(bob.welcome).toBeVisible();
+  await bob.readyOffline();
 
-  // The server is gone, or cannot use its database. Nobody can sign in then.
+  // The server is gone, or cannot use its database. Nobody can sign up then.
   await site.stop();
-  await ann.reload();
-  await ann.tab("Today");
-  await expect(ann.button(`Start ${days[1].name}`)).toBeVisible();
+  await bob.reload();
+  await bob.tab("Today");
+  await expect(bob.button(`Start ${days[1].name}`)).toBeVisible();
   await site.start();
   site.fault = ({ url }) =>
     url === "/healthz"
@@ -1036,34 +1008,68 @@ test("signed out without a connection, a device with training opens", async ({
           },
         }
       : undefined;
-  await ann.reload();
-  await expect(ann.button(`Start ${days[1].name}`)).toBeVisible();
-  await ann.train(days[1]);
+  await bob.reload();
+  await expect(bob.button(`Start ${days[1].name}`)).toBeVisible();
+  await bob.train(days[1]);
 
   // An answer that never comes does not hold the launch up for long.
-  await ann.page.route("**/healthz", () => {});
-  await ann.reload();
-  await ann.tab("Today");
-  await expect(ann.button(`Start ${days[0].name}`)).toBeVisible();
-  await ann.page.unrouteAll({ behavior: "ignoreErrors" });
+  await bob.page.route("**/healthz", () => {});
+  await bob.reload();
+  await bob.tab("Today");
+  await expect(bob.button(`Start ${days[0].name}`)).toBeVisible();
+  await bob.page.unrouteAll({ behavior: "ignoreErrors" });
 
   // Back online, the screen comes by itself and the training is still there.
   site.fault = () => undefined;
-  await ann.page.context().setOffline(true);
+  await bob.page.context().setOffline(true);
   // The page has to see the connection go for it to see it come back.
   await expect
-    .poll(() => ann.page.evaluate(() => navigator.onLine))
+    .poll(() => bob.page.evaluate(() => navigator.onLine))
     .toBe(false);
-  await ann.page.context().setOffline(false);
-  await expect(ann.welcome).toBeVisible();
+  await bob.page.context().setOffline(false);
+  await expect(bob.welcome).toBeVisible();
   // Losing the connection there opens the log again.
-  await ann.page.context().setOffline(true);
-  await expect(ann.page.getByRole("navigation")).toBeVisible();
-  await ann.page.context().setOffline(false);
+  await bob.page.context().setOffline(true);
+  await expect(bob.page.getByRole("navigation")).toBeVisible();
+  await bob.page.context().setOffline(false);
+  await expect(bob.welcome).toBeVisible();
+
+  // The same if the server goes while the connection is fine.
+  await site.stop();
+  await resume(bob);
+  await expect(bob.page.getByRole("navigation")).toBeVisible();
+  await site.start();
+  await resume(bob);
+  await expect(bob.welcome).toBeVisible();
+  // Trying to get in finds out too.
+  await site.stop();
+  await bob.page.getByRole("textbox", { name: "Your name" }).fill("Bob");
+  await bob.button("Create account").click();
+  await expect(bob.page.getByRole("navigation")).toBeVisible();
+  await site.start();
+});
+
+test("signed out, an account’s log stays closed when the server is gone", async ({
+  site,
+  device,
+}) => {
+  const ann = await device();
+  await owner(site, ann);
+  await ann.readyOffline();
+  await ann.signOut();
+  await site.stop();
+  await resume(ann);
+  await ann.page.waitForTimeout(500);
   await expect(ann.welcome).toBeVisible();
+  await ann.reload();
+  await expect(ann.welcome).toBeVisible();
+  await expect(ann.page.getByRole("navigation")).toHaveCount(0);
+  await ann.page.waitForTimeout(3_500);
+  await expect(ann.welcome).toBeVisible();
+  await site.start();
   await ann.signIn();
   await ann.expectStatus(/^Backed up/);
-  expect((await site.stored(ann.page)).map(history)).toEqual([1, 2]);
+  expect(await ann.workouts()).toBe(1);
 });
 
 const WELCOME_ADDRESSES = [
@@ -1133,30 +1139,6 @@ const resume = (device: Device) =>
   device.page.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
   );
-
-test("signed out with the welcome screen open, the log opens once the server is gone", async ({
-  site,
-  device,
-}) => {
-  const ann = await device();
-  const days = await owner(site, ann);
-  await ann.signOut();
-  await site.stop();
-  // The connection itself is fine, so the browser reports nothing.
-  await resume(ann);
-  await ann.tab("Today");
-  await expect(ann.button(`Start ${days[1].name}`)).toBeVisible();
-  await site.start();
-  await resume(ann);
-  await expect(ann.welcome).toBeVisible();
-
-  // Trying to get in finds out too.
-  await site.stop();
-  await ann.page.getByRole("textbox", { name: "Your name" }).fill("Ann");
-  await ann.button("Create account").click();
-  await expect(ann.page.getByRole("navigation")).toBeVisible();
-  await site.start();
-});
 
 test("a device with training opens where nobody new can get in, and says why", async ({
   site,
@@ -1231,7 +1213,7 @@ test("a sync record that cannot be read does not ask for another account", async
   await expect(ann.welcome).toBeHidden();
 });
 
-test("the admin can tell two people with the same name apart", async ({
+test("the admin can tell people apart, and nobody takes a name that is there", async ({
   site,
   device,
 }) => {
@@ -1239,19 +1221,24 @@ test("the admin can tell two people with the same name apart", async ({
   await owner(site, ann);
   const other = await device();
   await other.open();
-  await other.signUp("Owner");
+  const name = other.page.getByRole("textbox", { name: "Your name" });
+  await name.fill(" owner ");
+  await other.button("Create account").click();
+  await expect(
+    other.page.getByText("Someone here already has that name."),
+  ).toBeVisible();
+  await other.signUp("Owner B");
   await ann.tab("Settings");
   await ann.button("Invites and people").click();
   const people = ann.page.getByRole("list", { name: "People" });
   await expect(people.getByRole("listitem")).toContainText([
     /Owner.*\(admin\).*Joined .+, last seen/s,
-    /Owner.*Signed up without an invite .+, last seen/s,
+    /Owner B.*Signed up without an invite .+, last seen/s,
   ]);
   await people
-    .getByRole("button", { name: "Recovery link for Owner" })
-    .nth(1)
+    .getByRole("button", { name: "Recovery link for Owner B" })
     .click();
-  await expect(ann.sheet("Let Owner back in?")).toContainText(
+  await expect(ann.sheet("Let Owner B back in?")).toContainText(
     "Signed up without an invite",
   );
 });

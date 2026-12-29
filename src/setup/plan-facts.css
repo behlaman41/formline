@@ -41,28 +41,36 @@
   white-space: nowrap;
 }
 
-/* The block: one bar for each week, the lighter one paler. */
+/* The block: one bar for each week with its number in it, the lighter one lower.
+   Weeks behind are filled in, this one is solid. */
 .pf-weeks {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px 4px;
+  align-items: end;
+  gap: 6px 4px;
   list-style: none;
 }
 .pf-weeks > * {
-  padding-top: 6px;
-  border-top: 6px solid var(--moss);
+  min-height: 1.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--moss-wash);
   font: var(--type-unit);
-  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
 }
 .pf-weeks > .is-light {
-  border-top-color: var(--moss-soft);
+  min-height: 1.25rem;
+}
+.pf-weeks > .is-done {
+  background: var(--moss-soft);
+  color: var(--moss-ink);
 }
 .pf-weeks > [aria-current] {
+  background: var(--moss);
   font-weight: 700;
-  color: var(--moss-press);
-}
-/* On a line of its own, clear of the week beside it in any length of block. */
-.pf-weeks > [aria-current] > span:last-child {
-  display: block;
+  color: var(--paper);
 }

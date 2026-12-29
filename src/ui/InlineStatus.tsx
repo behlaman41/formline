@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { focusQuietly } from "./focus";
-import { play } from "./motion";
+import { play, presentY, still } from "./motion";
 
 export interface Message {
   text: string;
@@ -106,6 +106,8 @@ export function useExpiry(
 
 /* The line itself. */
 
+/** How long what is below takes to make room, and the line to be uncovered. */
+const TRAVEL = 160;
 const PANE = "[data-pane], .ui-panel-body, .fs-scroll";
 
 /** Everything below it on the same scroller, which moves when it goes. */
@@ -123,7 +125,10 @@ function below(line: Element): HTMLElement[] {
   return found;
 }
 
-/** Changes the layout once. What is below then travels to its new place. */
+/**
+ * Changes the layout once. What is below then travels to its new place.
+ * Returns where that is and how far it has to go, unless nothing travels.
+ */
 function reflow(line: HTMLElement, change: () => void) {
   const pane = line.closest<HTMLElement>(PANE);
   const edge = pane?.getBoundingClientRect().top ?? 0;
@@ -137,20 +142,28 @@ function reflow(line: HTMLElement, change: () => void) {
     pane.scrollTop += to[0] - from[0];
     return;
   }
+  if (!rows.length || still()) return;
   rows.forEach((row, i) => {
     const by = from[i] - to[i];
     if (Math.abs(by) < 0.5 || Math.min(from[i], to[i]) > innerHeight) return;
     play(
       row,
       [{ transform: `translateY(${by}px)` }, { transform: "none" }],
-      160,
+      TRAVEL,
       "--e-move",
     );
   });
+  return { top: to[0], by: from[0] - to[0] };
 }
 
-/** Scrolls at once. What is on the scroller then travels to its new place. */
-function glide(pane: HTMLElement, top: number) {
+/** Where a pane was before a line below the fold moved it, and where to. */
+interface Moved {
+  pane: HTMLElement;
+  from: number;
+  to: number;
+}
+
+function scrollTo(pane: HTMLElement, top: number) {
   const was = pane.scrollTop;
   pane.scrollTop = top;
   play(
@@ -164,26 +177,32 @@ function glide(pane: HTMLElement, top: number) {
   );
 }
 
-/**
- * An Undo below the fold helps nobody. Scrolls only as far as it takes, and
- * returns the way back, for when it is used.
- */
-function reveal(line: HTMLElement): (() => void) | undefined {
+/** An Undo below the fold helps nobody. Scrolls only as far as it takes. */
+function reveal(line: HTMLElement, before: Moved | null): Moved | null {
   const pane = line.closest<HTMLElement>(PANE);
-  if (!pane) return;
+  if (!pane) return before;
+  // Where it will be at rest: the pane can still be on its way from before.
+  const moving = pane.firstElementChild ? presentY(pane.firstElementChild) : 0;
   const hidden =
-    line.getBoundingClientRect().bottom +
+    line.getBoundingClientRect().bottom -
+    moving +
     8 -
     pane.getBoundingClientRect().bottom;
-  if (hidden <= 0) return;
-  const was = pane.scrollTop;
-  glide(pane, was + hidden);
-  const top = pane.scrollTop;
-  return () => {
-    // Whoever scrolled since then chose this place.
-    if (Math.abs(pane.scrollTop - top) <= 1) glide(pane, was);
-  };
+  // WebKit scrolls by whole pixels, and a second write for the pixel that is
+  // left over takes it back to where it was.
+  if (hidden <= 1) return before;
+  const from = pane.scrollTop;
+  scrollTo(pane, from + Math.ceil(hidden));
+  const to = pane.scrollTop;
+  // A fraction of a pixel that is left over is no move.
+  if (Math.abs(to - from) < 1) return before;
+  // A step further on the same way still leads back to its start.
+  const further = before && Math.abs(before.to - from) < 1;
+  return { pane, from: further ? before.from : from, to };
 }
+
+/** Whether it is still where that left it. Someone who scrolled stays there. */
+const untouched = ({ pane, to }: Moved) => Math.abs(pane.scrollTop - to) <= 1;
 
 let down = false;
 if (typeof document !== "undefined") {
@@ -218,10 +237,10 @@ function Line({
   const own = useRef<HTMLDivElement>(null);
   const root = host ?? own;
   const box = useRef<HTMLDivElement>(null);
+  const wash = useRef<HTMLElement>(null);
   const caller = useRef<Element | null>(null);
   const undoing = useRef(false);
-  /** Takes back what it scrolled to be seen. */
-  const unscroll = useRef<() => void>(undefined);
+  const moved = useRef<Moved | null>(null);
   /** Stays for the moment it takes to go. */
   const [shown, setShown] = useState(message);
   if (message && message !== shown) setShown(message);
@@ -233,27 +252,63 @@ function Line({
     if (!there) return;
     const line = root.current!;
     const inside = box.current!;
-    unscroll.current = undefined;
     // Someone came back to it. The screen is as they left it.
     if (host && performance.now() - since > 1_000) return;
-    if (!vacated) {
-      inside.style.display = "none";
-      reflow(line, () => (inside.style.display = ""));
-    }
-    unscroll.current = reveal(line);
-    // What is below passes over it first.
+    // The words are there at once. Only the colour behind them arrives.
+    play(wash.current, [{ opacity: 0 }, { opacity: 1 }], TRAVEL, "--e-out");
+    if (vacated) return;
+    // Behind a sheet nobody sees rows make room, and working that out would
+    // take the frame in which the sheet answers.
+    if (
+      document.documentElement.hasAttribute("data-modal") &&
+      !line.closest("dialog")
+    )
+      return;
+    inside.style.display = "none";
+    const next = reflow(line, () => (inside.style.display = ""));
+    if (!next || next.by >= 0) return;
+    // Uncovered by the edge of what makes room, so the two never overlap.
+    const gap = next.top - inside.getBoundingClientRect().bottom;
     play(
       inside,
-      [{ opacity: 0 }, { opacity: 0, offset: 0.35 }, { opacity: 1 }],
-      180,
-      "linear",
+      [
+        { clipPath: `inset(0 0 ${-next.by - gap}px)` },
+        { clipPath: `inset(0 0 ${-gap}px)` },
+      ],
+      TRAVEL,
+      "--e-move",
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [there]);
 
+  // Each new way back is brought into view, also in a line that is there still.
+  const seen = useRef(false);
+  useLayoutEffect(() => {
+    const first = !seen.current;
+    seen.current = !!message;
+    if (!message || !(first || message.undo)) return;
+    if (host && performance.now() - since > 1_000) return;
+    const look = () => {
+      moved.current = reveal(root.current!, moved.current);
+    };
+    look();
+    // A sheet that comes back to this view scrolls to its old place first.
+    const frame = requestAnimationFrame(look);
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [message]);
+
+  // An answer that takes its place is there already. Both would be one too many.
+  const beside = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    const was = beside.current;
+    beside.current = root.current!.previousElementSibling;
+    if (going && vacated && beside.current && beside.current !== was)
+      setShown(null);
+  });
+
   useLayoutEffect(() => {
     if (!going) return;
-    const undone = undoing.current;
     let current = true;
     let wait: ReturnType<typeof setTimeout> | undefined;
     const collapse = () => {
@@ -261,11 +316,7 @@ function Line({
       // Nothing moves while a finger is on the screen.
       if (down) wait = setTimeout(collapse, 100);
       else {
-        reflow(root.current!, () => {
-          // Together, so what is below it hardly moves.
-          if (undone) unscroll.current?.();
-          box.current!.style.display = "none";
-        });
+        reflow(root.current!, () => (box.current!.style.display = "none"));
         setShown(null);
       }
     };
@@ -283,10 +334,12 @@ function Line({
     };
   }, [going]);
 
-  // The row that comes back can take its place at once. By then it is there.
+  // The row that comes back can take the place of this line at once. The line
+  // is gone before its message is, so it looks here. By then the row is there.
   useLayoutEffect(
     () => () => {
-      if (undoing.current && unscroll.current) queueMicrotask(unscroll.current);
+      const back = undoing.current && moved.current;
+      if (back) queueMicrotask(() => scrollTo(back.pane, back.from));
     },
     [],
   );
@@ -296,6 +349,11 @@ function Line({
     const { activeElement } = document;
     const undone = undoing.current;
     undoing.current = false;
+    // All is as it was, so the row that was tapped is back where it was too.
+    if (undone && moved.current)
+      scrollTo(moved.current.pane, moved.current.from);
+    // Another message, or none, is not what the screen moved for.
+    if (undone || !message?.undo) moved.current = null;
     // Its time can run out while the keys are on Undo.
     const leaving = !message && !!box.current?.contains(activeElement);
     if (activeElement && activeElement !== document.body && !leaving) return;
@@ -333,6 +391,7 @@ function Line({
     >
       {shown && (
         <div className="ui-status" ref={box} inert={going}>
+          <i ref={wash} aria-hidden />
           <Check size={16} strokeWidth={2.5} aria-hidden />
           <span key={turn && "said"}>{shown.text}</span>
           {shown.undo && (
@@ -349,6 +408,9 @@ function Line({
               }}
               onClick={({ currentTarget }) => {
                 undoing.current = true;
+                // Asked now: the change itself can shift what is on screen.
+                if (moved.current && !untouched(moved.current))
+                  moved.current = null;
                 currentTarget.blur();
                 shown.undo!();
               }}

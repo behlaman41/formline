@@ -143,6 +143,48 @@ test("one plate travels to the last answer, even when tapped mid-move", async ({
   expect(await widths()).toEqual(before);
 });
 
+test.describe("with motion", () => {
+  test.use({
+    reducedMotion: "no-preference",
+    contextOptions: { reducedMotion: "no-preference" },
+  });
+  test("the outline waits for the plate and never crosses a word", async ({
+    app,
+  }) => {
+    const { page, setup } = app;
+    await app.open();
+    await setup.next("Set muscle priorities");
+    await setup.next("Plan your time");
+    const group = page.getByRole("radiogroup", { name: "Days per week" });
+    const frames = await group.evaluate(async (node) => {
+      const seen: { away: number; outline: number; plate: string }[] = [];
+      const plate = node.querySelector(".ui-plate")!;
+      const cells = node.querySelectorAll("label");
+      cells[4].click();
+      const until = performance.now() + 500;
+      while (performance.now() < until) {
+        await new Promise((done) => requestAnimationFrame(done));
+        const a = plate.getBoundingClientRect();
+        const b = cells[4].getBoundingClientRect();
+        seen.push({
+          away: Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)),
+          outline: Number(getComputedStyle(cells[4], "::before").opacity),
+          plate: getComputedStyle(plate, "::before").boxShadow,
+        });
+      }
+      return seen;
+    });
+    expect(new Set(frames.map(({ plate }) => plate))).toEqual(
+      new Set(["none"]),
+    );
+    expect(frames.some(({ away }) => away > 20)).toBe(true);
+    for (const { away, outline } of frames)
+      if (outline > 0) expect(away).toBeLessThan(6);
+    expect(frames.at(-1)).toMatchObject({ outline: 1 });
+    expect(frames.at(-1)!.away).toBeLessThan(1);
+  });
+});
+
 test("weekdays keep full targets and a mark at 320 px", async ({ app }) => {
   const { page, setup } = app;
   await page.setViewportSize({ width: 320, height: 568 });

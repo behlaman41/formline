@@ -6,6 +6,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 
+import { uncovered } from "./gates/kit.mjs";
+
 const round = (n, d = 1) =>
   n === null || n === undefined || Number.isNaN(n)
     ? null
@@ -184,6 +186,8 @@ export async function runSetupSteps(page, steps = []) {
   for (const step of steps) {
     if (step.tap) {
       const loc = resolveLocator(page, step.tap);
+      await loc.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+      await uncovered(page);
       const box = await resolveHitBox(loc);
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await page.waitForTimeout(step.afterMs ?? 120);
@@ -213,11 +217,20 @@ export async function runSetupSteps(page, steps = []) {
       await loc.waitFor({ state: "visible", timeout: 5000 });
     } else if (step.waitMs) {
       await page.waitForTimeout(step.waitMs);
+    } else if (step.holdWorker) {
+      // The planner's worker does its real work, only its question comes later.
+      await page.evaluate((ms) => {
+        const send = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (...message) {
+          setTimeout(() => send.apply(this, message), ms);
+        };
+      }, step.holdWorker);
     } else if (step.press) {
       await page.keyboard.press(step.press);
       await page.waitForTimeout(step.afterMs ?? 100);
     }
   }
+  await uncovered(page);
   await page.evaluate(
     () =>
       new Promise((r) =>
@@ -1012,7 +1025,27 @@ function computeMetrics({
  * (rapid screenshots + rAF cadence), optionally writing individual frames and
  * composing a labelled filmstrip contact sheet.
  */
-export async function captureMotion({
+/** Films one interaction. A scene that breaks off must not leave Chrome tracing, else every later one fails too. */
+export async function captureMotion(options) {
+  try {
+    return await filmMotion(options);
+  } catch (error) {
+    const { cdp } = options;
+    if (cdp) {
+      const ended = new Promise((resolve) => {
+        cdp.once("Tracing.tracingComplete", resolve);
+        setTimeout(resolve, 3000);
+      });
+      await cdp.send("Page.stopScreencast").catch(() => {});
+      const running = await cdp.send("Tracing.end").then(() => true, () => false);
+      if (running) await ended;
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }).catch(() => {});
+    }
+    throw error;
+  }
+}
+
+async function filmMotion({
   page,
   cdp,
   composer,

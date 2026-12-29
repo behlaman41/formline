@@ -9,6 +9,7 @@ import {
   type Account,
   isDirty,
   isEmpty,
+  isOwn,
   type Kept,
   type Link,
   NO_LINK,
@@ -258,7 +259,9 @@ export class SyncEngine {
     // How long to wait was said to the last person, about their uploads.
     const notBefore =
       account.id === this.view.link.accountId ? this.#schedule.notBefore : 0;
-    await this.#change({ type: "signedIn", account });
+    await this.#change({ type: "signedIn", account, now: Date.now() });
+    // The log may have been put away with its owner, or have come back.
+    this.#host.refresh();
     this.#schedule = { ...NEW_SCHEDULE, notBefore };
     this.#set({ outcome: null });
     this.ask("now");
@@ -268,6 +271,7 @@ export class SyncEngine {
   async signedOut(byServer = false): Promise<void> {
     this.#cancel();
     await this.#change({ type: "signedOut", byServer });
+    this.#host.refresh();
   }
 
   /**
@@ -282,7 +286,11 @@ export class SyncEngine {
   /** The same person, with a new name for example. */
   async renamed(account: Account): Promise<void> {
     if (this.view.link.signedIn?.id !== account.id) return;
-    const written = await this.#store.write({ type: "signedIn", account });
+    const written = await this.#store.write({
+      type: "signedIn",
+      account,
+      now: Date.now(),
+    });
     this.#show(written.records);
     this.#tell({ stop: false });
   }
@@ -339,14 +347,6 @@ export class SyncEngine {
     });
   }
 
-  moveToAccount(account: Account, { saveId }: Shown): Promise<boolean> {
-    return this.#answer({
-      type: "moveToAccount",
-      accountId: account.id,
-      saveId,
-    });
-  }
-
   /** The data that was here before the sign-in goes to this account. */
   claim(account: Account, { saveId }: Shown): Promise<boolean> {
     return this.#answer({ type: "claim", accountId: account.id, saveId });
@@ -362,30 +362,12 @@ export class SyncEngine {
     });
   }
 
-  /** What the account that just signed in has, without storing any of it. */
-  peek(account: Account): Promise<FetchAnswer> {
-    return this.#api.fetch(account.id, null);
-  }
-
-  switchAccount(
-    account: Account,
-    remote: Remote | null,
+  /** `accountId` is whose copy it is. Someone else may be here by now. */
+  goBack(
+    accountId: string | null,
+    state: State,
     { saveId }: Shown,
   ): Promise<boolean> {
-    const state = remote && readDocument(remote.data);
-    if (remote && !state) return Promise.resolve(false);
-    return this.#answer({
-      type: "switchAccount",
-      accountId: account.id,
-      saveId,
-      remote,
-      state,
-      now: Date.now(),
-    });
-  }
-
-  goBack(state: State, { saveId }: Shown): Promise<boolean> {
-    const { accountId } = this.view.link;
     if (accountId === null) return Promise.resolve(false);
     return this.#answer({
       type: "goBack",
@@ -396,8 +378,10 @@ export class SyncEngine {
     });
   }
 
+  /** Not those of anyone else who used this device. */
   async kept(): Promise<Kept[]> {
-    return (await this.#store.read()).kept;
+    const { kept, link } = await this.#store.read();
+    return kept.filter((copy) => isOwn(copy, link.accountId));
   }
 
   async removeKept(keptAt: number): Promise<void> {
@@ -537,14 +521,12 @@ export class SyncEngine {
 
   /** Writes. If that replaces the log, not while any window is working on it. */
   async #replace(write: Write): Promise<Written | "busy"> {
-    const replaces = [
-      "adopt",
-      "useAccount",
-      "switchAccount",
-      "startFresh",
-      "goBack",
-    ];
-    if (!replaces.includes(write.type)) return this.#change(write);
+    const replaces = ["adopt", "useAccount", "startFresh", "goBack"];
+    // A run found someone else's session, so the log makes room for theirs.
+    const swaps =
+      write.type === "signedIn" &&
+      write.account.id !== this.view.link.accountId;
+    if (!swaps && !replaces.includes(write.type)) return this.#change(write);
     if (this.#host.busy()) return "busy";
     const replace = async () => {
       const written = await this.#change(write);

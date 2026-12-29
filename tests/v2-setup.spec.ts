@@ -211,10 +211,12 @@ test("a chosen isolation opener stays until that day is reset", async ({
   let day = await editor.openDay(target.name);
   await expect(reset).toBeHidden();
   const suggested = await order(day);
+  await day.dialog.getByRole("button", { name: "Reorder" }).click();
   for (let i = suggested.indexOf(arm); i > 0; i--)
     await day.dialog
       .getByRole("button", { name: `Move ${arm} up`, exact: true })
       .click();
+  await day.dialog.getByRole("button", { name: "Done reordering" }).click();
   const chosen = [arm, ...suggested.filter((n) => n !== arm)];
   expect(await order(day)).toEqual(chosen);
   await expect(reset).toBeVisible();

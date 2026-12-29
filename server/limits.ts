@@ -22,6 +22,8 @@ const RULES = {
   /** Rejected passkeys, per address and per account. */
   badPasskeyByAddress: { max: 20, windowMs: 15 * MINUTE },
   badPasskeyByAccount: { max: 10, windowMs: 15 * MINUTE },
+  /** New names tried by one account. A refusal says that someone has it. */
+  rename: { max: 20, windowMs: 60 * MINUTE },
   /** Recovery links made for the same account. */
   recovery: { max: 10, windowMs: 60 * MINUTE },
   /**

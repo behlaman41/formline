@@ -2,7 +2,7 @@ import { TriangleAlert } from "lucide-react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
-import { guardBack } from "./app/route";
+import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
 import { BuildOwn } from "./builder/Start";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
@@ -10,7 +10,21 @@ import { defaultProfile, targetSets } from "./planning/dose";
 import { defaultVolume } from "./planning/levels";
 import { recentFromHistory } from "./planning/recent";
 import "./setup.css";
-import { EDITED_REASON, muscleNames, newId, same } from "./setup/edit";
+import {
+  EDITED_REASON,
+  muscleNames,
+  musclesProblem,
+  newId,
+  reconcileGoal,
+  same,
+} from "./setup/edit";
+import {
+  dropDraft,
+  readDraft,
+  writeDraft,
+  type DraftId,
+  type SetupDraft,
+} from "./setup/draft";
 import {
   applySetup,
   confirmedFrom,
@@ -21,6 +35,17 @@ import {
 import Goals from "./setup/Goals";
 import { Sheet } from "./setup/parts";
 import { withoutSchedule } from "./setup/schedule";
+import {
+  backTrail,
+  currentStop,
+  dropForward,
+  forwardTrail,
+  initTrail,
+  pushStop,
+  reviewTrail,
+  stepTrail,
+  type SetupTrail,
+} from "./setup/trail";
 import {
   cleanedProfile,
   hasActiveRecent,
@@ -62,13 +87,25 @@ export default function Setup({
     () => (app ? recentFromHistory(app.state) : null),
     [app],
   );
-  const [reuseWeights, setReuseWeights] = useState(false);
-  const [confirmed, setConfirmed] = useState<Confirmed>(() =>
-    confirmedFrom(initial?.profile),
+  const [draftId] = useState<DraftId>(() => ({
+    kind: initial ? "edit" : app ? "new" : onCancel ? "over" : "first",
+    visit: here().key,
+    initial: initial ?? null,
+  }));
+  const visitKey = draftId.visit;
+  const [restored] = useState<SetupDraft | null>(() => readDraft(draftId));
+  /** Saved or cancelled, unless Setup is still there and goes on. */
+  const finished = useRef(false);
+  const [reuseWeights, setReuseWeights] = useState(
+    () => restored?.reuseWeights ?? false,
+  );
+  const [confirmed, setConfirmed] = useState<Confirmed>(
+    () => restored?.confirmed ?? confirmedFrom(initial?.profile),
   );
   // Plans saved before these questions existed keep working without answers.
   const [profile, setProfile] = useState<Profile>(
     () =>
+      restored?.profile ??
       initial?.profile ??
       applySetup(
         {
@@ -82,43 +119,204 @@ export default function Setup({
   // Lives in setup draft only: distinguishes a deliberate pick from an untouched default.
   const [volumeChosen, setVolumeChosen] = useState(
     () =>
-      !!initial?.profile.volume &&
-      initial.profile.volume !== defaultVolume(initial.profile.experience),
+      restored?.volumeChosen ??
+      (!!initial?.profile.volume &&
+        initial.profile.volume !== defaultVolume(initial.profile.experience)),
   );
   const [usingLogged, setUsingLogged] = useState(
     () =>
-      !!initial &&
-      !!logged &&
-      hasActiveRecent(initial.profile, logged.sets) &&
-      same(
-        cleanedProfile(initial.profile).recent,
-        cleanedProfile({ ...initial.profile, recent: logged.sets }).recent,
-      ),
+      restored?.usingLogged ??
+      (!!initial &&
+        !!logged &&
+        hasActiveRecent(initial.profile, logged.sets) &&
+        same(
+          cleanedProfile(initial.profile).recent,
+          cleanedProfile({ ...initial.profile, recent: logged.sets }).recent,
+        )),
   );
-  const [manualRecent, setManualRecent] = useState<Profile["recent"]>(() =>
-    usingLogged ? {} : { ...(initial?.profile.recent ?? {}) },
+  const [manualRecent, setManualRecent] = useState<Profile["recent"]>(
+    () =>
+      restored?.manualRecent ??
+      (usingLogged ? {} : { ...(initial?.profile.recent ?? {}) }),
   );
-  const [plan, setPlan] = useState<Plan | null>(initial ?? null);
-  const [origin, setOrigin] = useState<Plan | null>(initial ?? null);
-  const [editing, setEditing] = useState(!!initial && !equipment);
-  /** The question to open first when someone returns to their goals. */
-  const [entry, setEntry] = useState<{ step: number; section?: "volume" }>({
-    step: initial && equipment ? 3 : 0,
-  });
+  const [plan, setPlan] = useState<Plan | null>(
+    () => restored?.plan ?? initial ?? null,
+  );
+  const [origin, setOrigin] = useState<Plan | null>(
+    () => restored?.origin ?? initial ?? null,
+  );
+  const [trail, setTrail] = useState<SetupTrail>(
+    () =>
+      restored?.trail ??
+      initTrail(!!initial && !equipment, initial && equipment ? 3 : 0),
+  );
   const [choosing, setChoosing] = useState(false);
   const [building, setBuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const buildReqRef = useRef(0);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
   const [gap, setGap] = useState<{ plan: Plan; saving: boolean } | null>(null);
-  const [agreed, setAgreed] = useState<Muscle[]>(() =>
-    initial ? missingFocus(initial) : [],
+  const [agreed, setAgreed] = useState<Muscle[]>(
+    () => restored?.agreed ?? (initial ? missingFocus(initial) : []),
   );
+
+  const stop = currentStop(trail);
+  const editing = stop.kind === "review" && !!plan;
+  const step = stop.kind === "goals" ? stop.step : 0;
+  const section = stop.kind === "goals" ? stop.section : undefined;
 
   const edited = !!plan && !same(plan, origin);
   const pending =
     !!plan && !same(cleanedProfile(profile), cleanedProfile(plan.profile));
   const unsaved = !!plan && !same(plan, initial ?? null);
+
+  const trailRef = useRef(trail);
+  trailRef.current = trail;
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+  const planRef = useRef(plan);
+  planRef.current = plan;
+  const unsavedRef = useRef(unsaved);
+  unsavedRef.current = unsaved;
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
+  const guardsRef = useRef<(() => void)[]>([]);
+  const onSystemBackRef = useRef<() => void>(() => {});
+  /** Only there does Back leave Setup, so only there does the editor ask. */
+  const asksAt = ({ cursor, stops }: SetupTrail) =>
+    cursor === 0 &&
+    stops[0].kind === "review" &&
+    !!planRef.current &&
+    unsavedRef.current &&
+    !!onCancelRef.current;
+
+  const syncGuards = (count: number, instead = false) => {
+    while (guardsRef.current.length < count) {
+      guardsRef.current.push(
+        guardBack(() => onSystemBackRef.current(), instead),
+      );
+    }
+    while (guardsRef.current.length > count) {
+      guardsRef.current.pop()?.();
+    }
+  };
+
+  /** Whatever is being built no longer fits what was just done. */
+  const stopBuilding = () => {
+    buildReqRef.current += 1;
+    setBuilding(false);
+    setError(null);
+  };
+
+  const commitTrail = (next: SetupTrail) => {
+    // The editor's guard goes as the first step from there comes.
+    const instead = asksAt(trailRef.current);
+    trailRef.current = next;
+    syncGuards(next.cursor, instead);
+    setTrail(next);
+  };
+
+  onSystemBackRef.current = () => {
+    const cur = trailRef.current;
+    if (cur.cursor <= 0) return;
+    stopBuilding();
+    const mark = (history.state as { formline?: { layer?: number } } | null)
+      ?.formline;
+    const next = backTrail(cur, mark?.layer);
+    // Its discard guard takes the place of whatever came after it.
+    commitTrail(asksAt(next) ? dropForward(next) : next);
+  };
+
+  useEffect(() => {
+    syncGuards(trailRef.current.cursor);
+    const unwatch = watchOverlays(() => {
+      if (!overlayOpen()) return;
+      const trimmed = dropForward(trailRef.current);
+      if (trimmed !== trailRef.current) {
+        trailRef.current = trimmed;
+        setTrail(trimmed);
+      }
+    });
+    const onPopState = () => {
+      const mark = (
+        history.state as {
+          formline?: { key?: string; layer?: number };
+        } | null
+      )?.formline;
+      if (!mark || mark.key !== visitKey || typeof mark.layer !== "number")
+        return;
+      if (overlayOpen()) return;
+      const cur = trailRef.current;
+      const stopNow = currentStop(cur);
+      const expectedLayer = cur.cursor + (asksAt(cur) ? 1 : 0);
+      if (mark.layer <= expectedLayer) return;
+      const next = forwardTrail(cur, mark.layer - expectedLayer);
+      if (!next) return;
+      const target = currentStop(next);
+      if (target.kind === "review" && !planRef.current) return;
+      if (
+        stopNow.kind === "goals" &&
+        stopNow.step === 1 &&
+        (target.kind === "review" || target.step > 1)
+      ) {
+        if (musclesProblem(profileRef.current)) return;
+        const reconciled = reconcileGoal(profileRef.current);
+        if (!same(reconciled, profileRef.current)) {
+          profileRef.current = reconciled;
+          setProfile(reconciled);
+        }
+      }
+      if (
+        stopNow.kind === "goals" &&
+        stopNow.step === 3 &&
+        target.kind === "review" &&
+        !profileRef.current.equipment.length
+      ) {
+        return;
+      }
+      stopBuilding();
+      commitTrail(next);
+    };
+    addEventListener("popstate", onPopState);
+    return () => {
+      removeEventListener("popstate", onPopState);
+      unwatch();
+      syncGuards(0);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visitKey]);
+
+  useEffect(() => {
+    // The plan it began with has just been replaced by the one that was saved.
+    if (!same(initial ?? null, draftId.initial)) return;
+    finished.current = false;
+    writeDraft(draftId, {
+      profile,
+      confirmed,
+      volumeChosen,
+      usingLogged,
+      manualRecent,
+      reuseWeights,
+      plan,
+      origin,
+      agreed,
+      trail,
+    });
+    // Not `initial`: only what someone chooses here is written.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    draftId,
+    profile,
+    confirmed,
+    volumeChosen,
+    usingLogged,
+    manualRecent,
+    reuseWeights,
+    plan,
+    origin,
+    agreed,
+    trail,
+  ]);
 
   useEffect(() => {
     if (!unsaved) return;
@@ -127,16 +325,30 @@ export default function Setup({
     return () => removeEventListener("beforeunload", warn);
   }, [unsaved]);
 
-  // The goals are part of editing the plan. Back returns to it, edits and all.
-  const inGoals = unsaved && !editing && !!onCancel;
-  useEffect(() => {
-    if (!inGoals) return;
-    return guardBack(() => {
-      buildReqRef.current += 1;
-      setBuilding(false);
-      setEditing(true);
-    });
-  }, [inGoals]);
+  // Only once it is gone: a save that fails or asks something leaves it here.
+  useEffect(
+    () => () => {
+      if (finished.current) dropDraft(visitKey);
+    },
+    [visitKey],
+  );
+
+  const finishSave = (saved: Plan, reuse: boolean) => {
+    finished.current = true;
+    onSave(saved, reuse);
+  };
+
+  const finishCancel = onCancel
+    ? () => {
+        finished.current = true;
+        onCancel();
+      }
+    : undefined;
+
+  const toReview = (clearForward: boolean) => {
+    const next = reviewTrail(trailRef.current, clearForward);
+    commitTrail(asksAt(next) ? dropForward(next) : next);
+  };
 
   const change = (next: Plan, _exact = false) => {
     if (!plan) return;
@@ -148,11 +360,12 @@ export default function Setup({
     missingFocus(next).filter((m) => !agreed.includes(m));
 
   const show = (next: Plan) => {
+    planRef.current = next;
     setPlan(next);
     setOrigin(next);
     setProfile(next.profile);
     setError(null);
-    setEditing(true);
+    toReview(true);
   };
 
   const suggest = async () => {
@@ -205,7 +418,7 @@ export default function Setup({
   const finishGoals = () => {
     if (building) return;
     setError(null);
-    if (plan && !pending) setEditing(true);
+    if (plan && !pending) toReview(false);
     else if (plan && (initial || edited)) setChoosing(true);
     else void suggest();
   };
@@ -231,7 +444,7 @@ export default function Setup({
       change(updated, true);
       setChoosing(false);
       setBuilding(false);
-      setEditing(true);
+      toReview(true);
     } catch {
       if (reqId !== buildReqRef.current) return;
       setBuilding(false);
@@ -244,7 +457,7 @@ export default function Setup({
   const save = () => {
     if (!plan) return;
     if (unmet(plan).length) setGap({ plan, saving: true });
-    else onSave(plan, reuseWeights);
+    else finishSave(plan, reuseWeights);
   };
 
   const lost = gap ? unmet(gap.plan) : [];
@@ -252,12 +465,12 @@ export default function Setup({
     if (!gap) return;
     setAgreed([...agreed, ...lost]);
     setGap(null);
-    if (gap.saving) onSave(gap.plan, reuseWeights);
+    if (gap.saving) finishSave(gap.plan, reuseWeights);
     else show(gap.plan);
   };
 
   const pickVolume = (level: VolumeLevel) => {
-    setError(null);
+    stopBuilding();
     setVolumeChosen(true);
     if (usingLogged) {
       setUsingLogged(false);
@@ -269,7 +482,7 @@ export default function Setup({
 
   const pickLogged = () => {
     if (!logged) return;
-    setError(null);
+    stopBuilding();
     if (!usingLogged) setManualRecent({ ...profile.recent });
     setUsingLogged(true);
     setProfile({ ...profile, recent: { ...logged.sets } });
@@ -286,6 +499,7 @@ export default function Setup({
         <PlanEditor
           plan={plan}
           dirty={unsaved}
+          asksOnBack={trail.cursor === 0}
           saveLabel={initial ? "Save changes" : "Accept plan"}
           footerNotice={
             reviewShortfall ? (
@@ -302,8 +516,13 @@ export default function Setup({
                   type="button"
                   className="fs-review-gap-fix"
                   onClick={() => {
-                    setEntry({ step: 3, section: "volume" });
-                    setEditing(false);
+                    commitTrail(
+                      pushStop(trailRef.current, {
+                        kind: "goals",
+                        step: 3,
+                        section: "volume",
+                      }),
+                    );
                   }}
                 >
                   Adjust
@@ -313,16 +532,26 @@ export default function Setup({
           }
           onChange={change}
           onSave={save}
-          onGoals={(step = 0, section) => {
-            setEntry({ step, section });
-            setEditing(false);
+          onGoals={(nextStep = 0, nextSection) => {
+            commitTrail(
+              pushStop(
+                trailRef.current,
+                nextSection
+                  ? { kind: "goals", step: nextStep, section: nextSection }
+                  : { kind: "goals", step: nextStep },
+              ),
+            );
           }}
-          onCancel={onCancel}
+          onCancel={finishCancel}
         />
       ) : (
         <Goals
-          startStep={entry.step}
-          startSection={entry.section}
+          step={step}
+          onStep={(nextStep) => {
+            stopBuilding();
+            commitTrail(stepTrail(trailRef.current, nextStep));
+          }}
+          startSection={section}
           profile={profile}
           confirmed={confirmed}
           logged={logged}
@@ -333,7 +562,7 @@ export default function Setup({
           reuseWeights={hasHistory ? reuseWeights : undefined}
           onReuseWeights={setReuseWeights}
           onChange={(next) => {
-            setError(null);
+            stopBuilding();
             // New specialization plans default to grouping related muscles.
             // An explicit choice, including flexible, survives further edits.
             if (
@@ -363,7 +592,7 @@ export default function Setup({
           }}
           onConfirm={(choices) => {
             const next = { ...confirmed, ...choices };
-            setError(null);
+            stopBuilding();
             setConfirmed(next);
             setProfile(applySetup(profile, next));
           }}
@@ -378,13 +607,13 @@ export default function Setup({
               ? () => {
                   buildReqRef.current += 1;
                   setBuilding(false);
-                  setEditing(true);
+                  toReview(false);
                 }
-              : onCancel
+              : finishCancel
                 ? () => {
                     buildReqRef.current += 1;
                     setBuilding(false);
-                    onCancel();
+                    finishCancel();
                   }
                 : undefined
           }
@@ -465,9 +694,13 @@ export default function Setup({
                 type="button"
                 className="fs-primary"
                 onClick={() => {
+                  const fromReview = gap.saving;
                   setGap(null);
-                  setEntry({ step: 0 });
-                  setEditing(false);
+                  if (fromReview) {
+                    commitTrail(
+                      pushStop(trailRef.current, { kind: "goals", step: 0 }),
+                    );
+                  }
                 }}
               >
                 Change my choices

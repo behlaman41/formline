@@ -16,10 +16,15 @@ export const weekdays = [
 
 const byWeekday = (a: TrainingDay, b: TrainingDay) => a.weekday - b.weekday;
 
-export const minuteOptions = (current: number): number[] =>
-  [
-    ...new Set([...Array.from({ length: 21 }, (_, i) => 20 + i * 5), current]),
-  ].sort((a, b) => a - b);
+const STANDARD_MINUTES: readonly number[] = Array.from(
+  { length: 21 },
+  (_, i) => 20 + i * 5,
+);
+
+export const minuteOptions = (current: number): readonly number[] =>
+  current >= 20 && current <= 120 && current % 5 === 0
+    ? STANDARD_MINUTES
+    : [...new Set([...STANDARD_MINUTES, current])].sort((a, b) => a - b);
 
 export const seedSchedule = (days: number, minutes: number): TrainingDay[] =>
   exampleWeek(days).map((weekday) => ({ weekday, minutes }));

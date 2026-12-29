@@ -86,7 +86,10 @@ async function inviteLink(ann: Device) {
   await ann.button("Create invite").click();
   return ann.page.getByTestId("secret-link").innerText();
 }
-/** Bob joins on a device that has Ann's log. Returns who has which passkey. */
+/**
+ * Bob joins on a device that has Ann's log, which is put away for her. Returns
+ * who has which passkey.
+ */
 async function bobJoins(ann: Device) {
   const anns = await ann.passkeys.list();
   await ann.join(await inviteLink(ann), "Bob");
@@ -95,20 +98,9 @@ async function bobJoins(ann: Device) {
     ({ credentialId }) => !known.has(credentialId),
   );
   expect(bobs).toHaveLength(1);
-  await expect(ann.sheet("Whose log is this?")).toBeVisible();
+  await expect(ann.heading("Choose your goal")).toBeVisible();
+  await expect(ann.page.getByRole("dialog")).toHaveCount(0);
   return { anns, bobs };
-}
-async function useOwnLog(device: Device, name: string) {
-  await device
-    .sheet("Whose log is this?")
-    .getByRole("button", { name: `Use ${name}’s log instead` })
-    .click();
-  await device.downloading(() =>
-    device
-      .sheet("Replace this device’s log?")
-      .getByRole("button", { name: "Replace this device’s log" })
-      .click(),
-  );
 }
 /** Also for someone without a plan, who has no Settings tab yet. */
 async function signOut(device: Device) {
@@ -154,8 +146,6 @@ accountTest.describe("people with accounts", () => {
       const { anns, bobs } = await bobJoins(shared);
       const bob = await accountId(shared.page);
       expect(bob).not.toBe(ann);
-      await useOwnLog(shared, "Bob");
-      await expect(shared.heading("Choose your goal")).toBeVisible();
       await expect(builder.start).toBeEnabled();
       await expect(resume(shared)).toHaveCount(0);
       expect(await words.take()).toEqual([]);
@@ -205,13 +195,12 @@ accountTest.describe("people with accounts", () => {
       await builder.back.click();
       expect((await drafts(shared.page))[bob]).toBe(both[bob]);
 
-      // And once more the other way, where Ann's log has to make room.
+      // And once more the other way, where Ann's log is put away again.
       await signOut(shared);
       await words.take();
       const annsLast = (await drafts(shared.page))[ann];
       await shared.passkeys.replace(bobs);
       await shared.signIn();
-      await useOwnLog(shared, "Bob");
       await expect(resume(shared)).toHaveText(`Resume split · ${BOBS}`);
       expect(await words.take()).toEqual([BOBS]);
       expect(await drafts(shared.page)).toEqual({
@@ -294,37 +283,27 @@ accountTest.describe("people with accounts", () => {
       await expect(kept).toBeVisible();
       // A browser only asks for a passkey in the window someone is using.
       await shared.page.bringToFront();
-      await bobJoins(shared);
-      // Someone is working on Ann's split there, so her log is not replaced.
-      await shared
-        .sheet("Whose log is this?")
-        .getByRole("button", { name: "Use Bob’s log instead" })
-        .click();
-      const replace = shared.sheet("Replace this device’s log?");
-      await shared.downloading(() =>
-        replace
-          .getByRole("button", { name: "Replace this device’s log" })
-          .click(),
-      );
-      await expect(replace.getByRole("alert")).toContainText(
-        "in use in another window",
-      );
-      await expect(kept).toBeVisible();
-      await replace.getByRole("button", { name: "Cancel" }).click();
-      await shared
-        .sheet("Whose log is this?")
-        .getByRole("button", { name: /^Keep it and back it up to Bob/ })
-        .click();
+      const { anns } = await bobJoins(shared);
+      // Someone is working on Ann's split there. It closes with her log.
       await expect(kept).toHaveCount(0);
       await expect(
-        page.getByRole("navigation", { name: "Main" }),
+        page.getByRole("heading", { name: "Choose your goal" }),
       ).toBeVisible();
+      for (const on of [shared, new App(page, site.url)]) {
+        await expect(new BuilderScreen(on).start).toBeEnabled();
+        await expect(resume(on)).toHaveCount(0);
+      }
       expect(await drafts(page)).toEqual(before);
       expect(Object.keys(before)).toEqual([ann]);
-      await shared.expectStatus(/^Backed up/);
+
+      // Ann has both again, as she left them.
+      await signOut(shared);
+      await shared.passkeys.replace(anns);
+      await shared.signIn();
       await builder.askForPlan();
-      await expect(builder.start).toBeEnabled();
-      await expect(resume(shared)).toHaveCount(0);
+      await builder.resume(ANNS);
+      await builder.expectLifts([UPPER[0], MARK]);
+      expect((await drafts(shared.page))[ann]).toBe(before[ann]);
     },
   );
 
@@ -395,17 +374,17 @@ accountTest.describe("people with accounts", () => {
         expect(await site.ops("export", id)).not.toContain(MARK);
 
         // It is still theirs after a reload, and not of whoever signs in next,
-        // even if that person takes over the log.
+        // neither before nor after that person has a plan.
         await shared.reload();
         await builder.expectLifts([UPPER[0], MARK]);
         await builder.back.click();
         const words = await watchWords(shared.page, [ANNS, MARK]);
         await bobJoins(shared);
-        const whose = shared.sheet("Whose log is this?");
-        await whose.getByRole("button", { name: "Decide later" }).click();
-        await expectOwnStart(builder);
+        await expect(builder.start).toBeEnabled();
+        await expect(resume(shared)).toHaveCount(0);
         await shared.reload();
-        await whose.getByRole("button", { name: /^Keep it and/ }).click();
+        const [day] = await shared.setup.shortPlan(1);
+        await shared.train(day);
         await shared.expectStatus(/^Backed up/);
         await expectOwnStart(builder);
         expect(await words.take()).toEqual([]);
@@ -615,8 +594,6 @@ accountTest.describe("people with accounts", () => {
         await shared.expectStatus(/^Backed up/);
         await expectOwnStart(builder);
         await bobJoins(shared);
-        await useOwnLog(shared, "Bob");
-        await expect(shared.heading("Choose your goal")).toBeVisible();
         await expect(builder.start).toBeEnabled();
         await shared.reload();
         await expect(builder.start).toBeEnabled();

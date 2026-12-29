@@ -190,7 +190,8 @@ export class FakeDevice {
   /** `claims`: they already said that the data here is theirs. */
   signIn(id: string, claims = true) {
     this.cookie = id;
-    const verdict = this.write({ type: "signedIn", account: person(id) });
+    const now = 1_800_000_000_000;
+    const verdict = this.write({ type: "signedIn", account: person(id), now });
     if (claims) this.link = { ...this.link, unclaimed: false };
     return verdict;
   }

@@ -1,12 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { message, totalPasses } from "../app/data";
 import { leave } from "../app/route";
 import type { Plan, State } from "../model";
 import { Dialog } from "../ui/Dialog";
-import { coverTap } from "../ui/Modal";
+import { idbStore } from "../sync/store";
 import Builder from "./Builder";
 import { finalPlan, saveProblem, settle, type Draft } from "./model";
-import { useOwner, useShelf } from "./owner";
+import { changesOf } from "./LiftStatus";
+import { holds, useOwner, useShelf } from "./owner";
 import {
   blockMark,
   clearDraft,
@@ -20,12 +21,13 @@ import "./entry.css";
  * Makes a finished split the plan. Resolves once it is stored on the device,
  * after calling `stored`. Resolves to false, with nothing changed, if the log
  * was newer than what this window had: `state` is that newer one from then on.
- * Rejects with words to show when it could not be saved.
+ * Rejects with words to show when it could not be saved, or when `mine` says
+ * that the log here is no longer that of whoever made the split.
  */
 export type Activate = (
   plan: Plan,
   reuseWeights: boolean,
-  stored: () => void,
+  draft: { mine: () => Promise<boolean>; stored: () => void },
 ) => Promise<boolean>;
 
 const UNSAVED = "Draft hasn’t saved. Keep this open and retry.";
@@ -73,6 +75,7 @@ function Open({
   base: string | null;
   saved: boolean;
 }) {
+  changesOf(owner);
   const [asking, setAsking] = useState(false);
   const [saving, setSaving] = useState(false);
   const running = useRef(false);
@@ -87,11 +90,6 @@ function Open({
     addEventListener("beforeunload", warn);
     return () => removeEventListener("beforeunload", warn);
   }, [saved]);
-
-  // Its answers come up right where Save plan was tapped.
-  useLayoutEffect(() => {
-    if (asking) coverTap();
-  }, [asking]);
 
   const update = (next: Draft) => {
     const shelf = shelfOf(owner);
@@ -109,13 +107,12 @@ function Open({
     setFailed(null);
     setSaving(true);
     try {
-      const done = await onActivate(finalPlan(draft), draft.reuseWeights, () =>
-        clearDraft(owner),
-      );
+      const done = await onActivate(finalPlan(draft), draft.reuseWeights, {
+        mine: async () => holds(owner, await idbStore.link()),
+        stored: () => clearDraft(owner),
+      });
       // The newer plan has to be seen before it is replaced.
       if (!done) setAsking(true);
-      // Today came up under the same finger, with the tabs.
-      else coverTap();
     } catch (error) {
       setFailed({ text: message(error), again: () => void activate() });
     } finally {

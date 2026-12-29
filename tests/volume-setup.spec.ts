@@ -434,6 +434,40 @@ test("keyboard navigation operates the volume radio group and focus is never los
   await expect(avoid).toBeFocused();
 });
 
+test("High tells the truth when it adds no sets, shows a visible remedy heading, and moves the radio tick at once", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await app.open();
+  await setup.next("Set muscle priorities");
+  await setup.next("Plan your time");
+  await setup.next("Equipment and effort");
+
+  // Default 4x60 Balanced: Standard and High both fit 81 sets, so High says so.
+  const highCard = volumeGroup(page)
+    .locator("label")
+    .filter({ has: page.getByText("High", { exact: true }) });
+  await expect(highCard).toContainText("No extra sets at 60 min");
+  await expect(volumeRadio(page, "High")).toHaveAccessibleName(
+    /No extra sets at 60 min/,
+  );
+
+  // Radio tick moves immediately (0s transition) while only the wash fades.
+  const tickTransition = await highCard
+    .locator(".ui-mark > svg")
+    .evaluate((el) => getComputedStyle(el).transitionDuration);
+  expect(tickTransition).toBe("0s");
+
+  // Selecting High reveals a remedy card whose heading sits completely above the footer at 390x844.
+  await setup.choose("Training volume", "High");
+  const warning = page.getByRole("region", { name: "Volume time warning" });
+  const head = warning.getByRole("heading", { name: /^To fit all \d+ sets$/ });
+  await expect(head).toBeVisible();
+  const headBox = (await head.boundingBox())!;
+  const footBox = (await page.locator(".fs-foot").boundingBox())!;
+  expect(headBox.y + headBox.height).toBeLessThanOrEqual(footBox.y);
+});
+
 for (const [width, height] of [
   [390, 844],
   [320, 568],

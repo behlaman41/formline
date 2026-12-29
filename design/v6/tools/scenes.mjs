@@ -13,6 +13,13 @@ const DIALOG = { role: "dialog" };
 const TODAY_ROW =
   "details.fl-target > summary, li[data-item] > details > summary";
 
+/** From lift 1, which is done, to the one-arm lift, and its two sides open. */
+const ONE_ARM = [
+  { waitVisible: { role: "button", name: /^Next · / } },
+  { tap: { role: "button", name: /^Next · / }, afterMs: 500 },
+  { tap: [{ role: "button", name: "Unequal" }, { role: "radio", name: "Unequal" }], afterMs: 220 },
+];
+
 /**
  * Every still screen & state to capture at each viewport size, browser, and theme.
  */
@@ -189,7 +196,7 @@ export function buildStillScenes(meta) {
         {
           scrollTo: [
             { role: "button", name: /Add one set|Remove one set/i },
-            { role: "heading", name: /Your call/i },
+            { role: "heading", name: /Suggested set changes|Your call/i },
           ],
         },
       ],
@@ -273,6 +280,37 @@ export function buildStillScenes(meta) {
       ],
     },
 
+    // The planner answers within a few frames here, so its question is held back.
+    {
+      id: "still-setup-calculating",
+      title: "Setup: Volume while sets are being worked out",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        // Numbers for the first choice are known. Then another number of days.
+        { tap: { role: "button", name: "Continue" }, afterMs: 1500 },
+        { tap: { fallbackCss: ".fs-nav button, .fs-back" }, afterMs: 600 },
+        { tap: { role: "radio", name: /^5/, within: { role: "radiogroup", name: "Days per week" } }, afterMs: 400 },
+        { holdWorker: 15000 },
+        { tap: { role: "button", name: "Continue" }, afterMs: 900 },
+      ],
+    },
+    {
+      id: "still-setup-building",
+      title: "Setup: Building the plan",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" }, afterMs: 1500 },
+        { holdWorker: 15000 },
+        { tap: { role: "button", name: "Build my plan" }, afterMs: 700 },
+      ],
+    },
+
     // --- Workout ---
     {
       id: "still-workout-fresh",
@@ -302,22 +340,6 @@ export function buildStillScenes(meta) {
       fixture: "workoutLastSet",
       route: "#/workout",
       setup: [{ waitVisible: { role: "button", name: /^Log set 4/ } }],
-    },
-    {
-      id: "still-workout-unequal",
-      title: "Workout: Unequal unilateral sides",
-      fixture: "workoutUnequal",
-      route: "#/workout",
-      setup: [
-        { waitVisible: { role: "button", name: /^Log set / } },
-        {
-          tap: [
-            { role: "button", name: "Unequal" },
-            { role: "radio", name: "Unequal" },
-          ],
-          afterMs: 180,
-        },
-      ],
     },
     {
       id: "still-workout-discomfort",
@@ -360,6 +382,13 @@ export function buildStillScenes(meta) {
       fixture: "month",
       route: `#/summary/${meta.latestSessionId}`,
       setup: [{ waitVisible: { role: "heading", level: 1 } }],
+    },
+    {
+      id: "still-summary-block-end",
+      title: "Workout summary (last workout of a block)",
+      fixture: "complete",
+      route: `#/summary/${meta.blockEndSessionId}`,
+      setup: [{ waitVisible: { role: "region", name: "Block complete" } }],
     },
     {
       id: "still-summary-partial",
@@ -455,8 +484,12 @@ export function buildStillScenes(meta) {
       id: "still-plan-active-lock",
       title: "Plan tab (locked while workout active)",
       fixture: "workoutLogging",
-      route: "#/plan",
-      setup: [{ waitVisible: { role: "heading", level: 1 } }],
+      route: "#/workout",
+      setup: [
+        { tap: [{ role: "button", name: /Today/i }, { role: "link", name: /Today/i }], afterMs: 400 },
+        { tap: { role: "link", name: "Plan", within: MAIN_NAV }, afterMs: 400 },
+        { waitVisible: { role: "heading", level: 1 } },
+      ],
     },
 
     // --- Swap sheet (from Today, Plan, mid-workout) ---
@@ -610,39 +643,65 @@ export function buildStillScenes(meta) {
         { waitVisible: { text: /Maya Lin/i } },
       ],
     },
-    // ==================== 13. ADDITIONAL ROUND-2 MOTIONS ====================
+    // --- States that the redesign added ---
     {
-      id: "motion-swap-apply-plan",
-      title: "Swap: Apply replacement on Plan",
+      id: "still-today-eight-lifts",
+      title: "Today: A day of eight lifts",
+      fixture: "eightLifts",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "button", name: /^Start / } }],
+    },
+    {
+      id: "still-today-deload-skipped",
+      title: "Today: Deload skipped, with Undo",
+      fixture: "month",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: /Deload/ }, afterMs: 300 },
+        { tap: { role: "button", name: /^Skip the deload/, within: DIALOG }, afterMs: 600 },
+        { waitVisible: { role: "button", name: "Undo" } },
+      ],
+    },
+    {
+      id: "still-today-discarded",
+      title: "Today: Workout discarded, with Undo",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [
+        { tap: { role: "button", name: /Today/i }, afterMs: 500 },
+        { tap: { role: "button", name: "Discard workout" }, afterMs: 400 },
+        { tap: { role: "button", name: "Discard workout", within: DIALOG }, afterMs: 700 },
+        { waitVisible: { role: "button", name: "Undo" } },
+      ],
+    },
+    {
+      id: "still-workout-unequal",
+      title: "Workout: Unequal sides on a one-arm lift",
+      fixture: "workoutUnequal",
+      route: "#/workout",
+      setup: ONE_ARM,
+    },
+    {
+      id: "still-plan-swapped",
+      title: "Plan: Lift swapped, with Undo",
       fixture: "month",
       route: "#/plan",
       setup: [
-        { tap: { role: "button", name: /^Swap / }, afterMs: 300 },
-        { waitVisible: DIALOG },
+        { tap: { role: "button", name: /^Swap / }, afterMs: 400 },
+        { tap: { role: "button", name: /^Use /, within: DIALOG }, afterMs: 700 },
+        { waitVisible: { role: "button", name: "Undo" } },
       ],
-      action: {
-        kind: "tap",
-        target: [
-          { role: "button", name: /\bUse\b|^Update /i, within: DIALOG },
-        ],
-      },
-      settleWaitMs: 480,
     },
     {
-      id: "motion-plan-reorder",
-      title: "Plan editor: Reorder workout day",
-      fixture: "month",
-      route: "#/edit",
+      id: "still-account-invite-dead",
+      title: "Account: Invite that no longer works",
+      fixture: "new",
+      accountMode: "invalid-code",
+      route: "#/join/dead-code",
       setup: [
-        { waitVisible: { role: "button", name: "Save changes" } },
-        { tap: { role: "button", name: "Reorder" }, afterMs: 160 },
-        { waitVisible: { role: "button", name: /Move .* later/i } },
+        { fill: { target: { role: "textbox", name: "Your name" }, value: "Alex Rivera" } },
+        { tap: { role: "button", name: "Create passkey and join" }, afterMs: 700 },
       ],
-      action: {
-        kind: "tap",
-        target: { role: "button", name: /Move .* later/i },
-      },
-      settleWaitMs: 420,
     },
   ];
 }
@@ -703,6 +762,24 @@ export function buildMotionScenes(meta) {
       settleWaitMs: 420,
     },
 
+    {
+      id: "motion-setup-calculating",
+      title: "Setup: Numbers arriving after a changed week (held back 0.9 s)",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        // Numbers for the first choice are known. Then another number of days.
+        { tap: { role: "button", name: "Continue" }, afterMs: 1500 },
+        { tap: { fallbackCss: ".fs-nav button, .fs-back" }, afterMs: 600 },
+        { tap: { role: "radio", name: /^5/, within: { role: "radiogroup", name: "Days per week" } }, afterMs: 400 },
+        { holdWorker: 900 },
+      ],
+      action: { kind: "tap", target: { role: "button", name: "Continue" } },
+      settleWaitMs: 1700,
+    },
+
     // ==================== 2. PUSH NAVIGATIONS & BACK ====================
     {
       id: "motion-push-session",
@@ -725,10 +802,7 @@ export function buildMotionScenes(meta) {
       route: sessionRoute,
       action: {
         kind: "tap",
-        target: [
-          { role: "button", name: /History|Back/i },
-          { role: "link", name: /History/i },
-        ],
+        target: { fallbackCss: ".fl-back" },
       },
       settleWaitMs: 420,
     },
@@ -753,10 +827,8 @@ export function buildMotionScenes(meta) {
       route: trendRoute,
       action: {
         kind: "tap",
-        target: [
-          { role: "button", name: /Exercises|History|Back/i },
-          { role: "link", name: /Exercises|History/i },
-        ],
+        // Its own Back. By name this found the History tab, in rounds one and two.
+        target: { fallbackCss: ".fl-back" },
       },
       settleWaitMs: 420,
     },
@@ -805,10 +877,7 @@ export function buildMotionScenes(meta) {
       setup: [{ waitVisible: { role: "heading", name: "Account" } }],
       action: {
         kind: "tap",
-        target: [
-          { role: "button", name: /^Settings$/i },
-          { role: "link", name: /^Settings$/i },
-        ],
+        target: { fallbackCss: ".fl-back" },
       },
       settleWaitMs: 420,
     },
@@ -1628,21 +1697,20 @@ export function buildMotionScenes(meta) {
     },
     {
       id: "motion-toast-leave",
-      title: "Toast: Leaving (6s auto-dismiss)",
+      title: "Message leaving by itself (10 s after an offer was accepted)",
       fixture: "offers",
       route: "#/today",
       setup: [
         { scrollTo: { role: "button", name: /Add one set|Remove one set/i } },
+        // With Undo it stays 10 s. Filmed from 9.4 s on.
         {
           tap: { role: "button", name: /Add one set|Remove one set/i },
-          afterMs: 180,
+          afterMs: 9400,
         },
-        // Clicking Undo produces a non-undo "Undone" toast that dismisses at 6,000 ms
-        { tap: { role: "button", name: "Undo" }, afterMs: 5600 },
       ],
       action: {
         kind: "wait",
-        waitMs: 750,
+        waitMs: 1400,
       },
       settleWaitMs: 120,
     },

@@ -132,6 +132,7 @@ The app must handle two routes, whose codes come from links: `#/join/<code>` and
 
 - `404 code_invalid`: the code is wrong, expired, used, revoked or replaced. It can come from the second request too, when someone else was faster. The passkey just made on the device is then useless, and the person can delete it.
 - `400 invalid_name`: names have 1 to 60 characters, on one line, with something to see in them. Characters that show nothing are refused, because `Owner` and `Owner` with a zero-width space look the same to an admin who makes a recovery link. That is everything in Unicode's `Cc`, `Cf` and default-ignorable sets and the blank braille pattern, except where they hold an emoji together. Spaces at the ends are cut off, every other run of spaces becomes one, and the name is brought into Unicode's NFC form before it is measured. Names that differ in something visible, such as `Owner (admin)`, are allowed.
+- `409 name_taken`: someone here has this name. Signing up, joining and `PATCH /api/account` refuse it, because an admin who makes a recovery link goes by the name. Names are the same if they only differ in spaces, capitals, Unicode form (NFKC) or how an emoji is drawn. Look-alikes from another alphabet are not. It is checked before the passkey is made and again when the account is. Accounts that shared a name before this rule keep it. An account can change its name 20 times an hour.
 - The first admin joins in exactly the same way. The code is then the bootstrap token.
 - If the answer to `POST /api/sign-up` or `POST /api/join` is lost, the account may exist. Offer to sign in before trying again.
 - Signing in, signing up, joining or recovering while signed in replaces this device's session.
@@ -444,18 +445,18 @@ This section is the specification of the browser side. Following it exactly must
 
 One record per browser, in the same IndexedDB database as the training data:
 
-| Field           | Meaning                                                                                                                                             |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `accountId`     | The account the local data is linked to, or null if it never was                                                                                    |
-| `unclaimed`     | The data was here before anyone signed in, and nobody has said yet that it belongs in this account. Nothing is uploaded until then                  |
-| `storeId`       | The store that `baseRevision` came from, or null                                                                                                    |
-| `baseRevision`  | The revision the local data was made from, or null                                                                                                  |
-| `baseUpdatedAt` | Its `updatedAt`, or null                                                                                                                            |
-| `dirty`         | Whether local data differs from that revision                                                                                                       |
-| `sent`          | Optional. The document of the last upload that got no answer. Recognizes it if it did arrive, and so avoids needless questions on a poor connection |
-| `replacing`     | The revision a person decided to replace, or null. An upload over that very revision sends `Formline-Replaces`                                      |
-| `paused`        | Null, or why sync waits for the person: `ask`, `account`, `claim`, `update_needed` or `too_large`. Survives a restart                               |
-| `endedByServer` | The session ended and nobody here asked for it. Set with the `401`, cleared by signing in                                                           |
+| Field           | Meaning                                                                                                                                                                                              |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `accountId`     | The account the local data is linked to, or null if it never was                                                                                                                                     |
+| `unclaimed`     | The data was here before anyone signed in, and nobody has said yet that it belongs in this account. Nothing is uploaded until then                                                                   |
+| `storeId`       | The store that `baseRevision` came from, or null                                                                                                                                                     |
+| `baseRevision`  | The revision the local data was made from, or null                                                                                                                                                   |
+| `baseUpdatedAt` | Its `updatedAt`, or null                                                                                                                                                                             |
+| `dirty`         | Whether local data differs from that revision                                                                                                                                                        |
+| `sent`          | Optional. The document of the last upload that got no answer. Recognizes it if it did arrive, and so avoids needless questions on a poor connection                                                  |
+| `replacing`     | The revision a person decided to replace, or null. An upload over that very revision sends `Formline-Replaces`                                                                                       |
+| `paused`        | Null, or why sync waits for the person: `ask`, `claim`, `update_needed` or `too_large`. Survives a restart. Earlier versions also had `account`: the next run then does an [account change](#events) |
+| `endedByServer` | The session ended and nobody here asked for it. Set with the `401`, cleared by signing in                                                                                                            |
 
 `dirty` must change in **the same transaction** as the training data. The simplest way that cannot be forgotten is to derive it: `storage.ts` gives every save a new `saveId`, so store the `saveId` that matches the base as `cleanSaveId`, and define `dirty` as "the stored `saveId` is another one". Below, _clear `dirty`_ then means "set `cleanSaveId` to the `saveId` that was uploaded or written".
 
@@ -467,9 +468,11 @@ On a site with accounts, a device where nobody is signed in shows a welcome scre
 
 1. It is known that this site has accounts, and nobody is signed in here.
 2. `endedByServer` is not set. A session that the server ended leaves the app open, with a notice that offers to sign in.
-3. The device holds no log, **or** the server answered during this visit with a `signUp` that is not null. So a device with a log opens as before while the server cannot be reached, also if it was signed out on purpose, or if it got this version while offline.
-4. The device holds no log, **or** a new person could get an account here. If `signUp` is `closed` or `full`, or the browser has no passkeys, a device with a log opens, with a notice on every launch that says why nothing is backed up and what helps: an invite link, or Safari or Chrome. The same goes for the last admin who deletes their account, as nobody can sign up then.
+3. The device holds no log, **or** the server answered during this visit with a `signUp` that is not null. So a device with a log opens as before while the server cannot be reached.
+4. The device holds no log, **or** a new person could get an account here. If `signUp` is `closed` or `full`, or the browser has no passkeys, a device with a log opens, with a notice on every launch that says why nothing is backed up and what helps: an invite link, or Safari or Chrome.
 5. No workout is in progress, no plan editor was already open, and the person is not at the summary of a workout they have. It waits for that. An address typed by hand is not enough: `#/edit` leads to the welcome screen unless the editor was on screen before.
+
+**A log that belongs to an account is the exception.** With an `accountId` stored and nobody signed in, points 3 to 5 do not apply: the screen shows at once, also without a connection, whatever the address and in the middle of a workout. The same goes for the rest of a visit in which someone signed out. Only signing in opens the log. The screen offers no download and does not say whose log it is, because whoever holds the device may be someone else. What was typed but not logged, in a workout or in Setup, is cleared.
 
 The answer does not last, so a device where nobody is signed in asks again whenever it comes online or back to the front. A sign-up or sign-in that gets no answer counts as one that says the server is gone. The screen comes and goes with that.
 
@@ -477,15 +480,15 @@ If the sync record cannot be read, the device does not know whether someone is s
 
 A device without a log waits a moment for the first answer, at most three seconds, so that Setup does not flash by.
 
-Signing out and deleting the account lead to the welcome screen at once, as the server just answered, unless point 4 applies. The log stays on the device. The welcome screen offers to download it, and each [safety copy](#safety-copies), because Settings is out of reach there.
+Signing out and deleting the account lead to the welcome screen at once. The log stays on the device for when the same account signs in. After deleting the account nobody can, so the app downloads a backup right before. If the log was never in an account, the welcome screen offers to download it, and each [safety copy](#safety-copies), because Settings is out of reach there.
 
-After creating an account the usual questions follow: [whose training this is](#first-sign-in-with-existing-local-data), or what to do about [another person's log](#events).
+After creating an account the usual questions follow: [whose training this is](#first-sign-in-with-existing-local-data). [Another account's log](#events) is put away without a question.
 
 A failed sign-in points to creating an account, because a phone without a passkey for the site offers a QR code for "another device", which reads like the way in. `#/create` and `#/signin` lead straight to the two screens.
 
 ### Safety copies
 
-Beside the log, the device keeps copies of logs that were replaced. Settings lists them whether or not anyone is signed in, and so does the [welcome screen](#the-welcome-screen). They belong to the device, not to an account, and nothing uploads them.
+Beside the log, the device keeps copies of logs that were replaced. Each has the `accountId` it was made under, and Settings lists only those of the account that the log belongs to. Copies from before they had one count as that account's, and get its ID at the next account change. The [welcome screen](#the-welcome-screen) lists them only if the log was never in an account. Nothing uploads them.
 
 | Copy                                                                                                              | How long it stays                             |
 | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
@@ -552,14 +555,14 @@ The last line covers two devices that were changed offline, and every way in whi
 | Local save                            | `dirty` is set with it. Run once nothing was saved for 30 seconds, and at least 2 minutes after the last upload. Run right away when a workout is finished                                                                                         |
 | Page hidden or closed                 | An upload may be tried, but nothing may depend on it. A browser cancels it, or refuses more than 64 KB with `keepalive`. `dirty` stays set until a `200` was stored                                                                                |
 | Sign-in, sign-up, join or recovery    | Compare `account.id` with the stored `accountId`. Equal: run. Stored null, or `unclaimed`: link, set `unclaimed` if there is data, and run, as in [the first example](#first-sign-in-with-existing-local-data). Different: account change          |
-| Account change                        | **Always ask**, even if the server has nothing and even if there is only a plan: `paused: "account"`. Only a device without any log just changes accounts. See below                                                                               |
+| Account change                        | Put the log away and start with nothing, or with the log this account put away here before. See below                                                                                                                                              |
 | Sign-out                              | Stop. Keep the local data and all fields, so the same person can carry on later. The app may offer to remove the data from this device, after warning if it is `dirty`. If the data is `unclaimed`, it is nobody's again: `accountId` back to null |
 | `storeId` differs from the stored one | Every remembered revision counts as unknown. Go through the table: only `304`, equal data, an upload after a `204` or an answer from the person may move the base. Never adopt without asking. Clear `sent`                                        |
 | `200` to an upload                    | See _to upload_. Forget `sent`                                                                                                                                                                                                                     |
 | No answer to an upload                | Unknown whether it arrived. Store the document as `sent`, keep `dirty` and the base, and run again later                                                                                                                                           |
 | `401 signed_out`                      | Stop, keep everything and set `endedByServer`. Say on every launch that nothing is backed up, until the person signs in. The app stays open: see [the welcome screen](#the-welcome-screen)                                                         |
 | `404` from `/api/session`, or no JSON | This server has no accounts. Hide the feature. Keep everything                                                                                                                                                                                     |
-| `409 account_mismatch`                | Stop this tab's run and read the stored state again. If `accountId` still differs from the one signed in: account change                                                                                                                           |
+| `409 account_mismatch`                | Stop this tab's run and read the stored state again. If `accountId` still differs from the one signed in: account change, unless a workout or an editor is open in some window. Then after that                                                    |
 | `412`                                 | Go to step 2 of the run. **Never** repeat the upload with the revision from the `412`                                                                                                                                                              |
 | `413`                                 | `paused: "too_large"`. Suggest an export. Try again after the data got smaller                                                                                                                                                                     |
 | `400`, `428`                          | A bug in the app. Stop until the next launch. Keep `dirty`                                                                                                                                                                                         |
@@ -567,11 +570,15 @@ The last line covers two devices that were changed offline, and every way in whi
 | Other `5xx`, `507`, no connection     | Wait 1 minute, doubling up to 1 hour. Launch and online start again at once. Keep `dirty`. Never treat it as signed out                                                                                                                            |
 | `paused: "update_needed"`             | Keep local data and do not upload over the document. Ask the person to update the app. Clear it when a newer version of the app starts                                                                                                             |
 
-**Account change.** The device holds data of account A, and B signed in. Offer exactly three choices, and do nothing before one is made:
+**Account change.** The device holds data of account A, and B signed in. Nobody is asked, B is told nothing about it, and nothing of A's is shown to B, uploaded as B or lost. In one transaction:
 
-1. **Keep this device's data and upload it to B.** In one transaction set `accountId` to B, clear all base fields and `sent`, and set `dirty`. Then run. If B has data already, the run asks which to keep.
-2. **Replace it with B's data.** Fetch B's document with B in the header, show what will be replaced and warn if A's data is `dirty`, then adopt. If B has nothing (`204`), say so. The device then starts empty, with the old data in the safety copy.
-3. **Cancel and sign out.** `DELETE /api/session`. Nothing on the device changes.
+1. Move A's log into the copies, marked `away`, with everything needed to go on from there: the base fields, `sent`, `replacing`, `paused` and whether it is `dirty`.
+2. If B's log was put away here before, take it out again with its fields. Otherwise the device is empty, and all fields are as for a new device.
+3. Set `accountId` to B.
+
+Every window then lets go of A's log, also one with a workout open, and of changes of it that could not be saved. A log that is `away` is listed nowhere, never counts as a safety copy and is never removed. It comes back when A signs in, with what was never backed up. Someone with two accounts moves a log by exporting a backup in one and restoring it in the other.
+
+If the account is gone from the server, for example after an old copy of the database was restored, its log cannot be opened by signing in again. The device still shows it until someone signs in, as `endedByServer` is set. Export a backup **before** signing up again, and restore it afterwards.
 
 ### First sign-in with existing local data
 
@@ -665,7 +672,7 @@ sequenceDiagram
   L->>L: Equal to local data: base = C, nothing to ask
 ```
 
-If the backup is from before the first upload, the answer is `204`. The device uploads with `If-None-Match: *` although it is not `dirty`. If the account itself is younger than the backup, it is gone, and signing in fails. The person signs up again, or joins with a new invite, which is an account change on the device: they choose to keep this device's data.
+If the backup is from before the first upload, the answer is `204`. The device uploads with `If-None-Match: *` although it is not `dirty`. If the account itself is younger than the backup, it is gone, and signing in fails. The person signs up again, or joins with a new invite, which is an account change on the device: the device starts empty. They export a backup before that, and restore it afterwards.
 
 ### Never do
 
@@ -673,6 +680,7 @@ If the backup is from before the first upload, the answer is `204`. The device u
 - Never replace it outside a transaction that checked `saveId` and `dirty` again.
 - Never upload to an account other than the stored `accountId` without asking, not even to an empty one.
 - Never upload data from before the first sign-in without asking.
+- Never show, upload or remove another account's log or copies, and never offer to.
 - Never take the account for the header from the session.
 - Never retry a `412` with the revision it names.
 - Never clear `dirty` before a `200` is stored, or if something was saved during the upload.
@@ -687,42 +695,42 @@ If the backup is from before the first upload, the answer is `204`. The device u
 
 What this is meant to withstand:
 
-| Threat                                     | Defence                                                                                                                                                                                  |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Losing data through sync                   | Preconditions on every write, old revisions, one transaction per write that reaches the disk before the answer                                                                           |
-| Losing newer data after a restore          | The server knows each account's line of revisions and says when a device is not on it. The store ID changes with every restore                                                           |
-| Mixing up two people's data in one browser | Every sync request names its account, and nothing is stored or returned if another one is signed in. Data from before the first sign-in is only uploaded after a yes                     |
-| A stolen session cookie                    | Good for reading and syncing until it is signed out, but not for changing passkeys, deleting, inviting or recovering, which need a passkey. The owner sees such changes under `security` |
-| Access coming back with a restored backup  | A restore ends all sessions, recovery links and open invites, and lists which deletions to repeat                                                                                        |
-| A lost database file                       | The server does not start an empty one in its place, and the bootstrap token never works twice                                                                                           |
-| Losing data through a bad deploy           | No start without the volume, or on a newer schema. The workflow checks for the volume first                                                                                              |
-| Phishing and stolen passwords              | There are no passwords. A passkey only answers for this host name, and origin and RP ID are checked                                                                                      |
-| A replayed or swapped passkey response     | Challenges work once, for five minutes, for one ceremony, and for the invite, link or session that asked                                                                                 |
-| Another website acting as the person       | Exact `Origin`, a JSON content type, no CORS, `SameSite=Lax`                                                                                                                             |
-| Script injection stealing the session      | `HttpOnly` cookie and a strict Content-Security-Policy                                                                                                                                   |
-| A stolen copy of the database              | Session tokens and codes are stored as SHA-256 hashes, and passkeys as public keys. **Training data is readable**                                                                        |
-| Guessing codes                             | 160 random bits. Ten wrong codes lock an address out for 15 minutes                                                                                                                      |
-| Strangers signing up                       | A cap on accounts, 10 a day in all, and a switch. They are never admins, see nobody else, and cannot sign up before there is an admin                                                    |
-| Finding out who has an account             | Nothing asks for a name, and failures look alike                                                                                                                                         |
-| One person reaching another's data         | Every query is limited to the session's account. Tests try with other people's IDs                                                                                                       |
-| An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                             |
-| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Two uploads at a time and one per account, checked without building the document in memory. 200 connections, with time limits            |
-| Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                              |
-| Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                      |
-| A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                      |
+| Threat                                     | Defence                                                                                                                                                                                                                                               |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Losing data through sync                   | Preconditions on every write, old revisions, one transaction per write that reaches the disk before the answer                                                                                                                                        |
+| Losing newer data after a restore          | The server knows each account's line of revisions and says when a device is not on it. The store ID changes with every restore                                                                                                                        |
+| Mixing up two people's data in one browser | Every sync request names its account, and nothing is stored or returned if another one is signed in. A log only opens for the account it belongs to, and is put away for anyone else. Data from before the first sign-in is only uploaded after a yes |
+| A stolen session cookie                    | Good for reading and syncing until it is signed out, but not for changing passkeys, deleting, inviting or recovering, which need a passkey. The owner sees such changes under `security`                                                              |
+| Access coming back with a restored backup  | A restore ends all sessions, recovery links and open invites, and lists which deletions to repeat                                                                                                                                                     |
+| A lost database file                       | The server does not start an empty one in its place, and the bootstrap token never works twice                                                                                                                                                        |
+| Losing data through a bad deploy           | No start without the volume, or on a newer schema. The workflow checks for the volume first                                                                                                                                                           |
+| Phishing and stolen passwords              | There are no passwords. A passkey only answers for this host name, and origin and RP ID are checked                                                                                                                                                   |
+| A replayed or swapped passkey response     | Challenges work once, for five minutes, for one ceremony, and for the invite, link or session that asked                                                                                                                                              |
+| Another website acting as the person       | Exact `Origin`, a JSON content type, no CORS, `SameSite=Lax`                                                                                                                                                                                          |
+| Script injection stealing the session      | `HttpOnly` cookie and a strict Content-Security-Policy                                                                                                                                                                                                |
+| A stolen copy of the database              | Session tokens and codes are stored as SHA-256 hashes, and passkeys as public keys. **Training data is readable**                                                                                                                                     |
+| Guessing codes                             | 160 random bits. Ten wrong codes lock an address out for 15 minutes                                                                                                                                                                                   |
+| Strangers signing up                       | A cap on accounts, 10 a day in all, and a switch. They are never admins, see nobody else, and cannot sign up before there is an admin                                                                                                                 |
+| Finding out who has an account             | Signing in asks for no name, and failures look alike. Signing up does say that a name is taken, at most 20 times an hour from one address                                                                                                             |
+| One person reaching another's data         | Every query is limited to the session's account. Tests try with other people's IDs                                                                                                                                                                    |
+| An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                                                                                          |
+| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Two uploads at a time and one per account, checked without building the document in memory. 200 connections, with time limits                                                                         |
+| Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                                                                                           |
+| Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                                                                                   |
+| A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                                                                                   |
 
 A cloned security key is noticed by its counter. Synced passkeys are copies by design and mostly report 0, so their counter is recorded but never locks anyone out.
 
 Not covered:
 
 - **The operator.** Data is not end-to-end encrypted. Whoever controls the Fly account can read it, and anyone with a recovery link can enter an account. The person sees that a link was made and used, but only afterwards and only in the app.
-- **Other people on a shared device.** Local data and safety copies belong to the device. Signing out does not hide them.
+- **Other people on a shared device who look into the browser itself.** The app shows nobody else's log, but logs that were put away stay in its storage, readable with developer tools. A session that the server ended leaves the log open until someone signs in or out.
 - **An unlocked device, or malware on it.** Someone who can also pass the device's own check can do everything its owner can.
 - **A flood of requests from many addresses.** Limits are kept in memory per machine and start again when it restarts.
 - **Strangers who use up the places.** 50 full accounts fit on the volume, so they cannot stop uploads for everyone. But they can take all 50 places within five days, or a day's 10 sign-ups every day. Invites still work, also past the cap. [DEPLOY.md](DEPLOY.md#when-strangers-sign-up) says what to do.
 - **Several accounts that stall together.** One account can only hold up itself, but two that upload slowly at the same time take both places, for up to two minutes each time. Devices try again by themselves.
 - **Faulty apps.** One can push out copies from within the last hour, but not older ones while there is room for them.
-- **Someone who takes another person's name.** Names are not unique. The list of people shows who signed up without an invite, when, and when they were last seen.
+- **Someone who takes a name that looks like another person's.** Equal names are refused, look-alike letters are not. The list of people shows who signed up without an invite, when, and when they were last seen.
 - **Deleted data in copies.** Deleting overwrites it in the database and its write-ahead log at once, or within ten minutes if the file is in use. Volume snapshots, backups and the file a restore sets aside still have it.
 - **Being always available.** There is one machine and one volume.
 

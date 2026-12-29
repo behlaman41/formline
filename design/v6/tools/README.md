@@ -38,6 +38,7 @@ Flags:
 - `--cpu <rate>` — Chrome CPU throttle rate (default `4`). When `> 1`, Chrome also runs an unthrottled `1x` reference metrics pass (disable with `--no-1x`).
 - `--theme auto|light|dark|both` — Color schemes. `auto` (default) captures `light` and automatically adds `dark` if the built CSS contains `prefers-color-scheme: dark` or `[data-theme="dark"]`.
 - `--skip-stills` / `--skip-motion` — Run only one half.
+- `--resume` — Keep the scenes of this label that are done and take the rest.
 
 ### 2. Compare two labels (`compare.mjs`)
 
@@ -49,51 +50,69 @@ node design/v6/tools/compare.mjs /path/to/look/a /path/to/look/b --out /path/to/
 
 Writes `compare.md`, `compare.json`, side-by-side Before / After / Pixel-Diff still sheets (`stills/`), and stacked Before / After filmstrip sheets (`filmstrips/`) with metric deltas and flagged regressions.
 
-### 3. Run acceptance gates (`gates.mjs`)
+### 3. Run the acceptance gates (`gates.mjs`)
 
 ```bash
-# Full sign-off run (20 measured reps + 1 warm-up, 5 cold reloads, Chrome 4x + WebKit, 390 & 320)
-node design/v6/tools/gates.mjs --label round-2
+# The older build first. What fails there shows that the gates can fail.
+node design/v6/tools/gates.mjs --label old-build --app /path/to/old-build
 
-# Resume an interrupted sign-off run using saved per-suite checkpoints
-node design/v6/tools/gates.mjs --label round-2 --resume
+# Full sign-off run, compared with it
+node design/v6/tools/gates.mjs --label round-2 --reference old-build
 
-# Quick targeted suite during development
-node design/v6/tools/gates.mjs --label dev --only slider,geometry --browser chrome --sizes 390x844 --reps 5 --cold-reps 2
+# Go on where a run stopped, or take one case again
+node design/v6/tools/gates.mjs --label round-2 --reference old-build --resume
+node design/v6/tools/gates.mjs --label round-2 --reference old-build --only time-goal
 
-# Prove gates against an older build and compare normalized state export
-node design/v6/tools/gates.mjs --app /path/to/old-build --label old-c7fe9d2
-node design/v6/tools/gates.mjs --label round-2 --reference /path/to/gates/old-c7fe9d2
+# During development
+node design/v6/tools/gates.mjs --label dev --owner plan --env chrome-390,webkit-320
+node design/v6/tools/gates.mjs --list
 ```
 
-Default output path:
-`/Users/AB/.t3/scratch/2026-12-24-what-is-a-software-factory-2e8f905a/formline-work/ui-review/gates/<label>/`
+`--help` lists the other options. Results go to `ui-review/gates/<label>/`:
 
-Flags:
-- `--app <folder>` — App folder to build and test (defaults to repo root).
-- `--label <name>` — Run label.
-- `--out <dir>` — Override output directory.
-- `--browser chrome|webkit|both` — Engines to run (default `both`).
-- `--sizes 390x844,320x568` — Viewports (default `390x844,320x568`).
-- `--cpu <rate>` — Chrome CPU throttle rate (default `4`).
-- `--reps <n>` — Measured repetitions per high-use interaction after 1 warm-up (default `20`).
-- `--cold-reps <n>` — Fresh reloads for cold open, Setup Step 4 estimates, and cold entry (default `5`).
-- `--only <suites>` — Subset of `response,slider,geometry,access,journey`.
-- `--resume` — Skip completed `<out>/checkpoints/*.json` suites and regenerate `gates.md` / `gates.json`.
-- `--reference <path>` — Compare Step 2 normalized exported training state against a reference run.
+- `gates.md` — by scorecard row: what was exercised, the number against its budget, pass or fail, an image, how the state was made. Also all failures by screen, timings with the load they were taken under, proxies, and what only a phone can settle.
+- `gates.json` — the same with every value and every proof.
+- `cases/*.json` — one file per case and environment, written when it ends. `--resume` skips those that are there.
+- `evidence/*.png` — one image per gate and environment.
 
-Writes:
-- `gates.md` — Scorecard report organized by row (`S01`–`S26`, `I01`–`I25`) with C/D/E pass/fail/not-exercised verdicts, machine load validity, proxy vs presentation labels, and hardware-only items.
-- `gates.json` — Raw structured measurements for every suite and row.
-- `normalized-export.json` — Normalized training state after the Step 2 deterministic journey.
-- `checkpoints/*.json` — Resumable per-suite outputs.
-- `evidence/*.png` — Stills for simulated 47/34 insets, 320×308 keyboard proxy, 200% text at 320, failed save, invalid restore, and sync conflict.
+**Order and load.** Timed cases run first, one at a time, and wait for a one-minute load below 0.36 per core. A timing above 0.65 per core is marked “load too high” and is never a pass. One that failed or passed narrowly in between is taken again.
+
+**One label, one version.** For a sign-off, measure a frozen copy, not the checkout: `mkdir <folder> && git archive <commit> | tar -x -C <folder>`, link `node_modules` into it, and pass `--app <folder>` to `gates.mjs` and `look.mjs`. `gates.mjs` refuses to add to a label whose app source has changed.
+
+**Double-tap guard.** After a screen change the app ignores the spot of the last tap for about 300 ms (`.ui-tapped`). Steps wait until it is gone (`uncovered` in `kit.mjs`). `shell-next-tap` checks how long it lasts.
+
+**Real accounts.** Cases `real-…`, `time-join` and `time-recover` start Formline's own server (`server/main.ts` of the judged folder) on an empty database, see `lib/gates/real-server.mjs`. Link `server/node_modules` into the frozen copy as well. Chrome uses its virtual authenticator. WebKit has none, so there the server tests' software authenticator answers `navigator.credentials`.
+
+**Keyboard.** Cases `typing-…` use stand-ins: “over” tells the page through `visualViewport` that a keyboard covers it, “shrink” makes the window shorter. A field that is only covered on a page of its own is an “environment-limit”, because a phone scrolls to it by itself. Timed keys (`time-type-…`, `time-chart-key`) start at the native `keydown`; the character on screen is the answer, p95 ≤ 50 ms.
+
+**The rule for a pass.** A gate has one reader and one judge. It passes only if the same two also said “wrong” in the same run about a state that is wrong. Without that it is “unproven”.
+
+```js
+// lib/gates/cases/today.mjs
+add("discard-undo", "Discard, cancel, Undo", async (t) => {
+  await t.today("workoutLogging");              // a state made by the app's own functions
+  const undo = t.probe("undone", "S07.E I19.E", "Undo gives the whole workout back", read, (v) => v === before);
+  await t.tap("Discard workout");
+  await undo.wrong("before Undo");              // the judge must refuse this
+  await t.tap("Undo");
+  await undo.now({ within: 1000 });             // the result, with an image
+});
+```
+
+- `wrong(label)` — the app is in the opposite state right now. The best proof.
+- `sabotage(label, damage, mend)` — the page is damaged on purpose and mended.
+- `judgeOnly(label, value)` — a made-up value. Shows only that the judge works. `gates.md` lists these.
+- `t.anchors(…)` and `t.film(…)` — things that may not move, before and after, or in every frame.
+- `t.observe(…)` — worth knowing, neither pass nor fail.
+
+Whole-screen checks are in `lib/gates/audit.mjs`, timed actions in `lib/gates/interactions.mjs`. What the scorecard asks for and nobody checks here stands in `lib/gates/gaps.mjs` and is printed with the row.
 
 ## Output Layout (look.mjs)
 
 Inside `<outDir>/`:
 - `index.md` — Every motion interaction and still **sorted worst first**, with clickable image paths and a one-line summary of numbers at 4x and 1x CPU.
 - `problems.md` — Concise issue list generated strictly from the thresholds below.
+- `same-picture.json` — Scenes whose stills are identical. One of them does not show its state.
 - `metrics.json` — Full structured results for every still, motion run, DOM audit, trace count, and drag-lag sample.
 - `stills/<browser>/<size>/<theme>/<scene>.png` — High-DPI still PNGs.
 - `filmstrips/<browser>/<scene>.png` — Contact sheets of motion frames.
@@ -120,6 +139,8 @@ Append to `buildStillScenes(meta)`:
   ],
 }
 ```
+
+Other steps: `fill`, `press`, `waitMs`, `scrollContainer`, and `{ holdWorker: 900 }`, which lets the planner answer that many ms late so that “calculating” can be seen.
 
 ### Adding a motion interaction
 

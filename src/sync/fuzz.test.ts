@@ -49,10 +49,24 @@ class Simulation {
   runs = new Map<FakeDevice, [Run, Action]>();
   /** Whose log a device holds, going only by what its person did. */
   owner = new Map<FakeDevice, string | null>();
+  /**
+   * Whose log the run on a device has read. If another window signs someone
+   * else in, the run goes on with that until the server refuses it.
+   */
+  reader = new Map<FakeDevice, string | null>();
   /** Every workout anyone finished. */
   logged = new Set<number>();
   backups: Map<string, Stored[]>[] = [];
-  counts = { adopted: 0, uploaded: 0, asked: 0, answered: 0, restored: 0 };
+  counts = {
+    adopted: 0,
+    uploaded: 0,
+    asked: 0,
+    answered: 0,
+    restored: 0,
+    away: 0,
+    back: 0,
+    taken: 0,
+  };
   next: () => number;
 
   constructor(seed: number) {
@@ -77,8 +91,40 @@ class Simulation {
   }
 
   signIn(device: FakeDevice, id: string) {
-    device.signIn(id, false);
-    this.own(device, "signedIn");
+    this.handOver(device, () => device.signIn(id, false));
+  }
+  signOut(device: FakeDevice) {
+    this.handOver(device, () => device.write({ type: "signedOut" }));
+  }
+
+  /**
+   * Someone comes or goes. If the log is another person's, it is put away as
+   * it is, and what is here then is their own or nothing.
+   */
+  handOver(device: FakeDevice, work: () => unknown) {
+    const owner = this.owner.get(device)!;
+    const { log, state, dirty, link, kept } = device;
+    work();
+    const { accountId } = device.link;
+    if (owner === null || owner === accountId) {
+      expect(device.log).toBe(log);
+      return this.own(device, "signedIn");
+    }
+    this.owner.set(device, accountId);
+    if (log) {
+      this.counts.away++;
+      expect(device.kept.at(-1)).toMatchObject({
+        accountId: owner,
+        away: { clean: !dirty, baseRevision: link.baseRevision },
+      });
+      expect(device.kept.at(-1)!.state).toBe(state);
+    }
+    const theirs = kept.find((c) => c.away && c.accountId === accountId);
+    expect(device.state).toBe(theirs?.state ?? null);
+    if (!theirs) return;
+    this.counts.back++;
+    expect(device.dirty).toBe(!theirs.away!.clean);
+    expect(device.link.baseRevision).toBe(theirs.away!.baseRevision);
   }
 
   /**
@@ -99,8 +145,6 @@ class Simulation {
           "adopt",
           "keepDevice",
           "useAccount",
-          "moveToAccount",
-          "switchAccount",
           "sending",
         ]).toContain(by);
       this.owner.set(device, link.accountId);
@@ -114,9 +158,15 @@ class Simulation {
     let event: Event | undefined;
     if (action.type === "upload") {
       // Never to anyone but the person whose log it is.
-      expect(action.accountId).toBe(this.owner.get(device));
+      expect(action.accountId).toBe(this.reader.get(device));
     }
     if (faults && this.chance(0.25)) event = this.fault(device, action);
+    if (action.type === "write" && action.write.type === "signedIn") {
+      // It found someone else's session.
+      let wrote!: Promise<Event>;
+      this.handOver(device, () => (wrote = device.perform(action)));
+      event = await wrote;
+    }
     if (!event && action.type === "write") {
       event = await this.checked(device, action.write, () =>
         device.perform(action),
@@ -124,6 +174,8 @@ class Simulation {
       this.own(device, action.write.type);
     }
     event ??= await device.perform(action);
+    if (event.type === "read" || (event.type === "wrote" && event.result.ok))
+      this.reader.set(device, this.owner.get(device)!);
     if (action.type === "upload" && device.cookie !== action.accountId)
       expect(event).not.toMatchObject({ answer: { kind: "stored" } });
     if (event.type === "uploaded" && event.answer.kind === "stored")
@@ -159,7 +211,7 @@ class Simulation {
     const { log, dirty, link, kept, state } = device;
     const result = await work();
     if (device.log === log) return result;
-    const decided = ["useAccount", "switchAccount", "startFresh", "goBack"];
+    const decided = ["useAccount", "startFresh", "goBack"];
     if (!decided.includes(write.type)) {
       expect(write.type).toBe("adopt");
       this.counts.adopted++;
@@ -197,25 +249,6 @@ class Simulation {
       write = this.chance(0.5)
         ? { type: "keepDevice", revision, saveId, state, now }
         : { type: "useAccount", revision, saveId, state, now };
-    } else if (paused.kind === "account") {
-      const { id } = paused.account;
-      if (this.chance(0.3)) {
-        device.cookie = null;
-        device.write({ type: "signedOut" });
-        return;
-      }
-      const theirs = this.server.fetch(id, null);
-      const remote = theirs.kind === "document" ? theirs.remote : null;
-      write = this.chance(0.5)
-        ? { type: "moveToAccount", accountId: id, saveId }
-        : {
-            type: "switchAccount",
-            accountId: id,
-            saveId,
-            remote,
-            state: remote && (remote.data as { state: State }).state,
-            now,
-          };
     } else if (paused.kind === "claim") {
       const accountId = paused.account.id;
       write = this.chance(0.7)
@@ -225,8 +258,7 @@ class Simulation {
     const { ok } = await this.checked(device, write, () => device.write(write));
     if (!ok) return;
     this.counts.answered++;
-    if (paused.kind === "account") this.owner.set(device, paused.account.id);
-    else this.own(device, write.type);
+    this.own(device, write.type);
   }
 
   async goBack(device: FakeDevice) {
@@ -256,7 +288,7 @@ class Simulation {
     // Another tab signed out, or the session was ended from elsewhere.
     else if (dice < 0.92) {
       device.cookie = null;
-      if (this.chance(0.5)) device.write({ type: "signedOut" });
+      if (this.chance(0.5)) this.signOut(device);
     }
     // Someone else's cookie, without this device having been told.
     else if (dice < 0.93) device.cookie = this.pick(PEOPLE);
@@ -299,7 +331,7 @@ class Simulation {
         while (this.runs.has(device));
         for (let i = 0; i < 20 && device.link.paused; i++)
           await this.answer(device);
-        // Cancelling an account change signs out. They come back as themselves.
+        // The server may have ended the session. They come back as themselves.
         if (!device.cookie || !device.link.signedIn)
           this.signIn(device, this.owner.get(device) ?? "ann");
       }
@@ -340,6 +372,8 @@ afterAll(() => {
     "asked",
     "answered",
     "restored",
+    "away",
+    "back",
   ] as const)
     expect(sum(key), key).toBeGreaterThan(50);
 });

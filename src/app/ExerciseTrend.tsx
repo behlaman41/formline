@@ -323,6 +323,7 @@ function Chart({
   const valueNumRef = useRef<HTMLSpanElement>(null);
   const dateTextRef = useRef<HTMLSpanElement>(null);
   const [width, setWidth] = useState(320);
+  const [grow, setGrow] = useState(1);
   const [picked, setPicked] = useKept("picked", points.length - 1);
 
   const safePicked = Math.min(Math.max(0, picked), points.length - 1);
@@ -331,7 +332,6 @@ function Chart({
 
   const gestureRef = useRef<DragGesture>({ ...IDLE_DRAG });
   const activePointersRef = useRef<Set<number>>(new Set());
-  const dragXRef = useRef<number | null>(null);
 
   // Measure before first paint and on resize only — never during drag.
   useLayoutEffect(() => {
@@ -339,6 +339,10 @@ function Chart({
     if (!node) return;
     const measure = () => {
       const next = Math.round(node.clientWidth);
+      // The labels follow the person's text size, so their room does too.
+      setGrow(
+        parseFloat(getComputedStyle(document.documentElement).fontSize) / 16,
+      );
       if (next > 0) setWidth((prev) => (prev === next ? prev : next));
       if (gestureRef.current.pointerId !== null) {
         const rect =
@@ -363,12 +367,17 @@ function Chart({
       const sc = ticks(Math.min(...vals), Math.max(...vals));
       for (const v of sc) maxChars = Math.max(maxChars, number(v).length);
     }
-    return 14 + maxChars * 8;
-  }, [available, points]);
+    return 14 + maxChars * 8 * grow;
+  }, [available, points, grow]);
 
   const pad = useMemo(
-    () => ({ top: 12, right: 12, bottom: 28, left: padLeft }),
-    [padLeft],
+    () => ({
+      top: 12 * grow,
+      right: 12,
+      bottom: 8 + 20 * grow,
+      left: padLeft,
+    }),
+    [padLeft, grow],
   );
 
   const start = at(points[0]!.session);
@@ -410,46 +419,77 @@ function Chart({
     pad.top +
     (1 - (value - lo) / (hi - lo)) * (CHART_HEIGHT - pad.top - pad.bottom);
 
-  const setCrossX = useCallback((xPos: number) => {
-    const line = crossRef.current;
-    if (!line) return;
-    const rounded = Math.round(xPos * 10) / 10;
-    line.style.transform = `translate3d(${rounded}px, 0, 0)`;
-    line.setAttribute("x1", String(rounded));
-  }, []);
+  // Precompute display and ARIA labels outside drag so pointer moves do zero
+  // Intl formatting and only touch the DOM when the active workout changes.
+  const pointLabels = useMemo(
+    () =>
+      points.map((p) => {
+        const val = number(of(p));
+        const d = dateText(at(p.session));
+        return {
+          value: val,
+          date: p.session.deload ? `${d} · Deload` : d,
+          aria: `${d}, ${val} ${unit}${p.session.deload ? ", deload" : ""}`,
+          deload: !!p.session.deload,
+        };
+      }),
+    [points, of, unit],
+  );
 
   const setEngaged = useCallback((on: boolean) => {
     selectedDotRef.current?.classList.toggle("is-engaged", on);
     crossRef.current?.classList.toggle("is-engaged", on);
   }, []);
 
+  // Atomically align vertical guide line, selected dot, date, value, and ARIA
+  // to the same workout so they never disagree during drag or keyboard stepping.
   const syncPointVisuals = useCallback(
     (index: number) => {
-      const p = points[index];
+      const info = pointLabels[index];
       const cx = xsRef.current[index];
       const cy = ysRef.current[index];
-      if (!p || cx === undefined || cy === undefined) return;
+      if (!info || cx === undefined || cy === undefined) return;
+      const rx = Math.round(cx * 10) / 10;
+      const ry = Math.round(cy * 10) / 10;
+      const line = crossRef.current;
+      if (line) {
+        const lineTransform = `translate3d(${rx}px, 0, 0)`;
+        if (line.style.transform !== lineTransform) {
+          line.style.transform = lineTransform;
+        }
+        const xStr = String(rx);
+        if (line.getAttribute("x1") !== xStr) {
+          line.setAttribute("x1", xStr);
+        }
+      }
       const dot = selectedDotRef.current;
       if (dot) {
-        dot.style.transform = `translate3d(${Math.round(cx * 10) / 10}px, ${Math.round(cy * 10) / 10}px, 0)`;
-        dot.classList.toggle("is-deload", !!p.session.deload);
+        const dotTransform = `translate3d(${rx}px, ${ry}px, 0)`;
+        if (dot.style.transform !== dotTransform) {
+          dot.style.transform = dotTransform;
+        }
+        dot.classList.toggle("is-deload", info.deload);
       }
-      if (valueNumRef.current) {
-        valueNumRef.current.textContent = number(of(p));
+      const valEl = valueNumRef.current;
+      if (valEl && valEl.textContent !== info.value) {
+        valEl.textContent = info.value;
       }
-      if (dateTextRef.current) {
-        dateTextRef.current.textContent = `${dateText(at(p.session))}${p.session.deload ? " · Deload" : ""}`;
+      const dateEl = dateTextRef.current;
+      if (dateEl && dateEl.textContent !== info.date) {
+        dateEl.textContent = info.date;
       }
       const box = boxRef.current;
       if (box) {
-        box.setAttribute("aria-valuenow", String(index + 1));
-        box.setAttribute(
-          "aria-valuetext",
-          `${dateText(at(p.session))}, ${number(of(p))} ${unit}${p.session.deload ? ", deload" : ""}`,
-        );
+        const nowStr = String(index + 1);
+        if (box.getAttribute("aria-valuenow") !== nowStr) {
+          box.setAttribute("aria-valuenow", nowStr);
+        }
+        if (box.getAttribute("aria-valuetext") !== info.aria) {
+          box.setAttribute("aria-valuetext", info.aria);
+        }
       }
     },
-    [points, of, unit],
+    [pointLabels],
   );
 
   const nearestIndex = useCallback((localX: number) => {
@@ -483,51 +523,31 @@ function Chart({
       const coords = xsRef.current;
       if (!coords.length) return;
       const localX = clientX - gestureRef.current.svgLeft;
-      const minX = coords[0]!;
-      const maxX = coords[coords.length - 1]!;
-      const clampedX = Math.min(maxX, Math.max(minX, localX));
-      dragXRef.current = clampedX;
-      // Compositor-only transform on the guide layer — zero SVG layout or repaint.
-      setCrossX(clampedX);
-      // Selected dot & readout snap to nearest real workout without React re-render.
-      const best = nearestIndex(clampedX);
+      // Snap guide line, dot, date, and value together to the nearest real
+      // workout; moves within the same workout interval do zero DOM writes.
+      const best = nearestIndex(localX);
       if (best !== pickedRef.current) {
         pickedRef.current = best;
         syncPointVisuals(best);
       }
     },
-    [nearestIndex, setCrossX, syncPointVisuals],
+    [nearestIndex, syncPointVisuals],
   );
 
   const finishGesture = useCallback(
     (snapToIndex?: number, completedRelease = false) => {
       gestureRef.current = { ...IDLE_DRAG, completedRelease };
-      dragXRef.current = null;
       setEngaged(false);
       const target = snapToIndex ?? pickedRef.current;
-      const coord = xsRef.current[target];
-      if (coord !== undefined) setCrossX(coord);
       syncPointVisuals(target);
     },
-    [setCrossX, setEngaged, syncPointVisuals],
+    [setEngaged, syncPointVisuals],
   );
 
-  // Sync resting guide line and selected dot whenever picked/width/metric changes outside drag.
+  // Sync guide line, selected dot, and readout whenever picked/width/metric changes.
   useLayoutEffect(() => {
-    if (gestureRef.current.mode === "dragging" && dragXRef.current !== null) {
-      const coords = xsRef.current;
-      if (coords.length) {
-        const clamped = Math.min(
-          coords[coords.length - 1]!,
-          Math.max(coords[0]!, dragXRef.current),
-        );
-        setCrossX(clamped);
-      }
-    } else if (xs[safePicked] !== undefined) {
-      setCrossX(xs[safePicked]!);
-    }
     syncPointVisuals(pickedRef.current);
-  }, [xs, ys, safePicked, setCrossX, syncPointVisuals]);
+  }, [xs, ys, safePicked, syncPointVisuals]);
 
   useEffect(() => {
     const dropPointer = (e: globalThis.PointerEvent) => {
@@ -644,23 +664,20 @@ function Chart({
     finishGesture(safePicked, false);
   };
 
-  const point = points[safePicked]!;
-  const describe = (p: Point) =>
-    `${dateText(at(p.session))}, ${number(of(p))} ${unit}${p.session.deload ? ", deload" : ""}`;
+  const currentLabel = pointLabels[safePicked]!;
 
   return (
     <figure className="fl-card fl-chart">
       <figcaption className="fl-chart-caption">
         <div className="fl-chart-top">
           <strong className="fl-chart-value fl-num">
-            <span ref={valueNumRef}>{number(of(point))}</span>{" "}
+            <span ref={valueNumRef}>{currentLabel.value}</span>{" "}
             <span className="fl-unit">{unit}</span>
           </strong>
           <span className="fl-chart-cue">Drag to inspect</span>
         </div>
         <span ref={dateTextRef} className="fl-chart-date fl-num">
-          {dateText(at(point.session))}
-          {point.session.deload && " · Deload"}
+          {currentLabel.date}
         </span>
         <span className="fl-chart-note">{note}</span>
       </figcaption>
@@ -673,7 +690,7 @@ function Chart({
         aria-valuemin={1}
         aria-valuemax={points.length}
         aria-valuenow={safePicked + 1}
-        aria-valuetext={describe(point)}
+        aria-valuetext={currentLabel.aria}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -681,11 +698,15 @@ function Chart({
         onPointerLeave={onPointerLeave}
         onLostPointerCapture={onLostPointerCapture}
         onKeyDown={(e) => {
+          const cur = pickedRef.current;
+          const jump = Math.max(1, Math.min(5, Math.ceil(points.length / 5)));
           const to = {
-            ArrowLeft: safePicked - 1,
-            ArrowDown: safePicked - 1,
-            ArrowRight: safePicked + 1,
-            ArrowUp: safePicked + 1,
+            ArrowLeft: cur - 1,
+            ArrowDown: cur - 1,
+            ArrowRight: cur + 1,
+            ArrowUp: cur + 1,
+            PageDown: cur - jump,
+            PageUp: cur + jump,
             Home: 0,
             End: points.length - 1,
           }[e.key];
@@ -693,10 +714,8 @@ function Chart({
           e.preventDefault();
           const clamped = Math.min(points.length - 1, Math.max(0, to));
           pickedRef.current = clamped;
-          setPicked(clamped);
-          const coord = xs[clamped];
-          if (coord !== undefined) setCrossX(coord);
           syncPointVisuals(clamped);
+          setPicked(clamped);
         }}
       >
         <svg ref={svgRef} width={width} height={CHART_HEIGHT} aria-hidden>
@@ -710,7 +729,11 @@ function Chart({
                   y1={yOf(value)}
                   y2={yOf(value)}
                 />
-                <text x={pad.left - 8} y={yOf(value) + 4} textAnchor="end">
+                <text
+                  x={pad.left - 8}
+                  y={yOf(value) + 4 * grow}
+                  textAnchor="end"
+                >
                   {number(value)}
                 </text>
               </g>
@@ -741,10 +764,15 @@ function Chart({
               />
             ))}
           </g>
-          <text x={pad.left} y={CHART_HEIGHT - 6}>
+          {/* Large text needs the whole width for the two dates. */}
+          <text x={grow > 1.25 ? 0 : pad.left} y={CHART_HEIGHT - 6 * grow}>
             {dateText(start)}
           </text>
-          <text x={width - pad.right} y={CHART_HEIGHT - 6} textAnchor="end">
+          <text
+            x={width - pad.right}
+            y={CHART_HEIGHT - 6 * grow}
+            textAnchor="end"
+          >
             {dateText(at(points.at(-1)!.session))}
           </text>
         </svg>
@@ -759,7 +787,7 @@ function Chart({
         />
         <span
           ref={selectedDotRef}
-          className={`fl-selected-dot${point.session.deload ? " is-deload" : ""}`}
+          className={`fl-selected-dot${currentLabel.deload ? " is-deload" : ""}`}
           aria-hidden="true"
         />
       </div>

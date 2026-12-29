@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import type { Question } from "../app/context";
 import { loadable } from "../app/loadable";
 import type { Accounts } from "./client";
-import { AccountsContext, useAccounts } from "./context";
+import { glanceAt } from "./glance";
+import { AccountsContext, DecidingContext, useAccounts } from "./context";
 
 const AccountNotice = loadable(
   () => import("./AccountNotice").then((m) => ({ default: m.AccountNotice })),
@@ -37,7 +38,9 @@ export function AccountLayer({
   );
   return (
     <AccountsContext.Provider value={context}>
-      {children}
+      <DecidingContext.Provider value={deciding}>
+        {children}
+      </DecidingContext.Provider>
       <Optional>
         <Prompt quiet={quiet} open={deciding} setOpen={setDeciding} />
       </Optional>
@@ -58,7 +61,6 @@ function NoticeGate() {
   const paused = link.paused?.kind;
   const needsNotice =
     paused === "ask" ||
-    paused === "account" ||
     paused === "claim" ||
     (!link.signedIn && link.endedByServer) ||
     accounts.getGate() === "barred" ||
@@ -96,11 +98,9 @@ function Prompt({
   const question =
     paused?.kind === "ask"
       ? paused.remote.revision
-      : paused?.kind === "account"
-        ? paused.account.id
-        : paused?.kind === "claim"
-          ? `claim ${paused.account.id}`
-          : null;
+      : paused?.kind === "claim"
+        ? `claim ${paused.account.id}`
+        : null;
   // Each question opens by itself once. After that it waits in the notice.
   const seen = useRef<string | null>(null);
   useEffect(() => {
@@ -109,9 +109,11 @@ function Prompt({
       setOpen(false);
     } else if (!quiet && seen.current !== question) {
       seen.current = question;
+      // Read before there is a sheet to draw, and kept for later openings.
+      if (paused?.kind === "ask") glanceAt(paused.remote);
       setOpen(true);
     }
-  }, [question, quiet, setOpen]);
+  }, [question, quiet, setOpen, paused]);
   return open && question !== null && !quiet ? (
     <SyncPrompt onClose={() => setOpen(false)} />
   ) : null;

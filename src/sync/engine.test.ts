@@ -178,10 +178,33 @@ it("stops a run when the account changes under it", async () => {
     },
   };
   engine.saved(true);
-  await settled(engine, "paused");
-  expect(engine.view.link.paused).toMatchObject({ kind: "account" });
+  await vi.waitFor(() => expect(engine.view.link.accountId).toBe("bob"));
+  await settled(engine);
   expect(server.list("bob")).toEqual([]);
   expect(server.list("ann")).toHaveLength(1);
+});
+
+it("shows nobody what someone else has here", async () => {
+  const { engine, storage, refresh } = await signedIn();
+  await engine.goBack("ann", workouts(3), await engine.shown());
+  await settled(engine);
+  expect(await engine.kept()).toHaveLength(1);
+
+  refresh.mockClear();
+  browser.cookie = "bob";
+  await engine.signedIn(person("bob"));
+  expect(refresh).toHaveBeenCalled();
+  expect(await storage.peekState()).toBeNull();
+  expect(await engine.kept()).toEqual([]);
+  // An answer about a copy of Ann's comes too late.
+  const late = engine.goBack("ann", workouts(2), await engine.shown());
+  expect(await late).toBe(false);
+  expect(await storage.peekState()).toBeNull();
+
+  browser.cookie = "ann";
+  await engine.signedIn(person("ann"));
+  expect((await storage.peekState())!.state.history).toHaveLength(3);
+  expect(await engine.kept()).toHaveLength(1);
 });
 
 it("does not replace the log while any window is working on it", async () => {
@@ -300,7 +323,7 @@ it("works without Web Locks, and still gives up on a run that hangs", async () =
   await vi.waitFor(() => expect(engine.view.running).toBe(true));
   const { state } = (await storage.peekState())!;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const back = engine.goBack(state, await engine.shown());
+  const back = engine.goBack("ann", state, await engine.shown());
   const refused = expect(back).rejects.toThrow("busy in another window");
   await vi.advanceTimersByTimeAsync(8_000);
   await refused;

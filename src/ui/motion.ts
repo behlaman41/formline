@@ -19,6 +19,7 @@ export type Time =
   | "--t-sheet-out"
   | "--t-peer"
   | "--t-move"
+  | "--t-select"
   | number;
 
 const quiet =
@@ -56,7 +57,7 @@ if (quiet) {
   });
 }
 
-/** Transform and opacity only. Returns nothing when motion is off. */
+/** Transform and opacity, and the clip of one line. Nothing when motion is off. */
 export function play(
   node: Element | null | undefined,
   frames: Keyframe[],

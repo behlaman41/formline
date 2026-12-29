@@ -1,5 +1,5 @@
 // The time slider, the chart and cold starts. Timed, so they run alone.
-import { hitBox, r1 } from "../kit.mjs";
+import { hitBox, r1, uncovered } from "../kit.mjs";
 import { analyzeRafIntervals, BUDGETS, measureIdlePeriod, sampleMachineLoad, summarizeTimings } from "../stats.mjs";
 
 const openTime = async (t) => {
@@ -346,6 +346,8 @@ async function coldRun(t, kind) {
       );
     // Pressed as soon as Step 4 is there, with its estimates still to come.
     await t.visible(t.button("Build my plan"));
+    // It lies where Continue was: the app ignores a second tap there for 300 ms.
+    await uncovered(t.page);
     const box = await hitBox(t.button("Build my plan"));
     await t.page.evaluate(() => {
       const B = (window.__b = { up: null, busy: null, done: null, long: [], widest: 0, last: 0 });

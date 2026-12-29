@@ -67,6 +67,8 @@ import {
 import { isCaution, More, Notes, Reason, Rows, sentences } from "./notes";
 import { Mark } from "./ui/marks";
 import { play } from "./ui/motion";
+import { answerOverlay } from "./app/route";
+import { summaryTitle, warmSummary } from "./app/warm";
 import { StatusAt, useStatusPlace } from "./ui/InlineStatus";
 import { useFit } from "./ui/pane";
 import { Choice } from "./ui/Segmented";
@@ -263,17 +265,53 @@ function LiveWorkout({
     else if (box.top - 4 < top) pane.scrollTop += box.top - 4 - top;
   };
 
+  /** The way to the next exercise is whole or below the edge, never cut by it. */
+  const liftsRef = useRef<HTMLDivElement>(null);
+  const placeLifts = () => {
+    const pane = scrollRef.current;
+    const lifts = liftsRef.current;
+    if (!pane || !lifts) return;
+    // The keyboard is there for a moment. Nothing moves for that.
+    if (mainRef.current?.hasAttribute("data-typing")) return;
+    const was = parseFloat(lifts.style.getPropertyValue("--push")) || 0;
+    const box = lifts.getBoundingClientRect();
+    const top =
+      box.top - pane.getBoundingClientRect().top + pane.scrollTop - was;
+    const edge =
+      getComputedStyle(pane).overflowY === "visible" ? 0 : pane.clientHeight;
+    const push =
+      top < edge && edge < top + box.height ? Math.ceil(edge - top) : 0;
+    if (push !== was) lifts.style.setProperty("--push", `${push}px`);
+  };
+
   const selected = pick ?? firstOpen;
+  const count = entry?.sets.length;
   useLayoutEffect(() => {
+    placeLifts();
     reveal();
-  }, [view, selected, caution]);
+  }, [view, selected, caution, count]);
 
   // Unequal sides and the keyboard leave less room above the editor.
   useEffect(() => {
     if (!scrollRef.current) return;
-    const observer = new ResizeObserver(reveal);
+    const observer = new ResizeObserver(() => {
+      placeLifts();
+      reveal();
+    });
     observer.observe(scrollRef.current);
-    return () => observer.disconnect();
+    // A question that opens above it moves it as well.
+    // In the next frame, because placing it changes what is watched.
+    let frame = 0;
+    const contents = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(placeLifts);
+    });
+    if (liftRef.current) contents.observe(liftRef.current);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      contents.disconnect();
+    };
   }, [view]);
 
   // Large text can make the editor taller than the screen has room for. Then
@@ -304,6 +342,47 @@ function LiveWorkout({
       observer.disconnect();
     };
   }, [mode]);
+
+  // The layout for typing stays until a press is over. A press takes the focus
+  // away first, and its button must not move from under it.
+  useEffect(() => {
+    let down = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const settle = () => {
+      clearTimeout(timer);
+      // After the click, which belongs to the same press.
+      timer = setTimeout(() => {
+        if (!down)
+          mainRef.current?.toggleAttribute(
+            "data-typing",
+            !!document.activeElement?.matches(".wk-editor input"),
+          );
+      });
+    };
+    const press = () => (down = true);
+    const release = () => {
+      down = false;
+      settle();
+    };
+    const typing = ({ target }: FocusEvent) => {
+      if ((target as Element).matches(".wk-editor input"))
+        mainRef.current?.setAttribute("data-typing", "");
+    };
+    document.addEventListener("focusin", typing);
+    document.addEventListener("focusout", settle);
+    addEventListener("pointerdown", press, true);
+    addEventListener("pointerup", release, true);
+    addEventListener("pointercancel", release, true);
+    settle();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("focusin", typing);
+      document.removeEventListener("focusout", settle);
+      removeEventListener("pointerdown", press, true);
+      removeEventListener("pointerup", release, true);
+      removeEventListener("pointercancel", release, true);
+    };
+  }, []);
 
   // The keyboard covers the screen without making it smaller. The workout then
   // fits in what is left, with the field being typed in inside it.
@@ -349,10 +428,21 @@ function LiveWorkout({
     lastTap.current = { x, y };
   };
 
+  // The summary replaces the sheet and the workout in one step. Closing the
+  // sheet first would draw this screen again, only to throw it away.
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(leaving.current), []);
   const finish = () => {
-    setOpen(null);
+    // The second tap of a double tap. The first one is on its way.
+    if (leaving.current !== undefined) return;
     clearDrafts();
     onFinish(closeSession(latest.current));
+    answerOverlay();
+    // Still here, so it failed. What is said about that is below the sheet.
+    leaving.current = setTimeout(() => {
+      leaving.current = undefined;
+      setOpen(null);
+    }, 1000);
   };
   const setFeedback = (muscle: Muscle, patch: object) =>
     update((s) => answerFeedback(s, muscle, patch));
@@ -776,8 +866,8 @@ function LiveWorkout({
             >
               <span>
                 <span>
-                  {goal} <b>{target}</b> · {effort} RIR{eachSide}{" "}
-                  <Info size={16} aria-hidden />
+                  {goal} <b>{target}</b> · {`${effort}\u00A0RIR`}
+                  {eachSide} <Info size={16} aria-hidden />
                 </span>
                 {swapped && <small>Swapped for today</small>}
               </span>
@@ -865,7 +955,7 @@ function LiveWorkout({
               )}
 
             {editing && (
-              <div className="wk-lifts">
+              <div className="wk-lifts" ref={liftsRef}>
                 <button
                   type="button"
                   className="wk-lift-prev"
@@ -1270,13 +1360,19 @@ function Echo({
       ? "Not sure"
       : draft.rir !== undefined && `${formatRir(draft.rir)} RIR`,
   ].filter(Boolean);
+  if (kg === null)
+    return (
+      <span className="wk-echo" aria-hidden>
+        <small>Add weight</small>
+      </span>
+    );
   return (
     <span className="wk-echo" aria-hidden>
       <span className="wk-figure">
-        {bodyweight && kg !== null && (kg === 0 ? "BW" : "BW+")}
-        {(kg === null || !bodyweight || kg > 0) && (
+        {bodyweight && (kg === 0 ? "BW" : "BW+")}
+        {(!bodyweight || kg > 0) && (
           <>
-            {kg === null ? "–" : formatNumber(kg)}
+            {formatNumber(kg)}
             <small>{each ? "kg each" : "kg"}</small>
           </>
         )}
@@ -1372,6 +1468,7 @@ function FinishSheet({
   onExit: () => void;
   onFeedback: (muscle: Muscle, patch: object) => void;
 }) {
+  useEffect(() => warmSummary(summaryTitle(session.name)), [session.name]);
   const { logged, open, total } = countSets(session);
   const unfinished = session.entries.filter((entry) => !isDone(entry));
   // Keep a muscle on screen after its first answer.

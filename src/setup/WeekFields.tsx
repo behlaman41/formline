@@ -10,6 +10,12 @@ import {
   weekdays,
 } from "./schedule";
 
+const standardOptions = minuteOptions(60).map((n) => (
+  <option key={n} value={n}>
+    {n} min
+  </option>
+));
+
 export const MinutesSelect = ({
   label,
   value,
@@ -25,11 +31,13 @@ export const MinutesSelect = ({
       aria-label={label}
       onChange={(e) => onChange(Number(e.target.value))}
     >
-      {minuteOptions(value).map((n) => (
-        <option key={n} value={n}>
-          {n} min
-        </option>
-      ))}
+      {value >= 20 && value <= 120 && value % 5 === 0
+        ? standardOptions
+        : minuteOptions(value).map((n) => (
+            <option key={n} value={n}>
+              {n} min
+            </option>
+          ))}
     </select>
     <ChevronDown size={16} aria-hidden="true" />
   </span>

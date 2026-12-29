@@ -18,7 +18,7 @@ import {
   Problem,
   ShortList,
   TaskButton,
-  useInOrder,
+  inOrder,
 } from "./parts";
 import { downloadFirst } from "./SyncPrompt";
 import { deviceName, eventText, logSummary, moment } from "./words";
@@ -56,16 +56,19 @@ function Manage() {
     await accounts.refresh();
     return true;
   }, "events");
-  const shown = useInOrder([passkeys, devices, copies, events].map(isSettled));
+  const shown = inOrder([passkeys, devices, copies, events].map(isSettled));
+  const out = useTask();
+  const gone = useTask();
   return (
     <Page title="Account" back={{ page: "settings", label: "Settings" }}>
       <Who />
+      {/* Up here it never waits for a list, and none can push it around. */}
+      <SignOut task={out} disabled={gone.busy} />
       <Passkeys from={passkeys} show={shown > 0} />
-      <Devices from={devices} show={shown > 1} />
-      <Copies from={copies} show={shown > 2} blocked={blocked} />
-      <Events from={events} show={shown > 3} />
-      {/* Not before everything above has its place, so no tap goes astray. */}
-      {shown > 3 && <Leaving />}
+      {shown > 0 && <Devices from={devices} show={shown > 1} />}
+      {shown > 1 && <Copies from={copies} show={shown > 2} blocked={blocked} />}
+      {shown > 2 && <Events from={events} show={shown > 3} />}
+      {shown > 3 && <DeleteAccount task={gone} disabled={out.busy} />}
     </Page>
   );
 }
@@ -265,6 +268,7 @@ function Devices({
                 title: "Sign out everywhere?",
                 body: "Every device is signed out, this one too. Training logs stay on the devices. Changes that weren’t backed up wait there until you sign in again.",
                 action: "Sign out everywhere",
+                danger: true,
                 onConfirm: () =>
                   void all.run(() => accounts.signOutEverywhere()),
               })
@@ -310,6 +314,7 @@ function Copies({
     setBusyWith(copy.revision);
     void task.run(async () => {
       setDone(false);
+      const { accountId } = accounts.engine.view.link;
       const [state, shown] = [
         await accounts.revision(copy.revision),
         await accounts.engine.shown(),
@@ -327,7 +332,7 @@ function Copies({
         onConfirm: () =>
           void task.run(async () => {
             downloadFirst(shown);
-            if (!(await accounts.engine.goBack(state, shown)))
+            if (!(await accounts.engine.goBack(accountId, state, shown)))
               throw new AccountError(
                 "changed",
                 "Your log changed meanwhile, or it’s in use in another window. Nothing was replaced. Try again.",
@@ -399,7 +404,7 @@ function Copies({
  */
 export function KeptCopies() {
   const { accounts, view, ask } = useAccounts();
-  const { accountId, cleanSaveId, baseRevision } = view.sync.link;
+  const { accountId, cleanSaveId, baseRevision, signedIn } = view.sync.link;
   const { data, reload } = useFetched(
     () => accounts.kept(),
     `${accountId} ${cleanSaveId} ${baseRevision}`,
@@ -409,8 +414,9 @@ export function KeptCopies() {
   return (
     <Section title="Kept on this device">
       <p className="ac-over">
-        Logs that were replaced. Anyone who uses this device can open them. To
-        go back to one, download it and restore it as a backup.
+        Logs that were replaced. To go back to one, download it and restore it
+        as a backup.
+        {signedIn && " Other accounts that sign in here don’t see yours."}
       </p>
       <div className="fl-card">
         <ul className="fl-list" aria-label="Kept on this device">
@@ -492,56 +498,69 @@ function Events({ from, show }: { from: Fetch<boolean>; show: boolean }) {
   );
 }
 
-function Leaving() {
+interface Leaving {
+  task: ReturnType<typeof useTask>;
+  disabled: boolean;
+}
+
+function SignOut({ task, disabled }: Leaving) {
   const { accounts, view, ask } = useAccounts();
-  const out = useTask();
-  const gone = useTask();
   const { dirty, empty } = view.sync;
   return (
-    <>
-      <section className="ac-leave ac-loaded" aria-label="Sign out">
-        <div className="fl-card">
-          <TaskButton
-            className="ac-row is-action"
-            busy={out.busy}
-            doing="Signing out…"
-            disabled={gone.busy}
-            onClick={() =>
-              ask({
-                title: "Sign out?",
-                body: `Your training stays on this device, and you’ll need to sign in to open it.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
-                action: "Sign out",
-                onConfirm: () => void out.run(() => accounts.signOut()),
-              })
-            }
-          >
-            Sign out
-          </TaskButton>
-          <Problem text={out.error} />
-        </div>
-      </section>
-      <section className="ac-leave ac-loaded" aria-label="Delete account">
-        <div className="fl-card">
-          <TaskButton
-            className="ac-row is-action ac-danger"
-            busy={gone.busy}
-            doing="Deleting account…"
-            disabled={out.busy}
-            onClick={() =>
-              ask({
-                title: "Delete your account?",
-                body: "This deletes your account, its passkeys and every backed-up copy, and signs out all your devices. It can’t be undone. The training on your devices stays, but you’ll need an account to open Formline here. You’ll confirm with your passkey.",
-                action: "Delete account",
-                danger: true,
-                onConfirm: () => void gone.run(() => accounts.deleteAccount()),
-              })
-            }
-          >
-            Delete account
-          </TaskButton>
-          <Problem text={gone.error} />
-        </div>
-      </section>
-    </>
+    <section className="ac-out" aria-label="Sign out">
+      <div className="fl-card">
+        <TaskButton
+          className="ac-row is-action"
+          busy={task.busy}
+          doing="Signing out…"
+          disabled={disabled}
+          onClick={() =>
+            ask({
+              title: "Sign out?",
+              body: `Your training stays on this device, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
+              action: "Sign out",
+              danger: true,
+              onConfirm: () => void task.run(() => accounts.signOut()),
+            })
+          }
+        >
+          Sign out
+        </TaskButton>
+        <Problem text={task.error} />
+      </div>
+    </section>
+  );
+}
+
+function DeleteAccount({ task, disabled }: Leaving) {
+  const { accounts, ask } = useAccounts();
+  return (
+    <section className="ac-leave ac-loaded" aria-label="Delete account">
+      <div className="fl-card">
+        <TaskButton
+          className="ac-row is-action ac-danger"
+          busy={task.busy}
+          doing="Deleting account…"
+          disabled={disabled}
+          onClick={() =>
+            ask({
+              title: "Delete your account?",
+              body: "This deletes your account, its passkeys and every backed-up copy, and signs out all your devices. It can’t be undone. We download a backup of this device’s log first, because the log can’t be opened here afterwards. You’ll confirm with your passkey.",
+              action: "Delete account",
+              danger: true,
+              onConfirm: () =>
+                void task.run(async () => {
+                  const shown = await accounts.engine.shown();
+                  if (shown.state) downloadFirst(shown);
+                  await accounts.deleteAccount();
+                }),
+            })
+          }
+        >
+          Delete account
+        </TaskButton>
+        <Problem text={task.error} />
+      </div>
+    </section>
   );
 }

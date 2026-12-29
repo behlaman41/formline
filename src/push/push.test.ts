@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../../pwa/sw.js?raw";
 import type { Entry, Session, State } from "../model";
 import { PushClient } from "./client";
-import { Outbox, RestWatch, WATCHING } from "./outbox";
+import { applyWrite, NO_LINK, type Link, type Write } from "../sync/link";
+import { isOwnLog, Outbox, RestWatch, WATCHING } from "./outbox";
 import { type Item, nextSet, reminders, restItem } from "./words";
 
 const entry = (
@@ -613,5 +614,43 @@ describe("the worker", () => {
       await tap(open);
       expect(self.clients.openWindow).toHaveBeenCalledWith(`${SCOPE}#/today`);
     }
+  });
+});
+
+describe("whose log it is", () => {
+  const ann = { id: "ann", displayName: "", isAdmin: false, createdAt: "" };
+  const state = { active: null, history: [{}] } as unknown as State;
+  const log = {
+    state,
+    saveId: "1",
+    savedAt: 1,
+    first: false,
+    version: { revision: 2, saveId: "1" },
+  };
+  const after = (link: Link, write: Write) => {
+    const records = { log, link, kept: [], nextSaveId: "2" };
+    const verdict = applyWrite(records, write);
+    if (!verdict.ok) throw new Error(verdict.why);
+    return verdict.changes.link;
+  };
+
+  it("sends nothing of a workout that nobody said is theirs", () => {
+    expect(isOwnLog(NO_LINK)).toBe(false);
+    // Someone trained here without an account, and then Ann signed in.
+    const link = after(NO_LINK, { type: "signedIn", account: ann, now: 1 });
+    expect(link).toMatchObject({ signedIn: { id: "ann" }, unclaimed: true });
+    expect(isOwnLog(link)).toBe(false);
+    const asked = after(link, {
+      type: "pause",
+      accountId: "ann",
+      pause: { kind: "claim", account: ann },
+    });
+    expect(isOwnLog(asked)).toBe(false);
+    const hers = after(asked, { type: "claim", accountId: "ann", saveId: "1" });
+    expect(isOwnLog(hers)).toBe(true);
+    expect(isOwnLog(after(hers, { type: "signedOut" }))).toBe(false);
+    // As earlier versions left it when someone else signed in.
+    const bob = { ...ann, id: "bob" };
+    expect(isOwnLog({ ...hers, signedIn: bob })).toBe(false);
   });
 });

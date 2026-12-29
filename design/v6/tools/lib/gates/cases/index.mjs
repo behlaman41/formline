@@ -1,9 +1,14 @@
+import account from "./account.mjs";
 import history from "./history.mjs";
+import journey from "./journey.mjs";
 import plan from "./plan.mjs";
 import screens from "./screens.mjs";
 import setup from "./setup.mjs";
+import shell from "./shell.mjs";
 import slider from "./slider.mjs";
 import timing from "./timing.mjs";
 import today from "./today.mjs";
+import real from "./real.mjs";
+import typing from "./typing.mjs";
 import workout from "./workout.mjs";
-export const allCases = [...timing, ...slider, ...setup, ...today, ...workout, ...plan, ...history, ...screens];
+export const allCases = [...timing, ...slider, ...setup, ...today, ...workout, ...typing, ...plan, ...history, ...account, ...real, ...shell, ...journey, ...screens];

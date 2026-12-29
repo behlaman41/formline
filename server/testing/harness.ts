@@ -113,8 +113,13 @@ export class Harness {
     return codeIn(body.link);
   }
 
+  #friends = 0;
+  /** "Friend", "Friend 2" and so on, as no two people may share a name. */
+  #friend() {
+    return ++this.#friends > 1 ? `Friend ${this.#friends}` : "Friend";
+  }
   /** Someone who joined with an invite. */
-  async friend(owner: Device, name = "Friend"): Promise<Device> {
+  async friend(owner: Device, name = this.#friend()): Promise<Device> {
     const device = this.device();
     const { status, text } = await device.join(await this.invite(owner), name);
     if (status !== 201) throw new Error(text);

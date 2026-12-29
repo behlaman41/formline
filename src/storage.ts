@@ -177,7 +177,10 @@ function checkDay(value: unknown, path: string): Day {
   return value as Day;
 }
 
-function checkProfile(value: unknown, path: string): asserts value is Profile {
+export function checkProfile(
+  value: unknown,
+  path: string,
+): asserts value is Profile {
   const profile = fields(
     value,
     path,
@@ -993,6 +996,8 @@ const DB_VERSION = 1;
 const STORE = "snapshots";
 const CURRENT = "current";
 const DAMAGED = "damaged";
+/** The account whose log that was, or null. Absent beside older ones. */
+const DAMAGED_OF = "damagedOf";
 /** Kept beside the log, so that both can change in one transaction. */
 const LINK = "sync";
 const KEPT = "kept";
@@ -1171,17 +1176,22 @@ export function loadState(): Promise<State | null> {
   }, "Your saved data could not be opened.");
 }
 
-/** Unvalidated JSON for manual recovery only, never a restorable backup. */
+/**
+ * Unvalidated JSON for manual recovery only, never a restorable backup. It is
+ * null if it belongs to an account that is not signed in here.
+ */
 export function damagedData(
   source: "current" | "previous",
 ): Promise<string | null> {
   return enqueue(async () => {
-    const record = await transact<unknown>(
+    const [record, link, of] = await transactAll<unknown[]>(
       "readonly",
-      (value, done) => done(value),
-      source === "current" ? CURRENT : DAMAGED,
+      (values, done) => done(values),
+      [source === "current" ? CURRENT : DAMAGED, LINK, DAMAGED_OF],
     );
     if (record === undefined) return null;
+    const owner = source === "current" ? ownerOf(link) : of;
+    if (typeof owner === "string" && owner !== viewerOf(link)) return null;
     if (source === "current") {
       // Another window may already have repaired the log.
       try {
@@ -1198,13 +1208,29 @@ export function damagedData(
 
 const newSaveId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 
+/** The account that the log on this device belongs to, or null. */
+const ownerOf = (link: unknown): string | null => {
+  const { accountId, unclaimed } = (link ?? {}) as Record<string, unknown>;
+  return typeof accountId === "string" && !unclaimed ? accountId : null;
+};
+/** Who the app is open for. A session that the server ended still counts. */
+const viewerOf = (link: unknown): string | null => {
+  const { signedIn, endedByServer } = (link ?? {}) as Record<string, unknown>;
+  return (
+    (signedIn as { id: string } | null | undefined)?.id ??
+    (endedByServer ? ownerOf(link) : null)
+  );
+};
+
 /**
  * What replaces unreadable data was not made from the account's copy, however
  * the old data was. Without this, sync would put it over that copy unasked.
+ * What was set aside belongs to whoever the log belonged to.
  */
 function forgetBase(store: IDBObjectStore) {
   const request = store.get(LINK);
   request.onsuccess = () => {
+    store.put(ownerOf(request.result), DAMAGED_OF);
     if (request.result)
       store.put(
         {
@@ -1367,8 +1393,19 @@ export interface SyncRecords {
 export interface SyncChanges {
   /** Null removes the log. Leave it out to keep the log as it is. */
   state?: State | null;
+  /**
+   * For a log that comes back: whether it was worked on, or is still as Setup
+   * first saved it. Otherwise that follows from what was stored before.
+   */
+  worked?: boolean;
   link?: unknown;
   kept?: unknown;
+}
+
+/** A log is `first` for as long as its revision is 1. */
+export function nextRevision(log: StoredLog | null, worked?: boolean): number {
+  if (worked === false) return 1;
+  return Math.max((log?.version.revision ?? 0) + 1, worked ? 2 : 1);
 }
 
 /**
@@ -1393,7 +1430,7 @@ export function changeRecords<T>(
           assertState(changes.state, "invalid", "This change was not saved.");
           const snapshot: Snapshot = {
             version: RECORD_VERSION,
-            revision: (log?.version.revision ?? 0) + 1,
+            revision: nextRevision(log, changes.worked),
             savedAt,
             saveId: nextSaveId,
             state: changes.state,

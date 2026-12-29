@@ -1,10 +1,9 @@
 import { Check, ChevronRight } from "lucide-react";
-import { useLayoutEffect, useState } from "react";
+import { useState } from "react";
 import { dayLimit, exercise, exercises, type Muscle } from "../model";
 import { eligibleExercises, priorityOf } from "../planning/dose";
 import { muscleNames } from "../setup/edit";
 import { equipmentNames, restores } from "../setup/equipment";
-import { coverTap } from "../ui/Modal";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
 import Slider from "../ui/Slider";
@@ -136,9 +135,6 @@ export default function FindRoom({
   const [every, setEvery] = useState(false);
   const [room, setRoom] = useState<Room | null>(null);
   const [choice, setChoice] = useState<Choice | null>(null);
-
-  // Rows and buttons come up right where the last tap was.
-  useLayoutEffect(coverTap, [view]);
 
   const what = `Find room for ${lower(muscle)}`;
   const day = plan.days.find((d) => d.id === dayId) ?? plan.days[0];

@@ -15,7 +15,8 @@ Shared pieces live in `src/ui/`. Use them; do not make a second version of anyth
 - **Sheet:** `<Sheet title onClose onBack? view? footer?>`. Render it to open, stop rendering it to close. It slides in from the bottom edge and out again, opaque all the way, and turns around where it is when it is opened again. Never fade a sheet or animate its panel yourself.
 - **Views in one sheet:** change `view` and pass `onBack`, or replace the sheet with another one in the same commit. Each `view` (the title, if you give none) must have its own name: that is how the sheet knows Back from forward. A view that follows one at least half the screen tall gets the same height, so the top edge, Back and Close stay put, and longer content scrolls. A shorter one grows and shrinks back. Scroll positions come back by themselves; open folds are yours to keep.
 - **Dialog:** `<Dialog title body actions onClose>`. Dismissing always means cancel, and focus starts on the heading. If the action destroys or replaces something, its button is `.ui-danger` (`danger: true` with `ask`), never the green primary.
-- **A second tap** in the spot where a sheet was just closed is caught for 250 ms. A tap anywhere else counts at once.
+- **A second tap** never reaches what the first one opened. Screens, sheets, dialogs and views in a sheet do this by themselves: the spot that was tapped is covered until 300 ms after the tap, and for at least 150 ms once the new screen is there. A tap anywhere else counts at once. If you swap a whole screen without a route, as the steps of Setup do, add `useLayoutEffect(coverTap, [step])` from `src/ui/tap.ts`.
+- **Text size:** every font size and line height is in rem or relative, never px, and so is any width that only exists to hold text. Boxes around text get a `min-height`, not a `height`. When the text is so large that the four tab names no longer fit, the bar takes two rows of two. `Segments`, `Choice` and `.ui-chips` do the same by themselves: they take more rows before a word breaks.
 - **A message about a change:** in its place, see [Inline status](#inline-status).
 
 ### Inline status
@@ -55,7 +56,7 @@ const [said, setSaid] = useState<Message | null>(null); // { text, undo }
 | `returnTo`  | A selector that gets focus after Undo when the control that led here is gone, such as the restored row.             |
 | `className` | Margins. The line is at least 48 px high, on the wash green, with Undo at its right edge.                           |
 
-It does this by itself: fades in once, makes room by moving only what is below it, waits 10 seconds (6 without Undo) and longer while touched, focused by keyboard or hidden, and closes up without moving anything while a finger is down. An Undo that can no longer work goes away. After Undo, focus returns to the control that led there. If the row that had focus is gone, focus goes to Undo.
+It does this by itself: its words are readable in the first frame and only the colour behind them fades in, it is uncovered by what makes room below it, waits 10 seconds (6 without Undo) and longer while touched, focused by keyboard or hidden, and closes up without moving anything while a finger is down. An Undo that can no longer work goes away. After Undo, focus returns to the control that led there. If the row that had focus is gone, focus goes to Undo.
 
 - Rows below it pass over it for a moment, so on a card they need the card's background, as with `unfold`.
 - Put it directly **below** the row or in the place the row left. Never between a control and the thumb that just used it, and never in a footer.

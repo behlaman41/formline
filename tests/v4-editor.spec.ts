@@ -20,8 +20,8 @@ for (const viewport of [
       const live = page.locator(echo);
       const log = app.button("Log set 1");
 
-      // A blank weight stays blank, and no effort is assumed.
-      await expect(live).toHaveText(/^–kg×\d+$/);
+      // A blank weight is asked for, and no effort is assumed.
+      await expect(live).toHaveText("Add weight");
       await workout.fill({ kg: "102,5", reps: "9" });
       await expect(live).toHaveText("102.5kg×9");
       await app.button(/^Increase weight by/).click();

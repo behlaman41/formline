@@ -64,6 +64,16 @@ describe("guide", () => {
     ).toMatch(/On set\s1, try 7 if you can\.$/);
   });
 
+  it("drops the extra rep once the first set is behind", () => {
+    const evidence =
+      "You completed 6 reps at 60 kg at the intended effort twice.";
+    const reason = `${evidence} Try 7 on the first set if you can still keep 2 in reserve. 6 is fine.`;
+    expect(guide(target({ tryExtra: true, reason }), true)).toEqual({
+      lead: "Stop with 2 in reserve.",
+      why: evidence,
+    });
+  });
+
   it("leaves every other reason as the engine wrote it", () => {
     const reason =
       "You reported discomfort last time. Treat 60 kg and the rep count as limits, not goals.";

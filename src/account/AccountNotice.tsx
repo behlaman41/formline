@@ -1,7 +1,8 @@
+import { useContext } from "react";
 import { go } from "../app/route";
 import "./account.css";
 import type { AccountsView } from "./client";
-import { useAccounts } from "./context";
+import { DecidingContext, useAccounts } from "./context";
 import { NoticeBar } from "./parts";
 import { eventText } from "./words";
 
@@ -17,13 +18,16 @@ const barredBy = ({ passkeys, signUp }: AccountsView) =>
 
 export function AccountNotice() {
   const { accounts, view, decide } = useAccounts();
+  const deciding = useContext(DecidingContext);
   const { link, outcome } = view.sync;
   if (view.available === false) return null;
   const paused = link.paused?.kind;
-  if (paused === "ask" || paused === "account" || paused === "claim")
+  if (paused === "ask" || paused === "claim")
     return (
       <NoticeBar
         tone="attention"
+        // The sheet asks what this says. It keeps its room meanwhile.
+        hidden={deciding}
         text={
           paused === "claim"
             ? "This training isn’t being backed up yet."

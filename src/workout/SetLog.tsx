@@ -1,5 +1,5 @@
 import { Check, Minus } from "lucide-react";
-import { useLayoutEffect, useRef, type Ref } from "react";
+import type { Ref } from "react";
 import type { Entry } from "../model";
 import {
   draftReps,
@@ -42,9 +42,7 @@ function LoadReps({
   return (
     <span className="wk-log-load">
       {kg === null ? (
-        <>
-          –<small> kg</small>
-        </>
+        <span className="wk-log-ask">Add weight</span>
       ) : bodyweight && kg === 0 ? (
         "BW"
       ) : (
@@ -70,33 +68,10 @@ export default function SetLog({
   extra,
 }: SetLogProps) {
   const bodyweight = isBodyweight(entry);
-  const list = useRef<HTMLOListElement>(null);
-  const mark = useRef<HTMLElement>(null);
-
-  // The current row says so at once. Only a bar beside the rows travels, where
-  // it crosses nothing that is being read.
-  useLayoutEffect(() => {
-    const place = () => {
-      const row = list.current?.children[selected] as HTMLElement | undefined;
-      if (!row || !mark.current) return;
-      mark.current.style.transform = `translateY(${row.offsetTop + row.offsetHeight / 2}px)`;
-    };
-    place();
-    // Larger text can wrap a row.
-    const watch = new ResizeObserver(place);
-    watch.observe(list.current!);
-    return () => watch.disconnect();
-  }, [selected]);
 
   return (
     <div className="wk-log">
-      <i ref={mark} className="wk-log-now" hidden={selected < 0} />
-      <ol
-        ref={list}
-        className="wk-log-list"
-        role="list"
-        aria-label="Working sets"
-      >
+      <ol className="wk-log-list" role="list" aria-label="Working sets">
         {entry.sets.map((set, i) => {
           const active = i === selected;
           const logged = isLogged(set);
@@ -127,12 +102,14 @@ export default function SetLog({
             .join(", ");
 
           const rir = logged ? set.rir : draft?.rir;
-          const bonus = i === 0 && draft && rir === undefined ? extra : null;
+          // Not beside left and right, which need the room.
+          const bonus =
+            i === 0 && draft && rir === undefined && !detail ? extra : null;
           const text = !value
             ? "Skipped"
             : bare
               ? `${value.reps ?? "–"} reps`
-              : `${value.kg === null ? "– kg" : formatLoad(entry, value.kg)} × ${value.reps ?? "–"}`;
+              : `${value.kg === null ? "Add weight" : formatLoad(entry, value.kg)} × ${value.reps ?? "–"}`;
           const status = logged
             ? "logged"
             : skipped

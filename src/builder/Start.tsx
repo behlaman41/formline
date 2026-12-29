@@ -1,11 +1,10 @@
-import { useContext, useLayoutEffect, useState } from "react";
+import { useContext, useState } from "react";
 import { Context } from "../app/context";
 import { go, here } from "../app/route";
 import type { State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
 import { MIN_DAYS } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
-import { coverTap } from "../ui/Modal";
 import { Sheet } from "../ui/Sheet";
 import { createDraft, type Draft } from "./model";
 import { progress, useOwner, useShelf } from "./owner";
@@ -42,8 +41,6 @@ function StartSheet({
   onClose: () => void;
 }) {
   const [view, setView] = useState<"count" | "templates">("count");
-  // A choice can come up right where the last tap was, and each one starts.
-  useLayoutEffect(coverTap, [view]);
   const start = (draft: Draft) => {
     putDraft(owner, draft, blockMark(state));
     onClose();

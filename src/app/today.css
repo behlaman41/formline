@@ -102,6 +102,80 @@
   font: var(--type-row);
 }
 
+/* A block that is done. The marks of a finished lift, one for each week, and
+   the totals as large as the figures of a set. */
+
+.td-totals {
+  margin: 14px 0 16px;
+  padding: 18px 16px 14px;
+  border-radius: var(--radius-control);
+  background: var(--moss-wash);
+  color: var(--moss-ink);
+}
+
+.td-marks {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.td-marks::before {
+  content: "";
+  position: absolute;
+  inset: calc(50% - 1px) 0.5rem auto;
+  height: 2px;
+  background: var(--moss);
+}
+
+.td-marks > span {
+  position: relative;
+  flex: 0 1 1.75rem;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--moss);
+  color: #fff;
+}
+
+.td-marks svg {
+  width: 58%;
+  height: 58%;
+}
+
+.td-marks > span:only-child {
+  margin-right: auto;
+}
+
+.td-marks:has(> span:only-child)::before {
+  content: none;
+}
+
+.td-span {
+  margin: 10px 0 0;
+  font: var(--type-support);
+}
+
+.td-sums {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 28px;
+}
+
+.td-sums > p {
+  margin: 0;
+  font: var(--type-row);
+}
+
+.td-sums b {
+  margin-right: 2px;
+  font: var(--type-entry);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
 /* In progress */
 
 /* As tall as the line that says it was discarded, which takes its place. */
@@ -202,10 +276,15 @@
   color: var(--moss);
 }
 
-/* The day keeps its number: this only marks whose turn it is. */
+/* The day keeps its number: a dot only marks whose turn it is. */
 .td-tag {
-  font: var(--type-unit);
-  line-height: 1;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 4px;
+  flex: none;
+  align-self: center;
+  border-radius: 50%;
+  background: var(--moss);
 }
 
 .is-next > .td-day {
@@ -410,17 +489,6 @@
 
 .td-lineup small > b {
   font-weight: 600;
-  color: var(--moss);
-}
-
-/* Says once what "or 7" under a target means. */
-.td-once {
-  position: relative;
-  z-index: 1;
-  margin: -4px 0 -3px;
-  padding-right: 26px;
-  font: var(--type-unit);
-  text-align: right;
   color: var(--moss);
 }
 

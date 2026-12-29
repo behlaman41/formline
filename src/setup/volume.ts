@@ -169,6 +169,7 @@ export function minutesRangeSpoken(option: VolumeOption): string {
 export function volumeAriaLabel(
   option: VolumeOption,
   experience: Profile["experience"],
+  noExtra?: string | null,
 ): string {
   const { name } = volumeMeta[option.level];
   const suggested = option.isDefault
@@ -177,11 +178,43 @@ export function volumeAriaLabel(
   const time = option.fits
     ? `${option.sets} sets a week, ${minutesRangeSpoken(option)}. Fits your time.`
     : `${option.planned} of ${option.sets} sets fit, ${minutesRangeSpoken(option)}. ${
+        noExtra ? `${noExtra}. ` : ""
+      }${
         option.extraMinutes !== null
           ? `Add ${option.extraMinutes} min per workout.`
           : "Needs more training days."
       }`;
   return `${name}${suggested}. ${time}`;
+}
+
+/**
+ * When a higher volume level fits no more sets than the lower level beneath it,
+ * returns a plain-language note naming the user's real time limit.
+ */
+export function noExtraSetsLabel(
+  option: VolumeOption | null,
+  options: readonly VolumeOption[] | null,
+  profile: Profile,
+): string | null {
+  if (!option || option.fits || !options) return null;
+  const lowerLevel: VolumeLevel | null =
+    option.level === "high"
+      ? "standard"
+      : option.level === "standard"
+        ? "lean"
+        : null;
+  if (!lowerLevel) return null;
+  const lower = options.find((o) => o.level === lowerLevel);
+  if (!lower || option.planned > lower.planned) return null;
+  if (!profile.schedule) {
+    return `No extra sets at ${profile.minutes} min`;
+  }
+  const mins = profile.schedule.map((d) => d.minutes);
+  const low = Math.min(...mins);
+  const high = Math.max(...mins);
+  return low === high
+    ? `No extra sets at ${high} min`
+    : `No extra sets at ${low}–${high} min`;
 }
 
 export function loggedAriaLabel(option: VolumeOption, weeks: number): string {

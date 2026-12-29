@@ -83,7 +83,9 @@ test.describe("at 320 × 568", () => {
     await expectFreshPicker(builder, 2, 3);
 
     // What was finished stays so, and Week opens an empty day on its lifts.
+    // Another day keeps the lifts open, so the way on is a review away.
     await builder.tap(builder.day(1));
+    await builder.goOn("Review day");
     await expect(app.button("Go to Day 2")).toBeVisible();
     await builder.tap(builder.week);
     await expect(builder.draftSaved).toBeVisible();

@@ -36,9 +36,9 @@
 .sb-more {
   margin-right: -11px;
 }
-/* Level with the name, which sits low to stay close to the line below it. */
+/* Level with the name, below the line that says where it is in the week. */
 .sb-bar > .ui-icon {
-  margin-top: 7px;
+  margin-top: 9px;
 }
 .sb-names {
   flex: 1;
@@ -50,10 +50,51 @@
   max-width: 100%;
   min-width: 44px;
   min-height: 45px;
-  padding: 10px 0 2px;
+  padding: 1px 0;
+}
+.sb-name-line {
   display: flex;
   align-items: flex-end;
   gap: 6px;
+}
+/* Both facts have a dot before them. The one that starts a line is cut off. */
+.sb-where {
+  --dot: 14px;
+  margin: 0 0 0 calc(-1 * var(--dot));
+  display: flex;
+  flex-wrap: wrap;
+  clip-path: inset(0 0 0 var(--dot));
+  font: var(--type-unit);
+  color: var(--ink-secondary);
+}
+.sb-where > span {
+  position: relative;
+  padding-left: var(--dot);
+}
+.sb-where > span:not(:empty)::before {
+  content: "·";
+  position: absolute;
+  left: 0;
+  width: var(--dot);
+  text-align: center;
+  color: var(--ink-muted);
+}
+/* As wide whatever it says, so that with large text no line comes or goes. */
+.sb-kept {
+  display: inline-grid;
+  font-weight: 500;
+}
+.sb-kept::after {
+  content: "Draft saved";
+  height: 0;
+  visibility: hidden;
+}
+.sb-kept:empty::after {
+  height: auto;
+}
+.sb-kept[data-failed] {
+  font-weight: 600;
+  color: var(--danger);
 }
 .sb-title h1 {
   min-width: 0;
@@ -103,8 +144,21 @@
   padding-bottom: 8px;
 }
 
+/* Where a pick goes, while the field has the place of the name. */
+.sb-target {
+  margin: 0;
+  padding-bottom: 4px;
+  font: var(--type-unit);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+}
+.sb-target b {
+  font-weight: 700;
+  color: var(--ink);
+}
 .sb-search {
-  padding: 4px 0 8px;
+  padding: 4px 0;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -432,26 +486,43 @@
 .sb-days button:focus-visible {
   outline-offset: -2px;
 }
-/* Open while the day is empty, filled once it has a lift. */
+/* A ring while the day is empty, a dot once it has a lift and a check when it is
+   finished. All three have the same room, so no number moves. */
 .sb-days i {
   position: relative;
   flex: none;
-  width: 7px;
-  height: 7px;
-  border: 1.5px solid var(--edge);
-  border-radius: 50%;
+  width: min(0.6875rem, 15px);
+  height: min(0.6875rem, 15px);
 }
-.sb-days i::before {
+.sb-days i::before,
+.sb-days i::after {
   content: "";
   position: absolute;
-  inset: -1.5px;
+  inset: 0;
+  width: 7px;
+  height: 7px;
+  margin: auto;
   border-radius: 50%;
-  background: var(--moss);
-  opacity: 0;
   transition: opacity var(--t-mark) var(--e-out);
 }
-.sb-days i[data-filled]::before {
-  opacity: 1;
+.sb-days i::before {
+  border: 1.5px solid var(--edge);
+}
+.sb-days i::after {
+  background: var(--moss);
+}
+.sb-days i > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--moss);
+  transition: opacity var(--t-mark) var(--e-out);
+}
+.sb-days i:not([data-is="empty"])::before,
+.sb-days i:is([data-is="empty"], [data-is="done"])::after,
+.sb-days i:not([data-is="done"]) > svg {
+  opacity: 0;
 }
 .sb-line {
   position: absolute;
@@ -472,10 +543,14 @@
   background: var(--moss);
 }
 
+.sb-foot > .fl-column {
+  container-type: inline-size;
+}
+/* One line, or with large text two. The width decides, and never the figures, so
+   the days above stay where they are. */
 .sb-facts {
   min-height: 48px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   column-gap: 8px;
@@ -487,10 +562,8 @@
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
-/* Room for two figures, so that with large text one day does not need a line
-   more than another and move the days above it. */
 .sb-time {
-  min-width: 3.75rem;
+  min-width: 0;
 }
 .sb-time[data-over],
 .sb-time[data-over] b {
@@ -499,18 +572,24 @@
 .sb-week {
   --press-inset: 0 -8px;
   --press-radius: var(--radius-inner);
+  flex: none;
   margin-left: auto;
   min-height: 48px;
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 8px;
   border: 0;
   background: none;
   font: var(--type-segment);
   text-align: right;
-  color: var(--moss-ink);
+  color: var(--moss);
+}
+/* What the week holds is a fact beside the way there, not a part of its name. */
+.sb-week-sets {
+  font: var(--type-support);
+  color: var(--ink-secondary);
 }
 .sb-week small {
   display: block;
@@ -519,7 +598,64 @@
 }
 .sb-week svg {
   flex: none;
-  margin-right: -4px;
+  margin: 0 -4px 0 -6px;
+}
+
+/* What leads on is widest and last, where the thumb had it in the view before. */
+.sb-acts {
+  display: flex;
+  gap: 8px;
+}
+.sb-acts > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 10px;
+}
+.sb-acts > .sb-add {
+  flex: none;
+  width: auto;
+  padding-inline: 14px;
+}
+.sb-acts > .sb-add > svg {
+  display: none;
+}
+.sb-acts > .ui-primary > svg {
+  flex: none;
+  width: 1.125em;
+  height: 1.125em;
+}
+/* Large text: one line for each fact, and a plus for Add lifts. What leads on
+   keeps its own line, so the days are at one height in every view. */
+@container (max-width: 17.75rem) {
+  .sb-facts {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sb-time {
+    min-height: 1.625rem;
+    white-space: nowrap;
+  }
+  .sb-acts > button {
+    font-size: min(1rem, 8.6vw);
+    white-space: nowrap;
+  }
+  .sb-acts > .sb-add {
+    width: 48px;
+    padding: 0;
+  }
+  .sb-acts > .sb-add > svg {
+    display: block;
+  }
+  .sb-acts > .sb-add > span,
+  .sb-finish {
+    display: none;
+  }
+  .sb-review {
+    display: inline-block;
+  }
+  .sb-review::first-letter {
+    text-transform: uppercase;
+  }
 }
 
 .sb-error {

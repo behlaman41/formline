@@ -7,6 +7,7 @@ import {
   listPasskeys,
   newPasskey,
   newPasskeyOptions,
+  openInvite,
   recover,
   recoverAccount,
   recoverOptions,
@@ -56,6 +57,7 @@ export function createApi(
     [
       anyone("POST", "/api/sign-up/options", signUpOptions, ceremony),
       anyone("POST", "/api/sign-up", signUp, ceremony),
+      anyone("POST", "/api/join/invite", openInvite, ceremony),
       anyone("POST", "/api/join/options", joinOptions, ceremony),
       anyone("POST", "/api/join", join, ceremony),
       anyone("POST", "/api/sign-in/options", signInOptions, ceremony),

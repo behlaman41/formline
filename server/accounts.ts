@@ -6,6 +6,7 @@ import {
   findJoinCode,
   findRecovery,
   guardCode,
+  inviterOf,
 } from "./codes.ts";
 import {
   audit,
@@ -148,6 +149,25 @@ export function createAccount(
     status: 201,
     headers,
     body: { account: readAccount(db, id) },
+  };
+}
+
+/**
+ * What an opened link says before anyone types a name: who sent it, or that it
+ * does not work. A wrong code counts like one that is tried.
+ */
+export function openInvite(context: Context): Reply {
+  const { db, address } = context;
+  const { subjectId } = guardCode(
+    context,
+    address,
+    context.json().code,
+    (valid) => findJoinCode(context, valid),
+  );
+  return {
+    status: 200,
+    // The first account is nobody's guest.
+    body: { invitedBy: subjectId && inviterOf(db, subjectId) },
   };
 }
 

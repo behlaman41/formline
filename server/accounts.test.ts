@@ -881,6 +881,62 @@ describe("the account", () => {
   });
 });
 
+describe("an invite that is opened", () => {
+  const open = (device: Device, code: unknown) =>
+    device.send("POST", "/api/join/invite", { code });
+
+  it("says who sent it, by the name they have now, and stays unused", async () => {
+    const owner = await h.owner();
+    const code = await h.invite(owner);
+    await owner.send("PATCH", "/api/account", { displayName: "Asha" });
+    const guest = h.device();
+    for (let i = 0; i < 2; i++) {
+      const { status, body, headers } = await open(guest, code);
+      expect(status).toBe(200);
+      // Nothing but the name.
+      expect(body).toEqual({ invitedBy: "Asha" });
+      expect(headers.get("set-cookie")).toBeNull();
+    }
+    expect((await owner.get("/api/invites")).body.invites).toMatchObject([
+      { status: "open" },
+    ]);
+    expect((await guest.join(code, "Me")).status).toBe(201);
+  });
+
+  it("names nobody for the link that makes the first account", async () => {
+    expect((await open(h.device(), TOKEN)).body).toEqual({ invitedBy: null });
+  });
+
+  it("names nobody once it is used, withdrawn or expired, or if it is wrong", async () => {
+    const owner = await h.owner();
+    const used = await h.invite(owner);
+    await h.device().join(used, "Me");
+    const withdrawn = await h.invite(owner);
+    const [{ id }] = (await owner.get("/api/invites")).body.invites.filter(
+      ({ status }: { status: string }) => status === "open",
+    );
+    await owner.send("DELETE", `/api/invites/${id}`);
+    const expired = await h.invite(owner);
+    h.time += 14 * 24 * HOUR;
+    for (const code of [used, withdrawn, expired, "A".repeat(27), undefined, 7])
+      expect(await open(h.device(), code)).toMatchObject(
+        refused(404, "code_invalid"),
+      );
+  });
+
+  it("counts wrong codes like any other try, and good ones too", async () => {
+    const owner = await h.owner();
+    const code = await h.invite(owner);
+    const guesser = h.device();
+    for (let i = 0; i < 10; i++)
+      expect((await open(guesser, "A".repeat(27))).status).toBe(404);
+    expect((await open(guesser, code)).status).toBe(429);
+    for (let i = 0; i < 20; i++)
+      expect((await open(h.device(), code)).status).toBe(200);
+    expect((await open(h.device(), code)).status).toBe(429);
+  });
+});
+
 describe("invites and accounts, for an admin", () => {
   it("are created with a link that is shown once", async () => {
     const owner = await h.owner();
@@ -1184,6 +1240,6 @@ describe("access", () => {
     expect(routes("admin")).toEqual(listed(ADMIN));
     expect(routes("account")).toEqual(listed(ACCOUNT));
     // Two of them, for notifications, ask for a token instead.
-    expect(routes("anyone")).toHaveLength(11);
+    expect(routes("anyone")).toHaveLength(12);
   });
 });

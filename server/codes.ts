@@ -107,6 +107,16 @@ export function claimJoinCode<T extends { accountId: string }>(
   return created;
 }
 
+/** Whose invite it is, for whoever holds its code. */
+export function inviterOf(db: Db, inviteId: string): string {
+  return db
+    .prepare(
+      `SELECT a.display_name FROM invites i
+       JOIN accounts a ON a.id = i.created_by WHERE i.id = ?`,
+    )
+    .get(inviteId)!.display_name as string;
+}
+
 export function createInvite(context: SignedInContext): Reply {
   const { db, now, session, config } = context;
   const { expiresInDays = INVITE_DAYS } = context.json();

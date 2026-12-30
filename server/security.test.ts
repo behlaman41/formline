@@ -300,6 +300,7 @@ it("keeps every secret out of the log", async () => {
   note(owner);
   const code = await h.invite(owner);
   const friend = h.device();
+  await friend.send("POST", "/api/join/invite", { code });
   await friend.join(code, "Confidential Name");
   note(friend);
   const { id } = (await friend.get("/api/session")).body.account;

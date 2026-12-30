@@ -258,6 +258,7 @@ function Join({ code, onDone, onSkip }: Link) {
       <CreateForm
         action="Create passkey and join"
         doing="Joining…"
+        linked
         create={(name) => use(accounts.join(code, name))}
         onDone={onDone}
         onSkip={onSkip}
@@ -284,6 +285,7 @@ function Recover({ code, onDone, onSkip }: Link) {
         signInText="Sign in instead"
         named={false}
         hold={false}
+        linked
         create={() => use(accounts.recover(code))}
         onDone={onDone}
         onSkip={onSkip}

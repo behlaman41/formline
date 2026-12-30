@@ -116,7 +116,9 @@ for (const [route, action, title] of [
     // Looking at signing in and coming back keeps them too.
     await app.button("Sign in").click();
     await expect(app.heading("Sign in")).toBeVisible();
-    await page.goBack();
+    if (route === "create") await page.goBack();
+    // Back does not lead to a code (tests/admin.spec.ts), but its link does.
+    else await page.evaluate((to) => (location.hash = to), `#/${route}`);
     await expect(app.heading(title)).toBeVisible();
     await expect(nameIn(page)).toHaveValue("Zoë");
     expect(page.url()).toBe(`${site.url}#/${route}`);

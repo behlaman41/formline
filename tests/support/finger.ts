@@ -13,9 +13,15 @@ export class Finger {
   #cdp: CDPSession | null = null;
   #at: Spot = [0, 0];
 
-  constructor(readonly page: Page) {}
+  /** `made` sends the page made events in Chrome as well, which holds back the
+      first few pixels of a real finger. */
+  constructor(
+    readonly page: Page,
+    private readonly made = false,
+  ) {}
 
   get real() {
+    if (this.made) return false;
     return this.page.context().browser()!.browserType().name() === "chromium";
   }
 

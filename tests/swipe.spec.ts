@@ -799,6 +799,148 @@ test.describe("with motion", () => {
   });
 });
 
+/**
+ * Safari on an iPhone scrolls unless it is stopped, which no engine here does.
+ * This turns that way on. What the browser itself does with it is only there on
+ * a phone.
+ */
+test.describe("the way of an iPhone", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test.beforeEach(({ page }) =>
+    page.addInitScript(() => {
+      const supports = CSS.supports as (...of: string[]) => boolean;
+      CSS.supports = (...of: string[]) =>
+        of[0] === "-webkit-touch-callout" || supports.apply(CSS, of);
+      const heard: string[] = [];
+      Object.assign(window, { heard });
+      addEventListener("touchmove", (event) =>
+        heard.push(event.defaultPrevented ? "stopped" : "left"),
+      );
+    }),
+  );
+  const heard = (page: Page) =>
+    page.evaluate(() => (Reflect.get(window, "heard") as string[]).splice(0));
+
+  test("a real finger swipes and scrolls", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    const finger = new Finger(page);
+    await flick(finger, "next");
+    await settled(page, "History");
+    expect(new Set(await heard(page))).toEqual(new Set(["stopped"]));
+    await ready(page);
+    const [x, y] = middle(page);
+    await finger.down([x, y + 100]);
+    await finger.move([x + 30, y - 60], 160);
+    await finger.up({ still: true });
+    expect(await heard(page)).not.toContain("stopped");
+    if (finger.real)
+      expect(
+        await page.locator(".fl-scroll").evaluate((node) => node.scrollTop),
+      ).toBeGreaterThan(60);
+    await settled(page, "History");
+  });
+
+  test("a finger is stopped from its first clear step sideways, and no other", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await ready(page);
+    const [x, y] = middle(page);
+    const finger = new Finger(page, true);
+    /** Down, then to each of these, and how each was answered. */
+    const path = async (from: number, ...to: Spot[]) => {
+      await heard(page);
+      await finger.down([from, y]);
+      for (const [dx, dy] of to) await finger.move([from + dx, y + dy], 0);
+      return heard(page);
+    };
+    // Slow, and from right beside the edge that the phone keeps for itself.
+    for (const from of [x, 24, 30]) {
+      expect(await path(from, [1, 0], [2, 0], [4, 1], [7, 1], [60, 5])).toEqual(
+        ["left", "left", "stopped", "stopped", "stopped"],
+      );
+      expect(await screens(page)).toHaveLength(2);
+      await finger.up({ still: true });
+      await settled(page, "History");
+    }
+    // The first that is heard of it is all the way there.
+    expect(await path(x, [-22, 9])).toEqual(["stopped"]);
+    await finger.up({ still: true });
+    await settled(page, "History");
+    // Not clear at first, so it is not stopped before it is.
+    expect(await path(x, [3, 2], [5, 3], [9, 4])).toEqual([
+      "left",
+      "left",
+      "stopped",
+    ]);
+    await finger.up({ still: true });
+    await settled(page, "History");
+    // Whatever scrolls is left alone to the end, wherever it goes later.
+    for (const way of [
+      [
+        [1, 3],
+        [2, 8],
+        [60, 12],
+      ],
+      [
+        [2, 2],
+        [5, 5],
+        [40, 9],
+      ],
+      [
+        [2, 1],
+        [2, 7],
+        [80, 7],
+      ],
+    ] as Spot[][]) {
+      expect(await path(x, ...way)).toEqual(["left", "left", "left"]);
+      expect(await screens(page)).toMatchObject([{ x: 0 }]);
+      await finger.up();
+    }
+    await settled(page, "History");
+  });
+
+  test("the scroller wins when it was quicker", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await ready(page);
+    const [x, y] = middle(page);
+    // It scrolls already, as when the finger caught it on its way.
+    await page.evaluate(
+      ([x, y]) => {
+        const target = document.elementFromPoint(x, y)!;
+        const send = (type: string, x: number, cancelable: boolean) => {
+          const touch = { identifier: 0, target, clientX: x, clientY: y };
+          const event = new Event(type, { bubbles: true, cancelable });
+          Object.assign(event, { touches: [touch], changedTouches: [touch] });
+          target.dispatchEvent(event);
+        };
+        send("touchstart", x, true);
+        for (const by of [5, 20, 90]) send("touchmove", x + by, false);
+      },
+      [x, y],
+    );
+    expect(await screens(page)).toMatchObject([{ x: 0 }]);
+    // It starts to, with the screen already on the finger.
+    const finger = new Finger(page, true);
+    await finger.down([x, y]);
+    await finger.move([x + 70, y + 8], 60);
+    expect(await screens(page)).toHaveLength(2);
+    await page
+      .locator("main:not([data-aside] *) .fl-scroll")
+      .evaluate((node) => node.scrollBy(0, 9));
+    await settled(page, "History");
+    await finger.move([x + 200, y + 20], 60);
+    await finger.up();
+    await settled(page, "History");
+  });
+});
+
 test("without motion a swipe changes the screen and nothing slides", async ({
   app,
 }) => {

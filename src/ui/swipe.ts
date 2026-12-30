@@ -118,12 +118,23 @@ export const isBusy = () =>
 const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
 
 /**
- * iOS starts to scroll with any finger that moves, whatever `touch-action`
- * says about sideways, unless a listener may stop it and does. Elsewhere
- * `touch-action` is enough, and such a listener would only delay scrolling.
+ * On iOS `touch-action: pan-y` only keeps a scroller from going sideways. Its
+ * scroller still takes a finger that set off sideways, as soon as that has gone
+ * some 10 px in all, and then scrolls by whatever part of it is up or down
+ * (webkit.org/b/232545, since iOS 15). A listener has to stop it before that.
+ * Elsewhere `touch-action` is enough, and such a listener would only delay
+ * scrolling.
  */
 const MUST_STOP =
   typeof CSS !== "undefined" && CSS.supports("-webkit-touch-callout", "none");
+/**
+ * Newer versions wait with scrolling only for the answer to the very first
+ * movement. After that a quick finger can be past those 10 px before an answer
+ * arrives. So one that clearly goes sideways is taken there and then. Less than
+ * clearly must wait: once stopped, that finger cannot scroll any more.
+ */
+const isClear = (dx: number, dy: number) =>
+  Math.abs(dx) >= 3 && Math.abs(dx) > 2 * Math.abs(dy);
 
 export interface Swipe {
   /** Whether a finger that comes down here could swipe. */
@@ -196,7 +207,8 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
     const { clientX: x, clientY: y } = finger;
     if (phase === "waiting") {
       const [dx, dy] = [x - from.x, y - from.y];
-      if (Math.hypot(dx, dy) < DECIDE) return;
+      if (Math.hypot(dx, dy) < DECIDE && !(MUST_STOP && isClear(dx, dy)))
+        return;
       if (
         !isSideways(dx, dy) ||
         event.defaultPrevented ||
@@ -225,6 +237,11 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
     release();
     swipe.end(trail.at(-1)!.x - from.x, speedOf(trail, event.timeStamp));
   };
+  /** The scroller was quicker after all. Two at once would tear the screen. */
+  const scrolled = (event: Event) => {
+    if (phase === "going" && (event.target as Node).contains(target)) drop();
+  };
+
   const stray = (handle: (event: TouchEvent) => void) => (event: TouchEvent) =>
     void (node.contains(event.target as Node) || handle(event));
   const strayMove = stray(move);
@@ -237,12 +254,14 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
   node.addEventListener("touchmove", move, active);
   node.addEventListener("touchend", up, passive);
   node.addEventListener("touchcancel", drop, passive);
+  if (MUST_STOP) node.addEventListener("scroll", scrolled, true);
   return () => {
     release();
     node.removeEventListener("touchstart", down);
     node.removeEventListener("touchmove", move);
     node.removeEventListener("touchend", up);
     node.removeEventListener("touchcancel", drop);
+    node.removeEventListener("scroll", scrolled, true);
   };
 }
 

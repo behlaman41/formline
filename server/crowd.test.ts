@@ -1,5 +1,6 @@
 /** What a few accounts that stall, or ask without end, can do to the others. */
 import { randomBytes } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import {
   connect,
   createServer,
@@ -227,6 +228,61 @@ describe("downloads", () => {
           .status,
       ).toBe(304);
   });
+});
+
+describe("files", () => {
+  /** What the build is made of, by size: 1.3 MB in all. */
+  const SIZES = [877, 155, 80, 25, 24, 23, 22, 21, 15, 15, 15, 14, 9, 9, 8];
+  const paths = SIZES.map((_, i) => `/assets/part${i}-abcdefgh.woff2`);
+  const device = (address: string) => ({ "Fly-Client-IP": address });
+  const get = async (path: string, headers: Record<string, string>) => {
+    const response = await fetch(h.url + path, { headers });
+    return { response, text: await response.text() };
+  };
+
+  it("reach everyone in an office, and stop for whoever asks without end", async () => {
+    await h.destroy();
+    door.close();
+    const harness = new Harness();
+    mkdirSync(join(harness.config.distDir, "assets"));
+    for (const [i, size] of SIZES.entries())
+      writeFileSync(
+        join(harness.config.distDir, paths[i]),
+        randomBytes(size * 1024),
+      );
+    await open(harness);
+
+    // Each loads the page, and then all of it again for use without a network.
+    const office = device("203.0.113.1");
+    for (let person = 0; person < 50; person++)
+      for (const path of ["/", ...paths, ...paths])
+        expect((await get(path, office)).response.status).toBe(200);
+    // Devices asking whether there is an update.
+    const { response } = await get("/", office);
+    const known = { ...office, "If-None-Match": response.headers.get("etag")! };
+    for (let i = 0; i < 500; i++)
+      expect((await get("/", known)).response.status).toBe(304);
+
+    let refused;
+    for (let i = 0; i < 200 && !refused; i++) {
+      const answer = await get(paths[0], office);
+      if (answer.response.status !== 200) refused = answer;
+    }
+    expect(refused!.response.status).toBe(429);
+    expect(JSON.parse(refused!.text)).toEqual({ error: "rate_limited" });
+    expect(refused!.response.headers.get("retry-after")).toBe("3600");
+    expect(refused!.response.headers.get("cache-control")).toBe("no-store");
+    expect((await get("/", office)).response.status).toBe(429);
+
+    // Neither anyone else, nor what tells whether the server is well.
+    const other = await get(paths[0], device("203.0.113.2"));
+    expect(other.response.status).toBe(200);
+    expect(other.response.headers.get("cache-control")).toContain("immutable");
+    expect((await get("/healthz", office)).response.status).toBe(200);
+    expect((await get("/api/session", office)).response.status).toBe(401);
+    h.time += HOUR;
+    expect((await get("/", office)).response.status).toBe(200);
+  }, 30_000);
 });
 
 describe("room", () => {

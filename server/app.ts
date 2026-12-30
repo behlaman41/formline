@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { createApi } from "./api.ts";
 import type { Config } from "./config.ts";
 import { type Db, freeBytes, reusableBytes } from "./db.ts";
-import { type Handler, pathOf, sendJson, sendText } from "./http.ts";
+import { ApiError, type Handler, pathOf, sendJson, sendText } from "./http.ts";
 import { Limits } from "./limits.ts";
 import { SECURITY_HEADERS } from "./security.ts";
 import { signUpState } from "./sign-ups.ts";
@@ -127,7 +127,13 @@ export function createApp(
         log,
       )
     : withoutDatabase;
-  const files = serveStatic(config.distDir);
+  // Counted apart, so that visitors from very many addresses cannot push out
+  // the limits that guard accounts.
+  const files = serveStatic(
+    config.distDir,
+    new Limits(now),
+    config.trustFlyProxy,
+  );
 
   const route = (path: string): Handler => {
     if (path === "/healthz") return healthz;
@@ -161,6 +167,12 @@ export function createApp(
     try {
       await route(path)(request, response);
     } catch (error) {
+      // The API answers its own. This is the limit on files.
+      if (error instanceof ApiError && !response.headersSent) {
+        for (const [name, value] of Object.entries(error.headers))
+          response.setHeader(name, value!);
+        return sendJson(response, error.status, { error: error.code });
+      }
       log(`Error in ${request.method} ${path}: ${(error as Error)?.stack}`);
       if (response.headersSent) response.destroy();
       else if (isApi(path))

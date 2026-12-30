@@ -3,7 +3,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import type { OutgoingHttpHeaders } from "node:http";
 import { extname, join, relative, sep } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { type Handler, pathOf, sendText } from "./http.ts";
+import { clientAddress, type Handler, pathOf, sendText } from "./http.ts";
+import { ANSWER_BYTES, type Limits } from "./limits.ts";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -120,8 +121,15 @@ function decode(path: string): string | undefined {
  * Unknown paths get a 404, not index.html. The app keeps its routes in the URL
  * hash, so "/" is its only page, and a fallback would answer a missing asset
  * with HTML.
+ *
+ * Throws a 429 for an address that has had far more than the app can need.
+ * That is counted in memory, so a file costs no more than before.
  */
-export function serveStatic(distDir: string): Handler {
+export function serveStatic(
+  distDir: string,
+  limits: Limits,
+  trustFlyProxy: boolean,
+): Handler {
   const files = new Map<string, File>();
   for (const entry of readdirSync(distDir, {
     recursive: true,
@@ -139,6 +147,8 @@ export function serveStatic(distDir: string): Handler {
   files.set("/", index);
 
   return (request, response) => {
+    const address = clientAddress(request, trustFlyProxy);
+    limits.use("files", address, ANSWER_BYTES);
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.setHeader("Allow", "GET, HEAD");
       return sendText(response, 405, "Method not allowed");
@@ -162,6 +172,7 @@ export function serveStatic(distDir: string): Handler {
       response.writeHead(304, validators).end();
       return;
     }
+    if (request.method === "GET") limits.count("files", address, body.length);
     response.writeHead(200, headers).end(body);
   };
 }

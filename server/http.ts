@@ -76,6 +76,15 @@ export function clientAddress(
     .join(":");
 }
 
+const tooLarge = (maxBytes: number) =>
+  new ApiError(413, "body_too_large", { details: { maxBytes } });
+
+/** Refuses a body that says itself that it is too large. */
+function checkLength(request: IncomingMessage, maxBytes: number): void {
+  if (Number(request.headers["content-length"]) > maxBytes)
+    throw tooLarge(maxBytes);
+}
+
 /**
  * The pieces of a body as they arrive. It gives up as soon as they pass
  * `maxBytes`, and after `maxMs` the connection is closed. The rest of a body
@@ -86,16 +95,14 @@ async function* pieces(
   maxBytes: number,
   maxMs: number,
 ): AsyncGenerator<Buffer> {
-  const tooLarge = () =>
-    new ApiError(413, "body_too_large", { details: { maxBytes } });
-  if (Number(request.headers["content-length"]) > maxBytes) throw tooLarge();
+  checkLength(request, maxBytes);
   let size = 0;
   const deadline = setTimeout(() => request.destroy(), maxMs);
   try {
     // Leaving the loop early must not close the socket before the answer.
     for await (const chunk of request.iterator({ destroyOnReturn: false })) {
       size += chunk.length;
-      if (size > maxBytes) throw tooLarge();
+      if (size > maxBytes) throw tooLarge(maxBytes);
       yield chunk;
     }
   } catch (error) {
@@ -133,6 +140,13 @@ export interface Spooled {
  */
 const SPOOL_DIR = "/var/tmp";
 
+/** What to answer when that disk fails. */
+function spoolError(error: unknown): unknown {
+  return (error as { code?: string }).code === "ENOSPC"
+    ? new ApiError(507, "storage_full")
+    : error;
+}
+
 /**
  * Reads a large body into a file. How long it takes to arrive is up to the
  * sender, and with this it takes no memory meanwhile. So any number of people
@@ -143,8 +157,11 @@ export async function spool(
   maxBytes: number,
   maxMs: number,
 ): Promise<Spooled> {
+  checkLength(request, maxBytes);
   const path = join(SPOOL_DIR, `formline-${randomUUID()}`);
-  const file = await open(path, "wx+", 0o600);
+  const file = await open(path, "wx+", 0o600).catch((error) => {
+    throw spoolError(error);
+  });
   const close = () => file.close().catch(() => {});
   try {
     // It has no name from here on, and is gone once it is closed, whatever
@@ -172,9 +189,7 @@ export async function spool(
     };
   } catch (error) {
     await close();
-    if ((error as { code?: string }).code === "ENOSPC")
-      throw new ApiError(507, "storage_full");
-    throw error;
+    throw spoolError(error);
   }
 }
 

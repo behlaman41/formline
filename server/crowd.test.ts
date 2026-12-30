@@ -16,11 +16,15 @@ import { Harness, HOUR } from "./testing/harness.ts";
 
 /** What a test does to the files that uploads wait in. */
 const disk = vi.hoisted(() => ({
+  opened: 0,
+  opening: (): void => {},
   change: (_file: FileHandle): void => {},
 }));
 vi.mock(import("node:fs/promises"), async (original) => {
   const real = await original();
   const open: typeof real.open = async (...args) => {
+    disk.opened++;
+    disk.opening();
     const file = await real.open(...args);
     disk.change(file);
     return file;
@@ -55,7 +59,7 @@ async function open(harness: Harness) {
 }
 beforeEach(() => open(new Harness()));
 afterEach(async () => {
-  disk.change = () => {};
+  Object.assign(disk, { opened: 0, opening: () => {}, change: () => {} });
   for (const socket of sockets.splice(0)) socket.destroy();
   door.close();
   await h.destroy();
@@ -271,6 +275,32 @@ describe("uploads", () => {
     });
     expect((await owner.put(small, null)).status).toBe(200);
     expect(whileStoring).toEqual([0]);
+  });
+
+  it("are told when that disk is full", async () => {
+    const full = { status: 507, body: { error: "storage_full" } };
+    disk.opening = () => {
+      throw failure("ENOSPC");
+    };
+    expect(await owner.put(small, null)).toMatchObject(full);
+    disk.opening = () => {};
+    disk.change = (file) => {
+      file.writeFile = () => Promise.reject(failure("ENOSPC"));
+    };
+    expect(await owner.put(small, null)).toMatchObject(full);
+    disk.change = () => {};
+    expect((await owner.put(small, null)).status).toBe(200);
+  });
+
+  it("take no file when they say that they are too large", async () => {
+    const upload = begin(
+      owner,
+      "PUT",
+      `If-None-Match: *\r\nContent-Length: ${7 * MB}\r\n`,
+    );
+    await expect.poll(() => upload.answer).toContain("body_too_large");
+    expect(upload.answer).toContain("HTTP/1.1 413 ");
+    expect(disk.opened).toBe(0);
   });
 });
 

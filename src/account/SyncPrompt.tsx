@@ -292,7 +292,7 @@ function Unclaimed({
     <Sheet
       title="Is this training yours?"
       onClose={onClose}
-      footer={<Later onClose={onClose}>Not now</Later>}
+      footer={<Later onClose={onClose}>Decide later</Later>}
     >
       <div className="ac-prompt-body">
         <p className="ui-panel-text">

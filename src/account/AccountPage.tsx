@@ -4,7 +4,7 @@ import { downloadJson } from "../app/Backup";
 import { Context, useApp } from "../app/context";
 import type { Question } from "../app/context";
 import { dateText } from "../app/data";
-import { go } from "../app/route";
+import { go, here } from "../app/route";
 import { Page, Section } from "../app/ui";
 import { exportData } from "../storage";
 import "./account.css";
@@ -60,8 +60,32 @@ function Manage() {
   const shown = inOrder([passkeys, devices, copies, events].map(isSettled));
   const out = useTask();
   const gone = useTask();
+  /** Without a plan there is no Settings to go back to, only the way on. */
+  const started = useContext(Context) !== null;
   return (
-    <Page title="Account" back={{ page: "settings", label: "Settings" }}>
+    <Page
+      title="Account"
+      back={started ? { page: "settings", label: "Settings" } : undefined}
+      footer={
+        !started && (
+          <button
+            className="ui-primary"
+            onClick={() => go("today", undefined, true)}
+          >
+            Continue to Formline
+          </button>
+        )
+      }
+    >
+      {here().id === "recovered" && (
+        <p className="ac-back-in" role="status">
+          <Check size={16} strokeWidth={2.25} aria-hidden />
+          <span>
+            You’re back in, with a new passkey. Remove any passkey you don’t
+            have any more, and sign out any device that isn’t yours.
+          </span>
+        </p>
+      )}
       <Who />
       {/* Up here it never waits for a list, and none can push it around. */}
       <SignOut task={out} disabled={gone.busy} />

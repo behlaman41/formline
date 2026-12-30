@@ -438,7 +438,13 @@ export default function App() {
     accounts.subscribe,
     () => accounts.view.ready,
   );
+  const left = useSyncExternalStore(
+    accounts.subscribe,
+    () => accounts.view.left,
+  );
   const locked = load.kind === "ready" && gate === "locked";
+  /** Someone new went on although the server had not answered. */
+  const [unanswered, setUnanswered] = useState(false);
   useEffect(() => {
     if (!locked) return;
     // By now the screens that write these are gone.
@@ -465,12 +471,18 @@ export default function App() {
     load.kind === "ready" &&
     (locked ||
       (gate === "shut" && !training) ||
-      ((gate === "unreached" || gate === "barred") && !state));
+      ((gate === "unreached" || gate === "barred") && !state) ||
+      // Setup would only be there until the answer comes.
+      (gate === "unknown" && !state && !unanswered));
   // An iPhone gives an installed app storage of its own, so whoever put it on
   // the Home Screen made their account in Safari, and signs in here.
   const entering = isEnterPage(route.page)
     ? route.page
-    : gated && (isIOS() && isStandalone() ? "signin" : "create");
+    : gated &&
+      // Signed out, or a log that waits for the account it belongs to.
+      ((locked && left !== "deleted") || (isIOS() && isStandalone())
+        ? "signin"
+        : "create");
   useEffect(() => {
     // An address that someone typed is not enough. A workout stays held once
     // it is finished, until its summary opens.
@@ -856,14 +868,33 @@ export default function App() {
     const linked = accounts.engine.view.link.accountId !== null;
     const leave = () =>
       go(latest.current?.active ? "workout" : "today", undefined, true);
+    /** To the screen that led here. A link leaves its code behind instead. */
+    const back = () => {
+      const { from } = here();
+      if (!from || route.id || isEnterPage(from)) leave();
+      else goBack("today");
+    };
     view = (
       <Enter
         key={`${entering}/${route.id}`}
         page={entering}
+        chosen={route.page === "create"}
         code={route.id}
-        onDone={leave}
-        onSkip={gated || undecided ? undefined : leave}
+        onDone={() => {
+          if (gate === "unknown") setUnanswered(true);
+          // Settings says what came of it.
+          if (!gated && here().from === "settings") back();
+          else leave();
+        }}
+        onSkip={gated || undecided ? undefined : back}
         onBackup={state && !linked ? backup : undefined}
+        own={
+          state && !linked
+            ? state.active || state.history.length
+              ? "training"
+              : "plan"
+            : undefined
+        }
       />
     );
   } else if (undecided) view = <Loading />;

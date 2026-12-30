@@ -21,7 +21,7 @@ import {
   recentOf,
 } from "../planning/dose";
 import { EXPERIENCE, dayCap, floorSets, levelOf } from "../planning/levels";
-import { muscleNames, reconcileGoal } from "../setup/edit";
+import { goalNames, muscleNames, reconcileGoal } from "../setup/edit";
 import { gymName } from "./lifts";
 import { applySetup, confirmedFrom } from "../setup/equipment";
 import { volumeNames } from "../setup/volume-meta";
@@ -253,11 +253,6 @@ export function stillAway(
 
 /* Training settings. They change the advice and never a workout. */
 
-export const goalNames: Record<Profile["goal"], string> = {
-  balanced: "Balanced growth",
-  specialize: "Focus on chosen muscles",
-  maintain: "Maintenance",
-};
 export const levelNames: Record<Priority, string> = {
   emphasize: "Focus",
   grow: "Grow",

@@ -86,6 +86,8 @@ test("the first set's extra rep is explained once, until that set is logged", as
   await expect(opened).toContainText(
     /in reserve, even if you try \d+ on set\s1/,
   );
+  // It opens at the start of the next frame.
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   expect((await opened.innerText()).match(/reserve/g)).toHaveLength(1);
   expect((await targets.innerText()).match(/set\s1\b/g)).toHaveLength(1);
 

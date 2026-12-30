@@ -22,7 +22,11 @@ const watch = (page, slow) =>
     addEventListener("touchstart", (e) => (S.down = e.timeStamp), options);
     addEventListener("touchmove", (e) => {
       S.moves.push([e.timeStamp, e.changedTouches[0].clientX]);
-      if (slow && ++n % 8 === 0) block();
+      if (!slow) return;
+      // Of every eight the first is slow, and the app never hears of the last three.
+      const nth = n++ % 8;
+      if (nth === 0) block();
+      if (nth > 4) e.stopImmediatePropagation();
     }, options);
     addEventListener("touchend", (e) => {
       S.up = e.timeStamp;
@@ -109,7 +113,7 @@ async function swipeRun(t) {
   const add = async (id, what, view, judge, budget) => {
     let current = view(slow);
     const probe = t.probe(`swipe/${id}`, "I02.D S06.D S13.D S16.D S18.D", what, async () => current, judge, { budget, proxy: how });
-    await probe.wrong("page blocked for 90 ms on every eighth move and on letting go");
+    await probe.wrong("page blocked for 90 ms on the first of every eight moves and on letting go, and the last three of them kept from the app");
     probe.record.witnesses.at(-1).kind = "sabotage";
     current = view(runs);
     await probe.now({ image: false });

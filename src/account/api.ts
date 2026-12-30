@@ -22,12 +22,29 @@ interface Options {
   keepalive?: boolean;
 }
 
+/** How long a page that says it is being left has to be gone. */
+const LEAVING = 1_000;
+let leaving = -Infinity;
+if (typeof window !== "undefined")
+  addEventListener("beforeunload", () => (leaving = performance.now()));
+/**
+ * Over at once, unless the page is on its way out. A question asked then gets
+ * no answer, and WebKit reports it as an error. Someone may stay after all,
+ * and then it is only asked a little later.
+ */
+const staying = async () => {
+  const left = leaving + LEAVING - performance.now();
+  if (left > 0) await new Promise((done) => setTimeout(done, left));
+};
+
 /** Never throws. No answer is status 0. */
 export async function send(
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   { body, account, headers, timeout = TIMEOUT, keepalive }: Options = {},
 ): Promise<Answer> {
+  // A change is sent all the same: it may still arrive.
+  if (method === "GET") await staying();
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), timeout);
   try {

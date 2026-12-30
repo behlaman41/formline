@@ -154,6 +154,25 @@ test("a question that fails is not asked a second time behind the person’s bac
   await expect.poll(() => asked).toBe(2);
 });
 
+test("a page that is being left asks nothing, and one that stays asks after all", async ({
+  site,
+  phone,
+}) => {
+  await admin(site);
+  const app = await phone(person(site));
+  await app.open();
+  await expect(app.welcome).toBeVisible();
+  let asked = 0;
+  site.fault = ({ url }) => void (url === "/healthz" && asked++);
+  await app.page.evaluate(() => {
+    dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await app.page.waitForTimeout(400);
+  expect(asked).toBe(0);
+  await expect.poll(() => asked).toBe(1);
+});
+
 test("a new phone and a server that never answers: it says so, and opens if asked", async ({
   site,
   phone,

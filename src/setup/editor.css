@@ -1,5 +1,79 @@
 /* The plan editor. What it shares with the Plan tab is in plan-facts.css. */
 
+/* Arrival moment right after "Build my plan": the generated week assembles
+   while header and Accept plan stay steady and tappable in their final place. */
+.fs-column.is-built-enter .fs-intro {
+  animation: fs-plan-rise 200ms var(--e-enter) 0ms backwards;
+}
+.fs-column.is-built-enter .fs-block {
+  animation: fs-plan-rise 200ms var(--e-enter) 55ms backwards;
+}
+.fs-column.is-built-enter .pf-weeks > i {
+  animation: fs-week-pop 160ms var(--e-enter) backwards;
+}
+.fs-column.is-built-enter .pf-weeks > i:nth-child(1) {
+  animation-delay: 90ms;
+}
+.fs-column.is-built-enter .pf-weeks > i:nth-child(2) {
+  animation-delay: 115ms;
+}
+.fs-column.is-built-enter .pf-weeks > i:nth-child(3) {
+  animation-delay: 140ms;
+}
+.fs-column.is-built-enter .pf-weeks > i:nth-child(4) {
+  animation-delay: 165ms;
+}
+.fs-column.is-built-enter .pf-weeks > i:nth-child(5) {
+  animation-delay: 190ms;
+}
+.fs-column.is-built-enter .pf-weeks > i:nth-child(n + 6) {
+  animation-delay: 215ms;
+}
+.fs-column.is-built-enter .fs-schedule-head {
+  animation: fs-plan-rise 180ms var(--e-enter) 105ms backwards;
+}
+.fs-column.is-built-enter .fs-session-row {
+  animation: fs-plan-rise 200ms var(--e-enter) backwards;
+}
+.fs-column.is-built-enter .fs-session-row:nth-child(1) {
+  animation-delay: 130ms;
+}
+.fs-column.is-built-enter .fs-session-row:nth-child(2) {
+  animation-delay: 165ms;
+}
+.fs-column.is-built-enter .fs-session-row:nth-child(3) {
+  animation-delay: 200ms;
+}
+.fs-column.is-built-enter .fs-session-row:nth-child(4) {
+  animation-delay: 235ms;
+}
+.fs-column.is-built-enter .fs-session-row:nth-child(5) {
+  animation-delay: 270ms;
+}
+.fs-column.is-built-enter .fs-session-row:nth-child(n + 6) {
+  animation-delay: 300ms;
+}
+.fs-column.is-built-enter :is(.fs-add, .fs-notes, .fs-schedule > .fs-note) {
+  animation: fs-plan-fade 180ms var(--e-out) 260ms backwards;
+}
+@keyframes fs-plan-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+}
+@keyframes fs-week-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+@keyframes fs-plan-fade {
+  from {
+    opacity: 0;
+  }
+}
+
 .fs-title-row {
   display: flex;
   align-items: flex-start;

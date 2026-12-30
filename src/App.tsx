@@ -60,6 +60,7 @@ import type { SaveVersion, StoredLog } from "./storage";
 import { dropOtherDrafts, forgetSetup } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
+import { markFirstPlanArrival } from "./ui/motion";
 import { PaneContext } from "./ui/pane";
 import { Shell } from "./ui/Shell";
 import { Toast } from "./ui/Toast";
@@ -871,6 +872,7 @@ export default function App() {
               if (!startingOver) void saved.then(() => tieToFirstPlan(next));
               setLoad({ kind: "ready" });
               setStartingOver(false);
+              markFirstPlanArrival();
               leave("today");
             }),
           )

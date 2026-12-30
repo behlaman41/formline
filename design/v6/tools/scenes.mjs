@@ -1918,5 +1918,98 @@ export function buildMotionScenes(meta) {
       },
       settleWaitMs: 420,
     },
+    // ==================== 14. WELCOME OPENING & ONBOARDING MOTION ====================
+    {
+      id: "motion-welcome-opening",
+      title: "Opening: Fresh open logo draw and entry arrival",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/create",
+      setup: [
+        { waitVisible: { role: "heading", name: /Plan and log your workouts/i } },
+      ],
+      action: {
+        kind: "reload",
+      },
+      settleWaitMs: 1100,
+    },
+    {
+      id: "motion-welcome-to-signin",
+      title: "Entry: Welcome -> Sign in",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/create",
+      setup: [
+        { waitVisible: { role: "button", name: "Sign in" } },
+        { waitMs: 950 },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Sign in" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-signin-to-welcome",
+      title: "Entry: Sign in -> Welcome (no opening replay)",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/signin",
+      setup: [
+        { waitVisible: { role: "button", name: "Create account" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Create account" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-setup-goal-to-priorities",
+      title: "Setup: Step 1 -> Step 2 (Goal -> Priorities)",
+      fixture: "new",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "heading", name: /Choose your goal/i } }],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Continue" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-setup-build-plan",
+      title: "Setup: Build my plan -> Review arrival",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" }, afterMs: 900 },
+        { waitVisible: { role: "button", name: "Build my plan" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Build my plan" },
+      },
+      settleWaitMs: 800,
+    },
+    {
+      id: "motion-setup-accept-to-today",
+      title: "Onboarding: Accept plan -> First arrival on Today",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" }, afterMs: 900 },
+        { tap: { role: "button", name: "Build my plan" }, afterMs: 650 },
+        { waitVisible: { role: "button", name: "Accept plan" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Accept plan" },
+      },
+      settleWaitMs: 750,
+    },
   ];
 }

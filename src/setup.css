@@ -178,6 +178,14 @@
 .fs-progress i.is-on::after {
   transform: scaleX(1);
 }
+.fs-progress.is-entering i.is-on::after {
+  animation: fs-progress-in 220ms var(--e-move) backwards;
+}
+@keyframes fs-progress-in {
+  from {
+    transform: scaleX(0);
+  }
+}
 .fs-sr {
   position: absolute;
   width: 1px;
@@ -313,6 +321,10 @@
 .fs-cut {
   margin-top: 12px;
 }
+.fs-cut-extra {
+  border-top: 1px solid var(--hairline-soft);
+  animation: fs-unfold 150ms var(--e-out) backwards;
+}
 
 /* Fields */
 .fs-field {
@@ -345,6 +357,8 @@
   letter-spacing: var(--track-section);
 }
 .fs-count {
+  display: inline-block;
+  transform-origin: right center;
   font: var(--type-support);
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
@@ -491,6 +505,7 @@
 }
 .fs-tuning {
   padding-bottom: 18px;
+  animation: fs-unfold 150ms var(--e-out) backwards;
 }
 .fs-tuning .fs-field:first-child {
   margin-top: 8px;
@@ -498,8 +513,18 @@
 
 /* Optional weekdays, setup and focus cost */
 .fs-week > .fs-note,
+.fs-week-body > .fs-note,
 .fs-weekdays {
   margin-top: 12px;
+}
+.fs-week-body {
+  animation: fs-unfold 150ms var(--e-out) backwards;
+}
+@keyframes fs-unfold {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
 }
 .fs-week-times {
   margin-top: 12px;

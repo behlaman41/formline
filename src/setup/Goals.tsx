@@ -40,6 +40,12 @@ import {
   type Confirmed,
 } from "./equipment";
 import { useFit } from "../ui/pane";
+import {
+  consumeAccountArrived,
+  play,
+  still,
+  watchQuietChange,
+} from "../ui/motion";
 import { coverTap } from "../ui/tap";
 import { Mark, SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
@@ -216,12 +222,25 @@ function MuscleStep({
         : "emphasize",
     );
   const chosen = focused(profile);
+  const countRef = useRef<HTMLSpanElement>(null);
+  const prevCount = useRef(chosen.length);
+  useEffect(() => {
+    if (prevCount.current !== chosen.length) {
+      prevCount.current = chosen.length;
+      play(
+        countRef.current,
+        [{ transform: "scale(1.08)" }, { transform: "none" }],
+        140,
+        "--e-out",
+      );
+    }
+  }, [chosen.length]);
   return (
     <>
       <section className="fs-field fs-muscles-field">
         <div className="fs-grid-meta">
           <p className="fs-lead">Tap a muscle to give it more work.</p>
-          <span className="fs-count" aria-hidden="true">
+          <span className="fs-count" ref={countRef} aria-hidden="true">
             {chosen.length} selected
           </span>
           <p className="fs-sr" role="status" aria-live="polite">
@@ -602,13 +621,14 @@ function TimeSessionField({
   );
 }
 
-const STEP_SHIFT_PX = 16;
-const STEP_MOVE_MS = 180;
+const STEP_SHIFT_PX = 18;
+const STEP_MOVE_MS = 190;
 const STEP_MIN_MS = 70;
 const STEP_EASE = "cubic-bezier(0.22, 0.7, 0.2, 1)";
 
 export default function Goals({
   step,
+  fromReview = false,
   onStep,
   startSection,
   profile,
@@ -632,6 +652,8 @@ export default function Goals({
   own,
 }: {
   step: number;
+  /** True when returning to Goals from PlanEditor Review. */
+  fromReview?: boolean;
   onStep: (step: number) => void;
   startSection?: "volume";
   profile: Profile;
@@ -664,6 +686,7 @@ export default function Goals({
   const [volBusy, setVolBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const volumeHeading = useRef<HTMLHeadingElement>(null);
+  const stepMidRef = useRef<HTMLSpanElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useFit(scrollRef);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -671,6 +694,19 @@ export default function Goals({
   const stepAnimRef = useRef<Animation | null>(null);
   const stepAnimGenRef = useRef(0);
   const first = useRef(step);
+  const [freshProgress, setFreshProgress] = useState(
+    () => step === 0 && !still() && consumeAccountArrived(),
+  );
+  useEffect(() => {
+    if (!freshProgress) return;
+    const stop = () => setFreshProgress(false);
+    const timer = setTimeout(stop, 260);
+    const unwatch = watchQuietChange(stop);
+    return () => {
+      clearTimeout(timer);
+      unwatch();
+    };
+  }, [freshProgress]);
   useEffect(() => {
     if (first.current !== step) heading.current?.focus({ preventScroll: true });
     first.current = -1;
@@ -684,6 +720,25 @@ export default function Goals({
       void import("../planner").catch(() => {});
     }
   }, [step]);
+  // Returning from Review glides in from the back edge.
+  useLayoutEffect(() => {
+    if (!fromReview || still()) return;
+    const body = bodyRef.current;
+    if (!body) return;
+    const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
+    const anim = play(
+      body,
+      [
+        { transform: `translate3d(${-16 * ahead}px, 0, 0)`, opacity: 0.2 },
+        { transform: "translate3d(0, 0, 0)", opacity: 1 },
+      ],
+      "--t-move",
+      "--e-move",
+    );
+    return () => anim?.cancel();
+    // Only on initial return mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // Each step is a screen of its own to whoever taps twice.
   useLayoutEffect(coverTap, [step]);
   useLayoutEffect(() => {
@@ -715,6 +770,7 @@ export default function Goals({
       }
       running.cancel();
     }
+    for (const a of body.getAnimations?.() ?? []) a.cancel();
     stepAnimRef.current = null;
     stepAnimGenRef.current += 1;
     const gen = stepAnimGenRef.current;
@@ -743,13 +799,24 @@ export default function Goals({
       );
     }
 
-    body.style.willChange = "transform";
+    body.style.willChange = "transform, opacity";
     const anim = body.animate(
       [
-        { transform: `translate3d(${fromX}px, 0, 0)` },
-        { transform: "translate3d(0, 0, 0)" },
+        { transform: `translate3d(${fromX}px, 0, 0)`, opacity: 0.18 },
+        {
+          transform: `translate3d(${Math.round(fromX * 0.22)}px, 0, 0)`,
+          opacity: 1,
+          offset: 0.65,
+        },
+        { transform: "translate3d(0, 0, 0)", opacity: 1 },
       ],
       { duration, easing: STEP_EASE },
+    );
+    play(
+      stepMidRef.current,
+      [{ opacity: 0.35 }, { opacity: 1 }],
+      150,
+      "--e-out",
     );
     stepAnimRef.current = anim;
     const cleanup = () => {
@@ -883,7 +950,7 @@ export default function Goals({
         ) : (
           <span className="fs-brand">Formline</span>
         )}
-        <span className="fs-nav-mid">
+        <span className="fs-nav-mid" ref={stepMidRef}>
           Step {step + 1} of {steps.length}
         </span>
         {onLeave && (
@@ -892,7 +959,10 @@ export default function Goals({
           </button>
         )}
       </header>
-      <div className="fs-progress" aria-hidden="true">
+      <div
+        className={`fs-progress ${freshProgress ? "is-entering" : ""}`}
+        aria-hidden="true"
+      >
         {steps.map((s, i) => (
           <i key={s.title} className={i <= step ? "is-on" : ""} />
         ))}
@@ -951,12 +1021,16 @@ export default function Goals({
                   }
                 />
                 {canAllowCutAdditions(profile) && (
-                  <SwitchRow
-                    title="Suggest extra sets anyway"
-                    note="You approve each one before it’s added."
-                    checked={!!profile.allowCutAdditions}
-                    onChange={(allowCutAdditions) => set({ allowCutAdditions })}
-                  />
+                  <div className="fs-cut-extra">
+                    <SwitchRow
+                      title="Suggest extra sets anyway"
+                      note="You approve each one before it’s added."
+                      checked={!!profile.allowCutAdditions}
+                      onChange={(allowCutAdditions) =>
+                        set({ allowCutAdditions })
+                      }
+                    />
+                  </div>
                 )}
               </div>
               {own ? (
@@ -1008,10 +1082,10 @@ export default function Goals({
                   </p>
                 )}
                 {profile.schedule && (
-                  <>
+                  <div className="fs-week-body">
                     <WeekFields profile={profile} onChange={onChange} />
                     <p className="fs-note">Includes warm-up and rest.</p>
-                  </>
+                  </div>
                 )}
               </section>
               {!profile.schedule && (
@@ -1257,6 +1331,7 @@ export default function Goals({
             disabled={!!problem || busy}
             aria-busy={busy || undefined}
           >
+            {busy && <i className="ui-spinner" aria-hidden="true" />}
             {busy
               ? finishLabel === "Update plan"
                 ? "Updating plan…"

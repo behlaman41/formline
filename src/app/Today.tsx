@@ -1,5 +1,11 @@
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
-import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import type { Day, Session, State } from "../model";
 import { dayMinutes } from "../planning/dose";
 import { nextBlock, passProgress } from "../session";
@@ -18,7 +24,7 @@ import {
   weekdayName,
 } from "./data";
 import { StatusAt } from "../ui/InlineStatus";
-import { still } from "../ui/motion";
+import { consumeFirstPlanArrival, still, watchQuietChange } from "../ui/motion";
 import { loadable } from "./loadable";
 import { OfferList, useReview } from "./Offers";
 import { go } from "./route";
@@ -421,8 +427,36 @@ function SaveState() {
 function NextWorkout() {
   const { state, act, ask, begin } = useApp();
   const [layer, show] = useState<Layer | null>(null);
+  const [firstArrival, setFirstArrival] = useState(
+    () => consumeFirstPlanArrival() && !still(),
+  );
   const review = useReview();
   const offers = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!firstArrival) return;
+    const finish = () => {
+      document
+        .querySelector(".fl-today.is-first-arrival")
+        ?.classList.remove("is-first-arrival");
+      setFirstArrival(false);
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") finish();
+    };
+    const timer = setTimeout(finish, 560);
+    const stopQuiet = watchQuietChange(finish);
+    addEventListener("pointerdown", finish, { capture: true, passive: true });
+    addEventListener("keydown", finish, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      clearTimeout(timer);
+      stopQuiet();
+      removeEventListener("pointerdown", finish, true);
+      removeEventListener("keydown", finish, true);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, [firstArrival]);
   const { active } = state;
   const day = nextDay(state);
   const last = state.history.at(-1);
@@ -451,7 +485,7 @@ function NextWorkout() {
 
   return (
     <Screen
-      className="fl-today"
+      className={`fl-today ${firstArrival ? "is-first-arrival" : ""}`}
       eyebrow={
         active
           ? "In progress"

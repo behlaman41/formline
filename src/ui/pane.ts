@@ -40,27 +40,6 @@ export interface PaneId {
 }
 export const PaneContext = createContext<PaneId>({ id: "", scope: "" });
 
-const waiting = new Set<() => void>();
-
-/**
- * Leaves a screen that was just put in the page out of the layout until the
- * frame that shows it begins. Safari does not wait for that frame: it works out
- * whatever is new right away, all of it, and a frame that falls due meanwhile
- * comes late. `when` can leave it for longer.
- */
-export function layOutLater(node: HTMLElement, when = atFrame) {
-  node.style.display = "none";
-  const show = when(() => {
-    waiting.delete(show);
-    node.style.removeProperty("display");
-  });
-  waiting.add(show);
-}
-/** For what has to measure or focus something in the commit that shows it. */
-export function layOutNow() {
-  for (const show of [...waiting]) show();
-}
-
 const FOCUSABLE = "a[href], button, summary";
 const textOf = (node: Element) => (node.textContent ?? "").slice(0, 80);
 const partsOf = (node: Element, selector: string) => [
@@ -303,7 +282,6 @@ export function usePane(
     () =>
       onLeave(() => {
         if (!ref.current || !id) return;
-        layOutNow();
         first.arrive();
         kept.delete(id);
         kept.set(id, describe(ref.current, scope));

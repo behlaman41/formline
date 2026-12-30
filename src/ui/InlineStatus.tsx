@@ -11,7 +11,6 @@ import { focusQuietly } from "./focus";
 import { inPace } from "./frame";
 import { sheetLeaves } from "./Modal";
 import { play, presentY, still } from "./motion";
-import { layOutNow } from "./pane";
 
 export interface Message {
   text: string;
@@ -270,7 +269,6 @@ function Line({
   // Once per appearance. A new text in the same line just replaces the old.
   useLayoutEffect(() => {
     if (!there) return;
-    layOutNow();
     const line = root.current!;
     const inside = box.current!;
     // Someone came back to it. The screen is as they left it.

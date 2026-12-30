@@ -13,13 +13,7 @@ import {
 import { createPortal, flushSync } from "react-dom";
 import { afterFrame, atFrame } from "../ui/frame";
 import { play, presentX, still } from "../ui/motion";
-import {
-  layOutLater,
-  layOutNow,
-  PaneContext,
-  rehearse,
-  type PaneId,
-} from "../ui/pane";
+import { PaneContext, rehearse, type PaneId } from "../ui/pane";
 import {
   glide,
   isBusy,
@@ -441,6 +435,8 @@ function createRail({
   const arrivals = new MutationObserver(() => {
     for (const name of missing) if (reveal(name)) missing.delete(name);
   });
+  /** In the page beside this one, but not in the layout yet. */
+  const waiting = new Set<HTMLElement>();
   /** Goes up when what a press was about to lead to does not matter any more. */
   let presses = 0;
 
@@ -463,8 +459,7 @@ function createRail({
     return true;
   };
 
-  /** What is new in the page is laid out `when` it says, or else at once. */
-  const put = (name: string, side: number, when?: typeof atFrame) => {
+  const put = (name: string, side: number) => {
     const node = host(name);
     node.style.left = side ? `${side * 100}%` : "";
     // For what reads the page, there is one screen at any time. Not `inert`, nor
@@ -474,9 +469,12 @@ function createRail({
     if (side) node.setAttribute("aria-hidden", "true");
     else node.removeAttribute("aria-hidden");
     if (side) beside.set(side, name);
-    if (node.parentNode === track) return;
-    if (when) layOutLater(node, when);
-    track!.append(node);
+    if (node.parentNode !== track) track!.append(node);
+  };
+
+  const layOut = () => {
+    for (const node of waiting) node.style.removeProperty("display");
+    waiting.clear();
   };
 
   const request = (name: string) => {
@@ -490,9 +488,15 @@ function createRail({
     if (!name) return false;
     if (beside.get(side) === name) return true;
     // To lay out a whole screen and to draw it is more than one frame of work.
-    // The first shows that the screen follows the finger. What it uncovers by
-    // then is no more than the margin of the one beside it.
-    put(name, side, afterFrame);
+    // The first frame only shows that the screen follows the finger, and what
+    // that uncovers is no more than the margin of the one beside it.
+    const node = host(name);
+    if (node.parentNode !== track) {
+      node.style.display = "none";
+      waiting.add(node);
+      afterFrame(layOut);
+    }
+    put(name, side);
     if (!reveal(name, afterFrame)) request(name);
     return true;
   };
@@ -509,6 +513,7 @@ function createRail({
     arrivals.disconnect();
     missing.clear();
     dragging = false;
+    layOut();
     for (const name of beside.values()) if (name !== keep) host(name).remove();
     beside.clear();
     if (track) {
@@ -561,12 +566,12 @@ function createRail({
     presses++;
     const was = shown;
     track = node;
-    // Let go of so soon that it was not laid out yet.
-    atFrame(layOutNow);
+    // What is open is in the layout from the start, however soon it was let go.
+    layOut();
     if (!going) {
       rest(name);
       shown = name;
-      put(name, 0, atFrame);
+      put(name, 0);
       // A drag that this broke off had taken the mark with it.
       if (mark.current && at() >= 0) mark.current.style.transform = markAt(0);
       for (const other of [...node.children])

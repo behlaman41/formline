@@ -771,28 +771,11 @@ test.describe("with motion", () => {
     await expect(view).toHaveText("Workouts");
   });
 
-  test("a screen that comes is laid out apart from the tap, and from the first step of a finger", async ({
+  test("the screen beside this one is laid out right after the first step", async ({
     app,
   }) => {
     const { page } = app;
     await open(app);
-    // Safari lays out what is new right after a tap. A whole screen is so much
-    // that the next frame comes late.
-    const tapped = await page.evaluate(async () => {
-      const heights = () =>
-        document.querySelector("main:not([data-aside] *)")!.clientHeight;
-      const link = [
-        ...document.querySelectorAll<HTMLElement>(".fl-tabs a"),
-      ].find((node) => node.textContent === "Plan")!;
-      link.click();
-      await null;
-      const title = document.querySelector("main h1")!.textContent;
-      const inTap = heights();
-      await new Promise(requestAnimationFrame);
-      return { title, inTap, inFrame: heights() > 0 };
-    });
-    expect(tapped).toEqual({ title: "Synthetic", inTap: 0, inFrame: true });
-
     await app.tab("History");
     await ready(page);
     await page.evaluate(() => {

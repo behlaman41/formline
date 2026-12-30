@@ -528,6 +528,16 @@ async function dispatchAction(page, cdp, action, browserName) {
     return { tInput: t0, dragLag: null };
   }
 
+  if (action.kind === "reload") {
+    const t0 = await markInput();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.evaluate(() => {
+      performance.mark("look-input");
+      window.__lookStart?.();
+    });
+    return { tInput: { epochSec: t0.epochSec, perfNow: 0 }, dragLag: null };
+  }
+
   const loc = resolveLocator(page, action.target);
   const box = await resolveHitBox(loc);
   const cx = box.x + box.width / 2;
@@ -1277,12 +1287,18 @@ async function filmMotion({
     await page.waitForTimeout(16);
     while ((!actionDone || performance.now() < deadline) && frames.length < 20) {
       const now = performance.now();
-      const b = await page.screenshot({ type: "jpeg", quality: 75 });
-      frames.push({
-        base64: b.toString("base64"),
-        format: "jpeg",
-        relMs: round(now - actionStart, 1),
-      });
+      const b = await page
+        .screenshot({ type: "jpeg", quality: 75 })
+        .catch(() => null);
+      if (b) {
+        frames.push({
+          base64: b.toString("base64"),
+          format: "jpeg",
+          relMs: round(now - actionStart, 1),
+        });
+      } else {
+        await page.waitForTimeout(20);
+      }
     }
     await actionPromise;
     if (actionError) throw actionError;

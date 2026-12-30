@@ -43,6 +43,8 @@ export function Shell({
       stage.current!,
       was.screen === screen ? move : move === "none" ? "return" : move,
       page,
+      was.screen,
+      screen,
     );
   }, [held, turn, screen, move, page]);
 
@@ -80,39 +82,109 @@ export function Shell({
   );
 }
 
-let last: Animation | undefined;
+let running: Animation[] = [];
 
 /** Only the new screen moves, and only as far as it takes to explain it. */
-function enter(stage: HTMLElement, move: Move, page: string) {
-  last?.cancel();
-  last = undefined;
+function enter(
+  stage: HTMLElement,
+  move: Move,
+  page: string,
+  fromScreen: string,
+  toScreen: string,
+) {
+  for (const anim of running) anim.cancel();
+  running = [];
+  const track = (anim: Animation | undefined) => {
+    if (anim) running.push(anim);
+  };
   const main = stage.querySelector("main");
   const pane = main?.querySelector("[data-pane]") ?? main;
   const ahead = getComputedStyle(stage).direction === "rtl" ? -1 : 1;
   const from = (transform: string) => [{ transform }, { transform: "none" }];
+
+  // Moving between entry screens (Welcome <-> Sign in): keep the brand mark
+  // anchored while the heading copy and action sheet glide in with direction.
+  if (
+    fromScreen === "enter" &&
+    toScreen === "enter" &&
+    (move === "push" || move === "back")
+  ) {
+    const shift = (move === "push" ? 16 : -12) * ahead;
+    const targets = main?.querySelectorAll(
+      ".ac-enter-title, .ac-enter-text, .ac-enter-detail, .ac-enter-panel > *",
+    );
+    if (targets?.length) {
+      for (const node of targets)
+        track(
+          play(
+            node,
+            [
+              { transform: `translate3d(${shift}px, 0, 0)` },
+              { transform: "translate3d(0, 0, 0)" },
+            ],
+            "--t-move",
+            "--e-move",
+          ),
+        );
+      return;
+    }
+  }
+
+  // Arriving in Setup or the app right after creating an account or signing in.
+  if (fromScreen === "enter" && (toScreen === "setup" || toScreen === "app")) {
+    track(
+      play(
+        stage.querySelector(".ui-wash"),
+        [{ opacity: 0.05 }, { opacity: 0 }],
+        180,
+        "--e-out",
+      ),
+    );
+    const arrivalTarget =
+      toScreen === "setup"
+        ? (main?.querySelector(".fs-step-body") ?? pane)
+        : pane;
+    track(
+      play(
+        arrivalTarget,
+        [
+          { transform: "translate3d(0, 12px, 0)", opacity: 0.15 },
+          { transform: "translate3d(0, 0, 0)", opacity: 1 },
+        ],
+        "--t-enter",
+        "--e-enter",
+      ),
+    );
+    return;
+  }
+
   switch (move) {
     case "peer":
     case "return":
-      last = play(
-        stage.querySelector(".ui-wash"),
-        [{ opacity: 0.06 }, { opacity: 0 }],
-        move === "peer" ? "--t-peer" : 150,
-        "--e-out",
+      track(
+        play(
+          stage.querySelector(".ui-wash"),
+          [{ opacity: 0.06 }, { opacity: 0 }],
+          move === "peer" ? "--t-peer" : 150,
+          "--e-out",
+        ),
       );
       break;
     case "push":
-      last = play(pane, from(`translateX(${20 * ahead}px)`), 200, "--e-enter");
+      track(play(pane, from(`translateX(${20 * ahead}px)`), 200, "--e-enter"));
       break;
     case "back":
-      last = play(pane, from(`translateX(${-12 * ahead}px)`), 170, "--e-move");
+      track(play(pane, from(`translateX(${-12 * ahead}px)`), 170, "--e-move"));
       break;
     case "task":
-      last = play(
-        // Its button stays where it is, on the edge where the sheet had one.
-        page === "summary" ? pane : main,
-        from("translateY(12px)"),
-        page === "summary" ? 180 : 200,
-        "--e-enter",
+      track(
+        play(
+          // Its button stays where it is, on the edge where the sheet had one.
+          page === "summary" ? pane : main,
+          from("translateY(12px)"),
+          page === "summary" ? 180 : 200,
+          "--e-enter",
+        ),
       );
   }
 }

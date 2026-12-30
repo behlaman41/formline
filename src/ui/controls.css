@@ -239,13 +239,17 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
     opacity var(--t-mark) var(--e-out),
     transform var(--t-mark) var(--e-out);
 }
-/* Single-choice radios move their tick at once so two choices never read as
-   checked together; only the background wash fades. */
-.ui-option
-  :is(.ui-mark, input:checked ~ .ui-mark, input:checked ~ * .ui-mark)
-  > svg {
-  transform: none;
+/* Single-choice radios clear the previous tick immediately so two choices never
+   read as checked together, while the newly chosen tick settles crisply in. */
+.ui-option .ui-mark > svg {
+  transform: scale(0.84);
   transition: none;
+}
+.ui-option :is(input:checked ~ .ui-mark, input:checked ~ * .ui-mark) > svg {
+  transform: none;
+  transition:
+    transform var(--t-mark) var(--e-out),
+    opacity 60ms var(--e-out);
 }
 
 /* The wash is a layer under the content. The content itself never fades. */

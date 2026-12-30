@@ -167,6 +167,10 @@ export default function Setup({
   );
   const [choosing, setChoosing] = useState(false);
   const [building, setBuilding] = useState(false);
+  const [reviewEntrance, setReviewEntrance] = useState<
+    "built" | "forward" | "none"
+  >("none");
+  const [goalsFromReview, setGoalsFromReview] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const buildReqRef = useRef(0);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
@@ -360,7 +364,11 @@ export default function Setup({
       }
     : undefined;
 
-  const toReview = (clearForward: boolean) => {
+  const toReview = (
+    clearForward: boolean,
+    entrance: "built" | "forward" = "forward",
+  ) => {
+    setReviewEntrance(entrance);
     const next = reviewTrail(trailRef.current, clearForward);
     commitTrail(asksAt(next) ? dropForward(next) : next);
   };
@@ -380,7 +388,7 @@ export default function Setup({
     setOrigin(next);
     setProfile(next.profile);
     setError(null);
-    toReview(true);
+    toReview(true, "built");
   };
 
   const suggest = async () => {
@@ -522,6 +530,7 @@ export default function Setup({
           dirty={unsaved}
           asksOnBack={trail.cursor === 0}
           saveLabel={initial ? "Save changes" : "Accept plan"}
+          entrance={reviewEntrance}
           footerNotice={
             reviewShortfall ? (
               <div className="fs-review-gap" role="status">
@@ -537,6 +546,7 @@ export default function Setup({
                   type="button"
                   className="fs-review-gap-fix"
                   onClick={() => {
+                    setGoalsFromReview(true);
                     commitTrail(
                       pushStop(trailRef.current, {
                         kind: "goals",
@@ -554,6 +564,7 @@ export default function Setup({
           onChange={change}
           onSave={save}
           onGoals={(nextStep = 0, nextSection) => {
+            setGoalsFromReview(true);
             commitTrail(
               pushStop(
                 trailRef.current,
@@ -568,6 +579,7 @@ export default function Setup({
       ) : (
         <Goals
           step={step}
+          fromReview={goalsFromReview}
           onStep={(nextStep) => {
             stopBuilding();
             commitTrail(stepTrail(trailRef.current, nextStep));

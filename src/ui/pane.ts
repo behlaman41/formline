@@ -165,9 +165,10 @@ export function usePane(
       stop = holdPlace(node, () => place(node, was));
     }
     // A screen arrives whole. What is open on it does not open again.
-    for (const animation of node.getAnimations({ subtree: true }))
-      if (animation.effect?.getComputedTiming().endTime !== Infinity)
-        animation.finish();
+    if (!node.closest(".is-first-arrival"))
+      for (const animation of node.getAnimations({ subtree: true }))
+        if (animation.effect?.getComputedTiming().endTime !== Infinity)
+          animation.finish();
     const caller =
       was?.caller && move !== "peer"
         ? partsOf(node, FOCUSABLE)[was.caller.index]

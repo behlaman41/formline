@@ -8,6 +8,7 @@ import {
 import { useId, useState } from "react";
 import { go } from "../app/route";
 import { Section } from "../app/ui";
+import { markAccountArrived } from "../ui/motion";
 import "./account.css";
 import { useAccounts, useNow, useOnline, useTask } from "./context";
 import { Problem, TaskButton } from "./parts";
@@ -165,6 +166,7 @@ export function useSignIn(onDone?: () => Promise<void>) {
           accounts.hold(async () => {
             try {
               await accounts.signIn();
+              markAccountArrived();
               setOpening(true);
               await onDone();
             } finally {
@@ -175,6 +177,7 @@ export function useSignIn(onDone?: () => Promise<void>) {
     );
   return {
     busy,
+    opening,
     error,
     start,
     doing: opening ? "Opening your log…" : "Signing in…",

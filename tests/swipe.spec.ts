@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { State } from "../src/model";
 import { finish, fresh, start } from "../src/session";
 import { handPlan } from "../src/simulation/driver";
@@ -145,6 +145,48 @@ test.describe("with motion", () => {
     await finger.up({ still: true });
     await settled(page, "History");
     expect(await markX()).toBe(rest);
+  });
+
+  test("a finger on a tab or on Back lays out what is to come, and nobody meets it", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await ready(page);
+    const finger = new Finger(page);
+    const aside = page.locator("[data-aside]");
+    const centre = async (what: Locator): Promise<Spot> => {
+      const box = (await what.boundingBox())!;
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    const press = async (what: Locator) =>
+      finger.real
+        ? finger.down(await centre(what))
+        : what.dispatchEvent("pointerdown", { isPrimary: true });
+    await press(app.page.getByRole("link", { name: "Settings" }));
+    await expect(aside.locator("h1")).toHaveText("Settings");
+    // Out of sight, and not there for a screen reader.
+    expect((await aside.boundingBox())!.x).toBeGreaterThanOrEqual(
+      page.viewportSize()!.width,
+    );
+    await expect(page.getByRole("main")).toHaveCount(1);
+    await expect(current(page)).toHaveText("History");
+    // It was no tap.
+    if (finger.real) await finger.cancel();
+    await expect(aside).toHaveCount(0);
+    await expect(app.heading("History")).toBeVisible();
+
+    await page.locator("[data-item] button").first().click();
+    await expect(page.locator(".fl-back")).toBeVisible();
+    await ready(page);
+    await press(page.locator(".fl-back"));
+    await expect(aside.locator("h1")).toHaveText("History");
+    if (finger.real) await finger.up();
+    else await page.locator(".fl-back").click();
+    await expect(aside).toHaveCount(0);
+    await expect(app.heading("History")).toBeVisible();
+    await expect(page.getByRole("main")).toHaveCount(1);
   });
 
   test("a short drag springs back and leaves no trace", async ({ app }) => {

@@ -11,7 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { atFrame } from "../ui/frame";
+import { afterFrame, atFrame } from "../ui/frame";
 import { play, presentX, still } from "../ui/motion";
 import { PaneContext, rehearse, type PaneId } from "../ui/pane";
 import {
@@ -24,7 +24,7 @@ import {
   watchZoom,
 } from "../ui/swipe";
 import { Context, type AppContext } from "./context";
-import { here, overlayOpen, swipeTo } from "./route";
+import { here, overlayOpen, parseRoute, swipeTo } from "./route";
 
 /** What one screen consists of. A new key is a new visit to it. */
 export interface Card {
@@ -58,6 +58,8 @@ interface Copies {
 
 /** After a change of screen, so that drawing ahead takes no frame from it. */
 const LATER = 300;
+/** Pressed for longer than this, or let go of elsewhere, it was no tap. */
+const PRESSED = 700;
 /** Settings tells how long ago the last backup was, in minutes. */
 const MINUTE = 60_000;
 
@@ -295,6 +297,7 @@ export function Deck({
       watchZoom(node),
       watchSwipe(node, rail.swipe),
       deafen(node, "[data-aside]"),
+      watchPresses(node.parentElement!, rail.expect),
     ];
     return () => {
       for (const stop of stops) stop();
@@ -350,6 +353,18 @@ function deafen(node: HTMLElement, what: string) {
   };
 }
 
+/** A finger on a tab, or on Back, tells where it is about to lead. */
+function watchPresses(node: HTMLElement, expect: (tab: string) => void) {
+  const down = ({ target, isPrimary }: PointerEvent) => {
+    if (!isPrimary || !(target instanceof Element)) return;
+    const link = target.closest<HTMLAnchorElement>(".fl-tabs a");
+    if (link) expect(parseRoute(link.hash).page);
+    else if (target.closest(".fl-back")) expect(here().from ?? "");
+  };
+  node.addEventListener("pointerdown", down, { passive: true });
+  return () => node.removeEventListener("pointerdown", down);
+}
+
 type Rail = ReturnType<typeof createRail>;
 
 /** Moves the screens. React puts something in them, and never moves them. */
@@ -394,6 +409,8 @@ function createRail({
   /** A swipe that is about to change the screen. */
   let leaving: { x: number; speed: number; step: number } | null = null;
   let arrivals: MutationObserver | undefined;
+  /** Goes up when what a press was about to lead to does not matter any more. */
+  let presses = 0;
 
   const at = () => tabs.indexOf(shown);
   const along = (x: number) => `translate3d(${x}px, 0, 0)`;
@@ -446,11 +463,11 @@ function createRail({
   };
 
   /** Everything where it belongs, and only what is shown in the page. */
-  const rest = () => {
+  const rest = (keep?: string) => {
     halt();
     arrivals?.disconnect();
     dragging = false;
-    for (const name of beside.values()) host(name).remove();
+    for (const name of beside.values()) if (name !== keep) host(name).remove();
     beside.clear();
     if (track) {
       track.style.transform = "";
@@ -499,10 +516,11 @@ function createRail({
   const land = (node: HTMLElement, name: string) => {
     const going = leaving;
     leaving = null;
+    presses++;
     const was = shown;
     track = node;
     if (!going) {
-      rest();
+      rest(name);
       shown = name;
       put(name, 0);
       // A drag that this broke off had taken the mark with it.
@@ -522,6 +540,27 @@ function createRail({
     settle(going.x + going.step * width, going.speed);
   };
 
+  /**
+   * A finger is down on what leads to this tab. By the time it lets go the tab
+   * is laid out, out of sight, and only has to be moved to its place. After the
+   * frame that shows what is pressed, so that one is not late.
+   */
+  const expect = (name: string) => {
+    const mine = ++presses;
+    const idle = () =>
+      mine === presses && !dragging && !motions.length && !beside.size;
+    afterFrame(() => {
+      // One that is not drawn yet is no slower than it would have been.
+      if (!idle() || !track?.isConnected || !tabs.includes(name)) return;
+      if (name === shown || !host(name).firstElementChild) return;
+      put(name, at() < 0 ? 1 : tabs.indexOf(name) - at());
+      reveal(name);
+      setTimeout(() => {
+        if (mine === presses && !dragging && !motions.length) rest();
+      }, PRESSED);
+    });
+  };
+
   /** Where the finger has taken it. */
   const reach = (dx: number) => {
     const x = Math.max(-width, Math.min(width, origin + dx));
@@ -534,6 +573,7 @@ function createRail({
       if (!track?.isConnected || at() < 0) return false;
       if (overlayOpen() || isBusy() || isTaken(target, track)) return false;
       width = track.clientWidth;
+      presses++;
       // Caught on its way, it goes on from right there.
       origin = motions.length ? presentX(track) : 0;
       halt();
@@ -578,8 +618,9 @@ function createRail({
   return {
     host,
     land,
+    expect,
     swipe,
-    stop: rest,
+    stop: () => rest(),
     moving: () => dragging || motions.length > 0,
   };
 }

@@ -592,11 +592,11 @@ withoutAccounts(
     // The week and then Today fade in whole. Nothing in them moves by itself.
     await motion(page);
     await app.button("Build my plan").click();
-    await expect(app.button("Accept plan")).toBeVisible({ timeout: 15_000 });
+    await expect(app.button("Save plan")).toBeVisible({ timeout: 15_000 });
     expect(ofSetup(await motion(page))).toEqual([
       expect.objectContaining({ on: "fs-column", by: "script", from: "none" }),
     ]);
-    await app.button("Accept plan").click();
+    await app.button("Save plan").click();
     await expect(app.button(/^Start /)).toBeVisible();
     const ofToday = (moved: Moved[]) =>
       moved.filter(({ on, by }) => /fl-column|td-/.test(on) || /^td-/.test(by));
@@ -637,8 +637,8 @@ for (const [name, quiet] of [
       await app.open();
       await questions(app);
       await app.button("Build my plan").click();
-      await expect(app.button("Accept plan")).toBeVisible({ timeout: 15_000 });
-      await app.button("Accept plan").click();
+      await expect(app.button("Save plan")).toBeVisible({ timeout: 15_000 });
+      await app.button("Save plan").click();
       await expect(app.button(/^Start /)).toBeVisible();
       expect(await runningSpatialAnimations(page)).toEqual([]);
       expect(
@@ -681,7 +681,7 @@ withoutAccounts(
 
     const deload = page.locator(".fl-today button.td-line[data-deload]");
     await holdAt(page, ".fl-today [data-pane]", 30);
-    await app.button("Accept plan").click();
+    await app.button("Save plan").click();
     await held(page);
     const arriving = await targets(page, ".fl-today [data-pane]");
     const line = (await deload.boundingBox())!;
@@ -711,7 +711,7 @@ withoutAccounts(
     await app.open();
     await questions(app);
     await app.button("Build my plan").click();
-    const accept = app.button("Accept plan");
+    const accept = app.button("Save plan");
     const goal = app.heading("Choose your goal");
     await expect(accept).toBeVisible({ timeout: 15_000 });
 
@@ -728,7 +728,7 @@ withoutAccounts(
     await travel("goForward", accept);
 
     // A tap on the way to the goals still shows where it leads, every time.
-    await page.locator(".fs-back").click();
+    await app.button(/^Edit goal/).click();
     await expect(goal).toBeVisible();
     expect(ofSetup(await motion(page))).toEqual([
       expect.objectContaining({
@@ -739,7 +739,7 @@ withoutAccounts(
     await travel("goBack", accept);
     await travel("goForward", goal);
     await travel("goBack", accept);
-    await page.locator(".fs-back").click();
+    await app.button(/^Edit goal/).click();
     await expect(goal).toBeVisible();
     expect(ofSetup(await motion(page))).toHaveLength(1);
   },
@@ -768,7 +768,7 @@ withAccounts(
       await app.tab("Plan");
       await app.button(/^Edit plan/).click();
       await expect(app.button("Save changes")).toBeVisible();
-      await page.locator(".fs-back").click();
+      await app.button(/^Edit goal/).click();
       await expect(app.heading("Choose your goal")).toBeVisible();
       await page.waitForTimeout(100);
     };

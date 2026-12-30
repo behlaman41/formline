@@ -31,10 +31,7 @@ test("starting a new plan is confirmed and keeps history", async ({ app }) => {
   await app.setup.next("Equipment and effort");
   await app.setup.build();
   await app.setup.replace();
-  await app.expectNotice(
-    "New plan started. Your history is still here.",
-    app.button(/^Start /),
-  );
+  await expect(app.button(/^Start /)).toBeVisible();
   // The generator reuses day-1, even when the workout is entirely different.
   await expect(
     app.region("Targets").getByRole("button", { name: /^Last / }),

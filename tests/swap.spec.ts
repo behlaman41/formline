@@ -349,8 +349,7 @@ test("the sheet says what the equipment setup hides", async ({ app }) => {
   );
   await sheet.getByRole("button", { name: "Change equipment" }).click();
   await expect(app.heading("Equipment and effort")).toBeVisible();
-  await app.page.getByRole("button", { name: "Back to plan" }).first().click();
-  await app.button("Cancel").click();
+  await app.button("Done").click();
   await expect(app.region("Workouts")).toBeVisible();
 });
 

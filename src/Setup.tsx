@@ -3,7 +3,13 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
-import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
+import {
+  backName,
+  guardBack,
+  here,
+  overlayOpen,
+  watchOverlays,
+} from "./app/route";
 import { ReplacePlan } from "./app/ReplacePlan";
 import { OwnWay } from "./builder/Start";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
@@ -39,9 +45,10 @@ import {
   restores,
   type Confirmed,
 } from "./setup/equipment";
-import Goals from "./setup/Goals";
+import Goals, { stepName, type NavAction } from "./setup/Goals";
 import { Sheet } from "./setup/parts";
 import { withoutSchedule } from "./setup/schedule";
+import { Dialog } from "./ui/Dialog";
 import { afterFrame } from "./ui/frame";
 import { Whole } from "./ui/Whole";
 import {
@@ -54,6 +61,7 @@ import {
   reviewTrail,
   START,
   stepTrail,
+  type SetupStop,
   type SetupTrail,
 } from "./setup/trail";
 import {
@@ -68,6 +76,8 @@ import {
 } from "./setup/worker-client";
 
 const PlanEditor = loadable(() => import("./setup/PlanEditor"));
+
+const isReview = (stop: SetupStop) => stop.kind === "review";
 
 const named = (list: Muscle[]) => {
   const names = list.map((m, i) =>
@@ -136,19 +146,20 @@ export default function Setup({
   const [confirmed, setConfirmed] = useState<Confirmed>(
     () => restored?.confirmed ?? confirmedFrom(initial?.profile),
   );
+  /** What a new plan starts from, which is nothing to lose. */
+  const [blank] = useState<Profile>(() =>
+    applySetup(
+      {
+        ...defaultProfile(),
+        // What a gym lacks stays true for the next plan.
+        excluded: [...(app?.state.plan.profile.excluded ?? [])],
+      },
+      {},
+    ),
+  );
   // Plans saved before these questions existed keep working without answers.
   const [profile, setProfile] = useState<Profile>(
-    () =>
-      restored?.profile ??
-      initial?.profile ??
-      applySetup(
-        {
-          ...defaultProfile(),
-          // What a gym lacks stays true for the next plan.
-          excluded: [...(app?.state.plan.profile.excluded ?? [])],
-        },
-        {},
-      ),
+    () => restored?.profile ?? initial?.profile ?? blank,
   );
   // Lives in setup draft only: distinguishes a deliberate pick from an untouched default.
   const [volumeChosen, setVolumeChosen] = useState(
@@ -197,6 +208,8 @@ export default function Setup({
   const [gap, setGap] = useState<{ plan: Plan; saving: boolean } | null>(null);
   /** A plan that waits for a yes, because it ends the one in use. */
   const [replacing, setReplacing] = useState<Plan | null>(null);
+  /** Leaving waits for a yes, because it loses what was chosen or built. */
+  const [leaving, setLeaving] = useState(false);
   const [agreed, setAgreed] = useState<Muscle[]>(
     () => restored?.agreed ?? (initial ? missingFocus(initial) : []),
   );
@@ -210,6 +223,16 @@ export default function Setup({
   const pending =
     !!plan && !same(cleanedProfile(profile), cleanedProfile(plan.profile));
   const unsaved = !!plan && !same(plan, initial ?? null);
+  /** Nothing is left of the plan in use, so saving this ends its block. */
+  const replaces =
+    kind === "new" ||
+    (kind === "edit" &&
+      !!plan &&
+      plan.days.every((day) => !initial!.days.some(({ id }) => id === day.id)));
+  /** What leaving Setup would lose. */
+  const atRisk = plan
+    ? unsaved || pending
+    : reuseWeights || !same(cleanedProfile(profile), cleanedProfile(blank));
 
   const trailRef = useRef(trail);
   trailRef.current = trail;
@@ -217,19 +240,15 @@ export default function Setup({
   profileRef.current = profile;
   const planRef = useRef(plan);
   planRef.current = plan;
-  const unsavedRef = useRef(unsaved);
-  unsavedRef.current = unsaved;
+  const atRiskRef = useRef(atRisk);
+  atRiskRef.current = atRisk;
   const onCancelRef = useRef(onCancel);
   onCancelRef.current = onCancel;
   const guardsRef = useRef<(() => void)[]>([]);
   const onSystemBackRef = useRef<() => void>(() => {});
-  /** Only there does Back leave Setup, so only there does the editor ask. */
-  const asksAt = ({ cursor, stops }: SetupTrail) =>
-    cursor === 0 &&
-    stops[0].kind === "review" &&
-    !!planRef.current &&
-    unsavedRef.current &&
-    !!onCancelRef.current;
+  /** Only at the first stop does Back leave Setup, so only there it asks. */
+  const asksAt = ({ cursor }: SetupTrail) =>
+    cursor === 0 && atRiskRef.current && !!onCancelRef.current;
 
   const syncGuards = (count: number, instead = false) => {
     while (guardsRef.current.length < count) {
@@ -250,7 +269,7 @@ export default function Setup({
   };
 
   const commitTrail = (next: SetupTrail, how: typeof arrival = "history") => {
-    // The editor's guard goes as the first step from there comes.
+    // The guard of the first stop goes as the first step from there comes.
     const instead = asksAt(trailRef.current);
     trailRef.current = next;
     syncGuards(next.cursor, instead);
@@ -258,16 +277,24 @@ export default function Setup({
     setTrail(next);
   };
 
-  onSystemBackRef.current = () => {
+  const stepBack = (to?: number, how?: typeof arrival) => {
     const cur = trailRef.current;
     if (cur.cursor <= 0) return;
     stopBuilding();
+    const next = backTrail(cur, to);
+    // The guard of the first stop takes the place of whatever came after it.
+    commitTrail(asksAt(next) ? dropForward(next) : next, how);
+  };
+  onSystemBackRef.current = () => {
     const mark = (history.state as { formline?: { layer?: number } } | null)
       ?.formline;
-    const next = backTrail(cur, mark?.layer);
-    // Its discard guard takes the place of whatever came after it.
-    commitTrail(asksAt(next) ? dropForward(next) : next);
+    stepBack(mark?.layer);
   };
+  const asks = trail.cursor === 0 && atRisk && !!onCancel;
+  useEffect(
+    () => (asks ? guardBack(() => setLeaving(true)) : undefined),
+    [asks],
+  );
 
   useEffect(() => {
     syncGuards(trailRef.current.cursor);
@@ -381,7 +408,7 @@ export default function Setup({
   };
 
   const confirmSave = (next: Plan) =>
-    kind === "new" ? setReplacing(next) : finishSave(next, reuseWeights);
+    replaces ? setReplacing(next) : finishSave(next, reuseWeights);
 
   const finishCancel = onCancel
     ? () => {
@@ -389,6 +416,8 @@ export default function Setup({
         onCancel();
       }
     : undefined;
+  const leave =
+    finishCancel && (() => (atRisk ? setLeaving(true) : finishCancel()));
 
   const toReview = (
     clearForward: boolean,
@@ -471,7 +500,14 @@ export default function Setup({
 
   const finishGoals = () => {
     if (building) return;
-    setError(null);
+    // From the review, a step can be left before it is complete.
+    const problem =
+      musclesProblem(profile) ??
+      (profile.equipment.length
+        ? null
+        : "Choose at least one type of equipment.");
+    setError(problem);
+    if (problem) return;
     if (plan && !pending) toReview(false);
     else if (plan && (initial || edited)) setChoosing(true);
     else void suggest();
@@ -514,8 +550,69 @@ export default function Setup({
     else confirmSave(plan);
   };
 
-  /** To the new plan, which is not the one that Plan shows. */
-  const backLabel = initial ? "Back to plan" : "Back to review";
+  const undoGoals = () => {
+    if (!plan) return;
+    stopBuilding();
+    setProfile(plan.profile);
+    setConfirmed(confirmedFrom(plan.profile));
+    const fromLog =
+      !!logged && hasActiveRecent(plan.profile, logged.sets) && usingLogged;
+    setUsingLogged(fromLog);
+    if (!fromLog) setManualRecent({ ...plan.profile.recent });
+  };
+
+  /* The ways out. Each says where it leads, and Back agrees with the phone's. */
+  const reviewName = kind === "edit" ? "Edit plan" : "Review";
+  /** The plan has been open here, so there is something to go back to. */
+  const reviewed = kind !== "edit" || trail.stops.some(isReview);
+  const before: SetupStop | undefined = trail.stops[trail.cursor - 1];
+  const back: NavAction | undefined = before
+    ? {
+        label: before.kind === "review" ? reviewName : stepName(before.step),
+        onClick: () =>
+          stepBack(undefined, stop.kind === "review" ? "review" : "step"),
+      }
+    : kind === "edit" && leave
+      ? {
+          label: backName(app?.state.blockComplete ? "today" : "plan"),
+          onClick: leave,
+        }
+      : undefined;
+  const backLabel = `Back to ${kind === "edit" ? "editing" : "review"}`;
+  /** Looked at and left as it was, without the plan ever being open. */
+  const looked = !reviewed && !pending;
+  const aside: NavAction | undefined = !plan
+    ? leave && { label: "Cancel", onClick: leave }
+    : reviewed && before?.kind !== "review"
+      ? {
+          label: reviewName,
+          onClick: () => {
+            stopBuilding();
+            toReview(false);
+          },
+        }
+      : undefined;
+  const stays = app ? " Your current plan stays as it is." : "";
+  const loss = !plan
+    ? {
+        what: "your choices",
+        text: `You haven’t built a plan from them yet.${stays}`,
+        go: "Discard choices",
+        stay: "Keep going",
+      }
+    : kind === "edit" && !replaces
+      ? {
+          what: "your changes",
+          text: "Your edits to this plan have not been saved.",
+          go: "Discard changes",
+          stay: "Keep editing",
+        }
+      : {
+          what: "this new plan",
+          text: `It hasn’t been saved.${stays}`,
+          go: "Discard new plan",
+          stay: "Keep reviewing",
+        };
   const lost = gap ? unmet(gap.plan) : [];
   const accept = () => {
     if (!gap) return;
@@ -554,15 +651,39 @@ export default function Setup({
       {editing && plan ? (
         <PlanEditor
           plan={plan}
-          dirty={unsaved}
-          asksOnBack={trail.cursor === 0}
-          saveLabel={initial ? "Save changes" : "Accept plan"}
-          inUse={kind === "new"}
+          title={kind === "edit" && !replaces ? "Edit plan" : "Review"}
+          back={back}
+          saveLabel={
+            pending
+              ? "Update plan"
+              : kind === "edit" && !replaces
+                ? "Save changes"
+                : "Save plan"
+          }
+          pending={pending}
+          busy={building}
           entrance={
             arrival === "built" || arrival === "forward" ? arrival : "none"
           }
           footerNotice={
-            reviewShortfall ? (
+            pending ? (
+              <div
+                className="fs-review-gap"
+                role={error ? "alert" : "status"}
+                data-pending
+              >
+                <span>
+                  {error ?? "This plan doesn’t follow your new choices yet."}
+                </span>
+                <button
+                  type="button"
+                  className="fs-review-gap-fix"
+                  onClick={undoGoals}
+                >
+                  Undo choices
+                </button>
+              </div>
+            ) : reviewShortfall ? (
               <div className="fs-review-gap" role="status">
                 <TriangleAlert size={15} strokeWidth={2.2} aria-hidden="true" />
                 <span>
@@ -592,7 +713,7 @@ export default function Setup({
             ) : undefined
           }
           onChange={change}
-          onSave={save}
+          onSave={pending ? finishGoals : save}
           onGoals={(nextStep = 0, nextSection) => {
             commitTrail(
               pushStop(
@@ -604,7 +725,7 @@ export default function Setup({
               "review",
             );
           }}
-          onCancel={finishCancel}
+          onCancel={before ? leave : undefined}
         />
       ) : (
         <Goals
@@ -661,27 +782,24 @@ export default function Setup({
             setProfile(applySetup(profile, next));
           }}
           finishLabel={
-            !plan ? "Build my plan" : pending ? "Update plan" : backLabel
+            !plan
+              ? "Build my plan"
+              : pending
+                ? "Update plan"
+                : looked
+                  ? "Done"
+                  : backLabel
           }
           busy={building}
           error={error}
-          onFinish={finishGoals}
-          onLeave={
-            plan
-              ? () => {
-                  buildReqRef.current += 1;
-                  setBuilding(false);
-                  toReview(false);
-                }
-              : finishCancel
-                ? () => {
-                    buildReqRef.current += 1;
-                    setBuilding(false);
-                    finishCancel();
-                  }
-                : undefined
+          onFinish={looked && leave ? leave : finishGoals}
+          back={back}
+          aside={aside}
+          note={
+            kind === "edit"
+              ? "Your plan changes only when you save it."
+              : undefined
           }
-          leaveLabel={plan ? backLabel : "Cancel"}
           onRestore={plan ? undefined : onRestore}
           question={question}
           own={question && <OwnWay />}
@@ -733,9 +851,7 @@ export default function Setup({
           <p className="fs-note">
             Keeping your workouts leaves every day, exercise and set as it is,
             and applies your new goals around them. A new suggestion replaces
-            all of them.{" "}
-            {initial &&
-              "The new schedule starts at its first workout. Your past logs stay in History."}
+            all of them. {initial && "Nothing changes until you save."}
           </p>
           {newDays && (
             <p className="fs-note fs-choice-days">
@@ -752,11 +868,38 @@ export default function Setup({
         <ReplacePlan
           first={replacing.days[0].name}
           state={app.state}
+          // Only a new plan asks where its weights come from.
+          keepsWeights={kind === "edit"}
           onReplace={() => {
             setReplacing(null);
             finishSave(replacing, reuseWeights);
           }}
           onClose={() => setReplacing(null)}
+        />
+      )}
+      {leaving && finishCancel && (
+        <Dialog
+          title={`Discard ${loss.what}?`}
+          body={loss.text}
+          onClose={() => setLeaving(false)}
+          actions={
+            <>
+              <button
+                type="button"
+                className="fs-primary"
+                onClick={() => setLeaving(false)}
+              >
+                {editing ? loss.stay : "Keep going"}
+              </button>
+              <button
+                type="button"
+                className="fs-quiet is-danger"
+                onClick={finishCancel}
+              >
+                {loss.go}
+              </button>
+            </>
+          }
         />
       )}
       {gap && (

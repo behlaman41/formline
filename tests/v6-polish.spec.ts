@@ -314,30 +314,52 @@ for (const viewport of [SMALL, PHONE])
     } else await expect(page.locator(".td-shape")).toBeHidden();
   });
 
-test("only Cancel in the plan editor is marked as leaving", async ({ app }) => {
+test("the bar of the plan editor says where each way out leads", async ({
+  app,
+}) => {
   const { page } = app;
   await open(app, trained({ Upper: [["barbell-bench-press", 3]] }, 1));
   await app.tab("Plan");
+  const sizes = async (names: string[]) => {
+    for (const viewport of [PHONE, SMALL]) {
+      await page.setViewportSize(viewport);
+      for (const zoom of [false, true]) {
+        if (zoom) await large(page);
+        let edge = 0;
+        for (const name of names) {
+          const at = await box(app.button(name));
+          expect(at.x).toBeGreaterThanOrEqual(edge);
+          edge = at.x + at.width;
+        }
+        expect(edge).toBeLessThanOrEqual(viewport.width);
+      }
+      await page.evaluate(() => (document.documentElement.style.fontSize = ""));
+    }
+  };
+  // One way out of the plan in use, to where it was opened.
   await app.button("Edit plan and goals").click();
+  await expect(app.button("Cancel")).toHaveCount(0);
+  await sizes(["Plan"]);
+  await app.button(/^Edit goal/).click();
+  // One button for one way: here the step before is the plan itself.
+  await expect(app.button("Edit plan")).toHaveCount(1);
+  await app.setup.next("Set muscle priorities");
+  await sizes(["Goal", "Edit plan"]);
+  await app.setup.next("Plan your time");
+  await sizes(["Priorities", "Edit plan"]);
+  await app.button("Edit plan").click();
+  await app.button("Plan").click();
+  await expect(app.button("Edit plan and goals")).toBeVisible();
+
+  // A new plan has a step behind it as well, so Cancel is marked as leaving.
+  await app.setup.another();
+  await app.setup.next("Set muscle priorities");
+  await app.setup.next("Plan your time");
+  await app.setup.next("Equipment and effort");
+  await app.setup.build();
   const cancel = app.button("Cancel");
   await expect(cancel).toHaveAccessibleDescription("Leaves without saving");
   await expect(cancel.locator(".lucide-x")).toBeVisible();
-  await expect(app.button("Goals").locator(".lucide-x")).toHaveCount(0);
-  for (const viewport of [PHONE, SMALL]) {
-    await page.setViewportSize(viewport);
-    for (const zoom of [false, true]) {
-      if (zoom) await large(page);
-      const goals = await box(app.button("Goals"));
-      const leave = await box(cancel);
-      expect(goals.x + goals.width).toBeLessThanOrEqual(leave.x);
-      expect(leave.x + leave.width).toBeLessThanOrEqual(viewport.width);
-    }
-    await page.evaluate(() => (document.documentElement.style.fontSize = ""));
-  }
-  // Goals stays inside the edit, Cancel ends it.
-  await app.button("Goals").click();
-  await expect(app.button("Back to plan")).toBeVisible();
-  await app.button("Back to plan").click();
-  await cancel.click();
-  await expect(app.button("Edit plan and goals")).toBeVisible();
+  await expect(app.button("Equipment").locator(".lucide-x")).toHaveCount(0);
+  await sizes(["Equipment", "Cancel"]);
 });

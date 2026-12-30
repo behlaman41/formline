@@ -119,7 +119,7 @@ test("changing the plan before the next block leads back to that block", async (
 }) => {
   const { page, editor } = app;
   await open(app, trained(15, steady));
-  await app.button("Change the plan first").click();
+  await app.button("Edit the plan first").click();
   const [first] = await editor.dayNames();
   const day = await editor.openDay(first);
   await day.rename("Heavy day");

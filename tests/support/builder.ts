@@ -192,9 +192,20 @@ export class BuilderScreen {
   }
   /** Plan → New plan, where the builder is one of the answers. */
   async askForPlan() {
-    await this.app.tab("Plan");
-    await this.app.button("New plan").click();
+    // Leaving a split that began at that question leads back to it.
+    const tabs = this.app.page.getByRole("navigation", { name: "Main" });
+    await expect(tabs.or(this.app.setup.asksAgain).first()).toBeVisible();
+    if (!(await this.app.setup.asksAgain.isVisible())) {
+      await this.app.tab("Plan");
+      await this.app.button("New plan").click();
+    }
     await expect(this.app.setup.asksAgain).toBeVisible();
+  }
+  /** Out of a split that began at New plan, and back to the plan. */
+  async leave() {
+    await this.back.click();
+    await expect(this.app.setup.asksAgain).toBeVisible();
+    await this.app.button("Cancel").click();
   }
   /** Says how far the draft is, and opens it where it was left. */
   async resume(progress: string) {

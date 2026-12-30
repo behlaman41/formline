@@ -669,11 +669,8 @@ export default function App() {
         commit(
           fresh(plan, Date.now(), latest.current ?? undefined, reuseWeights),
         );
-        go("today", undefined, true);
-        setNotice({
-          text: "New plan started. Your history is still here.",
-          afterSave: true,
-        });
+        // Today shows the new plan by itself, as after a split of one's own.
+        leave("today");
       }),
     );
 
@@ -905,28 +902,12 @@ export default function App() {
                     (day) =>
                       !current.plan.days.some((old) => old.id === day.id),
                   );
-                  if (
-                    replacing &&
-                    !current.blockComplete &&
-                    current.history.some(
-                      (log) =>
-                        log.blockId === current.blockId &&
-                        log.pass === current.pass &&
-                        log.deload,
-                    )
-                  ) {
-                    setQuestion({
-                      title: "End your lighter week?",
-                      body: "You’ve already logged part of this lighter week. Replacing every workout starts a new block at week 1. Your logged workouts stay in history. Cancel to keep editing.",
-                      action: "Start new block",
-                      onConfirm: () => startPlan(plan),
-                    });
-                    return;
-                  }
+                  // They have said yes to a new plan, which begins its own block.
+                  if (replacing) return startPlan(plan, true);
                   const revised = revise(current, plan);
                   const ended = revised.blockComplete && !current.blockComplete;
                   commit(revised);
-                  // “Change the plan first” leads back to the next block.
+                  // “Edit the plan first” leads back to the next block.
                   const between =
                     revised.blockComplete && here().from === "today";
                   leave(ended || between ? "today" : "plan");
@@ -1090,7 +1071,7 @@ function Routed({
         key="new"
         hasHistory={state.history.length > 0}
         onSave={onNew}
-        onCancel={() => leave("plan")}
+        onCancel={() => goBack("plan")}
       />
     );
   if (page === "edit" && !state.active)

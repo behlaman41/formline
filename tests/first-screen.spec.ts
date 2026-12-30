@@ -100,7 +100,7 @@ for (const viewport of phones)
       expect((await app.setup.asks.boundingBox())!.y).toBeGreaterThan(47);
     });
 
-    test("a draft can be resumed or started over from the same place", async ({
+    test("a draft can be resumed or deleted from the same place", async ({
       app,
     }) => {
       const builder = new BuilderScreen(app);
@@ -116,7 +116,7 @@ for (const viewport of phones)
         await expect(app.setup.asks).toBeVisible();
         for (const way of [
           resume,
-          app.button("Start the draft over"),
+          app.button("Delete draft"),
           ways(app).suggest,
           ways(app).restore,
         ])
@@ -373,12 +373,11 @@ test.describe("with a plan in use", () => {
         await builder.pick(UPPER.slice(0, 1));
         await builder.kept();
         await builder.back.click();
-        await app.button("New plan").tap();
         await expect(setup.asksAgain).toBeVisible();
         await expect(app.button("Resume split · 1 of 4 days")).toBeVisible();
         await expectAccess(page, "the draft at 200%");
-        await app.button("Start the draft over").tap();
-        await expectAccess(page, "starting the draft over at 200%");
+        await app.button("Delete draft").tap();
+        await expectAccess(page, "deleting the draft at 200%");
       });
     });
 
@@ -397,9 +396,9 @@ test.describe("with a plan in use", () => {
     await setup.build();
 
     // The way back to the review does not sound like the way to Plan.
-    await app.button("Goals").click();
-    await app.button("Back to review").first().click();
-    await app.button("Accept plan").click();
+    await app.button(/^Edit goal/).click();
+    await app.button("Review").click();
+    await app.button("Save plan").click();
     await expect(replacing(app)).toContainText("This ends the current block.");
     await expect(replacing(app)).toContainText(
       "Past workouts stay in History.",
@@ -438,11 +437,10 @@ test.describe("with a plan in use", () => {
       .click();
     await builder.pick(UPPER.slice(0, 1));
     await builder.kept();
-    // Out of the builder is back on Plan, and New plan has the draft.
+    // Out of the builder is back at the question, which has the draft now.
     await builder.back.click();
-    await expect(app.button("New plan")).toBeVisible();
+    await expect(app.setup.asksAgain).toBeVisible();
     expect(await log(page)).toEqual(before);
-    await builder.askForPlan();
     await builder.resume("1 of 2 days");
     await builder.tap(builder.day(2));
     await builder.pick(UPPER.slice(1, 2));
@@ -456,6 +454,9 @@ test.describe("with a plan in use", () => {
     const after = await log(page);
     expect(after.blockId).not.toBe(before.blockId);
     expect(after.history).toEqual(before.history);
+    // Back does not lead into the question again.
+    await page.goBack();
+    await expect(app.button("New plan")).toBeVisible();
   });
 });
 

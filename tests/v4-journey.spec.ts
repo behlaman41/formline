@@ -30,7 +30,7 @@ test("a focused week survives an offline substitution and returns to the planned
   const [day] = await editor.read();
   expect(day.name).toBe("Push");
   expect(day.lifts).toHaveLength(5);
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.button("Start Push")).toBeVisible();
   await capture("today");
   await app.start(day.name);
@@ -105,7 +105,7 @@ test("a bodyweight substitution keeps added kilos separate from the planned lift
   await page.getByRole("switch", { name: /Choose weekdays/ }).check();
   await setup.next("Equipment and effort");
   await setup.build();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.start("Push");
   // Beside the number, and again where the set is committed once it has one.
   const each = page.getByText("kg each", { exact: true });

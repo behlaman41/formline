@@ -671,7 +671,11 @@ function BlockComplete() {
         </p>
         <div className="td-after">
           <button className="td-line" onClick={() => go("edit")}>
-            <strong>Change the plan first</strong>
+            <strong>Edit the plan first</strong>
+            <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+          </button>
+          <button className="td-line" onClick={() => go("new")}>
+            <strong>Make a new plan instead</strong>
             <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
           </button>
           <button className="td-line" onClick={() => go("history")}>

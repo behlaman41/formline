@@ -1,5 +1,7 @@
 # Formline · Screen inventory
 
+> **About this record.** This lists the screenshots of round zero, made by [`capture.cjs`](capture.cjs) from commit `bd89405`. They are not in the repository because of their size, so the links below lead nowhere.
+
 Open each link for an unscaled viewport. The two reduced-height files are keyboard layout stress cases. Insets are a controlled 47 px top and 34 px bottom scenario. [Method and findings](critique.md)
 
 ## Chrome

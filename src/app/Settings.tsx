@@ -1,7 +1,12 @@
 import { Check, Clock, Info, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { KeptCopies } from "../account/AccountPage";
-import { AccountSection, SyncFact, SyncHelp } from "../account/AccountSection";
+import {
+  AccountSection,
+  AdminEntry,
+  SyncFact,
+  SyncHelp,
+} from "../account/AccountSection";
 import { useAccounts } from "../account/context";
 import { Notifications } from "../push/Notifications";
 import { DamageDownload } from "./Backup";
@@ -15,6 +20,7 @@ export function Settings() {
     <Page title="Settings">
       <YourData />
       <AccountSection />
+      <AdminEntry />
       <Notifications />
       <KeptCopies />
       {!isStandalone() && <Install />}

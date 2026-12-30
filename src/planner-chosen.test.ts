@@ -282,6 +282,63 @@ describe("days in a row, once the week is edited", () => {
   });
 });
 
+describe("two hinge days in a row, once the week is saved", () => {
+  const week = (a: string, b: string, dates = true) =>
+    chosen(
+      [[[a, 3]], [[b, 3]], [["pec-deck", 3]]],
+      dates
+        ? { schedule: [0, 1, 4].map((weekday) => ({ weekday, minutes: 60 })) }
+        : {},
+    );
+  const said = (plan: Plan) =>
+    planWarnings(plan).filter((x) => x.includes("hip hinges"));
+
+  it("says so among the notes, as the builder does", () => {
+    for (const [a, b] of [
+      ["deadlift", "deadlift"],
+      ["deadlift", "romanian-deadlift"],
+      ["db-romanian-deadlift", "deadlift"],
+    ]) {
+      const plan = week(a, b);
+      expect(said(plan)).toEqual([
+        "You train hip hinges on Mon and Tue, with no rest day between. Allow more time if you still feel tired.",
+      ]);
+      expect(observe(plan).map((x) => x.text)).toContain(
+        "Hip hinges on Monday and Tuesday.",
+      );
+      expect(said(generated(plan))).toEqual([]);
+    }
+  });
+
+  it("says so without weekdays", () => {
+    expect(said(week("deadlift", "romanian-deadlift", false))).toEqual([
+      "Day 1 and Day 2 both train hip hinges. Rest days are unknown until you choose weekdays.",
+    ]);
+    const three = chosen([1, 2, 3].map((): Lift[] => [["deadlift", 2]]));
+    expect(said(three)).toEqual([
+      "Day 1 and Day 2 both train hip hinges. So do 2 other pairs of days in a row. Rest days are unknown until you choose weekdays.",
+    ]);
+  });
+
+  it("is quiet where the builder is", () => {
+    // Next to rows, with a day between, or with the hamstrings in common.
+    for (const plan of [
+      week("deadlift", "seated-cable-row"),
+      week("romanian-deadlift", "stiff-leg-deadlift"),
+      chosen([[["deadlift", 3]], [["deadlift", 3]]], {
+        schedule: [0, 3].map((weekday) => ({ weekday, minutes: 60 })),
+      }),
+    ]) {
+      expect(said(plan)).toEqual([]);
+      expect(
+        observe(plan)
+          .map((x) => x.text)
+          .join(),
+      ).not.toMatch(/hip hinges/i);
+    }
+  });
+});
+
 it("asks about a focus that nothing trains directly, after new goals", () => {
   const plan = chosen([[["hammer-curl", 3]], [["deadlift", 3]]]);
   const next = (p: Plan) =>

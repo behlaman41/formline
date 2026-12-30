@@ -184,6 +184,8 @@ async function resolveHitBox(locator) {
 /** Execute declarative setup steps (before taking a still or starting motion capture). */
 export async function runSetupSteps(page, steps = []) {
   for (const step of steps) {
+    // For a control that only some versions of the app have.
+    if (step.ifThere && !(await resolveLocator(page, step.tap ?? step.fill.target).count())) continue;
     if (step.tap) {
       const loc = resolveLocator(page, step.tap);
       await loc.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});

@@ -6,8 +6,23 @@
   top: 0;
   height: 8px;
   margin-bottom: -8px;
+  z-index: 1;
   display: block;
   pointer-events: none;
+}
+/* Over what is left of a line that the edge cuts. See top-edge.ts. */
+.rv-edge > i {
+  position: absolute;
+  inset-inline: -8px;
+  background: var(--paper);
+  opacity: 0;
+  transition: opacity var(--t-select) var(--e-out);
+}
+/* There at once. A tap on what nobody can see does nothing. */
+.rv-edge > [data-on] {
+  opacity: 1;
+  transition: none;
+  pointer-events: auto;
 }
 .rv-headline {
   margin: 0;

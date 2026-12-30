@@ -1,6 +1,6 @@
 # Round two: from 6.0 to 9.0
 
-Round one was scored by the design reviewer at **6.02 out of 10** (it was 4.86). The review is [`round-1/review.md`](./round-1/review.md). Read all of it before you start: the verdict on the owner's five complaints, your rows in both tables, the ranked work, and the regressions. Its image links are absolute paths you can open.
+Round one was scored by the design reviewer at **6.02 out of 10** (it was 4.86). The review is [`round-1/review.md`](./round-1/review.md). Read all of it before you start: the verdict on the owner's five complaints, your rows in both tables, the ranked work, and the regressions. Its images were working files and are not in the repository.
 
 The owner's bar has not moved: a first-class native app from a top product team, something they would show off proudly. The reviewer's answer to "does it feel premium" is still **no**. Round two exists to change that answer.
 
@@ -41,9 +41,9 @@ As before: capture, open the images, judge them against the review and your own 
 
 - Use your own Playwright `--output` folder.
 - Timings taken while others are running are noise. Use them to find a problem, not to prove its absence. The evidence engineer's runner does the sign-off on a quiet machine afterwards.
-- Old builds for the upgrade tests: `FORMLINE_V1_BUILD`, `FORMLINE_V2_BUILD`, `FORMLINE_V3_BUILD` = `/Users/AB/.t3/scratch/2026-12-24-what-is-a-software-factory-2e8f905a/formline-work/builds/v1`, `v2`, `v3`.
-- Captures of the old build and of round one, to compare against: `/Users/AB/.t3/scratch/2026-12-24-what-is-a-software-factory-2e8f905a/formline-work/ui-review/look/baseline/` and `.../look/round-1/`.
-- Keep your evidence under `/Users/AB/.t3/scratch/2026-12-24-what-is-a-software-factory-2e8f905a/formline-work/ui-review/round-2/<your screens>/`.
+- Old builds for the upgrade tests: `FORMLINE_V1_BUILD`, `FORMLINE_V2_BUILD`, `FORMLINE_V3_BUILD`, each set to a folder with that release unpacked.
+- Captures of the old build and of round one, to compare against: `ui-review/look/baseline/` and `ui-review/look/round-1/` in the working folder outside the repository.
+- Keep your evidence under `ui-review/round-2/<your screens>/` there.
 
 ## Checks before you report
 

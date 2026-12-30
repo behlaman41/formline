@@ -1,0 +1,29 @@
+name: Feature request
+description: Something Formline should do, or do differently.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation, at home or in the gym, rather than the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What do you do today instead?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea, if you have one
+      description: A sketch is welcome.
+  - type: checkboxes
+    id: limits
+    attributes:
+      label: Limits
+      description: Formline works offline, keeps training on the device, and decides by written rules without a language model. Changes to these are unlikely.
+      options:
+        - label: The idea works within these limits, or I say above why it should not.

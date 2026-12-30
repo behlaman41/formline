@@ -1,5 +1,7 @@
 # formline
 
+> The first brief, from 24 December 2026, kept as it was written. The [README](README.md) describes what came of it. “Mezo” and “workout-app” are earlier projects of the same owner.
+
 Personal mobile hypertrophy PWA with a new interface. Preserve tested RP-inspired progression logic from Mezo and a completion-based session queue from workout-app. Build plans, log sets, capture feedback, review progression and train offline.
 
 ## What it should feel like

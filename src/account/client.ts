@@ -50,6 +50,11 @@ export interface SecretLink {
   expiresAt: string;
 }
 
+/** `id` finds it in the list of invites. The link is only known now. */
+export interface NewInvite extends SecretLink {
+  id: string;
+}
+
 export interface SignUpSettings {
   enabled: boolean;
   accounts: number;
@@ -423,6 +428,13 @@ export class Accounts {
       throw error;
     }
   }
+  /** Who sent this invite. Null for the link that makes the first account. */
+  async invitedBy(code: string): Promise<string | null> {
+    const { invitedBy } = accept(
+      await this.#send("POST", "/api/join/invite", { code }, false),
+    );
+    return typeof invitedBy === "string" ? invitedBy : null;
+  }
   async join(code: string, displayName: string): Promise<void> {
     await this.#enter("/api/join", { code, displayName }, createPasskey);
   }
@@ -602,10 +614,10 @@ export class Accounts {
   async invites(): Promise<Invite[]> {
     return (await this.#get<{ invites: Invite[] }>("/api/invites")).invites;
   }
-  async invite(): Promise<SecretLink> {
+  async invite(): Promise<NewInvite> {
     return (await this.#proven(() =>
       this.#change("POST", "/api/invites", {}),
-    )) as unknown as SecretLink;
+    )) as unknown as NewInvite;
   }
   async revokeInvite(id: string): Promise<void> {
     await this.#change("DELETE", `/api/invites/${encodeURIComponent(id)}`);
@@ -613,10 +625,10 @@ export class Accounts {
   signUpSettings(): Promise<SignUpSettings> {
     return this.#get("/api/sign-up/settings");
   }
-  async allowSignUps(enabled: boolean): Promise<void> {
-    await this.#proven(() =>
+  async allowSignUps(enabled: boolean): Promise<SignUpSettings> {
+    return (await this.#proven(() =>
       this.#change("PUT", "/api/sign-up/settings", { enabled }),
-    );
+    )) as unknown as SignUpSettings;
   }
   async people(): Promise<Person[]> {
     return (await this.#get<{ accounts: Person[] }>("/api/accounts")).accounts;

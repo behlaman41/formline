@@ -146,9 +146,16 @@ export function detectDarkMode(buildDir) {
 export async function loadAppModules(appDir) {
   const absApp = resolve(appDir);
   const { build: esbuild } = await importFromApp(absApp, "esbuild");
+  // Frozen copies from before the split builder do not have these.
+  const has = (file) => existsSync(join(absApp, "src", file));
+  const builder = has("builder/days-done.ts") && has("builder/review.ts");
   const result = await esbuild({
     stdin: {
       contents: `
+        ${builder ? ["model", "days-done", "review", "storage"].map((m) => `export * as builder_${m.replace("-", "_")} from "./src/builder/${m}";`).join("\n        ") : ""}
+        ${has("planning/dose.ts") ? 'export * as dose from "./src/planning/dose";' : ""}
+        ${has("setup/schedule.ts") ? 'export { weekdays as weekdayNames } from "./src/setup/schedule";' : ""}
+        ${has("movements.ts") ? 'export * as movements from "./src/movements";' : ""}
         export * from "./src/model";
         export * from "./src/planner";
         export * from "./src/session";

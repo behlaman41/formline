@@ -15,6 +15,7 @@ import { dayLimit, exercise, hasExercise, type Muscle } from "../model";
 import { dayMinutes, plural, sum, validSets } from "../planning/dose";
 import { focusQuietly } from "../ui/focus";
 import { play } from "../ui/motion";
+import { holdPlace } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { coverTap } from "../ui/tap";
 import Day from "./Day";
@@ -76,24 +77,6 @@ const listOf = (draft: Place): string =>
 
 /** How far each list was scrolled, as it is stored. None is the top. */
 const PLACES = ["scroll", "muscleScroll", "searchScroll", "dayScroll"] as const;
-
-/**
- * Text and data can take a moment longer after the app opens. The place is held
- * until then, or until someone moves it.
- */
-function holdPlace(node: HTMLElement, top: number) {
-  const watch = new ResizeObserver(() => (node.scrollTop = top));
-  const types = ["pointerdown", "wheel", "keydown"];
-  const stop = () => {
-    watch.disconnect();
-    clearTimeout(timer);
-    for (const type of types) removeEventListener(type, stop, true);
-  };
-  const timer = setTimeout(stop, 600);
-  for (const type of types) addEventListener(type, stop, true);
-  if (node.firstElementChild) watch.observe(node.firstElementChild);
-  return stop;
-}
 
 /** Lifts the bottom of the screen above the keyboard while someone types. */
 function useKeyboard(
@@ -270,7 +253,7 @@ export default function Builder(props: BuilderProps) {
     node.scrollTop = top;
     const first = opening.current;
     opening.current = false;
-    if (first && top) return holdPlace(node, top);
+    if (first && top) return holdPlace(node, () => (node.scrollTop = top));
   }, [view, list, turn, day.id, searching]);
 
   const shown = useRef(`${view}:${filter}`);

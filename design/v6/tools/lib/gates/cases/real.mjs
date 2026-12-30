@@ -9,10 +9,22 @@ const hash = (t) => t.page.evaluate(() => location.hash);
 const heading = (t) => t.page.evaluate(() => document.querySelector("main h1")?.textContent.trim() ?? "");
 const text = (t) => t.page.locator("main").innerText().then((x) => x.replace(/\s+/g, " "));
 const names = (t, list) => t.page.getByRole("list", { name: list }).getByRole("listitem").evaluateAll((all) => all.map((el) => (el.querySelector("b, .ac-item-title")?.textContent ?? el.innerText).trim()));
+const keysMade = (t) => t.keys.count();
+/** Newer versions say that a link is dead as soon as it is opened. Older ones
+ * once somebody has typed a name and tried it. */
+const tryLink = async (t, name) => {
+  const field = t.page.getByRole("textbox", { name: "Your name" });
+  const dead = t.page.getByRole("heading", { name: /doesn’t work/ });
+  await t.visible(field.or(dead));
+  await t.settle(600);
+  if (await dead.count()) return false;
+  await field.fill(name);
+  return true;
+};
 const start = async (t, env) => {
   const site = await realServer(t, env);
   const admin = await site.admin();
-  const keys = await passkeys(t);
+  const keys = (t.keys = await passkeys(t));
   t.fixture = "Formline’s own server on an empty database, people made through its API";
   return { site, admin, keys };
 };
@@ -83,14 +95,40 @@ add("join", "Joining with an invite, all the way", async (t) => {
   const back = t.probe("back", "S22.C S22.E", "The phone’s Back does not bring back the form with the used code", async () => ({ hash: (await hash(t)).slice(0, 7), form: await t.page.getByRole("button", { name: "Create passkey and join" }).count() }), (v) => v.form === 0 && !/join/.test(v.hash));
   await t.back();
   await back.now();
-  const dead = t.probe("used-up", "S22.E", "The same link says on another phone that it does not work any more, once somebody tries", async () => ({ heading: await heading(t), people: (await people()).length }), (v) => /doesn’t work/.test(v.heading) && v.people === 2);
+  const dead = t.probe("used-up", "S22.E", "The same link says on another phone that it does not work any more, at the latest once somebody tries", async () => ({ heading: await heading(t), people: (await people()).length }), (v) => /doesn’t work/.test(v.heading) && v.people === 2);
   await t.page.context().clearCookies();
   await visit(t, link);
-  await back.wrong("the form, opened by its link");
-  await t.page.getByRole("textbox", { name: "Your name" }).fill("Somebody else");
-  await dead.wrong("before trying");
-  await t.tap("Create passkey and join", { settle: 500 });
-  await dead.now({ within: 3000 });
+  if (await tryLink(t, "Somebody else")) {
+    await back.wrong("the form, opened by its link");
+    await dead.wrong("before trying");
+    await t.tap("Create passkey and join", { settle: 500 });
+    await dead.now({ within: 3000 });
+  } else {
+    await dead.now();
+    // A link that nobody used yet, to see that the readers can say otherwise.
+    await visit(t, await site.invite(admin));
+    await t.visible(t.page.getByRole("textbox", { name: "Your name" }));
+    await back.wrong("the form, opened by a link that works");
+    await dead.wrong("a link that works");
+  }
+});
+
+add("join-expired", "An invite whose time is over", async (t) => {
+  const { site, admin } = await start(t);
+  const link = await site.invite(admin);
+  const dead = t.probe("says-so", "S22.E I25.E", "It says that the link does not work any more and what to do. Nobody was added and nobody is signed in", async () => ({ heading: await heading(t), text: (await text(t)).slice(0, 220), people: (await site.people(admin)).length, who: await t.page.evaluate(() => fetch("/api/session").then((r) => r.status)) }), (v) => /doesn’t work/.test(v.heading) && /new (one|link|invite)|ask/i.test(v.text) && v.people === 1 && v.who === 401, { proxy: passkeyProxy(t) });
+  await visit(t, link);
+  await t.visible(t.page.getByRole("textbox", { name: "Your name" }));
+  await dead.wrong("the same link before its time is over");
+  if (Number(await site.expireInvites()) !== 1) throw new Error("No invite was expired");
+  t.fixture += ". The invite’s end is moved into the past in its database";
+  await t.page.goto("about:blank");
+  await visit(t, link);
+  if (await tryLink(t, "Noor")) await t.tap("Create passkey and join", { settle: 600 });
+  await dead.now({ within: 4000 });
+  const none = t.probe("no-passkey", "S22.E I25.E", "The phone was not asked for a passkey that would lead nowhere", () => keysMade(t), (n) => n === 0, { proxy: passkeyProxy(t) });
+  none.judgeOnly("one made for nothing", 1);
+  await none.now({ image: false });
 });
 
 add("recover", "Recovering an account, all the way", async (t) => {
@@ -221,7 +259,7 @@ add("lists-changed", "Lists that change while they are loading", async (t) => {
   const listed = t.probe("new-invite", "S25.E I24.E", "An invite made while the list was still loading is in the list", async () => ({ server: accepted(await admin.get("/api/invites")).invites.filter((i) => i.status === "open").length, shown: await t.page.getByRole("button", { name: /^Withdraw the invite/ }).count() }), (v) => v.server === 1 && v.shown === 1, { proxy: "The server’s own answer, held back for 2.5 s" });
   await listed.wrong("before making it");
   await t.tap("Create invite", { settle: 0 });
-  await t.visible(t.sheet("Invite link"));
+  await t.visible(t.sheet(/^(Invite link|Send invite)$/));
   await t.tap(t.button("Close", t.sheet()), { settle: 500 });
   await t.page.waitForTimeout(2600);
   await listed.now({ within: 1500 });
@@ -338,7 +376,7 @@ add("people", "One name twice, a link for one of several people, and a full site
   account = phone.account;
   await right.now();
   await t.tap(t.button("Close", t.sheet()), { settle: 500 });
-  const full = t.probe("full", "S25.E", "At the limit, People says how many there are and that only invites work", async () => (await t.region("New accounts").innerText()).replace(/\s+/g, " "), (v) => /3 of 3/.test(v) && /full/i.test(v), { budget: "limit set to 3 accounts" });
+  const full = t.probe("full", "S25.E", "At the limit, People says how many there are and that only invites work", async () => (await t.region("New accounts").innerText()).replace(/\s+/g, " "), (v) => /3 of 3 (accounts|places used)/.test(v) && /full/i.test(v), { budget: "limit set to 3 accounts" });
   full.judgeOnly("below the limit", "Anyone can create an account 2 of 3 accounts. No invite needed.");
   await full.now();
   const shut = t.probe("shut", "S19.E S20.E S25.E", "Somebody new is told that it is full, and is not offered an account", async () => ({ says: /full/i.test(await text(t)), create: await t.page.getByRole("button", { name: "Create account" }).count() }), (v) => v.says && v.create === 0);

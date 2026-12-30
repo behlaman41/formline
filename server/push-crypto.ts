@@ -20,6 +20,11 @@ const CURVE = "prime256v1";
 export const MAX_PLAINTEXT = 3993;
 /** Push services refuse more than a day. Apple asks to reuse a token. */
 const TOKEN_MS = 12 * 60 * 60_000;
+/**
+ * Browsers use a handful of push services. Someone who makes names up could
+ * otherwise have a token kept for each, as any name under theirs is accepted.
+ */
+export const MAX_TOKENS = 50;
 
 const utf8 = (text: string) => Buffer.from(text, "utf8");
 const derive = (key: Buffer, salt: Buffer, info: Buffer, length: number) =>
@@ -91,6 +96,7 @@ export class Vapid {
   readonly publicKey: string;
   #key: KeyObject;
   #subject: string;
+  /** The one that was signed longest ago comes first. */
   #tokens = new Map<string, { token: string; until: number }>();
 
   /**
@@ -122,6 +128,11 @@ export class Vapid {
     });
   }
 
+  /** How many tokens are kept. */
+  get tokens(): number {
+    return this.#tokens.size;
+  }
+
   /** The Authorization header for one push service. */
   authorization(endpoint: string, now: number): string {
     const { origin } = new URL(endpoint);
@@ -143,6 +154,11 @@ export class Vapid {
         token: `${content}.${signature}`,
         until: now + TOKEN_MS / 2,
       };
+      this.#tokens.delete(origin);
+      for (const oldest of this.#tokens.keys()) {
+        if (this.#tokens.size < MAX_TOKENS) break;
+        this.#tokens.delete(oldest);
+      }
       this.#tokens.set(origin, known);
     }
     return `vapid t=${known.token}, k=${this.publicKey}`;

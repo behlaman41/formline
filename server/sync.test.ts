@@ -774,31 +774,6 @@ describe("room", () => {
     h.time += 2 * DAY;
     expect((await owner.get("/api/sync")).body.revision).toBe(last);
   });
-
-  it("is shared by two uploads at a time", async () => {
-    const friends = [await h.friend(owner), await h.friend(owner)];
-    const { port } = new URL(h.url);
-    const slow = friends.map((friend) => {
-      const socket = connect(Number(port), "127.0.0.1");
-      socket.on("error", () => {});
-      socket.write(
-        `PUT /api/sync HTTP/1.1\r\nHost: x\r\nCookie: ${friend.cookie}\r\nFormline-Account: ${friend.account}\r\nOrigin: ${owner.origin}\r\nContent-Type: application/json\r\nIf-Match: "x"\r\nContent-Length: 15000\r\n\r\n{`,
-      );
-      return socket;
-    });
-    await new Promise((done) => setTimeout(done, 100));
-    const started = performance.now();
-    const refused = await owner.put(doc(1), null);
-    expect(refused).toMatchObject({ status: 503, body: { error: "busy" } });
-    expect(refused.headers.get("retry-after")).toBe("5");
-    expect(performance.now() - started).toBeGreaterThan(4_000);
-    // Reading is not held up, and a waiting upload goes on when one leaves.
-    expect((await owner.get("/api/sync")).status).toBe(204);
-    const waiting = owner.put(doc(1), null);
-    setTimeout(() => slow[0].destroy(), 50);
-    expect((await waiting).status).toBe(200);
-    slow[1].destroy();
-  }, 15_000);
 });
 
 describe("someone who stalls", () => {

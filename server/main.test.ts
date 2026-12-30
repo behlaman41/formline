@@ -20,6 +20,7 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { readConfig } from "./config.ts";
+import { openDatabase } from "./db.ts";
 import { Device } from "./testing/device.ts";
 
 describe("config", () => {
@@ -221,6 +222,29 @@ describe("process", () => {
     },
     15_000,
   );
+
+  it("clears away what has expired as soon as it starts", async () => {
+    // The machine often stops again before the first ten minutes are over.
+    const data = join(distDir, "expired");
+    mkdirSync(data);
+    const path = join(data, "formline.sqlite");
+    const before = openDatabase(path);
+    before.exec(
+      `INSERT INTO accounts (id, user_handle, display_name, created_at,
+         last_seen_at) VALUES ('a', x'01', 'Ann', 1, 1);
+       INSERT INTO sessions (id, token_hash, account_id, device_label,
+         created_at, last_used_at, expires_at)
+       VALUES ('old', x'01', 'a', 'x', 1, 1, 2),
+         ('new', x'02', 'a', 'x', 1, 1, ${Date.now() + 1e9});`,
+    );
+    before.close();
+    await start({ DATABASE_PATH: path });
+    const db = new DatabaseSync(path);
+    await expect
+      .poll(() => db.prepare("SELECT id FROM sessions").all())
+      .toEqual([{ id: "new" }]);
+    db.close();
+  });
 
   it("keeps data across a restart, and leaves one closed file", async () => {
     const data = join(distDir, "restart");

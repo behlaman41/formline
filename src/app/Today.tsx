@@ -26,6 +26,7 @@ import {
 } from "./data";
 import { StatusAt } from "../ui/InlineStatus";
 import { consumeFirstPlanArrival, play, still } from "../ui/motion";
+import { Whole } from "../ui/Whole";
 import { loadable } from "./loadable";
 import { OfferList, useReview } from "./Offers";
 import { go } from "./route";
@@ -610,15 +611,31 @@ const MARKS = 8;
 
 /** What the block came to: a mark for every week, then its totals. */
 function BlockTotals({ sessions }: { sessions: Session[] }) {
-  const sets = sessions.reduce((sum, s) => sum + sessionStats(s).logged, 0);
-  const passes = (deload: boolean) =>
-    new Set(sessions.filter((s) => s.deload === deload).map((s) => s.pass))
-      .size;
-  const weeks = passes(false);
-  const lighter = passes(true) > 0;
-  const marks = weeks + (lighter ? 1 : 0);
+  // In the order they were trained. All of a deload is one of them.
+  const passes = new Map<number | "deload", number>();
+  for (const s of sessions) {
+    const pass = s.deload ? "deload" : s.pass;
+    passes.set(pass, (passes.get(pass) ?? 0) + sessionStats(s).logged);
+  }
+  const each = [...passes.values()];
+  const sets = each.reduce((sum, n) => sum + n, 0);
+  const most = Math.max(...each);
+  const lighter = passes.has("deload");
+  const marks = passes.size;
+  const weeks = marks - (lighter ? 1 : 0);
+  const shape = marks > 1 && marks <= MARKS && sets > 0;
   return (
     <div className="td-totals">
+      {shape && (
+        <div className="td-shape" aria-hidden>
+          {each.map((n, i) => (
+            <span key={i}>
+              {n}
+              <i style={{ height: `${(n / most) * 78}%` }} />
+            </span>
+          ))}
+        </div>
+      )}
       <div className="td-marks" aria-hidden>
         {Array.from({ length: marks > MARKS ? 1 : marks }, (_, i) => (
           <span key={i}>
@@ -627,11 +644,13 @@ function BlockTotals({ sessions }: { sessions: Session[] }) {
         ))}
       </div>
       <p className="td-span">
-        {[weeks > 0 && plural(weeks, "week"), lighter && "a deload"]
-          .filter(Boolean)
-          .join(" and ")}
-        {" · "}
-        {dateText(sessions[0].startedAt)} to {dateText(at(sessions.at(-1)!))}
+        <Whole>
+          {`${[weeks > 0 && plural(weeks, "week"), lighter && "a deload"]
+            .filter(Boolean)
+            .join(
+              " and ",
+            )} · ${dateText(sessions[0].startedAt)} to ${dateText(at(sessions.at(-1)!))}`}
+        </Whole>
       </p>
       <div className="td-sums">
         <p>
@@ -641,6 +660,7 @@ function BlockTotals({ sessions }: { sessions: Session[] }) {
         <p>
           <b>{sets}</b> {sets === 1 ? "set" : "sets"}
         </p>
+        {shape && <p className="fl-sr">Sets by week: {each.join(", ")}</p>}
       </div>
     </div>
   );
@@ -651,7 +671,7 @@ function BlockComplete() {
   const sessions = state.history.filter((s) => s.blockId === state.blockId);
   return (
     <Screen
-      className="fl-today"
+      className="fl-today td-complete"
       title="Block complete"
       footer={
         <button
@@ -672,19 +692,22 @@ function BlockComplete() {
       {sessions.length > 0 && <BlockTotals sessions={sessions} />}
       <StatusAt at="deload" className="td-said" />
       <StatusAt at="block" className="fl-sr" />
-      <p className="td-say">
-        The next block keeps your days and exercises. Sets return to your
-        starting plan. Weights carry on from your normal weeks, not the deload.
-      </p>
-      <div className="td-after">
-        <button className="td-line" onClick={() => go("edit")}>
-          <strong>Change the plan first</strong>
-          <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
-        </button>
-        <button className="td-line" onClick={() => go("history")}>
-          <strong>Look back at this block</strong>
-          <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
-        </button>
+      <div className="td-ahead">
+        <p className="td-say">
+          The next block keeps your days and exercises. Sets return to your
+          starting plan. Weights carry on from your normal weeks, not the
+          deload.
+        </p>
+        <div className="td-after">
+          <button className="td-line" onClick={() => go("edit")}>
+            <strong>Change the plan first</strong>
+            <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+          </button>
+          <button className="td-line" onClick={() => go("history")}>
+            <strong>Look back at this block</strong>
+            <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+          </button>
+        </div>
       </div>
     </Screen>
   );

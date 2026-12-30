@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { type IncomingMessage, request } from "node:http";
 import { connect } from "node:net";
@@ -26,6 +27,7 @@ describe("requests that change something", () => {
     for (const [method, path] of [
       ["POST", "/api/sign-in/options"],
       ["POST", "/api/join/options"],
+      ["POST", "/api/join/invite"],
       ["PUT", "/api/sync"],
       ["DELETE", "/api/session"],
       ["PATCH", "/api/account"],
@@ -45,11 +47,13 @@ describe("requests that change something", () => {
     const owner = await h.owner();
     // A Buffer body, so fetch does not add a type of its own.
     const body = Buffer.from("{}");
-    expect(
-      await owner.send("DELETE", "/api/sessions", body, {
-        "Content-Type": type,
-      }),
-    ).toMatchObject({ status: 415, body: { error: "json_required" } });
+    for (const [method, path] of [
+      ["DELETE", "/api/sessions"],
+      ["POST", "/api/join/invite"],
+    ])
+      expect(
+        await owner.send(method, path, body, { "Content-Type": type }),
+      ).toMatchObject({ status: 415, body: { error: "json_required" } });
     expect((await owner.get("/api/session")).status).toBe(200);
   });
 
@@ -295,12 +299,16 @@ describe("limits", () => {
 
 it("keeps every secret out of the log", async () => {
   const secrets: string[] = [TOKEN];
+  // Not words, which could also be in the path of this checkout. A stack in the
+  // log names that.
+  const [name, noted] = [1, 2].map(() => randomBytes(4).toString("hex"));
   const note = (device: Device) => secrets.push(device.cookie.split("=")[1]);
   const owner = await h.owner();
   note(owner);
   const code = await h.invite(owner);
   const friend = h.device();
-  await friend.join(code, "Confidential Name");
+  await friend.send("POST", "/api/join/invite", { code });
+  await friend.join(code, `${name} Name`);
   note(friend);
   const { id } = (await friend.get("/api/session")).body.account;
   const { link } = (
@@ -313,18 +321,18 @@ it("keeps every secret out of the log", async () => {
     origin: "https://evil.example",
   });
   await friend.send("POST", "/api/sign-in", { response });
-  await friend.put({ version: 1, note: "private training note" }, null);
+  await friend.put({ version: 1, note: `${noted} training note` }, null);
   h.db.exec("PRAGMA query_only = ON");
   expect(
-    await friend.put({ note: "private training note" }, "1.x"),
+    await friend.put({ note: `${noted} training note` }, "1.x"),
   ).toMatchObject({ status: 503, body: { error: "storage_unavailable" } });
   h.db.exec("PRAGMA query_only = OFF");
-  await friend.put('{"note":"private broken note', null);
+  await friend.put(`{"note":"${noted} broken note`, null);
   await friend.get(`/api/session?token=${friend.cookie}`);
   // An unexpected failure logs its stack, which must not quote data either.
   h.db.exec("ALTER TABLE sync_revisions RENAME TO gone");
   expect(
-    await friend.put({ version: 1, note: "private training note" }, "1.x"),
+    await friend.put({ version: 1, note: `${noted} training note` }, "1.x"),
   ).toMatchObject({ status: 500, body: { error: "internal_error" } });
   h.db.exec("ALTER TABLE gone RENAME TO sync_revisions");
 
@@ -335,8 +343,8 @@ it("keeps every secret out of the log", async () => {
     response.id,
     response.response.signature,
     response.response.clientDataJSON,
-    "private",
-    "Confidential",
+    name,
+    noted,
     "evil.example",
     "198.51.100",
     "token=",

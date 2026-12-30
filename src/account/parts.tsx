@@ -1,11 +1,12 @@
 import {
   AlertCircle,
   Check,
+  Copy,
   RefreshCw,
   ShieldAlert,
   TriangleAlert,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { here } from "../app/route";
 import { Sheet } from "../app/ui";
@@ -289,17 +290,70 @@ export const Opening = () => (
   </main>
 );
 
+/** Copies, says so, and if it cannot, selects what is there to be copied. */
+export function CopyButton({
+  className,
+  text,
+  shown,
+  run,
+  children,
+}: {
+  className: string;
+  text: string;
+  /** Where the link stands on screen. */
+  shown?: RefObject<HTMLElement | null>;
+  /** Shows what went wrong beside its other actions. */
+  run: ReturnType<typeof useTask>["run"];
+  children: string;
+}) {
+  const [copied, setCopied] = useState("");
+  const done = copied === text;
+  return (
+    <button
+      type="button"
+      className={className}
+      onClick={() =>
+        void run(async () => {
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {
+            const node = shown?.current;
+            // Ready for the system's own Copy.
+            if (node) getSelection()?.selectAllChildren(node);
+            throw new Error(
+              node
+                ? "Copying didn’t work. The link is selected, so copy it from there."
+                : "Copying didn’t work. Copy it from the address bar.",
+            );
+          }
+          setCopied(text);
+        })
+      }
+    >
+      {done ? (
+        <Check size={18} strokeWidth={2.25} aria-hidden />
+      ) : (
+        <Copy size={18} strokeWidth={1.8} aria-hidden />
+      )}
+      {done ? "Copied" : children}
+    </button>
+  );
+}
+
 /** One thing in a list, with what can be done about it beside it. */
 export const Item = ({
+  icon,
   title,
   detail,
   children,
 }: {
+  icon?: ReactNode;
   title: ReactNode;
   detail?: ReactNode;
   children?: ReactNode;
 }) => (
   <li className="ac-item">
+    {icon}
     <div className="ac-item-text">
       <p className="ac-item-title">{title}</p>
       {detail && <p className="ac-item-detail">{detail}</p>}

@@ -65,6 +65,13 @@ async function inPageAudit({ only }) {
     return null;
   };
 
+  /** All of them, from the nearest outwards. Large text can make a page scroll that has a list of its own. */
+  const scrollersOf = (el) => {
+    const all = [];
+    for (let at = scrollerOf(el); at; at = scrollerOf(at)) all.push(at);
+    return all;
+  };
+
   const out = { fields: [], targets: 0, small: [], corners: [], limits: [], names: [], text: 0, faint: [], unsure: 0, bounds: 0, dim: [], inline: [], cut: [] };
   const controls = [
     ...root.querySelectorAll(
@@ -97,16 +104,44 @@ async function inPageAudit({ only }) {
     const edge = pane?.getBoundingClientRect();
     if (lies.top < Math.max(0, edge?.top ?? 0) || lies.bottom > Math.min(innerHeight, edge?.bottom ?? innerHeight))
       zone.scrollIntoView({ block: "center", inline: "nearest" });
-    const box = zone.getBoundingClientRect();
     const slider = el.closest(".fl-slider");
+    // The button that empties a field lies in it on purpose.
+    const inField = (hit) => el.matches("input") && Boolean(hit.closest("button")?.parentElement.contains(el)) && hit.closest("button").getBoundingClientRect().width < el.getBoundingClientRect().width / 2;
     const mine = (x, y) => {
       const hit = document.elementFromPoint(x, y);
-      return Boolean(hit && (zone.contains(hit) || (slider && slider.contains(hit) && !hit.contains(zone)) || hit.closest("label")?.contains(el) || [...(el.labels ?? [])].some((l) => l.contains(hit))));
+      return Boolean(hit && (zone.contains(hit) || inField(hit) || (slider && slider.contains(hit) && !hit.contains(zone)) || hit.closest("label")?.contains(el) || [...(el.labels ?? [])].some((l) => l.contains(hit))));
     };
-    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+    const outer = scrollersOf(zone).slice(1);
+    /** Brings one point of the control to where it answers, by scrolling the
+     * page around its list as well. Leaves everything there if it does. */
+    const expose = (dx, dy, room = 0) => {
+      const tops = [pane, ...outer].map((p) => [p, p.scrollTop]);
+      let bar = false;
+      for (const page of outer)
+        for (const share of [0, 0.5, 1]) {
+          page.scrollTop = share * (page.scrollHeight - page.clientHeight);
+          const view = pane.getBoundingClientRect();
+          for (const part of [0.5, 0.3, 0.1, 0.02, 0.7, 0.9, 0.98]) {
+            pane.scrollTop += zone.getBoundingClientRect().top + dy - (view.top + view.height * part);
+            const now = zone.getBoundingClientRect();
+            // With `room`, as much above and below it must answer as well.
+            if ([0, -room, room].every((by) => mine(now.left + dx, now.top + dy + by))) return true;
+            bar ||= underBar(now.left + dx, now.top + dy);
+          }
+        }
+      tops.forEach(([p, top]) => (p.scrollTop = top));
+      return bar ? "bar" : false;
+    };
     // Desktop WebKit lays a scroll bar over the last pixels of a pane.
-    const bar = scrollerOf(zone);
-    const underBar = (x, y) => Boolean(bar && !window.chrome && document.elementFromPoint(x, y) === bar && x > bar.getBoundingClientRect().right - 18 && x < box.right);
+    const bars = scrollersOf(zone);
+    const underBar = (x, y) => !window.chrome && bars.some((bar) => document.elementFromPoint(x, y) === bar && x > bar.getBoundingClientRect().right - 18 && x < zone.getBoundingClientRect().right);
+    {
+      const b = zone.getBoundingClientRect();
+      const [x, y, room] = [b.x + b.width / 2, b.y + b.height / 2, Math.min(23.5, b.height / 2 - 1)];
+      if (outer.length && ![0, -room, room].every((by) => mine(x, y + by)) && expose(b.width / 2, b.height / 2, room) !== true) expose(b.width / 2, b.height / 2);
+    }
+    const box = zone.getBoundingClientRect();
+    const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
     let hidden16 = false;
     const walk = (dx, dy) => {
       let n = 0;
@@ -183,13 +218,18 @@ async function inPageAudit({ only }) {
         }
       }
       pane.scrollTop = start;
+      if (ok || !outer.length) return ok;
+      const tops = [pane, ...outer].map((p) => [p, p.scrollTop]);
+      ok = expose(x - box.left, y - box.top);
+      tops.forEach(([p, top]) => (p.scrollTop = top));
       return ok;
     };
     for (const [where, x, y] of points) {
-      if (mine(x, y) || clear(x, y)) continue;
+      const reached = mine(x, y) || clear(x, y);
+      if (reached === true) continue;
       const hit = document.elementFromPoint(x, y);
       const line = `${label(el)} · ${where} → ${hit ? `${hit.tagName.toLowerCase()}.${String(hit.className?.baseVal ?? hit.className).split(" ")[0]}` : "outside the window"}`;
-      if (underBar(x, y)) out.limits.push(line);
+      if (reached === "bar" || underBar(x, y)) out.limits.push(line);
       else out.corners.push(line);
     }
   }
@@ -263,7 +303,13 @@ async function inPageAudit({ only }) {
     const box = el.getBoundingClientRect();
     if (box.width < 3 || box.height < 3 || (box.right <= innerWidth + 1 && box.left >= -1) || !shown(el)) continue;
     // Hidden overflow is no excuse: words or controls out there are lost.
-    const matters = el.matches("button, a, input, select, summary") || [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    // The words themselves count, not the room around them or a dot between two.
+    const matters = el.matches("button, a, input, select, summary") || [...el.childNodes].some((n) => {
+      if (n.nodeType !== 3 || !/[\p{L}\p{N}]/u.test(n.textContent)) return false;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      return [...range.getClientRects()].some((r) => r.width > 1 && (r.right > innerWidth + 1 || r.left < -1));
+    });
     let swipes = false;
     for (let at = el.parentElement; at && at !== document.documentElement; at = at.parentElement)
       if (/auto|scroll/.test(getComputedStyle(at).overflowX) && at.scrollWidth > at.clientWidth + 1 && /auto|scroll/.test(at.style.overflowX || "")) swipes = true;
@@ -462,7 +508,8 @@ export async function auditScreen(t, name, row, { also = [], scrolls = false } =
         t.page.evaluate(() => {
           const el = document.querySelector("[data-gate-only]");
           // Tied to the button, so that scrolling cannot get it out of the way.
-          const home = el.parentElement;
+          // A closed <details> shows nothing but its summary.
+          const home = el.parentElement.tagName === "DETAILS" ? el.parentElement.parentElement : el.parentElement;
           window.__gateHome = [home, home.style.position];
           if (getComputedStyle(home).position === "static") home.style.position = "relative";
           const [box, base] = [el.getBoundingClientRect(), home.getBoundingClientRect()];
@@ -502,7 +549,9 @@ export async function auditScreen(t, name, row, { also = [], scrolls = false } =
   if (marked) {
     const old = await t.page.evaluate(() => {
       const el = document.querySelector("[data-gate-only]");
-      const kept = [el.getAttribute("aria-label"), el.getAttribute("title")];
+      const kept = [el.getAttribute("aria-label"), el.getAttribute("title"), el.getAttribute("style")];
+      // Without words some buttons have no size, and what has none is not read.
+      Object.assign(el.style, { display: "inline-block", minWidth: "44px", minHeight: "44px" });
       window.__gateKids = [...el.childNodes];
       el.replaceChildren();
       el.removeAttribute("aria-label");
@@ -517,6 +566,8 @@ export async function auditScreen(t, name, row, { also = [], scrolls = false } =
       const el = document.querySelector("[data-gate-only]");
       el.replaceChildren(...window.__gateKids);
       if (old[0] !== null) el.setAttribute("aria-label", old[0]);
+      if (old[2] === null) el.removeAttribute("style");
+      else el.setAttribute("style", old[2]);
     }, old);
   }
   await put(names, (v) => ({ controls: v.targets, unnamed: list(v.names) }));

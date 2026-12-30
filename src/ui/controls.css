@@ -11,8 +11,9 @@
   padding: 0 var(--pad);
   container-type: inline-size;
   display: grid;
-  /* All in one row, unless the longest word would have to break for that. */
-  --need: calc(var(--word) * 0.862rem);
+  /* All in one row, unless the longest word would have to break for that, or
+     touch the plate around it. */
+  --need: calc(var(--word) * 0.862rem + 4px);
   grid-template-columns: repeat(
     auto-fit,
     minmax(min(100%, max(var(--need), (100% - 0.5px) / var(--cells))), 1fr)
@@ -55,6 +56,19 @@
 .ui-plate[data-empty] {
   opacity: 0;
   transition-duration: var(--t-select), 80ms;
+}
+/* Before container units (Safari 15, Chrome 104) only the plate can measure the
+   rail. The outline is then drawn on the answer in any number of rows. */
+@supports not (width: 1cqi) {
+  .ui-rail > * {
+    --ring: 0px;
+  }
+  .ui-plate {
+    /* It travels in steps of its own width. */
+    --one: 100%;
+    --cell: calc((100% - 2 * var(--pad)) / var(--cells));
+    width: clamp(0px, (var(--cell) - var(--need)) * 999 + 0.5px, var(--cell));
+  }
 }
 /* The hit area is the full height of the rail. The plate is 4px smaller. */
 .ui-cell {
@@ -447,6 +461,16 @@ html[data-input="keys"] .ui-cell:has(input:focus) {
   .ui-days-row {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     row-gap: 4px;
+  }
+}
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 19.9rem) {
+    .ui-days-row {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      row-gap: 4px;
+    }
   }
 }
 

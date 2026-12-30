@@ -230,6 +230,9 @@ const MOVEMENTS: Record<string, Movement> = {
 };
 
 const byId = new Map(exercises.map((x) => [x.id as string, x]));
+const libraryById = new Map<string, readonly Muscle[]>(
+  exercises.map((x) => [x.id, [x.muscleGroup]]),
+);
 const movementById = new Map<string, Movement>(
   exercises
     .filter((x) => Object.hasOwn(MOVEMENTS, x.id))
@@ -276,6 +279,14 @@ const DIRECT: Record<string, readonly Muscle[]> = {
 const directById = new Map<string, readonly Muscle[]>(
   exercises.map((x) => [x.id, DIRECT[x.id] ?? [x.muscleGroup]]),
 );
+const usedById = new Map<string, readonly Muscle[]>(
+  exercises.map((x) => [
+    x.id,
+    directById
+      .get(x.id)!
+      .filter((m) => !(m === "chest" && x.muscleGroup === "triceps")),
+  ]),
+);
 const helpedById = new Map<string, readonly Muscle[]>(
   exercises.map((x) => [
     x.id,
@@ -294,8 +305,13 @@ export const directMuscles = (id: string): readonly Muscle[] =>
  * shows as the sets of a muscle still has them all, from `directSets`.
  */
 export const isFor = ({ exerciseId }: { exerciseId: string }, muscle: Muscle) =>
-  directMuscles(exerciseId).includes(muscle) &&
-  !(muscle === "chest" && muscleOf(exerciseId) === "triceps");
+  usedMuscles(exerciseId).includes(muscle);
+/** Every muscle that a lift is for, in the sense of `isFor`. Maybe none. */
+export const usedMuscles = (id: string): readonly Muscle[] =>
+  usedById.get(id) ?? [];
+/** The one muscle that the library files a lift under, as a list. */
+export const libraryMuscles = (id: string): readonly Muscle[] =>
+  libraryById.get(id) ?? [];
 /** Muscles that also work, without a direct set. */
 export const helpedMuscles = (id: string): readonly Muscle[] =>
   helpedById.get(id) ?? [];

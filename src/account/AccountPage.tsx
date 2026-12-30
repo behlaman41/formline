@@ -1,5 +1,5 @@
 import { Check, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { downloadJson } from "../app/Backup";
 import { Context, useApp } from "../app/context";
 import type { Question } from "../app/context";
@@ -239,16 +239,24 @@ function Devices({
                       busy={one.busy && leaving === device.id}
                       doing="Signing out…"
                       disabled={one.busy || all.busy}
-                      onClick={() => {
-                        setLeaving(device.id);
-                        void one.run(async () => {
-                          try {
-                            await accounts.signOutDevice(device.id);
-                          } finally {
-                            await from.reload();
-                          }
-                        });
-                      }}
+                      onClick={() =>
+                        ask({
+                          title: `Sign out ${deviceName(device.deviceLabel)}?`,
+                          body: `Signed in ${day(device.createdAt)}, last used ${day(device.lastUsedAt)}. Its log stays on it and can still be opened there. It stops backing up, and gets nothing new, until someone signs in on it again.`,
+                          action: "Sign out device",
+                          danger: true,
+                          onConfirm: () => {
+                            setLeaving(device.id);
+                            void one.run(async () => {
+                              try {
+                                await accounts.signOutDevice(device.id);
+                              } finally {
+                                await from.reload();
+                              }
+                            });
+                          },
+                        })
+                      }
                     >
                       Sign out
                     </TaskButton>
@@ -267,7 +275,7 @@ function Devices({
             onClick={() =>
               ask({
                 title: "Sign out everywhere?",
-                body: "Every device is signed out, this one too. Training logs stay on the devices. Changes that weren’t backed up wait there until you sign in again.",
+                body: "Every device is signed out, this one too. Logs stay on the devices. Here yours opens again once you sign in. On the others it can still be opened. Changes that weren’t backed up wait there until you sign in again.",
                 action: "Sign out everywhere",
                 danger: true,
                 onConfirm: () =>
@@ -513,6 +521,7 @@ interface Leaving {
 function SignOut({ task, disabled }: Leaving) {
   const { accounts, view, ask } = useAccounts();
   const { dirty, empty } = view.sync;
+  const training = !!useContext(Context)?.state.active;
   return (
     <section className="ac-out" aria-label="Sign out">
       <div className="fl-card">
@@ -524,7 +533,7 @@ function SignOut({ task, disabled }: Leaving) {
           onClick={() =>
             ask({
               title: "Sign out?",
-              body: `Your training stays on this device, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
+              body: `Your training stays on this device${training ? ", with the workout in progress" : ""}, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
               action: "Sign out",
               danger: true,
               onConfirm: () => void task.run(() => accounts.signOut()),

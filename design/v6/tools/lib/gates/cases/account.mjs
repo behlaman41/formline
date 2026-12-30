@@ -1,7 +1,9 @@
 // Accounts: links that no longer work, sign-ups that go wrong, sync questions.
+import { auditScreen } from "../audit.mjs";
 import { account, answerOptions, OTHER, passkey, refuse } from "./account-tools.mjs";
 
 const cases = [];
+const flat = (text) => text.replace(/\s+/g, " ").trim();
 const add = (id, title, run, more = {}) => cases.push({ id: `account-${id}`, owner: "account", title, run, ...more });
 const nameField = (t) => t.page.getByRole("textbox", { name: "Your name" });
 const alert_ = (t) => t.page.getByRole("alert").first();
@@ -177,7 +179,7 @@ add("copy-failed", "A link that cannot be copied", async (t) => {
   const text = await link.innerText();
   const chosen = t.probe("selected", "S25.E I25.E", "It says so and selects the whole link", async () => ({ alert: (await t.sheet().getByRole("alert").innerText({ timeout: 300 }).catch(() => "")).replace(/\s+/g, " "), selected: await t.page.evaluate(() => getSelection().toString()) }), (v) => /copy it from there/.test(v.alert) && v.selected === text);
   await chosen.wrong("before trying");
-  await t.tap("Copy link", { settle: 500 });
+  await t.tap(/^Copy( link)?$/, { settle: 500 });
   await chosen.now({ within: 1500 });
 }, { envs: big });
 
@@ -328,5 +330,121 @@ add("backup-file", "Settings: a wrong file, a cancelled and a real replacement",
   await choose(t, file);
   await t.tap(t.sheet().getByRole("button", { name: /^Replace/ }), { settle: 1200 });
   await kept.wrong("after agreeing");
+}, { envs: big });
+add("browser-tab", "Settings in a tab of a browser", async (t) => {
+  const install = t.region("Install");
+  const read = async () => ({ install: await install.count(), how: (await install.innerText({ timeout: 300 }).catch(() => "")).replace(/\s+/g, " "), data: /Clearing data deletes this log/.test(await t.page.locator("main").innerText()) });
+  const says = t.probe("install", "S18.E", "In a tab, Settings says how to install the app on this phone, and that this log is only here", read, (v) => v.install === 1 && /Home Screen|Home screen|Install/.test(v.how) && v.data);
+  await t.seed("month", { route: "#/today" });
+  await says.wrong("on Today");
+  await t.seed("month", { route: "#/settings" });
+  await says.now();
+  await auditScreen(t, "settings-tab", "S18");
+}, { envs: (e) => e.kind === "plain" || Boolean(e.text), context: { browserTab: true } });
+add("installed", "Settings of the installed app", async (t) => {
+  await t.seed("month", { route: "#/settings" });
+  const none = t.probe("no-install", "S18.E", "Installed, nothing asks to install it again", () => t.region("Install").count(), (n) => n === 0);
+  none.judgeOnly("the section of a tab", 1);
+  await none.now();
+});
+
+/** Holds back every answer of the server. It does its work at once. */
+const slowly = (t, ms) =>
+  t.page.route(/\/(api\/|healthz)/, async (route) => {
+    const response = await route.fetch().catch(() => null);
+    await t.page.waitForTimeout(ms).catch(() => {});
+    await (response ? route.fulfill({ response }) : route.abort()).catch(() => {});
+  });
+const SLOW = "A stand-in server whose every answer is held back for 4 s";
+add("slow-start", "A slow server when the app opens", async (t) => {
+  await account(t, { route: "#/today" });
+  const early = t.probe("opens", "I24.E I24.D", "With a log on the phone, Today is there with its Start long before the server answers", async () => ({ start: await t.page.getByRole("button", { name: /^Start / }).count(), ms: Date.now() - began }), (v) => v.start === 1 && v.ms < 2500, { budget: "< 2.5 s, while the server needs 4 s", proxy: SLOW });
+  await slowly(t, 4000);
+  let began = Date.now();
+  await t.page.goto("about:blank");
+  early.judgeOnly("only after the answer", { start: 1, ms: 4300 });
+  await t.page.goto(`${t.server.url}#/today`, { waitUntil: "commit" });
+  await early.now({ within: 3500 });
+  const tap = t.button(/^Start /);
+  const still = await t.anchors("answer-moves-nothing", "I24.C", "When the answer comes, nothing on Today moves", { start: tap, heading: t.page.locator("main h1") });
+  await t.page.waitForTimeout(4800);
+  await still.now();
+  await still.prove();
+  // A phone that never saw Formline must not be shown the wrong first screen.
+  // The app waits 3 s for the server and then lets people in to Setup.
+  const shown = async (ms) => {
+    await t.page.unroute(/\/(api\/|healthz)/);
+    await account(t, { state: null, mode: "closed", route: "#/today" });
+    await t.page.evaluate(() => localStorage.clear());
+    await slowly(t, ms);
+    await t.page.goto("about:blank");
+    await t.page.goto(`${t.server.url}#/today`, { waitUntil: "commit" });
+    await t.page.waitForTimeout(ms + 1500);
+    await t.settle(300);
+    return t.page.evaluate(() => window.__shown);
+  };
+  await t.page.addInitScript(() => { window.__shown = []; const look = () => { const now = (document.querySelector("main h1") ?? document.querySelector("#root"))?.textContent.trim().slice(0, 60) ?? ""; if (now && window.__shown.at(-1) !== now) window.__shown.push(now); requestAnimationFrame(look); }; requestAnimationFrame(look); });
+  let screens;
+  const right = t.probe("no-wrong-screen", "I24.E S19.E", "On a new phone where only invited people get in, Setup never flashes up while the server is asked", async () => screens, (v) => v.length > 0 && !v.some((x) => /Choose your goal/.test(x)), { proxy: "A stand-in server whose every answer is held back for 1.5 s" });
+  screens = await shown(6000);
+  await right.wrong("a server that needs 6 s, longer than the app waits");
+  await t.observe("very-slow", "I24.E", "What a new phone shows in turn when the server needs 6 s, longer than the app waits", screens);
+  screens = await shown(1500);
+  await right.now();
+}, { envs: big });
+add("slow-lists", "A slow server behind Account and People", async (t) => {
+  await account(t, { route: "#/settings" });
+  await slowly(t, 4000);
+  for (const [route, last, name] of [["account", () => t.button("Delete account"), "Account"], ["people", () => t.page.getByText("Maya Lin"), "People"]]) {
+    await t.page.goto("about:blank");
+    await t.page.goto(`${t.server.url}#/${route}`, { waitUntil: "commit" });
+    await t.page.waitForFunction(() => document.querySelector("main h1"), undefined, { timeout: 12_000 });
+    await t.settle(700);
+    const read = async () => ({ busy: await t.page.locator('main [aria-busy="true"], main .ui-spinner, main [class*=skeleton]').count(), says: ((await t.page.locator("main").innerText()).match(/Loading[^\n]*|One moment[^\n]*|Getting[^\n]*/i) ?? [""])[0], empty: ((await t.page.locator("main").innerText()).match(/\b(No (passkeys|devices|people|invites|copies)|Nobody|None yet|Nothing)[^\n]*/i) ?? [""])[0], error: await t.page.getByRole("alert").count() });
+    const waits = t.probe(`${route}-waits`, `${route === "account" ? "S24" : "S25"}.E I24.E`, `${name} says that it is still loading. It does not claim that there is nothing, and calls nothing an error`, read, (v) => (v.busy > 0 || v.says) && !v.empty && !v.error, { proxy: SLOW });
+    await waits.now();
+    await t.visible(last(), 15_000);
+    await t.settle(4200);
+    await waits.wrong("once everything is there");
+    const there = t.probe(`${route}-arrives`, `${route === "account" ? "S24" : "S25"}.E I24.E`, `Then ${name} is whole`, async () => ({ rows: await t.page.locator("main li").count(), busy: (await read()).busy }), (v) => v.rows >= 3 && !v.busy, { proxy: SLOW });
+    there.judgeOnly("still loading", { rows: 0, busy: 2 });
+    await there.now({ within: 3000 });
+  }
+}, { envs: big });
+
+add("session-ends-in-workout", "The session ends in the middle of a workout", async (t) => {
+  await account(t, { state: "workoutLogging", route: "#/workout" });
+  const sets = async () => (await t.state()).active?.entries.flatMap((e) => e.sets).filter((s) => s && s !== "skip").length ?? -1;
+  const [was, history] = [await sets(), (await t.state()).history.length];
+  const link = () => t.db("sync");
+  const log = t.button(/^Log set 2\b/);
+  await t.visible(log);
+  // With 200 % text the button is below the window, and reaching it scrolls.
+  const still = !t.env.text && await t.anchors("still", "I25.C S08.C", "The lift and the top of the workout stay where they are when the server ends the session", { name: t.page.locator(".wk-name"), top: t.page.locator(".wk-top") });
+  // From here on the server answers every request with 401, as after “Sign out everywhere”.
+  t.server.setAccountMode("open");
+  const goes = t.probe("goes-on", "I25.E S26.E S08.E", "The next set is logged and stored on the phone. No question, sheet or other screen comes over the workout", async () => ({ sets: await sets(), sheets: await t.sheet().count(), at: await t.page.evaluate(() => location.hash), workout: await t.page.locator(".wk-top").count() }), (v) => v.sets === was + 1 && !v.sheets && v.at === "#/workout" && v.workout === 1);
+  await goes.wrong("before logging");
+  await t.tap(log, { settle: 1500 });
+  await t.page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); dispatchEvent(new Event("online")); dispatchEvent(new Event("focus")); });
+  await t.settle(1500);
+  await goes.now();
+  if (still) { await still.now(); await still.prove(); }
+  await t.page.reload();
+  await t.settle(1800);
+  const kept = t.probe("reload", "I25.E S26.E", "Closed and opened again without a session, the workout is still open with every set", async () => ({ sets: await sets(), enter: await t.page.locator(".ac-enter").count(), ended: Boolean((await link())?.endedByServer) }), (v) => v.sets === was + 1 && !v.enter && v.ended);
+  kept.judgeOnly("shut out", { sets: was + 1, enter: 1, ended: true });
+  await kept.now({ within: 3000 });
+  if (!(await t.page.locator(".wk-top").count())) await t.tap(/^Resume/, { settle: 800 });
+  await t.tap("Finish", { settle: 600 });
+  await t.tap(t.sheet().getByRole("button", { name: /^(Finish|End)/ }), { settle: 1400 });
+  const ends = t.probe("finished", "I25.E S11.E", "The workout can be finished and is in the log", async () => ({ history: (await t.state()).history.length, summary: await t.page.evaluate(() => location.hash.startsWith("#/summary/")) }), (v) => v.history === history + 1 && v.summary);
+  ends.judgeOnly("lost", { history, summary: false });
+  await ends.now({ within: 2500 });
+  const notice = t.probe("then-says", "I25.E S26.E", "Afterwards one line says that this phone is signed out and training is not backed up, with a way to sign in", async () => flat(await t.page.locator(".ac-notice").innerText({ timeout: 400 }).catch(() => "")), (v) => /signed out/i.test(v) && /isn’t being backed up/.test(v) && /Sign in/.test(v));
+  await t.tap("Done", { settle: 900 });
+  await notice.now({ within: 2500 });
+  await account(t, { route: "#/today" });
+  await notice.wrong("while signed in");
 }, { envs: big });
 export default cases;

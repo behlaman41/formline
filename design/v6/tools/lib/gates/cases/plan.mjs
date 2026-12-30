@@ -272,4 +272,42 @@ add("editor-weekdays", "Weekdays and minutes", async (t) => {
   }
 });
 
+add("direct-sets", "Direct sets a week against the lifts in the editor", async (t) => {
+  await t.seed("month", { route: "#/plan" });
+  const { exercises, exercise } = t.fx.mod;
+  const list = t.region("Direct sets per week");
+  const shown = Object.fromEntries(await list.getByRole("listitem").evaluateAll((all) => all.map((el) => [el.firstElementChild.textContent.trim(), Number(el.querySelector(".fl-num").textContent)])));
+  await t.tap("Edit plan and goals", { settle: 700 });
+  await t.visible(t.button("Save changes"));
+  const names = exercises.map((x) => x.name).sort((a, b) => b.length - a.length);
+  /** What the editor itself shows, day by day. */
+  const sums = async () => {
+    const out = {};
+    for (let i = 0; i < (await sessions(t).count()); i++) {
+      await t.tap(sessions(t).nth(i), { settle: 500 });
+      for (const row of await t.sheet().getByRole("button", { name: / sets? · / }).all()) {
+        const said = ((await row.getAttribute("aria-label")) ?? (await row.innerText())).replace(/\s+/g, " ");
+        const name = names.find((n) => said.includes(n));
+        const sets = Number(said.match(/(\d+) sets?\b/)?.[1]);
+        if (!name || !sets) throw new Error(`Cannot read the editor’s row “${said}”`);
+        const muscle = t.fx.mod.muscleName(exercises.find((x) => x.name === name).muscleGroup);
+        out[muscle] = (out[muscle] ?? 0) + sets;
+      }
+      await t.back();
+    }
+    return out;
+  };
+  let edited = await sums();
+  const sorted = (o) => JSON.stringify(Object.entries(o).sort());
+  const same = t.probe("same", "S16.E S17.E", "For every muscle, Plan’s direct sets are the sets of its lifts in the editor", async () => ({ plan: shown, editor: edited }), (v) => Object.keys(v.plan).length > 3 && sorted(v.plan) === sorted(v.editor));
+  await same.now();
+  await t.tap(sessions(t).first(), { settle: 500 });
+  await t.tap(t.sheet().getByRole("button", { name: / sets? · / }), { settle: 300 });
+  await t.tap(t.sheet().getByRole("button", { name: "More sets" }), { settle: 300 });
+  await t.back();
+  edited = await sums();
+  await same.wrong("one more set in the editor, not saved");
+  await t.seed("month", { route: "#/plan" });
+  await t.observe("indirect", "S16.E", "Whether Plan says anywhere which muscles a lift trains besides its own", { words: (await t.page.locator("main").innerText()).match(/indirect[^\n]*|also trained[^\n]*/gi) ?? "nothing" });
+});
 export default cases;

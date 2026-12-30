@@ -1,4 +1,31 @@
-# formline roadmap
+# Formline roadmap
+
+Formline is in use. What works today is in the [guide](docs/GUIDE.md), and what changed is in the [changelog](CHANGELOG.md). There are no dates here: one person maintains it.
+
+## Open
+
+**On real phones.** Everything has been tested in desktop Chrome and WebKit at phone size, mostly with synthetic data. Still to be checked and recorded on iPhones and Android phones:
+
+- Installing from the home screen, starting in airplane mode, and a whole workout logged with one hand
+- Planned against actual workout length, and whether the targets suit
+- Passkeys from different providers, and a real conflict between two phones
+- Screen readers, the phone's own keyboard, and speed on older phones
+
+**In the app**
+
+- Rest presets, gym profiles and notes on an exercise, planned after V4
+
+**Running it**
+
+- [Not there yet](docs/DEPLOY.md#not-there-yet) in the deploy guide: automatic backups away from Fly.io, e-mail recovery and a second machine
+
+An idea that is not here is welcome as a [feature request](https://github.com/behlaman41/formline/issues/new?template=feature.yml).
+
+## How it got here
+
+The rest of this page is the plan of the first four versions, from 24 to 27 December 2026, as it was kept at the time. Later work is in the changelog.
+
+### MVP
 
 **Local MVP implemented.** Aman selected Neon C. The [refined prototype](design/round-4/neon.html) covers editing a plan and logging one exercise. The [build contract](.specs/mvp/build.md) carries this design through to the working app.
 
@@ -11,11 +38,11 @@
 | M3 Progress | REQ-008 to REQ-011 | Finish a block week and see explained targets, through to the deload | AC-008 to AC-012 | Implemented |
 | M4 Keep | REQ-012, REQ-013 | Install on a phone, export data and restore it | AC-013, AC-014 | Backup verified. Physical installation pending |
 
-Independent local QA is complete. The rebuilt [release ZIP](releases/formline-web.zip) matches the tested production build. The next field check is to install from a stable HTTPS address on a phone, open the app from its home-screen icon in airplane mode and complete a workout.
+Independent local QA is complete. The rebuilt release ZIP, which is not in the repository, matches the tested production build. The next field check is to install from a stable HTTPS address on a phone, open the app from its home-screen icon in airplane mode and complete a workout.
 
-See [validation](.specs/mvp/validation.md) for current results and [the local setup guide](README.md) to try the app.
+See [validation](.specs/mvp/validation.md) for current results.
 
-## Programming V2
+### Programming V2
 
 The [decision record](research/programming-v2/10-design-decisions.md) applies the [independent program review](research/programming-v2/07-independent-review.md) and [controlled comparisons](research/programming-v2/09-controlled-comparisons.md). Only new proposals and explicit edits should change training order. Continue an active block without rewriting its history.
 
@@ -30,7 +57,7 @@ The [decision record](research/programming-v2/10-design-decisions.md) applies th
 
 The [V2 verification record](.specs/mvp/validation.md#v2-planner-and-integration-review) covers 978 unit and simulation checks, 104 browser checks including the V1 upgrade, and two synthetic profile sweeps. The next field check is to compare predicted and actual duration, performance and comfort on the lifter’s own schedule. Existing blocks retain their approved exercise order.
 
-## V3 · Focused programming
+### V3 · Focused programming
 
 | Milestone | Check | State |
 |---|---|---|
@@ -41,7 +68,7 @@ The [V2 verification record](.specs/mvp/validation.md#v2-planner-and-integration
 
 See the [product research](research/programming-v3/02-rp-macrofactor.md) and [V3 checks](.specs/mvp/validation.md#v3-focused-planner-and-mobile-screens). The local preview serves V3. Previous plans remain intact until explicitly changed.
 
-## V4 · Readability and workout flow
+### V4 · Readability and workout flow
 
 1. Carry Fable's type, spacing and quiet palette from priorities through Today and the workout summary. Check saved plans and manual edits.
 2. Pair Neon's working sets with the direct numeric editor. Check draft, previous work, recovery, undo and left/right logging at phone widths.

@@ -1,5 +1,7 @@
 # Formline · Round zero
 
+> **About this record.** The screenshots it links to are not in the repository because of their size. [`capture.cjs`](capture.cjs) made them from commit `bd89405`. The measurements beside this file are complete.
+
 **Verdict — 5.0/10.** Frozen build `bd89405`, 27 December 2026. This feels like a capable training tool with uneven editing. The best moment is entering a set. Large, distinct figures sit over the thumb controls and the action echoes exactly what will be recorded. The weakest moment is deciding what to do. On Today, a five-exercise workout gets a headline, three figures, two progress systems, four day tiles, another title and another duration before the first lift. In the smaller viewport the third lift is cut through. Selecting another day changes the list but leaves Start attached to the original workout.
 
 A paid logger should let someone check a lift between sets in a second, understand what a tap will change and put the phone down without wondering whether they lost anything. Formline gets the mechanics of logging closer than the surrounding screens. Keep the moss and paper palette, the numbered line, the compact figures and the direct route to Log. Spend the first round on these five changes.

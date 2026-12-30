@@ -142,10 +142,15 @@
     flex: 1 1 0;
     display: block;
     fill: none;
-    stroke: var(--moss-wash);
     stroke-width: 44;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  .ac-enter-mark-stem {
+    stroke: var(--moss-wash);
+  }
+  .ac-enter-mark-bar {
+    stroke: #cfdacc;
   }
 }
 /* Next to more screen it is a card. */
@@ -170,15 +175,158 @@
   letter-spacing: var(--track-section);
   color: var(--moss);
 }
-.ac-brand rect {
-  fill: var(--moss);
+.ac-brand-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
 }
-.ac-brand path {
+@media (min-height: 700px) {
+  .ac-brand-icon {
+    width: 34px;
+    height: 34px;
+  }
+}
+.ac-brand-stem,
+.ac-brand-bar {
   fill: none;
-  stroke: var(--paper);
   stroke-width: 44;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.ac-brand-stem {
+  stroke: #f7f7f5;
+}
+.ac-brand-bar {
+  stroke: #a9c9b8;
+}
+
+/* ── Opening choreography (once per fresh launch, compositor-only) ── */
+
+.ac-enter.is-opening .ac-brand-icon {
+  transform-origin: center;
+  animation: ac-tile-in 180ms var(--e-enter) 0ms backwards;
+}
+.ac-enter.is-opening .ac-brand-stem {
+  stroke-dasharray: 400;
+  animation: ac-draw-stem 380ms var(--e-move) 50ms backwards;
+}
+.ac-enter.is-opening .ac-brand-bar {
+  stroke-dasharray: 72;
+  animation: ac-draw-bar 180ms var(--e-out) 260ms backwards;
+}
+.ac-enter.is-opening .ac-enter-mark-stem {
+  stroke-dasharray: 400;
+  animation: ac-draw-stem 440ms var(--e-move) 40ms backwards;
+}
+.ac-enter.is-opening .ac-enter-mark-bar {
+  stroke-dasharray: 72;
+  animation: ac-draw-bar 180ms var(--e-out) 270ms backwards;
+}
+.ac-enter.is-opening .ac-brand-name {
+  animation: ac-name-in 220ms var(--e-enter) 230ms backwards;
+}
+.ac-enter.is-opening .ac-enter-title {
+  animation: ac-copy-in 220ms var(--e-enter) 350ms backwards;
+}
+.ac-enter.is-opening .ac-enter-text,
+.ac-enter.is-opening .ac-enter-detail {
+  animation: ac-copy-in 220ms var(--e-enter) 430ms backwards;
+}
+/* Panel and buttons reveal strictly in place (opacity only) so every control
+   sits in its final hit box and answers a tap from the first visible frame. */
+.ac-enter.is-opening .ac-enter-panel {
+  animation: ac-reveal 220ms var(--e-out) 480ms backwards;
+}
+.ac-enter.is-opening
+  .ac-enter-panel
+  :is(.ac-field, .ac-note, .ac-closed, .ac-warning) {
+  animation: ac-reveal 200ms var(--e-out) 540ms backwards;
+}
+.ac-enter.is-opening .ac-enter-panel .ac-actions > :nth-child(1) {
+  animation: ac-reveal 200ms var(--e-out) 620ms backwards;
+}
+.ac-enter.is-opening .ac-enter-panel .ac-actions > :nth-child(n + 2) {
+  animation: ac-reveal 200ms var(--e-out) 680ms backwards;
+}
+.ac-enter.is-opening .ac-device-logs {
+  animation: ac-reveal 200ms var(--e-out) 700ms backwards;
+}
+
+@keyframes ac-tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+}
+@keyframes ac-draw-stem {
+  0% {
+    stroke-dashoffset: 400;
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes ac-draw-bar {
+  0% {
+    stroke-dashoffset: 72;
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes ac-name-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+  }
+}
+@keyframes ac-copy-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+@keyframes ac-reveal {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Moment of arrival once the passkey succeeds and the account exists. */
+.ac-enter.is-arriving .ac-brand-icon {
+  transform-origin: center;
+  animation: ac-brand-confirm 260ms var(--e-enter);
+}
+.ac-arrived-mark {
+  flex: none;
+  animation: ac-arrived-mark 160ms var(--e-enter) backwards;
+}
+@keyframes ac-brand-confirm {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes ac-arrived-mark {
+  from {
+    opacity: 0;
+    transform: scale(0.76);
+  }
 }
 .ac-enter-title {
   margin: 0;

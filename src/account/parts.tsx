@@ -1,14 +1,21 @@
 import {
   AlertCircle,
+  Check,
   RefreshCw,
   ShieldAlert,
   TriangleAlert,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { here } from "../app/route";
 import { Sheet } from "../app/ui";
 import { focusQuietly } from "../ui/focus";
+import {
+  claimOpening,
+  skipOpening,
+  still,
+  watchQuietChange,
+} from "../ui/motion";
 import { fit } from "../ui/pane";
 import { useTask } from "./context";
 
@@ -82,6 +89,7 @@ export const Problem = ({
 export function TaskButton({
   className,
   busy,
+  arrived = false,
   doing,
   disabled,
   submit = false,
@@ -92,6 +100,8 @@ export function TaskButton({
   className: string;
   /** This button's own work is under way. */
   busy: boolean;
+  /** The account step succeeded and the app is opening. */
+  arrived?: boolean;
   doing: string;
   /** It cannot be used now, for a reason of its own. */
   disabled?: boolean;
@@ -114,22 +124,51 @@ export function TaskButton({
         else onClick?.(event.currentTarget);
       }}
     >
-      {busy && <i className="ui-spinner" aria-hidden />}
+      {busy &&
+        (arrived ? (
+          <Check
+            className="ac-arrived-mark"
+            size={16}
+            strokeWidth={2.5}
+            aria-hidden
+          />
+        ) : (
+          <i className="ui-spinner" aria-hidden />
+        ))}
       {busy ? doing : children}
     </button>
   );
 }
 
-const MARK = "M178 376V204a68 68 0 0 1 68-68h110M256 256h64";
-const Brand = () => (
-  <p className="ac-brand">
-    <svg viewBox="0 0 512 512" width="28" height="28" aria-hidden>
-      <rect width="512" height="512" rx="128" />
-      <path d={MARK} />
-    </svg>
-    Formline
-  </p>
-);
+const STEM = "M178 376V204a68 68 0 0 1 68-68h110";
+const BAR = "M256 256h64";
+const OPENING_MS = 940;
+
+function Brand() {
+  const gradId = useId();
+  return (
+    <p className="ac-brand">
+      <svg
+        className="ac-brand-icon"
+        viewBox="0 0 512 512"
+        width="28"
+        height="28"
+        aria-hidden
+      >
+        <defs>
+          <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#426454" />
+            <stop offset="1" stopColor="#2E483C" />
+          </linearGradient>
+        </defs>
+        <rect width="512" height="512" rx="116" fill={`url(#${gradId})`} />
+        <path className="ac-brand-stem" d={STEM} />
+        <path className="ac-brand-bar" d={BAR} />
+      </svg>
+      <span className="ac-brand-name">Formline</span>
+    </p>
+  );
+}
 
 /**
  * A screen with nothing else on it, for everything before the app itself.
@@ -143,6 +182,8 @@ export function Alone({
   detail,
   form = false,
   announce = false,
+  opening = false,
+  arriving = false,
   children,
 }: {
   title: string;
@@ -153,14 +194,62 @@ export function Alone({
   detail?: string;
   /** It took the place of another screen because something went wrong. */
   announce?: boolean;
+  /** Plays the logo opening once per fresh launch when motion is allowed. */
+  opening?: boolean;
+  /** The passkey succeeded and the account now exists. */
+  arriving?: boolean;
   children?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const mainRef = useRef<HTMLElement | null>(null);
+  const fitCleanup = useRef<(() => void) | undefined>(undefined);
+  const setMain = useCallback((node: HTMLElement | null) => {
+    fitCleanup.current?.();
+    fitCleanup.current = undefined;
+    mainRef.current = node;
+    if (node) fitCleanup.current = fit(node);
+  }, []);
+  const [isOpening, setIsOpening] = useState(() => {
+    if (opening && !announce && here().move === "none" && !still())
+      return claimOpening();
+    skipOpening();
+    return false;
+  });
+
   useEffect(() => {
     if (announce || here().move !== "none") focusQuietly(heading.current!);
   }, [announce]);
+
+  // Any touch, key press, tab hide, or reduced-motion flip finishes the
+  // opening on the spot so nothing ever delays a person's tap.
+  useEffect(() => {
+    if (!isOpening) return;
+    const finish = () => {
+      mainRef.current?.classList.remove("is-opening");
+      setIsOpening(false);
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") finish();
+    };
+    const timer = setTimeout(finish, OPENING_MS);
+    const stopQuiet = watchQuietChange(finish);
+    addEventListener("pointerdown", finish, { capture: true, passive: true });
+    addEventListener("keydown", finish, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      clearTimeout(timer);
+      stopQuiet();
+      removeEventListener("pointerdown", finish, true);
+      removeEventListener("keydown", finish, true);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, [isOpening]);
+
   return (
-    <main className={`fl-alone ac-enter ${form ? "has-form" : ""}`} ref={fit}>
+    <main
+      className={`fl-alone ac-enter ${form ? "has-form" : ""} ${isOpening ? "is-opening" : ""} ${arriving ? "is-arriving" : ""}`}
+      ref={setMain}
+    >
       <div className="ac-enter-head">
         <Brand />
         <svg
@@ -169,7 +258,8 @@ export function Alone({
           preserveAspectRatio="xMaxYMid"
           aria-hidden
         >
-          <path d={MARK} />
+          <path className="ac-enter-mark-stem" d={STEM} />
+          <path className="ac-enter-mark-bar" d={BAR} />
         </svg>
         <h1 className="ac-enter-title" ref={heading} tabIndex={-1}>
           {title}

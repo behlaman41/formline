@@ -4,6 +4,7 @@ import { downloadJson } from "../app/Backup";
 import { go } from "../app/route";
 import { exportData } from "../storage";
 import { focusQuietly } from "../ui/focus";
+import { markAccountArrived } from "../ui/motion";
 import "./account.css";
 import { CreateInstead, useSignIn } from "./AccountSection";
 import type { SignUps } from "./api";
@@ -32,7 +33,8 @@ const isShut = (signUp: SignUps | null): signUp is "closed" | "full" =>
 
 export function Welcome({ onDone, onSkip, onBackup }: Screen) {
   const { accounts, view } = useAccounts();
-  const { signUp, answered, entering } = view;
+  const { signUp, answered, entering, left } = view;
+  const [arriving, setArriving] = useState(false);
   // Just signed out, and the server has not said yet whether it takes people.
   const unknown = signUp === null && answered && !entering;
   return (
@@ -40,6 +42,8 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
       title="Plan and log your workouts"
       text="An account backs up your log across devices."
       form
+      opening={!left}
+      arriving={arriving}
     >
       {isShut(signUp) ? (
         <div className="ac-actions">
@@ -71,6 +75,7 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
           action="Create account"
           doing="Creating account…"
           create={(name) => accounts.signUp(name)}
+          onArriving={setArriving}
           onDone={onDone}
           onSkip={onSkip}
         />
@@ -88,13 +93,18 @@ export function SignIn({ onDone, onSkip, onBackup }: Screen) {
   });
   const shut = isShut(signUp);
   return (
-    <Alone title="Sign in" text="Bring your training to this device.">
+    <Alone
+      title="Sign in"
+      text="Bring your training to this device."
+      arriving={signIn.opening}
+    >
       <div className="ac-form">
         <Note error={signIn.error}>{HOW}</Note>
         <div className="ac-actions">
           <TaskButton
             className="ui-primary"
             busy={signIn.busy}
+            arrived={signIn.opening}
             doing={signIn.doing}
             onClick={signIn.start}
           >
@@ -208,6 +218,7 @@ export function CreateForm({
   named = true,
   hold = true,
   create,
+  onArriving,
   onDone,
   onSkip,
 }: {
@@ -220,6 +231,7 @@ export function CreateForm({
   /** Keeps this screen until the log has arrived. */
   hold?: boolean;
   create: (name: string) => Promise<void>;
+  onArriving?: (arriving: boolean) => void;
   onDone: () => Promise<void>;
   onSkip?: () => void;
 }) {
@@ -271,10 +283,13 @@ export function CreateForm({
     const work = async () => {
       try {
         await create(name.trim());
+        markAccountArrived();
         setOpening(true);
+        onArriving?.(true);
         await done();
       } finally {
         setOpening(false);
+        onArriving?.(false);
       }
     };
     void run(() => (hold ? accounts.hold(work) : work()));
@@ -363,6 +378,7 @@ export function CreateForm({
                   : "ui-primary"
               }
               busy={busy || signIn.busy}
+              arrived={signIn.busy ? signIn.opening : opening}
               doing={signIn.busy ? signIn.doing : opening ? openingText : doing}
             >
               {createLabel}

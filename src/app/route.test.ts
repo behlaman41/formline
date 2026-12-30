@@ -19,6 +19,8 @@ test.each([
   ["workout", "today", "return"],
   ["edit", "plan", "return"],
   ["signin", "today", "return"],
+  ["create", "signin", "push"],
+  ["signin", "create", "back"],
 ])("from %s to %s is a %s", (from, to, move) => {
   expect(moveBetween(from, to)).toBe(move);
 });

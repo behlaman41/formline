@@ -80,6 +80,7 @@ export function moveBetween(from: string, to: string): Move {
   if (TASKS.includes(to)) return "task";
   if (TABS.includes(to))
     return TASKS.includes(from) || ENTRY.includes(from) ? "return" : "peer";
+  if (from === "signin" && to === "create") return "back";
   return "push";
 }
 

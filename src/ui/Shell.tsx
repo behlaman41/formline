@@ -8,6 +8,7 @@ import {
   play,
   skipOpening,
 } from "./motion";
+import { nudge } from "./pane";
 import { coverTap } from "./tap";
 
 const SCROLLERS = ".fl-scroll, .fs-scroll, .wk-top";
@@ -85,7 +86,7 @@ export function Shell({
       const pane = [...stage.current!.querySelectorAll(SCROLLERS)].find(
         (node) => !node.closest("[data-aside]"),
       );
-      if (pane && pane.scrollTop > 0) pane.scrollTop += next - height;
+      if (pane && pane.scrollTop > 0) nudge(pane, next - height);
       height = next;
     });
     watch.observe(row.current!);

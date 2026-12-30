@@ -130,6 +130,19 @@ export function rehearse(main: Element, pane: PaneId) {
   settle(node);
 }
 
+/** The scrollers that are held, and what moves the place each is held in. */
+const held = new WeakMap<Element, (by: number) => void>();
+
+/**
+ * Keeps what someone reads where it is when what is above the scroller gets
+ * higher or lower. One that is held is held there from now on.
+ */
+export function nudge(node: Element, by: number) {
+  const move = held.get(node);
+  if (move) move(by);
+  else node.scrollTop += by;
+}
+
 /** Text and data can take this long to get their size. */
 const SETTLE = 600;
 
@@ -151,8 +164,10 @@ export function holdPlace(
   const sizeOf = () => `${node.scrollHeight} ${node.clientHeight}`;
   let at = 0;
   let size = "";
+  let moved = 0;
   const put = () => {
     place();
+    if (moved) node.scrollTop += moved;
     at = node.scrollTop;
     size = sizeOf();
   };
@@ -163,6 +178,7 @@ export function holdPlace(
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    held.delete(node);
     watch.disconnect();
     clearTimeout(timer);
     for (const type of types) removeEventListener(type, stop, true);
@@ -180,6 +196,10 @@ export function holdPlace(
   const timer = setTimeout(stop, SETTLE);
   node.style.setProperty("overflow-anchor", "none");
   put();
+  held.set(node, (by) => {
+    moved += by;
+    put();
+  });
   for (const type of types) addEventListener(type, stop, true);
   node.addEventListener("scroll", scrolled, { passive: true });
   if (node.firstElementChild) watch.observe(node.firstElementChild);

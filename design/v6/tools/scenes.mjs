@@ -762,6 +762,25 @@ export function buildMotionScenes(meta) {
       settleWaitMs: 420,
     },
 
+    // ==================== 1b. SWIPING BETWEEN TABS ====================
+    ...[
+      ["today-to-history", "Today -> History, dragged most of the way", "#/today", [[0.85, 0], [0.25, 420]]],
+      ["history-to-plan", "History -> Plan, a flick", "#/history", [[0.8, 0], [0.35, 110]]],
+      ["plan-to-settings", "Plan -> Settings, a flick", "#/plan", [[0.8, 0], [0.35, 110]]],
+      ["settings-to-plan", "Settings -> Plan, dragged most of the way", "#/settings", [[0.15, 0], [0.75, 420]]],
+      ["springs-back", "History, let go too soon", "#/history", [[0.75, 0], [0.45, 260], [0.46, 420]]],
+      ["end", "Today, nothing before it", "#/today", [[0.2, 0], [0.85, 380], [0.86, 480]]],
+    ].map(([id, title, route, stops]) => ({
+      id: `motion-swipe-${id}`,
+      title: `Swipe: ${title}`,
+      fixture: "month",
+      route,
+      // The screens beside it are drawn once the app has nothing else to do.
+      setup: [{ waitVisible: { role: "navigation", name: "Main" } }, { waitMs: 1500 }],
+      action: { kind: "swipe", target: { role: "main" }, stops },
+      settleWaitMs: 520,
+    })),
+
     {
       id: "motion-setup-calculating",
       title: "Setup: Numbers arriving after a changed week (held back 0.9 s)",

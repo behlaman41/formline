@@ -6,7 +6,7 @@ import {
   ShieldAlert,
   TriangleAlert,
 } from "lucide-react";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { here } from "../app/route";
 import { Sheet } from "../app/ui";
@@ -26,6 +26,7 @@ export function NoticeBar({
   label = "Account notice",
   text,
   hidden = false,
+  ref,
   children,
 }: {
   tone: "attention" | "problem" | "update";
@@ -33,6 +34,7 @@ export function NoticeBar({
   text: string;
   /** Out of sight for a moment, without moving the screen below it. */
   hidden?: boolean;
+  ref?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   const Icon =
@@ -46,7 +48,9 @@ export function NoticeBar({
       className={`ac-notice is-${tone} ${hidden ? "is-hidden" : ""}`}
       data-tone={tone}
       aria-label={label}
+      ref={ref}
     >
+      {tone === "update" && <i className="ac-notice-light" aria-hidden />}
       <div className="ac-notice-inner">
         <div className="ac-notice-copy">
           <Icon size={16} strokeWidth={1.8} aria-hidden />

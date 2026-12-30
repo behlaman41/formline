@@ -291,7 +291,12 @@ export class Accounts {
    * Finds out whether this site has accounts and takes new ones. A remembered
    * no is not asked about again, unless `again` is set.
    */
-  async find(again = false): Promise<void> {
+  find(again = false): Promise<void> {
+    return (this.finding = this.#find(again));
+  }
+  /** Over once the latest question is, for whoever only waits for it. */
+  finding: Promise<void> = Promise.resolve();
+  async #find(again: boolean): Promise<void> {
     // Only the latest question may answer. An earlier one that fails late,
     // such as a request that hung, would otherwise undo what is known since.
     const mine = ++this.#asking;

@@ -1108,7 +1108,18 @@
   }
 
   .workout .wk-name {
-    padding-top: 0;
+    padding-block: 0 4px;
+  }
+
+  /* Scrolled to the current set, the target is right under the name. Low in
+     its 44px it stays clear of the line that is drawn between the two. */
+  .workout .wk-target:not(:has(~ .wk-caution)) {
+    align-items: flex-end;
+    padding-bottom: 4px;
+  }
+
+  .wk-slot {
+    min-height: 44px;
   }
 
   .wk-name > span {

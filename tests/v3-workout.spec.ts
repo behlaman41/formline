@@ -60,9 +60,11 @@ for (const viewport of [
 
       for (let n = 2; n <= lift.sets; n++) await workout.log(n, { rir: "2" });
       await returnToFirstDay(app, days);
-      await expect(page.getByText(/^Last time 102\.5 kg×\d+/)).toBeVisible();
+      // The same numbers are in the fields already.
+      await expect(page.getByText("Same as last time, at 2 RIR")).toBeVisible();
       await expect(workout.set(1)).toBeInViewport({ ratio: 1 });
       await workout.fill({ kg: "105" });
+      await expect(page.getByText(/^Last time 102\.5 kg×\d+/)).toBeVisible();
       await expect(page.getByText("+2.5 kg", { exact: true })).toBeVisible();
       await details.click();
       // Equal sets are one row.
@@ -135,7 +137,7 @@ test("unequal and one-sided sets keep their detail in the list", async ({
     .getByRole("button", { name: "Discomfort" })
     .click();
   await app.button("Continue").click();
-  await expect(workout.set(1)).toContainText(/L \d+, R 4, Discomfort/);
+  await expect(workout.set(1)).toContainText(/L \d+, R 4\s*Discomfort/);
   await app.button("One side").click();
   await app.button("Log set 2").click();
   await app

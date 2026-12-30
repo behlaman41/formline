@@ -119,8 +119,17 @@ ol.wk-log-list {
   color: var(--moss-ink);
 }
 
-/* Large text: the effort drops below the figures when they need the width. */
+/* Large text: the effort drops below the figures when they need the width. So
+   do two counts, as one piece. */
 @container (max-width: 15rem) {
+  .wk-log-load {
+    white-space: normal;
+  }
+
+  .wk-log-load > span {
+    white-space: nowrap;
+  }
+
   .workout .wk-log-row {
     position: relative;
     padding: 3px 34px 3px 36px;

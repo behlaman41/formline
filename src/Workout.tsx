@@ -737,6 +737,20 @@ function LiveWorkout({
         : "First time logging this lift.";
     if (!isLogged(previousSet)) return `No set ${selected + 1} last time.`;
     const diff = kg === null ? 0 : kg - previousSet.kg;
+    // The target, the row and the fields say these numbers already.
+    const same =
+      kg === previousSet.kg &&
+      reps === previousSet.reps &&
+      draft?.side === "both" &&
+      !previousSet.sides &&
+      !previousSet.partial;
+    if (same)
+      return (
+        <span className="wk-last">
+          Same as last time
+          {previousSet.rir !== null && `, at ${formatRir(previousSet.rir)} RIR`}
+        </span>
+      );
     const detail = [
       formatSides(previousSet),
       previousSet.partial && "One side",

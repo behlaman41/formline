@@ -198,8 +198,6 @@ function People() {
                             title: `Let ${person.displayName} back in?`,
                             body: `${joined(person)}, ${seen(person)}. Anyone can choose any name, so check that this is the right person. The link lets whoever opens it into ${person.displayName}’s account, with their training. Send it only to them. They’ll see that you made it. It replaces any earlier link.`,
                             action: "Create recovery link",
-                            // It opens someone's account, so it is no plain next step.
-                            danger: true,
                             onConfirm: () =>
                               void recovering.run(async () =>
                                 setPendingLink({

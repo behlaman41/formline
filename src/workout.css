@@ -1108,7 +1108,18 @@
   }
 
   .workout .wk-name {
-    padding-top: 0;
+    padding-block: 0 4px;
+  }
+
+  /* Scrolled to the current set, the target is right under the name. Low in
+     its 44px it stays clear of the line that is drawn between the two. */
+  .workout .wk-target:not(:has(~ .wk-caution)) {
+    align-items: flex-end;
+    padding-bottom: 4px;
+  }
+
+  .wk-slot {
+    min-height: 44px;
   }
 
   .wk-name > span {
@@ -1241,10 +1252,44 @@
   .workout[data-typing] .wk-editor {
     flex: 0 1 auto;
     min-height: 0;
-    /* It scrolls. Rows that gave way instead would run into each other. */
-    grid-auto-rows: max-content;
+    /* It scrolls, and Log stays at its end above the keyboard. In a grid Log
+       could not leave its own row. */
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  .workout[data-typing] .wk-editor > * {
+    flex: none;
+  }
+
+  /* The space below Log belongs to it here, and nothing shows through it. The
+     keyboard covers the home indicator. */
+  .workout[data-typing] .wk-cta {
+    --end: max(16px, env(safe-area-inset-bottom));
+    margin-top: 4px;
+    padding-block: 8px max(8px, var(--end) - var(--keyboard, 0px));
+    /* Wide enough for the ring of a field that passes under it. */
+    margin-inline: -2px;
+    padding-inline: 2px;
+    background: var(--paper);
+  }
+
+  .workout[data-typing][data-log] .wk-cta {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+  }
+
+  /* What goes on under Log stops clear of it. */
+  .workout[data-typing][data-log][data-over] .wk-cta {
+    box-shadow: 0 -4px var(--paper);
+  }
+
+  .workout[data-typing][data-log] .wk-editor {
+    scroll-padding-bottom: var(--log);
   }
 
   .wk-editor input {
@@ -1260,6 +1305,15 @@
   @container (max-width: 15rem) {
     .workout[data-typing] :is(.wk-slot, .wk-delta) {
       display: none;
+    }
+
+    .wk-editor input {
+      scroll-margin: 0;
+    }
+
+    .workout[data-typing] .wk-cta {
+      margin-top: 0;
+      padding-block: 6px;
     }
   }
 }
@@ -1329,5 +1383,13 @@
   .workout *::after {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* A short phone has less room around Log, typing or not. */
+@media (max-height: 700px) and (max-width: 839px) {
+  .workout[data-typing] .wk-cta {
+    --end: max(8px, env(safe-area-inset-bottom));
+    margin-top: 0;
   }
 }

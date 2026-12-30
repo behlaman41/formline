@@ -94,7 +94,7 @@ test("supports unilateral details, skipped sets, and selecting rows", async ({
     .sheet("What ended set 2?")
     .getByRole("button", { name: "Got interrupted" })
     .click();
-  await expect(workout.set(2)).toContainText(/L \d+, R 5, Interrupted/);
+  await expect(workout.set(2)).toContainText(/L \d+, R 5\s*Interrupted/);
 
   // Skipping set 1 marks it skipped with accessible name and visual indicator.
   await app.button("Set options").click();

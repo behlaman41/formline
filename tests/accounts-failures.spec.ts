@@ -334,6 +334,12 @@ test.describe("signed in", () => {
     await ann.tab("Settings");
     await ann.button("Invites and people").click();
     await ann.button("Recovery link for Owner").click();
+    // It destroys nothing, so it does not look as if it did.
+    const question = ann.sheet("Let Owner back in?");
+    await expect(
+      question.getByRole("button", { name: "Create recovery link" }),
+    ).toHaveClass("ui-primary");
+    await expect(question.locator(".ui-danger")).toHaveCount(0);
     await ann.confirm("Let Owner back in?", "Create recovery link");
     const link = await ann.page.getByTestId("secret-link").innerText();
     const laptop = await device();

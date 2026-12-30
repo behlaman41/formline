@@ -75,7 +75,8 @@ import {
 import { isCaution, More, Notes, Reason, Rows, sentences } from "./notes";
 import { Mark } from "./ui/marks";
 import { play } from "./ui/motion";
-import { answerOverlay } from "./app/route";
+import { dayText, wasLeftOpen } from "./app/data";
+import { answerOverlay, backName, leave } from "./app/route";
 import { warmSummary } from "./app/warm";
 import { StatusAt, useStatusPlace } from "./ui/InlineStatus";
 import { useFit } from "./ui/pane";
@@ -129,17 +130,10 @@ const RECOVERY = [
   ["early", "Ready early"],
 ] as const;
 
-const RIR_OPTIONS = [
-  [0, "0"],
-  [1, "1"],
-  [2, "2"],
-  [3, "3"],
-  [4, "4+"],
-  [null, "Not sure"],
-] as const;
-
 /** Swapping is wired by the app. Without it, nothing about it is shown. */
 type Props = WorkoutProps & {
+  /** Ends it without a trace. Its day stays next. */
+  onDiscard: () => void;
   /** `back` returns to the sheet that the swap was chosen in. */
   onSwap?: (index: number, back: () => void) => void;
 };
@@ -182,6 +176,7 @@ function LiveWorkout({
   onChange,
   onExit,
   onFinish,
+  onDiscard,
   onSwap,
 }: Props & { session: Session }) {
   const [picked, setPicked] = useState<{ slot: string; set: number } | null>(
@@ -497,7 +492,7 @@ function LiveWorkout({
       session={session}
       onClose={() => setOpen(null)}
       onFinish={finish}
-      onExit={onExit}
+      onDiscard={onDiscard}
       onFeedback={setFeedback}
     />
   );
@@ -1514,14 +1509,14 @@ function FinishSheet({
   session,
   onClose,
   onFinish,
-  onExit,
+  onDiscard,
   onFeedback,
 }: {
   state: State;
   session: Session;
   onClose: () => void;
   onFinish: () => void;
-  onExit: () => void;
+  onDiscard: () => void;
   onFeedback: (muscle: Muscle, patch: object) => void;
 }) {
   const [rehearsal, setRehearsal] = useState<ReactNode>(null);
@@ -1542,6 +1537,32 @@ function FinishSheet({
   // Keep a muscle on screen after its first answer.
   const [muscles] = useState(() => unaskedMuscles(session));
   const sets = (count: number) => `${count} ${count === 1 ? "set" : "sets"}`;
+  if (!logged)
+    return (
+      <Sheet
+        title="Nothing logged yet"
+        onClose={onClose}
+        footer={
+          <>
+            <button type="button" className="wk-primary" onClick={onClose}>
+              Keep training
+            </button>
+            <button type="button" className="wk-secondary" onClick={onDiscard}>
+              Discard workout
+            </button>
+            <button type="button" className="wk-warn" onClick={onFinish}>
+              Skip this workout
+            </button>
+          </>
+        }
+      >
+        <p className="wk-note">
+          Discard it and {session.name} stays next. Skip it to move on without
+          it. History then shows it as skipped.
+        </p>
+        {rehearsal}
+      </Sheet>
+    );
   return (
     <Sheet
       title={open ? "Finish early?" : "Finish workout?"}
@@ -1578,10 +1599,11 @@ function FinishSheet({
           <button
             type="button"
             className="wk-secondary wk-later"
-            onClick={onExit}
+            onClick={() => leave("today")}
           >
             Save for later
           </button>
+          <p className="wk-note">It stays open on Today, as it is now.</p>
           <More title={`${open} remaining ${open === 1 ? "set" : "sets"}`}>
             <Rows
               label="Remaining sets"

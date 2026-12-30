@@ -122,6 +122,21 @@ export function sessionStats(session: Session) {
   };
 }
 
+/** Closed without logging anything. The day still counts as done. */
+export const isSkipped = (session: Session) =>
+  !session.entries.some((entry) => entry.sets.some(isLogged));
+
+/** Longer than any training. After this a workout was left open, not paused. */
+const LEFT_OPEN = 4 * 3_600_000;
+export const wasLeftOpen = (session: Session, now: number) =>
+  now - session.startedAt > LEFT_OPEN;
+
+/** "today", "yesterday" or the date. */
+export function dayText(ms: number, now = Date.now()): string {
+  const days = daysBetween(ms, now);
+  return days === 0 ? "today" : days === 1 ? "yesterday" : dateText(ms);
+}
+
 export interface Point {
   session: Session;
   sets: LoggedSet[];

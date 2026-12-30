@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Minus } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -19,6 +19,7 @@ import {
   daySets,
   isDeload,
   isLogged,
+  isSkipped,
   plural,
   sessionStats,
   whenNext,
@@ -160,13 +161,16 @@ function useWeek(onPreview: (day: Day) => void) {
         day,
         weekday,
         finished,
+        skipped: !!log && isSkipped(log),
         next: day.id === state.nextDayId,
         label:
           weekday === undefined
             ? `Day ${state.plan.days.indexOf(day) + 1}`
             : weekdayName(weekday).slice(0, 3),
         about: log
-          ? `Done ${dateText(at(log))}, ${sessionStats(log).logged} of ${plural(sessionStats(log).planned, "set")}`
+          ? isSkipped(log)
+            ? `Skipped ${dateText(at(log))}`
+            : `Done ${dateText(at(log))}, ${sessionStats(log).logged} of ${plural(sessionStats(log).planned, "set")}`
           : finished
             ? "Done"
             : `${plural(daySets(scheduled.slots), "set")}, ${Math.round(dayMinutes(scheduled))} min`,
@@ -204,42 +208,51 @@ function Week({
       aria-label={`Workouts, ${done} of ${total} done`}
       style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}
     >
-      {days.map(({ day, weekday, label, finished, next, about, open }) => {
-        const content = (
-          <>
-            <span className="td-day">
-              <span aria-hidden>{label}</span>
-              <span className="fl-sr">
-                {weekday === undefined ? label : weekdayName(weekday)},{" "}
-              </span>
-              {finished && <Check size={16} strokeWidth={2.5} aria-hidden />}
-              {next && (
-                <span className="td-tag">
-                  <span className="fl-sr">{state.active ? "Now" : "Next"}</span>
+      {days.map(
+        ({ day, weekday, label, finished, skipped, next, about, open }) => {
+          const content = (
+            <>
+              <span className="td-day">
+                <span aria-hidden>{label}</span>
+                <span className="fl-sr">
+                  {weekday === undefined ? label : weekdayName(weekday)},{" "}
                 </span>
+                {finished &&
+                  (skipped ? (
+                    <Minus size={16} strokeWidth={2.5} aria-hidden />
+                  ) : (
+                    <Check size={16} strokeWidth={2.5} aria-hidden />
+                  ))}
+                {next && (
+                  <span className="td-tag">
+                    <span className="fl-sr">
+                      {state.active ? "Now" : "Next"}
+                    </span>
+                  </span>
+                )}
+              </span>
+              <span className="td-day-name">{day.name}</span>
+            </>
+          );
+          return (
+            <li key={day.id}>
+              {next ? (
+                // Already on screen, so there is nothing for a tap to do.
+                <div className="td-tile is-next" aria-current="step">
+                  {content}
+                </div>
+              ) : (
+                <button
+                  className={`td-tile ${finished ? "is-done" : ""}`}
+                  onClick={open}
+                >
+                  {content} <span className="fl-sr">{about}</span>
+                </button>
               )}
-            </span>
-            <span className="td-day-name">{day.name}</span>
-          </>
-        );
-        return (
-          <li key={day.id}>
-            {next ? (
-              // Already on screen, so there is nothing for a tap to do.
-              <div className="td-tile is-next" aria-current="step">
-                {content}
-              </div>
-            ) : (
-              <button
-                className={`td-tile ${finished ? "is-done" : ""}`}
-                onClick={open}
-              >
-                {content} <span className="fl-sr">{about}</span>
-              </button>
-            )}
-          </li>
-        );
-      })}
+            </li>
+          );
+        },
+      )}
     </ul>
   );
 }
@@ -256,7 +269,7 @@ function WorkoutList({
   const { days } = useWeek(onPreview);
   return (
     <ul className="td-days" role="list">
-      {days.map(({ day, label, finished, next, about, open }) => (
+      {days.map(({ day, label, finished, skipped, next, about, open }) => (
         <li key={day.id}>
           <button
             aria-current={next ? "step" : undefined}
@@ -273,13 +286,22 @@ function WorkoutList({
             {next && (
               <span className="td-next">{state.active ? "Now" : "Next"}</span>
             )}
-            {finished && (
-              <Check
+            {skipped ? (
+              <Minus
                 className="td-done"
                 size={18}
                 strokeWidth={2.5}
                 aria-hidden
               />
+            ) : (
+              finished && (
+                <Check
+                  className="td-done"
+                  size={18}
+                  strokeWidth={2.5}
+                  aria-hidden
+                />
+              )
             )}
             {!next && <ChevronRight size={18} strokeWidth={1.8} aria-hidden />}
           </button>
@@ -447,6 +469,11 @@ function NextWorkout() {
   const gap = last ? daysBetween(at(last), Date.now()) : 0;
   const weekday = weekdayOf(state, day);
   const stats = active && sessionStats(active);
+  // Finished a moment ago, or this morning. What follows is not for today then.
+  const today =
+    last && gap === 0 && last.blockId === state.blockId && last.dayId !== day.id
+      ? last
+      : null;
   // The title says it in full, right above.
   const long = day.name.length > (useSmall() ? 22 : 30);
 
@@ -515,6 +542,15 @@ function NextWorkout() {
       ) : (
         <>
           <DayFacts state={state} day={day} />
+          {today && (
+            <button className="td-line" onClick={() => go("session", today.id)}>
+              <span>
+                <strong>{today.name}</strong> ·{" "}
+                {isSkipped(today) ? "Skipped today" : "Done today"}
+              </span>
+              <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+            </button>
+          )}
           {gap >= 10 && (
             <p className="td-say">
               After {gap} days, check your first set and go lighter if needed.

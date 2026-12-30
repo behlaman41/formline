@@ -276,6 +276,13 @@ export async function startServer(appDir, outDir) {
         return json(res, 400, { error: "code_invalid" });
       }
 
+      // Who sent an invite, asked when its link is opened. A code that does not
+      // work was refused above.
+      if (pathname === "/api/join/invite" && req.method === "POST") {
+        await readBody(req);
+        return json(res, 200, { invitedBy: "Alex Rivera" });
+      }
+
       if (
         (pathname === "/api/sign-in/start" ||
           pathname === "/api/sign-up/start" ||
@@ -351,6 +358,7 @@ export async function startServer(appDir, outDir) {
       if (pathname === "/api/invites" && req.method === "POST") {
         await readBody(req);
         return json(res, 200, {
+          id: "inv-demo-new",
           link: `${url}#/join/demo-invite-token`,
           expiresAt: "2027-01-03T12:00:00.000Z",
         });

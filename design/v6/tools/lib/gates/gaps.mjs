@@ -7,7 +7,6 @@ export const GAPS = {
   S06: "Fit without scrolling is read from the audits and images, not from a rule about which lift must be visible.",
   S08: "A real phone keyboard.",
   S11: "A summary of a deload workout.",
-  S16: "Indirect sets: Plan shows none, so there is nothing to compare with the editor. plan-direct-sets notes it.",
   S17: "The increment menu’s effect on the next workout.",
   S18: "Installing the app itself. A browser tab and the installed app are told apart by a stand-in for display-mode.",
   S20: "The phone’s own passkey sheet. The sign-up itself runs on the real server with a virtual passkey.",

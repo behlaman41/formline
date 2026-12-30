@@ -1,6 +1,7 @@
 // The timed actions: which rows each one speaks for, how to get there, what to
 // press each time and what on screen says that the app took it.
 import { account } from "./cases/account-tools.mjs";
+import { dayButton, listed, open as builder } from "./cases/builder.mjs";
 import { passkeyProxy, passkeys, realServer, visit } from "./real-server.mjs";
 
 const role = (t, kind, name, root = t.page) => root.getByRole(kind, { name, exact: typeof name === "string" }).first();
@@ -138,4 +139,33 @@ export const interactions = [
   { id: "settings-open-account", rows: "S18 S24 I03", rest: 480, open: (t) => account(t, { route: "#/settings" }), step: (t, i) => (i % 2 ? { target: t.page.locator(".fl-back"), accept: heading("^Settings") } : { target: t.page.getByRole("button", { name: /Manage account|Account|Alex Rivera/ }).or(t.page.getByRole("link", { name: /Manage account|Account|Alex Rivera/ })).first(), accept: heading("Account|Alex") }) },
   { id: "sync-question", rows: "S26 I24", rest: 480, open: (t) => account(t, { route: "#/today", paused: { kind: "ask", reason: "both" } }).then(() => t.tap(t.sheet().getByRole("button", { name: "Decide later" }), { settle: 700 })), step: (t, i) => (i % 2 ? { target: role(t, "button", "Decide later", t.sheet()), accept: dialogs(false) } : { target: role(t, "button", "Choose"), accept: dialogs(true) }) },
   { id: "review-build", rows: "S05 I04", reps: 6, rest: 600, open: setup(3), each: async (t) => { await setup(3)(t); await t.settle(1800); }, step: (t) => ({ target: role(t, "button", "Build my plan"), accept: when(() => /Accept plan/.test(document.querySelector("#root")?.innerText ?? "") || Boolean(document.querySelector("[aria-busy=true], .fs-primary[disabled]")) || /Building|Working/.test(document.querySelector(".fs-foot")?.innerText ?? "")) }) },
+  // The split builder, with as much in it as anyone would put there.
+  {
+    id: "builder-pick", rows: "S27 I12", open: (t) => builder(t, "longLifts"),
+    // Goblet Squat is in none of the days. The second tap takes it back.
+    step: (t) => ({ target: listed(t, "goblet-squat"), accept: changes(() => [...document.querySelectorAll('[data-item="goblet-squat"]')].map((el) => el.getAttribute("aria-pressed")).join()) }),
+  },
+  { id: "builder-day-number", rows: "S27", rest: 420, open: (t) => builder(t, "longLifts"), step: (t, i) => ({ target: dayButton(t, i % 2 ? 1 : 2), accept: changes(() => document.querySelector('[role=group][aria-label="Days"] button[aria-label$="selected"]')?.getAttribute("aria-label")) }) },
+  {
+    id: "builder-finish-day", rows: "S27", reps: 10, rest: 520, open: (t) => builder(t, "long"), each: (t) => builder(t, "long"),
+    step: (t) => ({ target: role(t, "button", "Finish and go to Day 6"), accept: when(() => /^Day 6/.test(document.querySelector('[role=group][aria-label="Days"] button[aria-label$="selected"]')?.getAttribute("aria-label") ?? "")) }),
+  },
+  {
+    id: "builder-week", rows: "S27 I03", rest: 520, open: (t) => builder(t, "long"),
+    step: (t, i) => (i % 2 ? { target: t.page.locator(".fl-back"), accept: when(() => Boolean(document.querySelector(".sb")) && !document.querySelector(".bw-days")) } : { target: t.page.locator(".sb-week"), accept: when(() => document.querySelectorAll(".bw-day").length === 6) }),
+  },
+  {
+    id: "builder-review-sheet", rows: "S27 I05", rest: 520, open: (t) => builder(t, "uneven"),
+    step: (t, i) => (i % 2 ? { target: role(t, "button", "Close", t.sheet()), accept: dialogs(false) } : { target: role(t, "button", "Review my week"), accept: dialogs(true) }),
+  },
+  {
+    id: "builder-apply", rows: "S27 I19", rest: 620,
+    open: async (t) => { await builder(t, "uneven"); await t.tap("Review my week", { settle: 800 }); },
+    step: (t, i) => (i % 2 ? { target: t.sheet().locator(".rv-said .ui-status:not([inert])").getByRole("button", { name: "Undo" }).first(), accept: when(() => !document.querySelector(".rv-said .ui-status:not([inert]) button")) } : { target: t.sheet().locator(".rv-do").first(), accept: when(() => Boolean(document.querySelector(".rv-said .ui-status:not([inert]) button"))) }),
+  },
+  { id: "builder-move-day", rows: "I26 I20", rest: 620, open: async (t) => { await builder(t, "moving"); await t.tap("Reorder or remove"); }, each: async (t) => t.tap(t.page.locator(".bw-pick").first(), { settle: 200 }), step: (t) => ({ target: t.page.locator(".bw-pick").nth(2), accept: changes(() => [...document.querySelectorAll(".bw-day[data-item]")].map((el) => el.dataset.item).join()) }) },
+  {
+    id: "builder-save", rows: "S27", reps: 10, rest: 700, open: (t) => builder(t, "week"), each: (t) => builder(t, "week"),
+    step: (t) => ({ target: role(t, "button", "Save plan"), accept: when(() => Boolean(document.querySelector(".ui-primary[aria-busy=true]")) || !document.querySelector(".bw-days")) }),
+  },
 ];

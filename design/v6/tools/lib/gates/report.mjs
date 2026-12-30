@@ -9,6 +9,7 @@ import { differences } from "./stats.mjs";
 
 const OWNER = {
   S01: "setup", S02: "setup", S03: "setup", S04: "setup", S05: "setup", S06: "today", S07: "today", S08: "workout", S09: "workout", S10: "workout", S11: "history", S12: "plan", S13: "history", S14: "history", S15: "history", S16: "plan", S17: "plan", S18: "account", S19: "account", S20: "account", S21: "account", S22: "account", S23: "account", S24: "account", S25: "account", S26: "account",
+  S27: "builder", I26: "builder",
 };
 const DIMS = { C: "stays in place", D: "response", E: "access and recovery" };
 const WORD = { pass: "pass", fail: "**FAIL**", unproven: "unproven", "invalid-load": "load too high", "environment-limit": "not settled here", observed: "noted", "not-exercised": "not exercised", differs: "**FAIL**" };
@@ -120,7 +121,7 @@ export function writeReport(out, { meta, results, reference }) {
     "",
     "## Scorecard",
     "",
-    "C = stays in place, D = response, E = access and recovery. A dimension shows its worst gate. A and B are for the eye and are not judged here.",
+    "C = stays in place, D = response, E = access and recovery. A dimension shows its worst gate. A and B are for the eye and are not judged here. S27 and I26 are the extension of §7: they stand beside the 51 frozen rows and belong to none of their totals.",
     "",
     "| Row | | C | D | E |",
     "|---|---|---|---|---|",

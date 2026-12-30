@@ -189,9 +189,16 @@ export function usePane(
         stop = reconcile(node, was);
       }
       settle(node);
-      // Something on it has asked for the focus itself.
+      // Something on it has asked for the focus itself. The title has not: that
+      // is where a sheet that closed on the way here leaves it.
       const now = document.activeElement;
-      if (now && now !== document.body && now !== activeElement) return;
+      if (
+        now &&
+        now !== document.body &&
+        now !== activeElement &&
+        now !== heading.current
+      )
+        return;
       const caller =
         was?.caller && move !== "peer" && move !== "swipe"
           ? partsOf(node, FOCUSABLE)[was.caller.index]

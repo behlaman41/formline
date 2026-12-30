@@ -334,3 +334,26 @@ test("at twice the text size, Undo leaves an edited lift where it was", async ({
     .poll(async () => Math.abs((await swap.boundingBox())!.y - was))
     .toBeLessThan(1.5);
 });
+
+for (const reducedMotion of ["reduce", "no-preference"] as const)
+  test.describe(`with motion: ${reducedMotion}`, () => {
+    test.use({ reducedMotion });
+    test("edits that are thrown away lead back to the button they began with", async ({
+      app,
+    }) => {
+      const { page, editor } = app;
+      await openEditor(app);
+      const [first] = await editor.dayNames();
+      const day = await editor.openDay(first);
+      await (await day.rename("Heavy day")).done();
+      await app.button("Cancel").click();
+      await app
+        .sheet("Discard your changes?")
+        .getByRole("button", { name: "Discard changes" })
+        .click();
+      await expect(app.button("Edit plan and goals")).toBeFocused();
+      // And it is not moved on from there.
+      await page.waitForTimeout(300);
+      await expect(app.button("Edit plan and goals")).toBeFocused();
+    });
+  });

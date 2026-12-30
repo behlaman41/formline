@@ -1,0 +1,14 @@
+* text=auto eol=lf
+
+*.png binary
+*.webp binary
+*.woff2 binary
+
+# Generated files: collapsed in a diff.
+package-lock.json linguist-generated
+server/package-lock.json linguist-generated
+
+# Mock-ups and research are records, not the app. This keeps them out of
+# GitHub's language count.
+design/** linguist-documentation
+research/** linguist-documentation

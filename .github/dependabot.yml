@@ -1,0 +1,41 @@
+# Weekly, in as few pull requests as possible. Security updates come on their
+# own, whenever they are published.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      app:
+        dependency-type: production
+        update-types: [minor, patch]
+      tools:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Follows the Node.js version that the server runs on.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      server:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]

@@ -167,21 +167,20 @@ jobs:
     needs: [test, server, pwa, browser, image]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    # The deploy token is only given to the two steps that run flyctl.
     steps:
-      - name: Check the deploy token
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
+        with:
+          version: 0.5.25
+      - name: Check the deploy token, and that the volume exists
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           if [ -z "$FLY_API_TOKEN" ]; then
             echo "::error::The repository secret FLY_API_TOKEN is missing. See docs/DEPLOY.md."
             exit 1
           fi
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
-        with:
-          version: 0.5.25
-      - name: Check that the volume exists
-        run: |
           # Without this, the deploy would fail later and less clearly.
           name=$(sed -n 's/^  source = "\(.*\)"$/\1/p' fly.toml)
           count=$(flyctl volumes list --json | jq --arg name "$name" '[.[] | select(.name == $name)] | length')
@@ -189,7 +188,10 @@ jobs:
             echo "::error::Expected one volume named $name, found $count. See docs/DEPLOY.md."
             exit 1
           fi
-      - run: flyctl deploy --remote-only --ha=false --build-arg COMMIT_SHA="$GITHUB_SHA"
+      - name: Deploy
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --ha=false --build-arg COMMIT_SHA="$GITHUB_SHA"
       - name: Check that the site serves this commit
         run: |
           app=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml)

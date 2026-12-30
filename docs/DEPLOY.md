@@ -4,6 +4,8 @@ Formline runs on Fly.io in Singapore as one small machine. It serves the built a
 
 Choose the app name before anyone uses the site. Training data lives in each browser under this address, and passkeys only work for it. See [Moving to another address](#moving-to-another-address).
 
+> **For your own copy:** the commands use the owner's names. Replace `formline` with your app name and `behlaman41` with your GitHub account, and change `app` and `APP_ORIGIN` in [fly.toml](../fly.toml). In a fork, pushes to `main` run the same workflow, and its last job fails until you have set up Fly.io and the `FLY_API_TOKEN` secret below. The checks do not need them.
+
 > **Before pushing the first commit with accounts:** the volume must exist. Do [Turning on accounts](#turning-on-accounts) first. Without the volume the workflow stops before deploying, and the site keeps running the previous version.
 
 ## First-time setup

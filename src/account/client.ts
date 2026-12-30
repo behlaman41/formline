@@ -625,10 +625,10 @@ export class Accounts {
   signUpSettings(): Promise<SignUpSettings> {
     return this.#get("/api/sign-up/settings");
   }
-  async allowSignUps(enabled: boolean): Promise<void> {
-    await this.#proven(() =>
+  async allowSignUps(enabled: boolean): Promise<SignUpSettings> {
+    return (await this.#proven(() =>
       this.#change("PUT", "/api/sign-up/settings", { enabled }),
-    );
+    )) as unknown as SignUpSettings;
   }
   async people(): Promise<Person[]> {
     return (await this.#get<{ accounts: Person[] }>("/api/accounts")).accounts;

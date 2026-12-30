@@ -12,7 +12,8 @@ import type {
   SecretLink,
   SignUpSettings,
 } from "./client";
-import { useAccounts, useFetched, useTask } from "./context";
+import { useAccounts, useFetched, useOnline, useTask } from "./context";
+import { AccountError } from "./errors";
 import { InviteSheet } from "./InviteSheet";
 import {
   CopyButton,
@@ -41,6 +42,9 @@ const joined = ({ joinedBy, createdAt }: Person) =>
   } ${day(createdAt)}`;
 const seen = ({ lastSeenAt }: Person) => `last seen ${day(lastSeenAt)}`;
 
+/** Refusals of a withdrawal that say more than this screen knew. */
+const OUTDATED = ["invite_used", "not_found", "admin_only"];
+
 interface Shared extends SecretLink {
   title: string;
 }
@@ -57,13 +61,23 @@ export function PeoplePage() {
   const isAdmin = me ? me.account.isAdmin : null;
   const nobody = view.ready && !signedIn;
   const asking = useFetched(() => accounts.refresh(), signedIn?.id ?? "");
+  const online = useOnline();
   useEffect(() => {
     if (nobody || isAdmin === false) go("settings", undefined, true);
   }, [nobody, isAdmin]);
   if (isAdmin) return <People />;
   if (nobody || isAdmin === false) return null;
   return (
-    <Page title="One moment" back={{ page: "settings", label: "Settings" }}>
+    <Page
+      title={
+        !asking.error
+          ? "One moment"
+          : online
+            ? "Formline didn’t answer"
+            : "You’re offline"
+      }
+      back={{ page: "settings", label: "Settings" }}
+    >
       <Problem
         quiet
         text={asking.error && "Couldn’t load. Check your connection."}
@@ -90,7 +104,9 @@ function People() {
   const inviting = useTask();
   const withdrawing = useTask();
   const recovering = useTask();
-  /** The invite or the person that a request is about. */
+  /** The invite that is being withdrawn. */
+  const [leaving, setLeaving] = useState("");
+  /** The person that a recovery link is for. */
   const [about, setAbout] = useState("");
   const [link, setLink] = useState<Shared | NewInvite | null>(null);
   const [pendingLink, setPendingLink] = useState<Shared | NewInvite | null>(
@@ -106,6 +122,21 @@ function People() {
     setLink(pendingLink);
   }, [pendingLink, inviting.busy, recovering.busy]);
 
+  /** An invite that was used means one more person, and one place less. */
+  const reload = () =>
+    Promise.all([signUps, invites, people].map((from) => from.reload()));
+  const withdraw = async (id: string) => {
+    try {
+      await accounts.revokeInvite(id);
+    } catch (cause) {
+      // What is on screen is out of date. Without an answer nobody knows.
+      if (cause instanceof AccountError && OUTDATED.includes(cause.code))
+        await reload();
+      throw cause;
+    }
+    await reload();
+  };
+
   return (
     <Page title="Admin" back={{ page: "settings", label: "Settings" }}>
       <div className="ad-invite">
@@ -117,7 +148,7 @@ function People() {
             openerRef.current = trigger;
             void inviting.run(async () => {
               setPendingLink(await accounts.invite());
-              await invites.reload();
+              await reload();
             });
           }}
         >
@@ -145,10 +176,9 @@ function People() {
                   checked={settings.enabled}
                   busy={switching.busy}
                   onChange={(on) =>
-                    void switching.run(async () => {
-                      await accounts.allowSignUps(on);
-                      await signUps.reload();
-                    })
+                    void switching.run(async () =>
+                      signUps.set(await accounts.allowSignUps(on)),
+                    )
                   }
                 />
               </>
@@ -184,18 +214,12 @@ function People() {
                             <TaskButton
                               className="ui-quiet ac-danger"
                               label={`Withdraw the invite. ${made}`}
-                              busy={withdrawing.busy && about === invite.id}
+                              busy={withdrawing.busy && leaving === invite.id}
                               doing="Withdrawing…"
                               disabled={inviting.busy || withdrawing.busy}
                               onClick={() => {
-                                setAbout(invite.id);
-                                void withdrawing.run(async () => {
-                                  try {
-                                    await accounts.revokeInvite(invite.id);
-                                  } finally {
-                                    await invites.reload();
-                                  }
-                                });
+                                setLeaving(invite.id);
+                                void withdrawing.run(() => withdraw(invite.id));
                               }}
                             >
                               Withdraw

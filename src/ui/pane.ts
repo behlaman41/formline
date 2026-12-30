@@ -8,6 +8,7 @@ import {
 } from "react";
 import { here, onLeave } from "../app/route";
 import { focusQuietly, lastControl } from "./focus";
+import { atFrame } from "./frame";
 
 /**
  * What a screen looked like when it was left, so that coming back shows it
@@ -34,6 +35,8 @@ export interface PaneId {
   id: string;
   /** A position is only good for the same content. */
   scope: string;
+  /** Drawn while nothing else happens, before anyone goes there. */
+  ahead?: boolean;
 }
 export const PaneContext = createContext<PaneId>({ id: "", scope: "" });
 
@@ -82,6 +85,64 @@ function place(node: HTMLElement, { top, anchor }: Kept) {
     node.scrollTop += offset - anchor.offset;
 }
 
+const keptFor = ({ id, scope }: PaneId) => {
+  const stored = kept.get(id);
+  return stored?.scope === scope ? stored : undefined;
+};
+
+function unfold(node: HTMLElement, was: Kept) {
+  partsOf(node, "details").forEach((el, i) => {
+    const fold = was.folds[i];
+    if (fold?.text === textOf(el.firstElementChild ?? el))
+      (el as HTMLDetailsElement).open = fold.open;
+  });
+}
+
+/**
+ * A screen arrives whole. What is open on it does not open again. All of it as
+ * one, the scroller or the column in it, can be on its way in by now, and that
+ * goes on.
+ */
+function settle(node: HTMLElement) {
+  const whole: unknown[] = [node, node.firstElementChild];
+  for (const animation of node.getAnimations({ subtree: true })) {
+    const { effect } = animation;
+    if (
+      effect?.getComputedTiming().endTime !== Infinity &&
+      !whole.includes((effect as KeyframeEffect | null)?.target)
+    )
+      animation.finish();
+  }
+}
+
+/**
+ * Makes a screen that is not open yet look the way it will once it is, for as
+ * long as it is seen beside the one that is.
+ */
+export function rehearse(main: Element, pane: PaneId) {
+  const node = main.querySelector<HTMLElement>("[data-pane]");
+  if (!node) return;
+  const was = keptFor(pane);
+  if (was) {
+    unfold(node, was);
+    place(node, was);
+  }
+  settle(node);
+}
+
+/** The scrollers that are held, and what moves the place each is held in. */
+const held = new WeakMap<Element, (by: number) => void>();
+
+/**
+ * Keeps what someone reads where it is when what is above the scroller gets
+ * higher or lower. One that is held is held there from now on.
+ */
+export function nudge(node: Element, by: number) {
+  const move = held.get(node);
+  if (move) move(by);
+  else node.scrollTop += by;
+}
+
 /** Text and data can take this long to get their size. */
 const SETTLE = 600;
 
@@ -103,8 +164,10 @@ export function holdPlace(
   const sizeOf = () => `${node.scrollHeight} ${node.clientHeight}`;
   let at = 0;
   let size = "";
+  let moved = 0;
   const put = () => {
     place();
+    if (moved) node.scrollTop += moved;
     at = node.scrollTop;
     size = sizeOf();
   };
@@ -115,6 +178,7 @@ export function holdPlace(
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    held.delete(node);
     watch.disconnect();
     clearTimeout(timer);
     for (const type of types) removeEventListener(type, stop, true);
@@ -132,6 +196,10 @@ export function holdPlace(
   const timer = setTimeout(stop, SETTLE);
   node.style.setProperty("overflow-anchor", "none");
   put();
+  held.set(node, (by) => {
+    moved += by;
+    put();
+  });
   for (const type of types) addEventListener(type, stop, true);
   node.addEventListener("scroll", scrolled, { passive: true });
   if (node.firstElementChild) watch.observe(node.firstElementChild);
@@ -148,16 +216,22 @@ export function usePane(
   pinned?: RefObject<HTMLElement | null>,
 ) {
   const { id, scope } = useContext(PaneContext);
-  const [first] = useState({ mounting: true });
+  const [first] = useState({
+    mounting: true,
+    /** Puts it in its place right now, if that is still to come. */
+    arrive: () => {},
+  });
+
+  // Gone from sight, but not always for good: a screen that is swiped away can
+  // be pulled back before it is over. Then it opens like any other.
+  useLayoutEffect(() => () => void (first.mounting = true), [first]);
 
   useLayoutEffect(() => {
     const node = ref.current!;
     const { move } = here();
     const mounting = first.mounting;
     first.mounting = false;
-    const stored = kept.get(id);
-    const was = stored?.scope === scope ? stored : undefined;
-    let stop: (() => void) | undefined;
+    const was = keptFor({ id, scope });
     if (!mounting) {
       // The same screen with other content, as in History. What was just
       // tapped stays under the finger.
@@ -166,26 +240,40 @@ export function usePane(
         node.scrollTop = Math.max(stuck, was?.top ?? 0);
       return;
     }
-    if (was) {
-      partsOf(node, "details").forEach((el, i) => {
-        const fold = was.folds[i];
-        if (fold?.text === textOf(el.firstElementChild ?? el))
-          (el as HTMLDetailsElement).open = fold.open;
-      });
-      stop = holdPlace(node, () => place(node, was));
-    }
-    // A screen arrives whole. What is open on it does not open again.
-    for (const animation of node.getAnimations({ subtree: true }))
-      if (animation.effect?.getComputedTiming().endTime !== Infinity)
-        animation.finish();
-    const caller =
-      was?.caller && move !== "peer"
-        ? partsOf(node, FOCUSABLE)[was.caller.index]
-        : undefined;
-    if (caller && textOf(caller) === was!.caller!.text)
-      focusQuietly(caller as HTMLElement);
-    else heading.current?.focus({ preventScroll: true });
-    return stop;
+    // Each of these lays out the whole screen. Done here, that would be in the
+    // middle of a frame, wherever the tap fell, and would run past its end.
+    const { activeElement } = document;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    first.arrive = atFrame(() => {
+      if (gone) return;
+      if (was) {
+        unfold(node, was);
+        stop = holdPlace(node, () => place(node, was));
+      }
+      settle(node);
+      // Something on it has asked for the focus itself. The title has not: that
+      // is where a sheet that closed on the way here leaves it.
+      const now = document.activeElement;
+      if (
+        now &&
+        now !== document.body &&
+        now !== activeElement &&
+        now !== heading.current
+      )
+        return;
+      const caller =
+        was?.caller && move !== "peer" && move !== "swipe"
+          ? partsOf(node, FOCUSABLE)[was.caller.index]
+          : undefined;
+      if (caller && textOf(caller) === was!.caller!.text)
+        focusQuietly(caller as HTMLElement);
+      else heading.current?.focus({ preventScroll: true });
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
     // Only another screen is restored. A new scope is new content in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -194,11 +282,12 @@ export function usePane(
     () =>
       onLeave(() => {
         if (!ref.current || !id) return;
+        first.arrive();
         kept.delete(id);
         kept.set(id, describe(ref.current, scope));
         if (kept.size > LIMIT) kept.delete(kept.keys().next().value!);
       }),
-    [id, scope, ref],
+    [id, scope, ref, first],
   );
 }
 

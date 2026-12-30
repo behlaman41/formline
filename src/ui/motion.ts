@@ -11,7 +11,9 @@ type Curve =
   | "--e-enter"
   | "--e-exit"
   | "--e-sheet-out"
-  | "linear";
+  | "linear"
+  /** Made for one move, to go on as fast as the finger that let go. */
+  | `cubic-bezier(${string})`;
 export type Time =
   | "--t-enter"
   | "--t-exit"
@@ -125,7 +127,7 @@ export function play(
   }
   const animation = node.animate(frames, {
     duration: ms(time),
-    easing: curve === "linear" ? curve : token(curve) || "ease-out",
+    easing: curve.startsWith("--") ? token(curve) || "ease-out" : curve,
     // Something about to be removed must not flash back for a frame.
     fill: hold ? "forwards" : "none",
   });
@@ -142,11 +144,13 @@ export function play(
   return animation;
 }
 
-/** Where a moving element is right now, so that a reversal starts there. */
-export function presentY(node: Element): number {
+const present = (node: Element, axis: "m41" | "m42") => {
   const { transform } = getComputedStyle(node);
-  return transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
-}
+  return transform === "none" ? 0 : new DOMMatrixReadOnly(transform)[axis];
+};
+/** Where a moving element is right now, so that a reversal starts there. */
+export const presentX = (node: Element) => present(node, "m41");
+export const presentY = (node: Element) => present(node, "m42");
 
 /** The time for what is left of a move, never too short to be seen. */
 export const remaining = (time: Time, part: number) =>

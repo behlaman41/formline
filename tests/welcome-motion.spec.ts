@@ -56,29 +56,39 @@ interface Moved {
   from: string;
   /** The heading on screen at that moment. */
   screen: string;
+  /** How long a script's animation ran, once it is over. */
+  lasted?: number;
 }
 /** Notes everything that starts to move, from the next load on. */
 const recordMotion = (page: Page) =>
   page.addInitScript(() => {
     const moved: Moved[] = [];
     Object.assign(window, { moved });
-    const note = (node: Element, by: string, from: string) =>
-      moved.push({
+    const note = (node: Element, by: string, from: string) => {
+      const one: Moved = {
         on: node.getAttribute("class") ?? node.tagName,
         by,
         from,
         screen: document.querySelector("h1")?.textContent?.trim() ?? "",
-      });
+      };
+      moved.push(one);
+      return one;
+    };
     document.addEventListener(
       "animationstart",
-      (event) => note(event.target as Element, event.animationName, ""),
+      (event) => void note(event.target as Element, event.animationName, ""),
       true,
     );
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (frames, options) {
       const [first] = Array.isArray(frames) ? frames : [];
-      note(this, "script", String(first?.transform ?? "none"));
-      return animate.call(this, frames, options);
+      const one = note(this, "script", String(first?.transform ?? "none"));
+      const animation = animate.call(this, frames, options);
+      const start = performance.now();
+      const over = () => (one.lasted = performance.now() - start);
+      animation.addEventListener("finish", over);
+      animation.addEventListener("cancel", over);
+      return animation;
     };
   });
 /** What moved since the last time this was asked. */
@@ -600,6 +610,11 @@ withoutAccounts(
     await expect(app.button(/^Start /)).toBeVisible();
     const ofToday = (moved: Moved[]) =>
       moved.filter(({ on, by }) => /fl-column|td-/.test(on) || /^td-/.test(by));
+    // It is really seen: a screen that arrives finishes what moves in it, and
+    // not this.
+    await expect
+      .poll(async () => ofToday(await seen(page))[0]?.lasted)
+      .toBeGreaterThan(200);
     expect(ofToday(await motion(page))).toEqual([
       expect.objectContaining({ on: "fl-column", by: "script", from: "none" }),
     ]);

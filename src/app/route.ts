@@ -18,6 +18,8 @@ export type Move =
   | "none"
   /** Between tabs. */
   | "peer"
+  /** The same, dragged there by a finger, which has shown the way already. */
+  | "swipe"
   | "push"
   | "back"
   /** Into something that takes the whole screen, and out of it again. */
@@ -279,6 +281,9 @@ export const here = (): Nav => start();
 
 export const go = (page: string, id = "", replace = false) =>
   open(page, id, replace);
+
+/** To a tab beside this one, by hand. Like a tap on it in every other way. */
+export const swipeTo = (page: string) => open(page, "", false, "swipe");
 
 function open(page: string, id: string, replace: boolean, move?: Move) {
   const now = start();

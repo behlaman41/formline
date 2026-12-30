@@ -8,6 +8,7 @@ import {
   play,
   skipOpening,
 } from "./motion";
+import { nudge } from "./pane";
 import { coverTap } from "./tap";
 
 const SCROLLERS = ".fl-scroll, .fs-scroll, .wk-top";
@@ -34,13 +35,19 @@ export function Shell({
   const row = useRef<HTMLDivElement>(null);
   const shown = useRef({ turn, screen });
 
-  // Screens have restored their place by now: their effects ran before this.
+  // Before the screen is laid out, which it is at the start of the next frame.
   useLayoutEffect(() => {
     if (held) return;
     const was = shown.current;
     if (was.turn === turn && was.screen === screen) return;
     shown.current = { turn, screen };
     dropGhost();
+    // A tab beside the last one, not another kind of screen some time later.
+    if (move === "swipe" && was.screen === screen) {
+      // It is there already, and no tap led here that could have a second half.
+      halt();
+      return;
+    }
     coverTap();
     let arrived = false;
     if (screen !== "opening" && screen !== "enter") {
@@ -52,7 +59,9 @@ export function Shell({
     if (was.screen === "opening") return;
     enter(
       stage.current!,
-      was.screen === screen ? move : move === "none" ? "return" : move,
+      was.screen === screen || !["none", "swipe"].includes(move)
+        ? move
+        : "return",
       page,
       was.screen,
       screen,
@@ -73,8 +82,11 @@ export function Shell({
     let height = row.current!.offsetHeight;
     const watch = new ResizeObserver(() => {
       const next = row.current!.offsetHeight;
-      const pane = stage.current!.querySelector(SCROLLERS);
-      if (pane && pane.scrollTop > 0) pane.scrollTop += next - height;
+      // Not the one beside it that a swipe is bringing in or taking away.
+      const pane = [...stage.current!.querySelectorAll(SCROLLERS)].find(
+        (node) => !node.closest("[data-aside]"),
+      );
+      if (pane && pane.scrollTop > 0) nudge(pane, next - height);
       height = next;
     });
     watch.observe(row.current!);
@@ -95,6 +107,10 @@ export function Shell({
 }
 
 let running: Animation[] = [];
+function halt() {
+  for (const animation of running) animation.cancel();
+  running = [];
+}
 
 /** Only the new screen moves, and only as far as it takes to explain it. */
 function enter(
@@ -105,14 +121,14 @@ function enter(
   toScreen: string,
   arrived: boolean,
 ) {
-  for (const anim of running) anim.cancel();
-  running = [];
+  halt();
   const track = (anim: Animation | undefined) => {
     if (anim) running.push(anim);
   };
   const main = stage.querySelector("main");
   const pane = main?.querySelector("[data-pane]") ?? main;
-  const ahead = getComputedStyle(stage).direction === "rtl" ? -1 : 1;
+  // Not from its style, which would have to be worked out for all of it.
+  const ahead = document.dir === "rtl" ? -1 : 1;
   const from = (transform: string) => [{ transform }, { transform: "none" }];
 
   // Moving between entry screens (Welcome <-> Sign in): keep the brand mark

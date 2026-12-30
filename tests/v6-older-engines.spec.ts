@@ -1,7 +1,7 @@
 // The oldest phones the app is for (iOS 15.4) have no container queries, which
 // came with Safari 16 and Chrome 105. Here the stylesheet arrives with other
 // names for them, so the browser drops what it does not know, as those do, and
-// answers `@supports` by itself.
+// answers `@supports` by itself. `overflow: clip` came with Safari 16 as well.
 import type { Locator, Page } from "@playwright/test";
 import type { State } from "../src/model";
 import { finish, fresh, start } from "../src/session";
@@ -9,6 +9,7 @@ import { handPlan } from "../src/simulation/driver";
 import { exportData } from "../src/storage";
 import type { App } from "./support/app";
 import { BuilderScreen, UPPER } from "./support/builder";
+import { Finger } from "./support/finger";
 import { expect, test } from "./support/test";
 
 const HOUR = 3_600_000;
@@ -62,7 +63,8 @@ async function open(app: App, state: State, old = true) {
       const css = (await response.text())
         .replace(/@container\b/g, "@x-container")
         .replace(/\bcontainer(-type)?:/g, "x-container$1:")
-        .replace(/(\d)cq(i|b|w|h)\b/g, "$1xq$2");
+        .replace(/(\d)cq(i|b|w|h)\b/g, "$1xq$2")
+        .replace(/\b(overflow(-[xy])?):\s*clip\b/g, "x-$1:clip");
       await route.fulfill({ response, body: css });
     });
   await app.open();
@@ -170,6 +172,65 @@ for (const { name, viewport, font } of LARGE) {
     expect(goals.right).toBeLessThanOrEqual(cancel.left);
   });
 }
+
+for (const viewport of [PHONE, SMALL, { width: 240, height: 720 }])
+  test(`without container queries: a swipe between the tabs at ${viewport.width} px`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    const { width, height } = viewport;
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize(viewport);
+    await open(app, lifting());
+    await page.getByRole("button", { name: /^Today, workout/ }).click();
+    await expect(app.button("Resume workout")).toBeVisible();
+    await page.waitForTimeout(900);
+
+    const y = height / 2;
+    const finger = new Finger(page);
+    await finger.down([width - 40, y]);
+    await finger.move([40, y], 160);
+    const gone = 40 - (width - 40) + 6;
+    // Both are as large as the space for them, side by side.
+    await expect
+      .poll(() =>
+        page
+          .locator("main")
+          .evaluateAll((all) =>
+            all.map((main) => main.getBoundingClientRect().x),
+          ),
+      )
+      .toEqual([gone, gone + width]);
+    const [left, right] = await Promise.all(
+      [0, 1].map((at) => page.locator("main").nth(at).boundingBox()),
+    );
+    const bar = (await page.locator(".fl-tabs").boundingBox())!;
+    for (const { width: own, height: tall } of [left!, right!]) {
+      expect(own).toBe(width);
+      expect(tall).toBeCloseTo(bar.y, 0);
+    }
+    await finger.up();
+    await expect(page.locator("main")).toHaveCount(1);
+    const tab = page.locator(".fl-tabs a[aria-current]");
+    await expect(tab).toHaveText("History");
+    const mark = page.locator(".fl-tabs-mark");
+    // Where the names take two rows the tab itself is filled.
+    if (width === 240) await expect(mark).toBeHidden();
+    else {
+      const middle = (box: { x: number; width: number } | null) =>
+        box!.x + box!.width / 2;
+      await expect
+        .poll(async () =>
+          Math.abs(
+            middle(await mark.boundingBox()) - middle(await tab.boundingBox()),
+          ),
+        )
+        .toBeLessThan(1);
+    }
+    expect(
+      await page.locator(".fl-deck").evaluate((deck) => deck.scrollLeft),
+    ).toBe(0);
+  });
 
 test("without container queries the chosen answer still shows", async ({
   app,

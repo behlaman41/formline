@@ -1,6 +1,5 @@
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -429,17 +428,18 @@ function SaveState() {
 function NextWorkout() {
   const { state, act, ask, begin } = useApp();
   const [layer, show] = useState<Layer | null>(null);
-  const [firstArrival] = useState(consumeFirstPlanArrival);
   const review = useReview();
   const offers = useRef<HTMLHeadingElement>(null);
 
   // The first plan arrives as one, with every row in its place from the start.
+  // Asked for here and not while it is drawn: that can be ahead of time, and
+  // then nobody sees it.
   useLayoutEffect(() => {
-    if (!firstArrival) return;
+    if (!consumeFirstPlanArrival()) return;
     const column = document.querySelector(".fl-today [data-pane] > .fl-column");
     const anim = play(column, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out");
     return () => anim?.cancel();
-  }, [firstArrival]);
+  }, []);
   const { active } = state;
   const day = nextDay(state);
   const last = state.history.at(-1);

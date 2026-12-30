@@ -1,5 +1,12 @@
 import { ChevronRight, Repeat2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   dayLimit,
   exercise,
@@ -22,7 +29,7 @@ import {
 } from "../setup/plan-facts";
 import { volumeSummary } from "../setup/volume-meta";
 import { StatusAt } from "../ui/InlineStatus";
-import { useKept } from "../ui/pane";
+import { PaneContext, useKept } from "../ui/pane";
 import { useApp } from "./context";
 import { muscleName, plural, totalPasses, usualMinutes } from "./data";
 import { DeloadSheet } from "./Deload";
@@ -284,7 +291,9 @@ export function PlanView() {
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
   );
   // The first time, what is below the workouts comes a moment after them.
-  const [whole, setWhole] = useKept("whole", false);
+  // Drawn ahead there is time for all of it.
+  const { ahead = false } = useContext(PaneContext);
+  const [whole, setWhole] = useKept("whole", ahead);
   useEffect(() => {
     const timer = setTimeout(() => setWhole(true), 60);
     return () => clearTimeout(timer);

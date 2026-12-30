@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 
+import { finger } from "./finger.mjs";
 import { uncovered } from "./gates/kit.mjs";
 
 const round = (n, d = 1) =>
@@ -795,6 +796,15 @@ async function dispatchAction(page, cdp, action, browserName) {
         { total: totalScroll },
       );
     }
+    return { tInput, dragLag: null };
+  }
+
+  if (action.kind === "swipe") {
+    // Shares of the screen's width, each with its moment in ms.
+    const { width, height } = page.viewportSize();
+    const stops = action.stops.map(([part, ms]) => [part * width, ms]);
+    const tInput = await markInput();
+    await finger(page, cdp, stops, height * (action.y ?? 0.55));
     return { tInput, dragLag: null };
   }
 

@@ -4,8 +4,11 @@ import {
   type AccountServer,
   type Device,
   expect,
+  Passkeys,
   test,
 } from "./support/accounts";
+
+import { Finger } from "./support/finger";
 
 test.skip(
   ({ browserName }) => browserName !== "chromium",
@@ -218,4 +221,68 @@ test("half-made choices in Setup are not there for the next person", async ({
   await shared.passkeys.replace(keys);
   await shared.signIn();
   await expect(shared.heading("How do you want to start?")).toBeVisible();
+});
+
+test.describe("with motion", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("a screen that a finger holds in sight goes when someone else signs in", async ({
+    site,
+    device,
+  }) => {
+    const shared = await device();
+    const { page } = shared;
+    // Bob has trained here before, and then Ann, who is signed in now.
+    await shared.join(site.firstLink, "Bob");
+    const [his] = await shared.setup.shortPlan(1);
+    await shared.train(his, "20");
+    await shared.expectStatus(/^Backed up/);
+    const bobs = await shared.passkeys.list();
+    await shared.signOut();
+    await shared.passkeys.replace([]);
+    await shared.signUp("Ann");
+    const [day, second] = await shared.setup.shortPlan(1);
+    await shared.train(day);
+    await shared.train(second);
+    await shared.expectStatus(/^Backed up/);
+    const rows = page.locator("[data-item]");
+    await shared.tab("History");
+    await expect(rows).toHaveCount(2);
+    const hers = await rows.evaluateAll((all) =>
+      all.map((row) => (row as HTMLElement).dataset.item!),
+    );
+    await shared.tab("Plan");
+    await page.waitForTimeout(900);
+
+    // Bob is about to sign in, in a second window.
+    const other = await page.context().newPage();
+    await (await Passkeys.on(other)).replace(bobs);
+    await other.goto(`${site.url}#/signin`);
+    const signIn = other.getByRole("button", {
+      name: "Sign in with a passkey",
+    });
+    await expect(signIn).toBeVisible();
+
+    const title = (await page.locator("main h1").boundingBox())!;
+    const finger = new Finger(page);
+    const y = title.y + title.height / 2;
+    await finger.down([title.x + 30, y]);
+    await finger.move([title.x + 150, y], 120);
+    await expect(page.locator("[data-aside] [data-item]")).toHaveCount(2);
+    await signIn.click();
+    await expect(other.getByRole("heading", { name: "Sign in" })).toBeHidden({
+      timeout: 20_000,
+    });
+    const here = () =>
+      rows.evaluateAll((all) =>
+        all.map((row) => (row as HTMLElement).dataset.item!),
+      );
+    for (const id of hers) await expect.poll(here).not.toContain(id);
+    await expect(page.locator("main")).toHaveCount(1);
+    await expect(page.locator(".fl-deck")).not.toHaveAttribute("data-moving");
+    await finger.up();
+    await shared.tab("History");
+    await expect(rows).toHaveCount(1);
+    expect(hers).not.toContain((await here())[0]);
+  });
 });

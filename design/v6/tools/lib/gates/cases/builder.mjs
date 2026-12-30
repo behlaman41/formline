@@ -1,4 +1,4 @@
-// The split builder: from “Build my own” to Today (S27), and putting its days
+// The split builder: from “Build my own split” to Today (S27), and putting its days
 // and lifts somewhere else (I26). The probes are those of “Extension · Split
 // builder” in direction.md.
 import { readWords } from "../words.mjs";
@@ -134,10 +134,12 @@ export async function words(t, id, rows) {
 }
 
 // ------------------------------------------------------------------------- S27
+/** On the first screen. Builds up to 0.9.0 call it “Build my own”. */
+const OWN = /^Build my own( split)?$/;
 add("entry-setup", "From the first screen of Setup into an empty week, out and back", async (t) => {
   await t.seed(null);
-  const own = t.button("Build my own");
-  const opened = t.probe("opened", "S27.E S27.D", "“Build my own” and a number of days open Day 1, empty, on Browse from its top, and the way on is in reach", async () => ({ ...(await where(t)), hint: await t.page.getByText("Tap a lift to add").count(), days: await t.page.getByRole("group", { name: "Days" }).getByRole("button").count() }), (v) => v.view === "lifts" && v.day === "Day 1" && v.days === 6 && v.filter === "Browse" && v.top === 0 && v.hint === 1);
+  const own = t.button(OWN);
+  const opened = t.probe("opened", "S27.E S27.D", "“Build my own split” and a number of days open Day 1, empty, on Browse from its top, and the way on is in reach", async () => ({ ...(await where(t)), hint: await t.page.getByText("Tap a lift to add").count(), days: await t.page.getByRole("group", { name: "Days" }).getByRole("button").count() }), (v) => v.view === "lifts" && v.day === "Day 1" && v.days === 6 && v.filter === "Browse" && v.top === 0 && v.hint === 1);
   await t.visible(own);
   await opened.wrong("on the first screen of Setup");
   await t.tap(own, { settle: 600 });
@@ -167,7 +169,7 @@ add("entry-setup", "From the first screen of Setup into an empty week, out and b
   await kept.now();
   await t.tap(t.page.getByRole("button", { name: "Start over" }), { settle: 600 });
   await t.tap(t.sheet().getByRole("button", { name: "Discard draft" }), { settle: 700 });
-  const gone = t.probe("discarded", "S27.E", "Discard draft takes it away, and “Build my own” is back", async () => ({ draft: Boolean(await stored(t)), own: await own.count() }), (v) => !v.draft && v.own === 1);
+  const gone = t.probe("discarded", "S27.E", "Discard draft takes it away, and “Build my own split” is back", async () => ({ draft: Boolean(await stored(t)), own: await own.count() }), (v) => !v.draft && v.own === 1);
   gone.judgeOnly("still there", { draft: true, own: 0 });
   await gone.now();
 }, { envs: large });

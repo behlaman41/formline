@@ -86,6 +86,8 @@ add("tap-flash", "The browser’s own blue tap colour", async (t) => {
     });
   };
   await t.seed(null);
+  await look("how to start");
+  await t.steps();
   await look("setup goal");
   await t.tap("Continue", { settle: 500 });
   await look("setup priorities");

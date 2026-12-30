@@ -71,7 +71,7 @@ const copy = (app: AppContext, ahead: boolean): Copy => ({
   day: today(),
   ahead,
 });
-const isGood = (one: Copy | undefined, app: AppContext): one is Copy =>
+const isGood = (one: Copy | undefined, app: AppContext) =>
   one?.app === app && one.day === today();
 
 /** Another tab is on screen now, or none. */
@@ -92,6 +92,14 @@ function turn(
   }
   if (shown && !isGood(next[shown], app)) next[shown] = copy(app, false);
   return { shown, page, of: next };
+}
+
+/** Draws it again from this log. The view that was open on it stays open. */
+function renew(now: Copies, tab: string, app: AppContext): Copies {
+  const one = now.of[tab];
+  if (tab === now.shown || isGood(one, app)) return now;
+  const next = { ...copy(app, true), spent: one?.spent };
+  return { ...now, of: { ...now.of, [tab]: next } };
 }
 
 /** Gives every other tab a copy that is up to date. */
@@ -243,17 +251,23 @@ export function Deck({
     createRail({
       tabs,
       mark,
-      paneOf(tab) {
-        const { copies, app } = latest.current;
+      pageOf(tab) {
+        const { copies } = latest.current;
         const page = tab === copies.shown ? copies.page : copies.of[tab]?.spent;
-        return deal(page ?? tab, app).pane;
+        return page ?? tab;
+      },
+      paneOf: (page) => deal(page, latest.current.app).pane,
+      isFresh(tab) {
+        const { copies, app } = latest.current;
+        return tab === copies.shown || isGood(copies.of[tab], app);
       },
       onRest: () => setRound((n) => n + 1),
       // Swiped before there was time. It is drawn as soon as can be.
-      onMissing: (tab) =>
-        setKept((now) => restock(now, [tab], latest.current.app)),
+      onMissing: (tab) => setKept((now) => renew(now, tab, latest.current.app)),
     }),
   );
+  // The log can change while a finger holds the screen beside this one in sight.
+  useLayoutEffect(() => rail.refresh(), [rail, app]);
 
   useEffect(() => {
     const later = () => {
@@ -314,7 +328,9 @@ export function Deck({
         return (
           one && (
             <Tab
-              key={tab}
+              // Another copy takes the place of the last one at once, so what is
+              // in a host is always the copy that is kept for it.
+              key={`${tab}/${one.visit}`}
               host={rail.host(tab)}
               hidden={hidden}
               name={tab}
@@ -371,13 +387,19 @@ type Rail = ReturnType<typeof createRail>;
 function createRail({
   tabs,
   mark,
+  pageOf,
   paneOf,
+  isFresh,
   onRest,
   onMissing,
 }: {
   tabs: readonly string[];
   mark: RefObject<HTMLElement | null>;
-  paneOf: (tab: string) => PaneId;
+  /** What is open on this tab. History has two views. */
+  pageOf: (tab: string) => string;
+  paneOf: (page: string) => PaneId;
+  /** Whether its copy tells what is in the log now. */
+  isFresh: (tab: string) => boolean;
   onRest: () => void;
   onMissing: (tab: string) => void;
 }) {
@@ -408,7 +430,11 @@ function createRail({
   let origin = 0;
   /** A swipe that is about to change the screen. */
   let leaving: { x: number; speed: number; step: number } | null = null;
-  let arrivals: MutationObserver | undefined;
+  /** Beside this one, but still to be drawn. */
+  const missing = new Set<string>();
+  const arrivals = new MutationObserver(() => {
+    for (const name of missing) if (reveal(name)) missing.delete(name);
+  });
   /** Goes up when what a press was about to lead to does not matter any more. */
   let presses = 0;
 
@@ -420,9 +446,10 @@ function createRail({
   /** Shows it as it will be. React hides what is not open by its own style. */
   const reveal = (name: string) => {
     const main = host(name).firstElementChild as HTMLElement | null;
-    if (!main) return false;
+    // One from an earlier log can be from the log of someone else.
+    if (!main || !isFresh(name)) return false;
     main.style.removeProperty("display");
-    const pane = paneOf(name);
+    const pane = paneOf(pageOf(name));
     atFrame(() => rehearse(main, pane));
     return true;
   };
@@ -440,19 +467,18 @@ function createRail({
     if (node.parentNode !== track) track!.append(node);
   };
 
+  const request = (name: string) => {
+    missing.add(name);
+    arrivals.observe(host(name), { childList: true });
+    onMissing(name);
+  };
+
   const bring = (side: number) => {
     const name = tabs[at() + side];
     if (!name) return false;
     if (beside.get(side) === name) return true;
     put(name, side);
-    if (!reveal(name)) {
-      arrivals?.disconnect();
-      arrivals = new MutationObserver(() => {
-        if (beside.get(side) === name && reveal(name)) arrivals?.disconnect();
-      });
-      arrivals.observe(host(name), { childList: true });
-      onMissing(name);
-    }
+    if (!reveal(name)) request(name);
     return true;
   };
 
@@ -465,7 +491,8 @@ function createRail({
   /** Everything where it belongs, and only what is shown in the page. */
   const rest = (keep?: string) => {
     halt();
-    arrivals?.disconnect();
+    arrivals.disconnect();
+    missing.clear();
     dragging = false;
     for (const name of beside.values()) if (name !== keep) host(name).remove();
     beside.clear();
@@ -552,7 +579,8 @@ function createRail({
     afterFrame(() => {
       // One that is not drawn yet is no slower than it would have been.
       if (!idle() || !track?.isConnected || !tabs.includes(name)) return;
-      if (name === shown || !host(name).firstElementChild) return;
+      if (name === shown || !host(name).firstElementChild || !isFresh(name))
+        return;
       put(name, at() < 0 ? 1 : tabs.indexOf(name) - at());
       reveal(name);
       setTimeout(() => {
@@ -568,6 +596,12 @@ function createRail({
     return bring(x < 0 ? 1 : -1) ? x : resist(x, width);
   };
 
+  /** What a finger holds in sight is drawn again if the log is another one. */
+  const refresh = () => {
+    if (!dragging) return;
+    for (const name of beside.values()) if (!isFresh(name)) request(name);
+  };
+
   const swipe = {
     down: (target: Element) =>
       !!track?.isConnected && at() >= 0 && !isTaken(target, track),
@@ -580,6 +614,7 @@ function createRail({
       origin = motions.length ? presentX(track) : 0;
       halt();
       dragging = true;
+      refresh();
       if (still()) return true;
       if (mark.current) mark.current.style.transition = "none";
       track.parentElement!.setAttribute("data-moving", "");
@@ -621,6 +656,7 @@ function createRail({
     host,
     land,
     expect,
+    refresh,
     swipe,
     stop: () => rest(),
     moving: () => dragging || motions.length > 0,

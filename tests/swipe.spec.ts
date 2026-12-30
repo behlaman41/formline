@@ -691,6 +691,61 @@ test.describe("with motion", () => {
     await settled(page, "Today");
   });
 
+  test("a screen that is dragged in tells what is in the log now", async ({
+    app,
+    context,
+  }) => {
+    const { page } = app;
+    await page.addInitScript(() => {
+      const own = window.requestIdleCallback as Window["requestIdleCallback"];
+      window.cancelIdleCallback ??= clearTimeout;
+      // There is no time to draw anything ahead.
+      window.requestIdleCallback = (work, options) =>
+        Reflect.get(window, "busy")
+          ? 0
+          : own
+            ? own.call(window, work, options)
+            : (setTimeout(work, 1) as unknown as number);
+    });
+    await open(app);
+    let arrive = await incoming(app, context, newLog);
+    const start = app.button(/^Start /);
+    const was = (await start.textContent())!;
+    await page.evaluate(() => Object.assign(window, { busy: true }));
+    await arrive();
+    await expect(start).not.toHaveText(was);
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    const most = rows(page, "[data-aside] main:visible");
+    await finger.down([x + 100, y]);
+    await finger.move([x - 40, y], 60);
+    expect(await most.count()).toBeLessThan(4);
+    await expect(most).toHaveCount(3);
+    await finger.up({ still: true });
+    await settled(page, "Today");
+
+    // It changes once more, under a finger that already has it in sight.
+    arrive = await incoming(app, context, log(5));
+    await page.evaluate(() => Object.assign(window, { busy: false }));
+    await app.tab("Plan");
+    await ready(page);
+    const title = (await page.locator("main h1").boundingBox())!;
+    const from: Spot = [title.x + 30, title.y + title.height / 2];
+    await finger.down(from);
+    await finger.move([from[0] + 100, from[1]], 100);
+    await expect(most).toHaveCount(3);
+    await arrive();
+    await expect(most).toHaveCount(5);
+    // And the finger still has it.
+    await finger.move([from[0] + 206, from[1]], 100);
+    const { width } = page.viewportSize()!;
+    const history = (await screens(page)).find((s) => s.title === "History")!;
+    expect(history.x).toBeCloseTo(200 - width, 0);
+    await finger.up();
+    await settled(page, "History");
+    await expect(rows(page)).toHaveCount(5);
+  });
+
 });
 
 test("without motion a swipe changes the screen and nothing slides", async ({

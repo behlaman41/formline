@@ -883,6 +883,8 @@ export default function App() {
       <Context.Provider value={context}>
         <StatusContext.Provider value={status}>
           <Routed
+            // What was drawn from the log of one person is not for the next.
+            key={hands}
             route={route}
             held={lingering}
             state={context.state}

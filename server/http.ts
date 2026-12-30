@@ -78,7 +78,8 @@ export function clientAddress(
 
 /**
  * The pieces of a body as they arrive. It gives up as soon as they pass
- * `maxBytes`, and after `maxMs` the connection is closed.
+ * `maxBytes`, and after `maxMs` the connection is closed. The rest of a body
+ * that is refused is thrown away: see `letGo`.
  */
 async function* pieces(
   request: IncomingMessage,
@@ -174,6 +175,39 @@ export async function spool(
       throw new ApiError(507, "storage_full");
     throw error;
   }
+}
+
+/** Long enough for a browser to read an answer it did not expect yet. */
+export const LET_GO_MS = 5_000;
+/** More than the whole of a document that is a little too large. */
+const LET_GO_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Closes the connection of someone who was answered before they had sent all
+ * of their request, unless they finish soon. What they send meanwhile is thrown
+ * away, and after LET_GO_BYTES it is not even read.
+ *
+ * Closing at once, which "Connection: close" makes Node do, would often reach a
+ * browser that is still sending as a network error. The app would then never
+ * learn that its document is too large.
+ */
+export function letGo(request: IncomingMessage): void {
+  if (request.complete) return;
+  // Node reads and drops the rest itself, without end, unless someone else has
+  // begun to read by the time the answer is finished.
+  request.read(0);
+  let bytes = 0;
+  request.on("data", (chunk: Buffer) => {
+    pieceRead(chunk.length);
+    bytes += chunk.length;
+    if (bytes > LET_GO_BYTES) request.pause();
+  });
+  request.resume();
+  const { socket } = request;
+  const timer = setTimeout(() => {
+    if (!request.complete || request.isPaused()) socket.destroy();
+  }, LET_GO_MS);
+  socket.once("close", () => clearTimeout(timer));
 }
 
 /** The value of a small JSON body, which must be an object. */

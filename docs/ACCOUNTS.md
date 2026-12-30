@@ -415,6 +415,8 @@ Each account has **one upload and one download at a time**. Whoever has to wait 
 - **A download** is read from the database in pieces of 128 kB, each when the one before is on its way.
 - **Being slow is allowed.** A transfer has two minutes, and there is no minimum speed, because a phone in a basement is as slow as someone who stalls on purpose. Nobody is ever cut off to make room for someone else.
 
+A request that is refused before all of it was sent, for example with a `413`, is answered at once. Its connection is closed five seconds later unless the rest has come by then, and no more than 8 MB of it is read meanwhile.
+
 **How much can be fetched:** 300 MB an hour for one account and 600 MB for one address, counted as sent, then `429 rate_limited`. That is 54 times the heaviest log after five years. A `304` counts as 1 kB. The files of the app have a limit of their own, 200 MB an hour for one address, which is about 75 first visits with the copy for offline use. Then they too answer `429` with `{ "error": "rate_limited" }` and `Retry-After`. An installed app does not notice, as it opens from its own copy. `/healthz` has no limit.
 
 ### `GET /api/sync/revisions` and `GET /api/sync/revisions/:revision`

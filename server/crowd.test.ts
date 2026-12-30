@@ -321,6 +321,80 @@ describe("downloads", () => {
   });
 });
 
+describe("requests that are refused", () => {
+  it("are answered, and their connection is closed unless the rest comes soon", async () => {
+    const send = (method: string, path: string, size: number) => {
+      const socket = connect(doorPath);
+      sockets.push(socket);
+      const state = { socket, answer: "", closedAfter: 0 };
+      const started = performance.now();
+      socket.on("error", () => {});
+      socket.on("data", (chunk) => (state.answer += chunk.toString()));
+      socket.on(
+        "close",
+        () => (state.closedAfter = performance.now() - started),
+      );
+      socket.write(
+        `${method} ${path} HTTP/1.1\r\nHost: x\r\nOrigin: ${owner.origin}\r\nContent-Type: application/json\r\nContent-Length: ${size}\r\n\r\n{`,
+      );
+      return state;
+    };
+    const refused = [
+      { status: 413, state: send("POST", "/api/sign-in", 1e9) },
+      { status: 401, state: send("PUT", "/api/sync", 1e9) },
+      { status: 405, state: send("POST", "/", 1e9) },
+    ];
+    const finishing = send("POST", "/api/sign-in", 20_000);
+    // Still sending when the answer comes, as a browser would be.
+    const sending = setInterval(() => {
+      for (const { state } of refused) state.socket.write("x".repeat(1_000));
+    }, 50);
+    try {
+      for (const { status, state } of refused)
+        await expect
+          .poll(() => state.answer, { timeout: 4_000 })
+          .toContain(`HTTP/1.1 ${status} `);
+      expect(refused[0].state.answer).toContain("body_too_large");
+      finishing.socket.write("x".repeat(19_999));
+      for (const { state } of refused) {
+        await expect
+          .poll(() => state.closedAfter, { timeout: 9_000 })
+          .toBeGreaterThan(4_000);
+        expect(state.closedAfter).toBeLessThan(10_000);
+      }
+    } finally {
+      clearInterval(sending);
+    }
+    expect(finishing.answer).toContain("HTTP/1.1 413 ");
+    expect(finishing.closedAfter).toBe(0);
+    finishing.socket.write("GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n");
+    await expect.poll(() => finishing.answer).toContain('"status":"ok"');
+  }, 25_000);
+
+  it("are not read for ever, however fast the rest comes", async () => {
+    const socket = connect(doorPath);
+    sockets.push(socket);
+    let answer = "";
+    let closed = false;
+    socket.on("error", () => {});
+    socket.on("close", () => (closed = true));
+    socket.on("data", (chunk) => (answer += chunk.toString()));
+    socket.write(
+      `POST /api/sign-in HTTP/1.1\r\nHost: x\r\nOrigin: ${owner.origin}\r\nContent-Type: application/json\r\nContent-Length: 100000000000\r\n\r\n`,
+    );
+    const piece = Buffer.alloc(64 * 1024, "x");
+    const pour = () => {
+      while (!closed && socket.write(piece));
+    };
+    socket.on("drain", pour);
+    pour();
+    await expect.poll(() => closed, { timeout: 9_000 }).toBe(true);
+    expect(answer).toContain("body_too_large");
+    // The rest is what the buffers on the way can take in.
+    expect(socket.bytesWritten - socket.writableLength).toBeLessThan(12 * MB);
+  }, 15_000);
+});
+
 describe("files", () => {
   /** As large as all of the build together. */
   const path = "/assets/all-abcdefgh.woff2";

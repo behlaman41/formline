@@ -2,7 +2,14 @@ import { createServer, type Server } from "node:http";
 import { createApi } from "./api.ts";
 import type { Config } from "./config.ts";
 import { type Db, freeBytes, reusableBytes } from "./db.ts";
-import { ApiError, type Handler, pathOf, sendJson, sendText } from "./http.ts";
+import {
+  ApiError,
+  type Handler,
+  letGo,
+  pathOf,
+  sendJson,
+  sendText,
+} from "./http.ts";
 import { Limits } from "./limits.ts";
 import { SECURITY_HEADERS } from "./security.ts";
 import { signUpState } from "./sign-ups.ts";
@@ -161,6 +168,8 @@ export function createApp(
         : "aborted";
       log(`${request.method} ${path} ${status} ${ms}ms`);
     });
+    // Before Node's own listener, which would take over the request.
+    response.prependListener("finish", () => letGo(request));
     response.setHeaders(SECURITY_HEADERS);
     // While shutting down, a connection kept alive would delay the exit.
     if (!server.listening) response.setHeader("Connection", "close");

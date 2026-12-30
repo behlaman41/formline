@@ -291,7 +291,7 @@ On a `403`, run `/api/session/verify` and repeat the request. The `403` does not
 | `POST /api/session/verify/options` | `200 { options }`                                                         |
 | `POST /api/session/verify`         | Body `{ response }`. `200 { verifiedUntil }`                              |
 
-`lastUsedAt` is accurate to a day. Signing out does not touch local data. Whether to keep it is a question for the app to ask.
+`lastUsedAt` is accurate to a day. An account can have 50 sessions. The next sign-in ends the one that was used longest ago, and that device then gets `401 signed_out` like any other that was signed out: it keeps its log and asks to sign in. Signing out does not touch local data. Whether to keep it is a question for the app to ask.
 
 ## The account and its passkeys
 
@@ -319,6 +319,8 @@ interface Passkey {
 `DELETE /api/account` removes the account, its passkeys, its sessions on every device, the invites it made and all synced data. Local data on the devices stays. The last admin gets `409 last_admin` while there are other accounts, and has to ask the operator to make someone else an admin first.
 
 Adding and removing passkeys and deleting the account need a [fresh passkey check](#asking-for-a-passkey-again).
+
+An account can add 20 passkeys in any 24 hours, counted in the database. After that both requests get `429 rate_limited`.
 
 Removing a passkey does not sign out devices. For a lost phone, also end its session.
 
@@ -391,23 +393,32 @@ The body is the document itself. One of these headers is required:
 
 With `If-Match`, add `Formline-Replaces: "<the same revision>"` if a person decided that this document takes the place of that one, although it was not made from it. The server then keeps the replaced revision longer, and tells the other devices with `baseReplaced`.
 
-| Status | Body                                                                                   | Meaning                                                                                           |
-| ------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 200    | `{ accountId, storeId, revision, updatedAt }`                                          | Stored and on disk                                                                                |
-| 400    | `invalid_precondition`                                                                 | `If-Match: *`, a weak or unquoted tag, both headers, or `Formline-Replaces` with another revision |
-| 409    | `{ error: "account_mismatch", accountId }`                                             | See above                                                                                         |
-| 412    | `{ error: "revision_mismatch", accountId, storeId, revision, updatedAt, deviceLabel }` | Another version is stored. **Nothing was changed**. The last three fields are null if nothing is  |
-| 413    | `{ error: "body_too_large", maxBytes }`                                                | More than 6 MB, or more than 2 MB once compressed. Then `maxBytes` is just below what was sent    |
-| 428    | `precondition_required`                                                                | Neither header                                                                                    |
-| 429    | `rate_limited`                                                                         | More than 60 uploads of this account in an hour. Wait for `Retry-After`                           |
-| 503    | `busy`                                                                                 | Another transfer has not ended, or the operator is restoring. Wait for `Retry-After`              |
-| 507    | `storage_full`                                                                         | The server has no room. Reading still works                                                       |
+| Status | Body                                                                                   | Meaning                                                                                                 |
+| ------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| 200    | `{ accountId, storeId, revision, updatedAt }`                                          | Stored and on disk                                                                                      |
+| 400    | `invalid_precondition`                                                                 | `If-Match: *`, a weak or unquoted tag, both headers, or `Formline-Replaces` with another revision       |
+| 409    | `{ error: "account_mismatch", accountId }`                                             | See above                                                                                               |
+| 412    | `{ error: "revision_mismatch", accountId, storeId, revision, updatedAt, deviceLabel }` | Another version is stored. **Nothing was changed**. The last three fields are null if nothing is        |
+| 413    | `{ error: "body_too_large", maxBytes }`                                                | More than 6 MB, or more than 2 MB once compressed. Then `maxBytes` is just below what was sent          |
+| 428    | `precondition_required`                                                                | Neither header                                                                                          |
+| 429    | `rate_limited`                                                                         | More than 60 uploads of this account in an hour. Wait for `Retry-After`                                 |
+| 503    | `busy`                                                                                 | Another transfer has not ended, there was no room, or the operator is restoring. Wait for `Retry-After` |
+| 507    | `storage_full`                                                                         | The server has no room. Reading still works                                                             |
 
 `malformed_json` is also the answer to nesting deeper than 1000 levels.
 
 ### Taking turns
 
-Requests under `/api/sync` take turns, so that memory stays bounded. Two uploads and three downloads run at once, and **one of each per account**. Whoever has to wait longer than five seconds gets `503 busy`. An upload or a download is cut off after two minutes. So a device that stalls holds up its own account, not the others.
+Requests under `/api/sync` share a fixed amount of memory (`Room` in `server/limits.ts`), and each account has **one upload and one download at a time**.
+
+- **Uploads** share 12 MB while they arrive: 2 of the largest there can be, or 7 typical logs after two years. Only once all of it has arrived does an upload take one of two places for being checked and stored, one per address, which takes a moment and does not depend on the sender.
+- **Downloads** share 6 MB of compressed documents: 3 of the largest, or up to 48 real ones.
+- **Being slow is allowed.** A transfer has two minutes, and there is no minimum speed, because a phone in a basement is as slow as someone who stalls on purpose.
+- **When there is no room,** the next one waits. After two seconds it takes the place of whoever has used the most memory for the longest time, in this transfer and in those of the last minutes, if that is more than it has used itself. An upload that has to go gets `503 busy` with `Retry-After: 60`, and a download ends early. Whoever still has no room after five seconds gets `503 busy`.
+
+So accounts that stall, one or many, hold up their own devices and not the others.
+
+**How much can be fetched:** 300 MB an hour for one account and 600 MB for one address, counted as sent, then `429 rate_limited`. That is 54 times the heaviest log after five years. A `304` counts as 1 kB. The files of the app have a limit of their own, 200 MB an hour for one address, which is about 75 first visits with the copy for offline use. Then they too answer `429` with `{ "error": "rate_limited" }` and `Retry-After`. An installed app does not notice, as it opens from its own copy. `/healthz` has no limit.
 
 ### `GET /api/sync/revisions` and `GET /api/sync/revisions/:revision`
 
@@ -695,29 +706,30 @@ If the backup is from before the first upload, the answer is `204`. The device u
 
 What this is meant to withstand:
 
-| Threat                                     | Defence                                                                                                                                                                                                                                               |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Losing data through sync                   | Preconditions on every write, old revisions, one transaction per write that reaches the disk before the answer                                                                                                                                        |
-| Losing newer data after a restore          | The server knows each account's line of revisions and says when a device is not on it. The store ID changes with every restore                                                                                                                        |
-| Mixing up two people's data in one browser | Every sync request names its account, and nothing is stored or returned if another one is signed in. A log only opens for the account it belongs to, and is put away for anyone else. Data from before the first sign-in is only uploaded after a yes |
-| A stolen session cookie                    | Good for reading and syncing until it is signed out, but not for changing passkeys, deleting, inviting or recovering, which need a passkey. The owner sees such changes under `security`                                                              |
-| Access coming back with a restored backup  | A restore ends all sessions, recovery links and open invites, and lists which deletions to repeat                                                                                                                                                     |
-| A lost database file                       | The server does not start an empty one in its place, and the bootstrap token never works twice                                                                                                                                                        |
-| Losing data through a bad deploy           | No start without the volume, or on a newer schema. The workflow checks for the volume first                                                                                                                                                           |
-| Phishing and stolen passwords              | There are no passwords. A passkey only answers for this host name, and origin and RP ID are checked                                                                                                                                                   |
-| A replayed or swapped passkey response     | Challenges work once, for five minutes, for one ceremony, and for the invite, link or session that asked                                                                                                                                              |
-| Another website acting as the person       | Exact `Origin`, a JSON content type, no CORS, `SameSite=Lax`                                                                                                                                                                                          |
-| Script injection stealing the session      | `HttpOnly` cookie and a strict Content-Security-Policy                                                                                                                                                                                                |
-| A stolen copy of the database              | Session tokens and codes are stored as SHA-256 hashes, and passkeys as public keys. **Training data is readable**                                                                                                                                     |
-| Guessing codes                             | 160 random bits. Ten wrong codes lock an address out for 15 minutes                                                                                                                                                                                   |
-| Strangers signing up                       | A cap on accounts, 10 a day in all, and a switch. They are never admins, see nobody else, and cannot sign up before there is an admin                                                                                                                 |
-| Finding out who has an account             | Signing in asks for no name, and failures look alike. Signing up does say that a name is taken, at most 20 times an hour from one address                                                                                                             |
-| One person reaching another's data         | Every query is limited to the session's account. Tests try with other people's IDs                                                                                                                                                                    |
-| An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                                                                                          |
-| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Two uploads at a time and one per account, checked without building the document in memory. 200 connections, with time limits                                                                         |
-| Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                                                                                           |
-| Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                                                                                   |
-| A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                                                                                   |
+| Threat                                     | Defence                                                                                                                                                                                                                                                                     |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Losing data through sync                   | Preconditions on every write, old revisions, one transaction per write that reaches the disk before the answer                                                                                                                                                              |
+| Losing newer data after a restore          | The server knows each account's line of revisions and says when a device is not on it. The store ID changes with every restore                                                                                                                                              |
+| Mixing up two people's data in one browser | Every sync request names its account, and nothing is stored or returned if another one is signed in. A log only opens for the account it belongs to, and is put away for anyone else. Data from before the first sign-in is only uploaded after a yes                       |
+| A stolen session cookie                    | Good for reading and syncing until it is signed out, but not for changing passkeys, deleting, inviting or recovering, which need a passkey. The owner sees such changes under `security`                                                                                    |
+| Access coming back with a restored backup  | A restore ends all sessions, recovery links and open invites, and lists which deletions to repeat                                                                                                                                                                           |
+| A lost database file                       | The server does not start an empty one in its place, and the bootstrap token never works twice                                                                                                                                                                              |
+| Losing data through a bad deploy           | No start without the volume, or on a newer schema. The workflow checks for the volume first                                                                                                                                                                                 |
+| Phishing and stolen passwords              | There are no passwords. A passkey only answers for this host name, and origin and RP ID are checked                                                                                                                                                                         |
+| A replayed or swapped passkey response     | Challenges work once, for five minutes, for one ceremony, and for the invite, link or session that asked                                                                                                                                                                    |
+| Another website acting as the person       | Exact `Origin`, a JSON content type, no CORS, `SameSite=Lax`                                                                                                                                                                                                                |
+| Script injection stealing the session      | `HttpOnly` cookie and a strict Content-Security-Policy                                                                                                                                                                                                                      |
+| A stolen copy of the database              | Session tokens and codes are stored as SHA-256 hashes, and passkeys as public keys. **Training data is readable**                                                                                                                                                           |
+| Guessing codes                             | 160 random bits. Ten wrong codes lock an address out for 15 minutes                                                                                                                                                                                                         |
+| Strangers signing up                       | A cap on accounts, 10 a day in all, and a switch. They are never admins, see nobody else, and cannot sign up before there is an admin                                                                                                                                       |
+| Finding out who has an account             | Signing in asks for no name, and failures look alike. Signing up does say that a name is taken, at most 20 times an hour from one address                                                                                                                                   |
+| One person reaching another's data         | Every query is limited to the session's account. Tests try with other people's IDs                                                                                                                                                                                          |
+| An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                                                                                                                |
+| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Uploads and downloads share fixed amounts of memory, one of each per account, and whoever has used the most makes room for others. Documents are checked without building them in memory. 200 connections, with time limits |
+| Filling the disk without uploads           | 50 sessions, 20 passkeys and 500 entries about passkeys per account. [DEPLOY.md](DEPLOY.md#what-bounds-the-volume) has the sum                                                                                                                                              |
+| Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                                                                                                                 |
+| Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                                                                                                         |
+| A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                                                                                                         |
 
 A cloned security key is noticed by its counter. Synced passkeys are copies by design and mostly report 0, so their counter is recorded but never locks anyone out.
 
@@ -726,9 +738,9 @@ Not covered:
 - **The operator.** Data is not end-to-end encrypted. Whoever controls the Fly account can read it, and anyone with a recovery link can enter an account. The person sees that a link was made and used, but only afterwards and only in the app.
 - **Other people on a shared device who look into the browser itself.** The app shows nobody else's log, but logs that were put away stay in its storage, readable with developer tools. A session that the server ended leaves the log open until someone signs in or out.
 - **An unlocked device, or malware on it.** Someone who can also pass the device's own check can do everything its owner can.
-- **A flood of requests from many addresses.** Limits are kept in memory per machine and start again when it restarts.
+- **A flood of requests from many addresses.** Each address can still fetch 200 MB of files an hour. Limits are kept in memory per machine and start again when it restarts.
 - **Strangers who use up the places.** 50 full accounts fit on the volume, so they cannot stop uploads for everyone. But they can take all 50 places within five days, or a day's 10 sign-ups every day. Invites still work, also past the cap. [DEPLOY.md](DEPLOY.md#when-strangers-sign-up) says what to do.
-- **Several accounts that stall together.** One account can only hold up itself, but two that upload slowly at the same time take both places, for up to two minutes each time. Devices try again by themselves.
+- **Many new accounts that stall together.** Accounts that keep filling the room for uploads or downloads lose it to everyone who uses less. But each new account starts with nothing used, and a wait of two to five seconds remains. There can only be 10 new ones a day. Devices try again by themselves.
 - **Faulty apps.** One can push out copies from within the last hour, but not older ones while there is room for them.
 - **Someone who takes a name that looks like another person's.** Equal names are refused, look-alike letters are not. The list of people shows who signed up without an invite, when, and when they were last seen.
 - **Deleted data in copies.** Deleting overwrites it in the database and its write-ahead log at once, or within ten minutes if the file is in use. Volume snapshots, backups and the file a restore sets aside still have it.

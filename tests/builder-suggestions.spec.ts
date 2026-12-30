@@ -253,7 +253,7 @@ const SAME_JOB: {
     what: "goes to its own place",
     week: () => draftOf(UNEVEN),
     day: 3,
-    now: "back-squat, bulgarian-split-squat, seated-calf-raise, leg-press-calf-raise, leg-extension",
+    now: "back-squat, bulgarian-split-squat, leg-extension, seated-calf-raise, leg-press-calf-raise",
   },
   {
     // Another press, so it belongs right where the old one was.

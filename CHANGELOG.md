@@ -28,6 +28,10 @@ Invite people from the app, and a first open that feels made.
 - Coming back to the week in the builder, and to any screen, leaves the list where it was.
 - On phones without container queries (iOS 15), the chosen answer of a switch shows again, and large text keeps its room in a workout, in Plan and on Block complete.
 - A weight and its reps stay on one line in large text, Log stays above the keyboard, and Cancel in the plan editor reads as the way out.
+- Searching for a lift in the builder with large text and the keyboard open shows whole results you can pick.
+- Setup keeps the weekdays and time limits you chose for each number of days.
+- Undo in the builder returns the list to where it was, and a slow double tap on "Finish & review week" no longer saves the plan.
+- The split builder lays out on phones without container queries.
 
 ### Security
 

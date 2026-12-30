@@ -429,46 +429,17 @@ function SaveState() {
 function NextWorkout() {
   const { state, act, ask, begin } = useApp();
   const [layer, show] = useState<Layer | null>(null);
-  const [firstArrival, setFirstArrival] = useState(() => {
-    const fresh = consumeFirstPlanArrival();
-    return fresh && !still() && document.visibilityState !== "hidden";
-  });
+  const [firstArrival] = useState(consumeFirstPlanArrival);
   const review = useReview();
   const offers = useRef<HTMLHeadingElement>(null);
 
-  // Single calm opacity-only reveal on the workout pane after accepting the
-  // initial plan. Runs after Screen's usePane; every row stays in its final box.
+  // The first plan arrives as one, with every row in its place from the start.
   useLayoutEffect(() => {
     if (!firstArrival) return;
-    const column = document.querySelector(".fl-today .fl-column");
-    let settled = false;
-    const onDone = () => {
-      if (settled) return;
-      settled = true;
-      removeEventListener("pointerdown", finish, true);
-      removeEventListener("keydown", finish, true);
-      setFirstArrival(false);
-    };
-    const anim = play(
-      column,
-      [{ opacity: 0 }, { opacity: 1 }],
-      260,
-      "--e-out",
-      { then: onDone },
-    );
-    const finish = () => anim?.finish();
-    if (!anim) return;
-    addEventListener("pointerdown", finish, { capture: true, passive: true });
-    addEventListener("keydown", finish, { capture: true, passive: true });
-    return () => {
-      settled = true;
-      removeEventListener("pointerdown", finish, true);
-      removeEventListener("keydown", finish, true);
-      anim.cancel();
-    };
-    // Only on initial arrival mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const column = document.querySelector(".fl-today [data-pane] > .fl-column");
+    const anim = play(column, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out");
+    return () => anim?.cancel();
+  }, [firstArrival]);
   const { active } = state;
   const day = nextDay(state);
   const last = state.history.at(-1);
@@ -497,7 +468,7 @@ function NextWorkout() {
 
   return (
     <Screen
-      className={`fl-today ${firstArrival ? "is-first-arrival" : ""}`}
+      className="fl-today"
       eyebrow={
         active
           ? "In progress"

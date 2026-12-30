@@ -31,7 +31,7 @@ import { eligibleExercises } from "../planning/dose";
 import { planWarnings } from "../planning/explain";
 import { guardBack } from "../app/route";
 import { Dialog } from "../ui/Dialog";
-import { play, still } from "../ui/motion";
+import { play } from "../ui/motion";
 import { fit } from "../ui/pane";
 import { Whole } from "../ui/Whole";
 import { Notes } from "../notes";
@@ -311,7 +311,6 @@ export default function PlanEditor({
   asksOnBack,
   saveLabel,
   entrance = "none",
-  onUsedEntrance,
   footerNotice,
   onChange,
   onSave,
@@ -323,10 +322,8 @@ export default function PlanEditor({
   /** Whether the system's Back would leave, not only go a step back. */
   asksOnBack: boolean;
   saveLabel: string;
-  /** How Review entered: freshly built plan, forward step, or direct edit. */
+  /** How Review came up: with a new plan, as the next step, or at once. */
   entrance?: "built" | "forward" | "none";
-  /** Clears the one-shot entrance mode once Review has mounted. */
-  onUsedEntrance?: () => void;
   /** Optional unresolved-shortfall notice carried from Setup above Accept. */
   footerNotice?: ReactNode;
   /** exact restores an earlier plan as it was, without marking a new edit. */
@@ -352,61 +349,34 @@ export default function PlanEditor({
   const [message, setMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [builtReveal, setBuiltReveal] = useState(
-    () =>
-      entrance === "built" &&
-      !still() &&
-      document.visibilityState !== "hidden",
-  );
   const { list: lifts, mark: markLifts } = useReorder<HTMLDivElement>();
   const { list: sessions, mark: markDays } = useReorder<HTMLElement>();
 
   useLayoutEffect(coverTap, []);
-  useEffect(() => {
-    if (entrance !== "none") onUsedEntrance?.();
-    // Only once on mount so history traversals never replay the entrance.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   useLayoutEffect(() => {
-    const body = bodyRef.current;
-    if (!body) return;
-    if (entrance === "forward") {
-      if (still()) return;
-      const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
-      const anim = play(
-        body,
-        [
-          { transform: `translate3d(${16 * ahead}px, 0, 0)`, opacity: 0.2 },
-          { transform: "translate3d(0, 0, 0)", opacity: 1 },
-        ],
-        "--t-move",
-        "--e-move",
-      );
-      return () => anim?.cancel();
-    }
-    if (!builtReveal) return;
-    let settled = false;
-    const onDone = () => {
-      if (settled) return;
-      settled = true;
-      removeEventListener("pointerdown", finish, true);
-      removeEventListener("keydown", finish, true);
-      setBuiltReveal(false);
-    };
-    const anim = play(body, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out", {
-      then: onDone,
-    });
-    const finish = () => anim?.finish();
-    if (!anim) return;
-    addEventListener("pointerdown", finish, { capture: true, passive: true });
-    addEventListener("keydown", finish, { capture: true, passive: true });
-    return () => {
-      settled = true;
-      removeEventListener("pointerdown", finish, true);
-      removeEventListener("keydown", finish, true);
-      anim.cancel();
-    };
-    // Only on initial mount from Goals.
+    const body = bodyRef.current!;
+    const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
+    const anim =
+      entrance === "built"
+        ? // The whole week at once and in its place, so a tap always lands on
+          // what is under the finger.
+          play(body, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out")
+        : entrance === "forward"
+          ? play(
+              body,
+              [
+                {
+                  transform: `translate3d(${16 * ahead}px, 0, 0)`,
+                  opacity: 0.2,
+                },
+                { transform: "translate3d(0, 0, 0)", opacity: 1 },
+              ],
+              "--t-move",
+              "--e-move",
+            )
+          : undefined;
+    return () => anim?.cancel();
+    // Only as it comes up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
@@ -611,10 +581,7 @@ export default function PlanEditor({
       </header>
 
       <div className="fs-scroll" ref={fit}>
-        <div
-          className={`fs-column ${builtReveal ? "is-built-enter" : ""}`}
-          ref={bodyRef}
-        >
+        <div className="fs-column" ref={bodyRef}>
           <div className="fs-intro">
             <div className="fs-title-row">
               <h1 className="fs-heading" ref={heading} tabIndex={-1}>

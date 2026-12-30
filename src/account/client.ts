@@ -479,7 +479,11 @@ export class Accounts {
    */
   async settled(timeout = 15_000): Promise<void> {
     await this.#ran(timeout);
-    await this.#showing;
+    // Reading the log back must not keep anyone on the entry screen either.
+    await Promise.race([
+      Promise.resolve(this.#showing).catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
+    ]);
   }
   async #ran(timeout: number): Promise<void> {
     const done = () => {

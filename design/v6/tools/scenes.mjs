@@ -165,7 +165,7 @@ export function buildStillScenes(meta) {
         { tap: { role: "button", name: "Continue" } },
         { tap: { role: "button", name: "Continue" } },
         { tap: { role: "button", name: "Build my plan" }, afterMs: 220 },
-        { waitVisible: { role: "button", name: "Accept plan" } },
+        { waitVisible: { role: "button", name: "Save plan" } },
       ],
     },
 
@@ -926,10 +926,10 @@ export function buildMotionScenes(meta) {
       title: "Back: Plan editor -> Plan",
       fixture: "month",
       route: "#/edit",
-      setup: [{ waitVisible: { role: "button", name: "Cancel" } }],
+      setup: [{ waitVisible: { role: "button", name: "Save changes" } }],
       action: {
         kind: "tap",
-        target: { role: "button", name: "Cancel" },
+        target: { role: "button", name: "Plan" },
       },
       settleWaitMs: 420,
     },
@@ -2103,7 +2103,7 @@ export function buildMotionScenes(meta) {
     },
     {
       id: "motion-setup-accept-to-today",
-      title: "Onboarding: Accept plan -> First arrival on Today",
+      title: "Onboarding: Save plan -> First arrival on Today",
       fixture: "new",
       route: "#/today",
       setup: [
@@ -2111,11 +2111,11 @@ export function buildMotionScenes(meta) {
         { tap: { role: "button", name: "Continue" } },
         { tap: { role: "button", name: "Continue" }, afterMs: 900 },
         { tap: { role: "button", name: "Build my plan" }, afterMs: 650 },
-        { waitVisible: { role: "button", name: "Accept plan" } },
+        { waitVisible: { role: "button", name: "Save plan" } },
       ],
       action: {
         kind: "tap",
-        target: { role: "button", name: "Accept plan" },
+        target: { role: "button", name: "Save plan" },
       },
       settleWaitMs: 750,
     },

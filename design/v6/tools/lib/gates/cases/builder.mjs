@@ -154,7 +154,7 @@ add("entry-setup", "From the first screen of Setup into an empty week, out and b
   await tapRow(t, "barbell-bench-press");
   await t.tap("Back", { settle: 800 });
   const resume = t.page.getByRole("button", { name: /^Resume split/ });
-  const told = t.probe("resume-offered", "S27.E S27.C", "Leaving keeps the draft. The first screen offers it with how far it is, and to start over", async () => ({ resume: flat((await resume.locator("b").allInnerTexts()).join(" ")), kept: flat((await resume.locator("small").allInnerTexts()).join(" ")), over: await t.page.getByRole("button", { name: "Start the draft over" }).count() }), (v) => v.resume === "Resume split · 1 of 6 days" && v.kept === "Your unfinished draft, saved on this device." && v.over === 1);
+  const told = t.probe("resume-offered", "S27.E S27.C", "Leaving keeps the draft. The first screen offers it with how far it is, and to delete it", async () => ({ resume: flat((await resume.locator("b").allInnerTexts()).join(" ")), kept: flat((await resume.locator("small").allInnerTexts()).join(" ")), over: await t.page.getByRole("button", { name: "Delete draft" }).count() }), (v) => v.resume === "Resume split · 1 of 6 days" && v.kept === "Your unfinished draft, saved on this device." && v.over === 1);
   await told.now({ within: 1500 });
   await t.tap(resume, { settle: 900 });
   await told.wrong("in the builder");
@@ -162,15 +162,16 @@ add("entry-setup", "From the first screen of Setup into an empty week, out and b
   same.judgeOnly("an empty day", { view: "lifts", day: "Day 1", lifts: 0 });
   await same.now();
   await t.tap("Back", { settle: 800 });
-  await t.tap(t.page.getByRole("button", { name: "Start the draft over" }), { settle: 600 });
-  const kept = t.probe("over-asks", "S27.E", "Starting the draft over asks before it takes the draft away, and Keep draft keeps it", async () => ({ open: await t.sheet().count(), lifts: (await stored(t))?.plan.days[0].slots.length ?? 0 }), (v) => !v.open && v.lifts === 1);
+  await t.tap(t.page.getByRole("button", { name: "Delete draft" }), { settle: 600 });
+  const kept = t.probe("over-asks", "S27.E", "Deleting the draft asks before it takes it away, and Keep draft keeps it", async () => ({ open: await t.sheet().count(), lifts: (await stored(t))?.plan.days[0].slots.length ?? 0 }), (v) => !v.open && v.lifts === 1);
   await kept.wrong("while it asks");
   await t.tap(t.sheet().getByRole("button", { name: "Keep draft" }), { settle: 700 });
   await kept.now();
-  await t.tap(t.page.getByRole("button", { name: "Start the draft over" }), { settle: 600 });
-  await t.tap(t.sheet().getByRole("button", { name: "Start over" }), { settle: 700 });
+  await t.tap(t.page.getByRole("button", { name: "Delete draft" }), { settle: 600 });
+  await t.tap(t.sheet().getByRole("button", { name: "Delete draft" }), { settle: 700 });
+  await t.tap(OWN, { settle: 600 });
   await t.tap(t.sheet().getByRole("button", { name: "2 days" }), { settle: 900 });
-  const gone = t.probe("started-over", "S27.E", "Start over and a number of days put an empty split in the draft’s place", async () => { const d = await stored(t); return { days: d?.plan.days.length ?? 0, lifts: d?.plan.days.flatMap((x) => x.slots).length ?? -1 }; }, (v) => v.days === 2 && v.lifts === 0);
+  const gone = t.probe("started-over", "S27.E", "Deleting the draft and a number of days put an empty split in its place", async () => { const d = await stored(t); return { days: d?.plan.days.length ?? 0, lifts: d?.plan.days.flatMap((x) => x.slots).length ?? -1 }; }, (v) => v.days === 2 && v.lifts === 0);
   gone.judgeOnly("still there", { days: 6, lifts: 1 });
   await gone.now();
 }, { envs: large });
@@ -339,8 +340,9 @@ add("resume", "Reload, and Back with Resume, in every view", async (t) => {
     const whole = t.probe(`${name}-kept`, "S27.E", `And nothing of the split is lost (${name})`, () => splitText(t), (v) => v === split);
     await whole.now({ image: false });
     whole.judgeOnly("another split", "{}");
-    // Out by the app's own way, and in again by Resume.
-    if (name === "week") await t.back();
+    // Out by the app's own way, and in again by Resume. Every Back in Week leads
+    // to a day first, so from there the address leads out.
+    if (name === "week") await t.page.evaluate(() => { location.hash = "#/today"; });
     else await t.tap("Back", { settle: 700 });
     await t.settle(400);
     const resume = t.page.getByRole("button", { name: /^Resume split/ });

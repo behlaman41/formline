@@ -221,9 +221,9 @@ add("editor-cancel", "Leaving with changes", async (t) => {
   await t.tap(liftRows(t).nth(1));
   await t.tap(t.sheet().getByRole("button", { name: "More sets" }));
   await t.tap(t.sheet().getByRole("button", { name: "Done" }), { settle: 600 });
-  const ask = t.probe("asks", "S17.E I06.E", "Leaving with changes asks first, by Cancel and by the phone’s Back", async () => (await t.sheet().innerText({ timeout: 300 }).catch(() => "")).split("\n")[0], (v) => /Discard your changes/.test(v));
+  const ask = t.probe("asks", "S17.E I06.E", "Leaving with changes asks first, by the way back to Plan and by the phone’s Back", async () => (await t.sheet().innerText({ timeout: 300 }).catch(() => "")).split("\n")[0], (v) => /Discard your changes/.test(v));
   await ask.wrong("before leaving");
-  await t.tap("Cancel");
+  await t.tap("Plan");
   await ask.now({ within: 600 });
   await t.tap(t.sheet().getByRole("button", { name: "Keep editing" }));
   const stays = t.probe("keep-editing", "S17.E", "“Keep editing” keeps the editor open", async () => ({ days: await sessions(t).count(), save: await t.button("Save changes").count() }), (v) => v.days === n && v.save === 1);

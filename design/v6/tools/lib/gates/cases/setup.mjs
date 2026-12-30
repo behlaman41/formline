@@ -195,7 +195,7 @@ add("worker-blocked", "The planner’s worker cannot start", async (t) => {
   const options = t.probe("estimate", "S04.E I13.E", "Step 4 still shows sets and time for every level", async () => ({ blocked: await t.page.evaluate(() => window.__blocked ?? 0), levels: (await t.page.locator(".fs-vol-option").allInnerTexts()).filter((x) => /\d+ sets/.test(x)).length }), (v) => v.blocked > 0 && v.levels >= 3);
   options.judgeOnly("no numbers", { blocked: 1, levels: 0 });
   await options.now({ within: 15000 });
-  const built = t.probe("built", "S04.E S05.E", "“Build my plan” still builds one", async () => t.button("Accept plan").count(), (n) => n === 1);
+  const built = t.probe("built", "S04.E S05.E", "“Build my plan” still builds one", async () => t.button("Save plan").count(), (n) => n === 1);
   await built.wrong("before the tap");
   await t.tap("Build my plan", { settle: 0 });
   await built.now({ within: 20000 });
@@ -218,7 +218,7 @@ add("volume", "Volume: remedies, no scroll of its own, the same count on review"
   const says = async () => (await level("High").innerText()).replace(/\s+/g, " ");
   const sets = +(await says()).match(/(\d+) sets/)?.[1];
   await t.tap("Build my plan", { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   await t.settle(400);
   const match = t.probe("same-count", "S04.E S05.E", "The weekly sets on review are those that step 4 promised", async () => ({ promised: sets, review: [...new Set((await t.page.locator("main").innerText()).match(/\d+(?= sets\s*(\/|a|per)\s*week)/gi) ?? [])].map(Number) }), (v) => v.review.length > 0 && v.review.includes(v.promised));
   match.judgeOnly("another number", { promised: sets, review: [sets - 1] });
@@ -273,10 +273,10 @@ add("adjust", "Review: Adjust and back", async (t) => {
   await toStep(t, 3);
   await solved(t);
   await t.tap("Build my plan", { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   await t.settle(500);
   const gap = t.page.locator(".fs-review-gap");
-  const says = t.probe("gap", "S05.E", "Review says what does not fit, above Accept, with Adjust next to it", async () => ({ text: (await gap.count()) ? (await gap.innerText()).replace(/\s+/g, " ").slice(0, 120) : "", above: (await gap.count()) ? (await gap.boundingBox()).y < (await t.button("Accept plan").boundingBox()).y : false }), (v) => /\d+ of \d+ sets fit/.test(v.text) && v.above);
+  const says = t.probe("gap", "S05.E", "Review says what does not fit, above Accept, with Adjust next to it", async () => ({ text: (await gap.count()) ? (await gap.innerText()).replace(/\s+/g, " ").slice(0, 120) : "", above: (await gap.count()) ? (await gap.boundingBox()).y < (await t.button("Save plan").boundingBox()).y : false }), (v) => /\d+ of \d+ sets fit/.test(v.text) && v.above);
   await says.now();
   const facts = async () => t.page.locator(".fs-session").allInnerTexts();
   const before = JSON.stringify(await facts());
@@ -287,13 +287,13 @@ add("adjust", "Review: Adjust and back", async (t) => {
   const same = t.probe("unchanged", "S05.E S05.C", "Going on without a change gives the same review", async () => JSON.stringify(await facts()), (v) => v === before && v !== "[]");
   await same.wrong("on step 4");
   await t.tap(t.page.locator(".fs-foot button").last(), { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   await t.settle(400);
   await same.now();
   await t.tap(gap.getByRole("button", { name: "Adjust" }), { settle: 900 });
   await t.tap(t.page.locator(".fs-vol-option").filter({ hasText: "Lean" }), { settle: 900 });
   await t.tap(t.page.locator(".fs-foot button").last(), { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   await t.settle(400);
   await says.wrong("after Lean, where everything fits");
   const fits = t.probe("fixed", "S05.E", "With Lean the gap is gone from review", () => gap.count(), (n) => n === 0);
@@ -305,7 +305,7 @@ add("review-edit", "Review: edit, back and accept without losing anything", asyn
   await toStep(t, 3);
   await solved(t);
   await t.tap("Build my plan", { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   await t.settle(400);
   const names = () => t.page.locator(".fs-session").allInnerTexts().then((all) => all.map((x) => x.replace(/\s+/g, " ")).join(" | "));
   const before = await names();
@@ -314,12 +314,12 @@ add("review-edit", "Review: edit, back and accept without losing anything", asyn
   await back.wrong("on the time step");
   await t.tap("Continue", { settle: 900 });
   await t.tap(t.page.locator(".fs-foot button").last(), { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   await t.settle(400);
   await back.now();
   const started = t.probe("accepted", "S05.E S06.E", "Accepting starts exactly this plan, once", async () => { const s = (await t.db())?.state; return { days: s?.plan?.days.length ?? 0, history: s?.history?.length ?? -1 }; }, (v) => v.days === 4 && v.history === 0);
   await started.wrong("before accepting");
-  const at = await t.button("Accept plan").boundingBox();
+  const at = await t.button("Save plan").boundingBox();
   await t.page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
   await t.page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
   await t.settle(1200);
@@ -349,10 +349,10 @@ add("returning", "Returning user: starting weights", async (t) => {
   for (let i = 0; i < 3; i++) await t.tap("Continue", { settle: 500 });
   await solved(t);
   await t.tap("Build my plan", { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   const saved = t.probe("weights", "S05.E S06.E", "The new plan opens with past weights on lifts that were trained, and the history stays", async () => { const s = (await t.db())?.state; return { history: s.history.length, block: s.plan.id ?? s.plan.createdAt ?? "", kg: (await t.region("Targets").innerText({ timeout: 500 }).catch(() => "")).match(/\d+(\.\d+)? kg/g)?.length ?? 0 }; }, (v) => v.history > 0 && v.kg > 0);
   await saved.wrong("on review, before accepting");
-  await t.tap("Accept plan", { settle: 600 });
+  await t.tap("Save plan", { settle: 600 });
   await t.tap(t.sheet().getByRole("button", { name: "Replace plan" }), { settle: 1200 });
   await saved.now({ within: 3000 });
 });
@@ -391,9 +391,9 @@ add("equipment", "Equipment: off and on, stations, exercises to avoid", async (t
 const accept = async (t) => {
   await solved(t);
   await t.tap("Build my plan", { settle: 0 });
-  await t.visible(t.button("Accept plan"), 20000);
+  await t.visible(t.button("Save plan"), 20000);
   await t.settle(400);
-  await t.tap("Accept plan", { settle: 1200 });
+  await t.tap("Save plan", { settle: 1200 });
   return (await t.state()).plan;
 };
 const perMuscle = (t, plan) => { const out = {}; for (const day of plan.days) for (const { exerciseId, sets } of day.slots) { const m = t.fx.mod.exercise(exerciseId).muscleGroup; out[m] = (out[m] ?? 0) + sets; } return out; };

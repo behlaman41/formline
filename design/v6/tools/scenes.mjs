@@ -2005,7 +2005,7 @@ export function buildMotionScenes(meta) {
       accountMode: "open",
       route: "#/join/demo-invite-code",
       setup: [
-        { waitVisible: { role: "heading", name: /Join Formline/i } },
+        { waitVisible: { role: "heading", name: /invited you to Formline/i } },
       ],
       action: {
         kind: "reload",

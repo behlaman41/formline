@@ -3,6 +3,12 @@
 import { expect, type Page } from "@playwright/test";
 import { type AccountServer, test as withAccounts } from "./support/accounts";
 import { App } from "./support/app";
+import {
+  admin,
+  inviteFrom,
+  person,
+  softPasskeys,
+} from "./support/soft-passkeys";
 import { test as withoutAccounts } from "./support/test";
 
 const openSignUps = (site: AccountServer) => {
@@ -39,6 +45,108 @@ async function runningSpatialAnimations(page: Page) {
     }
     return out;
   });
+}
+
+interface Moved {
+  /** The class of what moved. */
+  on: string;
+  /** The name of a CSS animation, or "script". */
+  by: string;
+  /** Where a script's animation starts. */
+  from: string;
+  /** The heading on screen at that moment. */
+  screen: string;
+}
+/** Notes everything that starts to move, from the next load on. */
+const recordMotion = (page: Page) =>
+  page.addInitScript(() => {
+    const moved: Moved[] = [];
+    Object.assign(window, { moved });
+    const note = (node: Element, by: string, from: string) =>
+      moved.push({
+        on: node.getAttribute("class") ?? node.tagName,
+        by,
+        from,
+        screen: document.querySelector("h1")?.textContent?.trim() ?? "",
+      });
+    document.addEventListener(
+      "animationstart",
+      (event) => note(event.target as Element, event.animationName, ""),
+      true,
+    );
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const [first] = Array.isArray(frames) ? frames : [];
+      note(this, "script", String(first?.transform ?? "none"));
+      return animate.call(this, frames, options);
+    };
+  });
+/** What moved since the last time this was asked. */
+const motion = (page: Page) =>
+  page.evaluate(() => {
+    const moved = Reflect.get(window, "moved") as Moved[];
+    return moved.splice(0);
+  });
+/** The same, without forgetting it. */
+const seen = (page: Page) =>
+  page.evaluate(() => Reflect.get(window, "moved") as Moved[]);
+const openings = (moved: Moved[]) =>
+  moved.filter(({ by }) => by === "ac-draw-stem").map(({ screen }) => screen);
+/** A setup screen as a whole, a row of a plan, or its progress bar. */
+const ofSetup = (moved: Moved[]) =>
+  moved.filter(
+    ({ on, by }) =>
+      /fs-(column|step-body|session-row|intro|block)/.test(on) ||
+      by === "fs-progress-in",
+  );
+
+/**
+ * Stops everything that moves at one moment of its time, in the first frame
+ * that shows `selector`. A tap then meets a screen that is still arriving,
+ * however slow this machine is.
+ */
+const holdAt = (page: Page, selector: string, ms: number) =>
+  page.evaluate(
+    ([selector, ms]) => {
+      Object.assign(window, { held: false });
+      const look = () => {
+        if (!document.querySelector(selector))
+          return void requestAnimationFrame(look);
+        for (const animation of document.getAnimations()) {
+          if (animation.effect?.getComputedTiming().endTime === Infinity)
+            continue;
+          animation.pause();
+          animation.currentTime = ms;
+        }
+        Object.assign(window, { held: true });
+      };
+      requestAnimationFrame(look);
+    },
+    [selector, ms] as const,
+  );
+const held = (page: Page) =>
+  page.waitForFunction(() => Reflect.get(window, "held") === true);
+
+/** Where everything is that can be tapped inside `selector`. */
+const targets = (page: Page, selector: string) =>
+  page
+    .locator(`${selector} :is(button, a, summary, input)`)
+    .evaluateAll((nodes) =>
+      nodes
+        .map((node) => node.getBoundingClientRect())
+        // A sheet that has closed is still there for a moment, without a size.
+        .filter(({ width }) => width > 0)
+        .map(({ x, y, width, height }) =>
+          [x, y, width, height].map((n) => Math.round(n * 10) / 10),
+        ),
+    );
+
+/** To the last question of a new setup. */
+async function questions(app: App) {
+  await expect(app.heading("Choose your goal")).toBeVisible();
+  await app.setup.next("Set muscle priorities");
+  await app.setup.next("Plan your time");
+  await app.setup.next("Equipment and effort");
 }
 
 withAccounts(
@@ -299,17 +407,76 @@ withAccounts(
     await expect(app.heading("Sign in")).toBeVisible();
     await expect(page.locator("main.ac-enter.is-opening")).toHaveCount(0);
 
-    // 2. Arriving via an invite link plays the opening once and ends settled.
-    await page.goto(`${site.url}#/join/demo-invite-code`);
+    // 2. Arriving with an invite plays it on Join, once the server knows it.
+    const invite = await inviteFrom(await admin(site));
+    await recordMotion(page);
+    await page.goto(invite);
     await page.reload();
-    await expect(page.locator("main.ac-enter.is-opening")).toBeVisible();
-    await expect(app.heading("Join Formline")).toBeVisible();
+    await expect(app.heading("Asha invited you to Formline")).toBeVisible();
     await expect(page.locator("main.ac-enter.is-opening")).toHaveCount(0, {
       timeout: 1500,
     });
+    expect(new Set(openings(await motion(page)))).toEqual(
+      new Set(["Asha invited you to Formline"]),
+    );
     await expect(app.button("Create passkey and join")).toBeInViewport({
       ratio: 1,
     });
+  },
+);
+
+withAccounts(
+  "what stands in the way of an entry screen leaves the opening to it",
+  async ({ site, browser, contextOptions }) => {
+    const invite = await inviteFrom(await admin(site));
+    const fresh = async (userAgent?: string) => {
+      const context = await browser.newContext({
+        ...contextOptions,
+        reducedMotion: "no-preference",
+        ...(userAgent && { userAgent }),
+      });
+      const page = await context.newPage();
+      await softPasskeys(page, person(site).authenticator);
+      await recordMotion(page);
+      return { context, page, app: new App(page, site.url) };
+    };
+
+    // The server does not answer, and then it does.
+    for (const [address, title] of [
+      ["#/create", "Plan and log your workouts"],
+      ["#/signin", "Sign in"],
+    ]) {
+      const { context, page, app } = await fresh();
+      site.fault = ({ url }) =>
+        url === "/healthz" ? { status: 503 } : undefined;
+      await page.goto(site.url + address);
+      await expect(app.heading("Formline didn’t answer")).toBeVisible();
+      site.fault = () => undefined;
+      // The app may ask again by itself first.
+      await app
+        .button("Try again")
+        .click({ timeout: 1000 })
+        .catch(() => {});
+      await expect(app.heading(title)).toBeVisible();
+      await expect
+        .poll(async () => new Set(openings(await seen(page))))
+        .toEqual(new Set([title]));
+      await context.close();
+    }
+
+    // A link that opens inside another app says so before it shows Join.
+    const { context, page, app } = await fresh(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 WhatsApp/25.1",
+    );
+    await page.goto(invite);
+    await expect(app.heading("Open this in Safari")).toBeVisible();
+    expect(openings(await seen(page))).toEqual([]);
+    await app.button("Continue here").click();
+    await expect(app.heading("Asha invited you to Formline")).toBeVisible();
+    await expect
+      .poll(async () => new Set(openings(await seen(page))))
+      .toEqual(new Set(["Asha invited you to Formline"]));
+    await context.close();
   },
 );
 
@@ -353,11 +520,12 @@ withAccounts(
 );
 
 withoutAccounts(
-  "onboarding steps move directionally, Build my plan cascades, and Today arrives once",
+  "onboarding steps move directionally, and the new plan and Today each arrive once and as one",
   async ({ app }) => {
     const { page } = app;
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 390, height: 844 });
+    await recordMotion(page);
     await app.open();
     await expect(app.heading("Choose your goal")).toBeVisible();
 
@@ -406,528 +574,346 @@ withoutAccounts(
     await app.button("Continue").click();
     await expect(app.heading("Equipment and effort")).toBeVisible();
 
-    // Watch for built-plan reveal class and Today first-arrival class.
-    await page.evaluate(() => {
-      const seen = { builtReveal: false, todayArrival: false };
-      Object.assign(window, { __onboardProbe: seen });
-      const watch = () => {
-        if (document.querySelector(".fs-column.is-built-enter"))
-          seen.builtReveal = true;
-        if (document.querySelector("main.fl-today.is-first-arrival"))
-          seen.todayArrival = true;
-        requestAnimationFrame(watch);
-      };
-      requestAnimationFrame(watch);
-    });
-
+    // The week and then Today fade in whole. Nothing in them moves by itself.
+    await motion(page);
     await app.button("Build my plan").click();
     await expect(app.button("Accept plan")).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator(".fs-column.is-built-enter")).toHaveCount(0, {
-      timeout: 1500,
-    });
-    expect(
-      await page.evaluate(
-        () =>
-          (Reflect.get(window, "__onboardProbe") as { builtReveal: boolean })
-            .builtReveal,
-      ),
-    ).toBe(true);
-
-    // Accept plan triggers one-shot Today arrival.
+    expect(ofSetup(await motion(page))).toEqual([
+      expect.objectContaining({ on: "fs-column", by: "script", from: "none" }),
+    ]);
     await app.button("Accept plan").click();
     await expect(app.button(/^Start /)).toBeVisible();
-    await expect(page.locator("main.fl-today.is-first-arrival")).toHaveCount(
-      0,
-      { timeout: 1500 },
-    );
-    expect(
-      await page.evaluate(
-        () =>
-          (Reflect.get(window, "__onboardProbe") as { todayArrival: boolean })
-            .todayArrival,
-      ),
-    ).toBe(true);
+    const ofToday = (moved: Moved[]) =>
+      moved.filter(({ on, by }) => /fl-column|td-/.test(on) || /^td-/.test(by));
+    expect(ofToday(await motion(page))).toEqual([
+      expect.objectContaining({ on: "fl-column", by: "script", from: "none" }),
+    ]);
 
-    // Switching away and returning to Today must NOT replay the first-arrival animation.
-    await page.evaluate(() => {
-      (
-        Reflect.get(window, "__onboardProbe") as { todayArrival: boolean }
-      ).todayArrival = false;
-    });
+    // Coming back to Today is not the first arrival.
     await app.tab("Plan");
     await app.tab("Today");
     await page.waitForTimeout(200);
-    expect(
-      await page.evaluate(
-        () =>
-          (Reflect.get(window, "__onboardProbe") as { todayArrival: boolean })
-            .todayArrival,
+    expect(ofToday(await motion(page))).toEqual([]);
+  },
+);
+
+for (const [name, quiet] of [
+  [
+    "reduced motion",
+    (page: Page) => page.emulateMedia({ reducedMotion: "reduce" }),
+  ],
+  [
+    "a tab in the background",
+    (page: Page) =>
+      page.addInitScript(() =>
+        Object.defineProperty(document, "visibilityState", {
+          get: () => "hidden",
+        }),
       ),
-    ).toBe(false);
-  },
-);
+  ],
+] as const)
+  withoutAccounts(
+    `${name} skips the setup steps, the new plan and Today’s arrival`,
+    async ({ app }) => {
+      const { page } = app;
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await quiet(page);
+      await recordMotion(page);
+      await app.open();
+      await questions(app);
+      await app.button("Build my plan").click();
+      await expect(app.button("Accept plan")).toBeVisible({ timeout: 15_000 });
+      await app.button("Accept plan").click();
+      await expect(app.button(/^Start /)).toBeVisible();
+      expect(await runningSpatialAnimations(page)).toEqual([]);
+      expect(
+        (await motion(page)).filter(
+          ({ by }) => by === "script" || /^(fs|td)-/.test(by),
+        ),
+      ).toEqual([]);
+    },
+  );
 
 withoutAccounts(
-  "reduced motion skips onboarding step, plan build, and Today arrival motion",
-  async ({ app }) => {
-    const { page } = app;
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await app.open();
-    await expect(app.heading("Choose your goal")).toBeVisible();
-
-    await app.button("Continue").click();
-    await expect(app.heading(/Muscle priorities/)).toBeVisible();
-    expect(await runningSpatialAnimations(page)).toEqual([]);
-
-    await app.button("Continue").click();
-    await app.button("Continue").click();
-    await app.button("Build my plan").click();
-    await expect(app.button("Accept plan")).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator(".fs-column.is-built-enter")).toHaveCount(0);
-    expect(await runningSpatialAnimations(page)).toEqual([]);
-
-    await app.button("Accept plan").click();
-    await expect(app.button(/^Start /)).toBeVisible();
-    await expect(page.locator("main.fl-today.is-first-arrival")).toHaveCount(0);
-    expect(await runningSpatialAnimations(page)).toEqual([]);
-  },
-);
-
-withoutAccounts(
-  "tapping near a row's bottom edge during Build my plan and Today reveals hits that row",
+  "a tap while the new plan or Today arrives lands on what is under the finger",
   async ({ app }) => {
     const { page } = app;
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.setViewportSize({ width: 390, height: 844 });
     await app.open();
-    await app.button("Continue").click();
-    await app.button("Continue").click();
-    await app.button("Continue").click();
+    await questions(app);
 
+    // The bottom edge of the last day, right above "Add day".
+    const rows = page.locator(".fs-session-row");
+    await holdAt(page, ".fs-session-row", 30);
     await app.button("Build my plan").click();
-    const lastRow = page.locator(".fs-session-row").last();
-    await expect(lastRow).toBeVisible({ timeout: 15_000 });
-
-    const beforeCount = await page.locator(".fs-session-row").count();
-    const lastDayName = (
-      await lastRow.locator(".fs-session-info b").innerText()
-    ).trim();
-
-    // Every day row must sit in its final hit box (no vertical translate) during the reveal.
-    const rowTransforms = await page
-      .locator(".fs-session-row")
-      .evaluateAll((els) => els.map((el) => getComputedStyle(el).transform));
-    expect(rowTransforms.every((t) => t === "none")).toBe(true);
-
-    // Tap 3px inside the bottom edge of the last day row while the reveal is active.
-    await lastRow.scrollIntoViewIfNeeded();
-    const box = (await lastRow.boundingBox())!;
-    expect(box).not.toBeNull();
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 3);
-
-    // That day's sheet must open — NOT "Add day" underneath adding a 5th day.
+    await held(page);
+    const before = await targets(page, ".fs-column");
+    const days = await rows.count();
+    const name = await rows.last().locator(".fs-session-info b").innerText();
+    const row = (await rows.last().boundingBox())!;
+    await page.touchscreen.tap(row.x + row.width / 2, row.y + row.height - 3);
     const sheet = page.getByRole("dialog");
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole("heading", { level: 2 })).toHaveText(
-      lastDayName,
-    );
+    await expect(sheet.getByRole("heading", { name })).toBeVisible();
     await sheet.getByRole("button", { name: "Done" }).click();
     await expect(sheet).toBeHidden();
-    await expect(page.locator(".fs-session-row")).toHaveCount(beforeCount);
+    await expect(rows).toHaveCount(days);
+    // Nothing anyone can tap was anywhere but in its place.
+    await page.evaluate(() =>
+      document.getAnimations().forEach((animation) => animation.finish()),
+    );
+    expect(await targets(page, ".fs-column")).toEqual(before);
 
-    // Accept plan and verify Today's interactive rows also sit in their final box during reveal.
+    const deload = page.locator(".fl-today button.td-line[data-deload]");
+    await holdAt(page, ".fl-today [data-pane]", 30);
     await app.button("Accept plan").click();
-    const timingRow = page.locator("main.fl-today button.td-line[data-deload]");
-    await expect(timingRow).toBeVisible();
-
-    const todayTransforms = await page.evaluate(() =>
-      [
-        ...document.querySelectorAll(
-          "main.fl-today .td-line, main.fl-today .td-week > li, main.fl-today .td-lineup > li",
-        ),
-      ].map((el) => getComputedStyle(el).transform),
+    await held(page);
+    const arriving = await targets(page, ".fl-today [data-pane]");
+    const line = (await deload.boundingBox())!;
+    await page.touchscreen.tap(
+      line.x + line.width / 2,
+      line.y + line.height - 3,
     );
-    expect(todayTransforms.length).toBeGreaterThan(0);
-    expect(todayTransforms.every((t) => t === "none")).toBe(true);
-
-    // Tap 3px inside the bottom edge of the timing row while the reveal is active.
-    const timingBox = (await timingRow.boundingBox())!;
-    await page.mouse.click(
-      timingBox.x + timingBox.width / 2,
-      timingBox.y + timingBox.height - 3,
+    await expect(sheet.getByRole("heading", { level: 2 })).toBeVisible();
+    await sheet.getByRole("button", { name: "Close" }).click();
+    await expect(sheet).toBeHidden();
+    await page.evaluate(() =>
+      document.getAnimations().forEach((animation) => animation.finish()),
     );
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(
-      page.getByRole("dialog").getByRole("heading", { level: 2 }),
-    ).toContainText(/Deload|Block|Timing/i);
+    expect(await targets(page, ".fl-today [data-pane]")).toEqual(arriving);
   },
 );
 
 withoutAccounts(
-  "browser Back and Forward in setup after Build my plan restore immediately without replaying reveal or slide",
+  "Back and Forward in setup show a step or the plan at once",
   async ({ app }) => {
     const { page } = app;
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.setViewportSize({ width: 390, height: 844 });
+    await recordMotion(page);
     await app.open();
-    await app.button("Continue").click();
-    await app.button("Continue").click();
-    await app.button("Continue").click();
-
+    await questions(app);
     await app.button("Build my plan").click();
-    await expect(app.button("Accept plan")).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator(".fs-column.is-built-enter")).toHaveCount(0, {
-      timeout: 1500,
-    });
+    const accept = app.button("Accept plan");
+    const goal = app.heading("Choose your goal");
+    await expect(accept).toBeVisible({ timeout: 15_000 });
 
-    // Install a probe that catches any .is-built-enter class or Element.animate slide on .fs-column/.fs-step-body.
-    const resetProbe = () =>
-      page.evaluate(() => {
-        const probe = { builtClass: false, animations: [] as string[] };
-        Object.assign(window, { __historyMotion: probe });
-        if (!Reflect.get(window, "__historyPatched")) {
-          Reflect.set(window, "__historyPatched", true);
-          const orig = Element.prototype.animate;
-          Element.prototype.animate = function (
-            this: Element,
-            keyframes,
-            options,
-          ) {
-            const p = Reflect.get(window, "__historyMotion") as
-              | { builtClass: boolean; animations: string[] }
-              | undefined;
-            if (p && this.matches(".fs-column, .fs-step-body")) {
-              p.animations.push(this.className.toString());
-            }
-            return orig.call(this, keyframes, options);
-          };
-          const watch = () => {
-            const p = Reflect.get(window, "__historyMotion") as
-              | { builtClass: boolean; animations: string[] }
-              | undefined;
-            if (p && document.querySelector(".fs-column.is-built-enter")) {
-              p.builtClass = true;
-            }
-            requestAnimationFrame(watch);
-          };
-          requestAnimationFrame(watch);
-        }
-      });
+    const travel = async (go: "goBack" | "goForward", to: typeof accept) => {
+      await motion(page);
+      await page[go]();
+      await expect(to).toBeVisible();
+      await page.waitForTimeout(100);
+      expect(ofSetup(await motion(page)), go).toEqual([]);
+    };
+    await travel("goBack", app.heading("Equipment and effort"));
+    await travel("goBack", app.heading("Plan your time"));
+    await travel("goForward", app.heading("Equipment and effort"));
+    await travel("goForward", accept);
 
-    // 1. Back from Review to Step 3, then Forward back to Review: no build reveal, no slide.
-    await resetProbe();
-    await page.goBack();
-    await expect(app.heading("Equipment and effort")).toBeVisible();
-    await page.waitForTimeout(150);
-    expect(
-      await page.evaluate(() => Reflect.get(window, "__historyMotion")),
-    ).toEqual({ builtClass: false, animations: [] });
-
-    await resetProbe();
-    await page.goForward();
-    await expect(app.button("Accept plan")).toBeVisible();
-    await page.waitForTimeout(150);
-    expect(
-      await page.evaluate(() => Reflect.get(window, "__historyMotion")),
-    ).toEqual({ builtClass: false, animations: [] });
-
-    // 2. Tap Goals from Review (intentional navigation), then Back to Review, then Forward to Goals.
+    // A tap on the way to the goals still shows where it leads, every time.
     await page.locator(".fs-back").click();
-    await expect(app.heading("Choose your goal")).toBeVisible();
-    await page.waitForTimeout(250);
-
-    await resetProbe();
-    await page.goBack();
-    await expect(app.button("Accept plan")).toBeVisible();
-    await page.waitForTimeout(150);
-    expect(
-      await page.evaluate(() => Reflect.get(window, "__historyMotion")),
-    ).toEqual({ builtClass: false, animations: [] });
-
-    await resetProbe();
-    await page.goForward();
-    await expect(app.heading("Choose your goal")).toBeVisible();
-    await page.waitForTimeout(150);
-    expect(
-      await page.evaluate(() => Reflect.get(window, "__historyMotion")),
-    ).toEqual({ builtClass: false, animations: [] });
+    await expect(goal).toBeVisible();
+    expect(ofSetup(await motion(page))).toEqual([
+      expect.objectContaining({
+        on: expect.stringContaining("fs-step-body"),
+        by: "script",
+      }),
+    ]);
+    await travel("goBack", accept);
+    await travel("goForward", goal);
+    await travel("goBack", accept);
+    await page.locator(".fs-back").click();
+    await expect(goal).toBeVisible();
+    expect(ofSetup(await motion(page))).toHaveLength(1);
   },
 );
 
 withAccounts(
-  "server error does not play or consume the opening; recovering with Try again plays it on Welcome",
-  async ({ site, page }) => {
-    let healthy = false;
-    site.fault = ({ url }) =>
-      url === "/healthz"
-        ? healthy
-          ? { status: 200, body: { status: "ok", degraded: [], signUp: "open" } }
-          : { status: 503, body: { status: "down" } }
-        : undefined;
+  "the arrival of an account shows right after it, and never later",
+  async ({ site, browser, contextOptions }) => {
+    const asha = await admin(site);
+    const phone = async (
+      whose: Parameters<typeof softPasskeys>[1],
+      reducedMotion: "reduce" | "no-preference",
+    ) => {
+      const context = await browser.newContext({
+        ...contextOptions,
+        reducedMotion,
+      });
+      const page = await context.newPage();
+      await softPasskeys(page, whose);
+      await recordMotion(page);
+      return { context, page, app: new App(page, site.url) };
+    };
+    const progress = (moved: Moved[]) =>
+      moved.filter(({ by }) => by === "fs-progress-in").length;
+    const slides = (moved: Moved[]) =>
+      moved.filter(({ from }) => from === "translate3d(0, 12px, 0)").length;
+    const goals = async ({ page, app }: { page: Page; app: App }) => {
+      await app.tab("Plan");
+      await app.button(/^Edit plan/).click();
+      await expect(app.button("Save changes")).toBeVisible();
+      await page.locator(".fs-back").click();
+      await expect(app.heading("Choose your goal")).toBeVisible();
+      await page.waitForTimeout(100);
+    };
+    const join = async (
+      { page, app }: { page: Page; app: App },
+      name: string,
+    ) => {
+      await page.goto(await inviteFrom(asha));
+      await page.getByRole("textbox", { name: "Your name" }).fill(name);
+      await app.button("Create passkey and join").click();
+      // WebKit passes for an iPad here, which is told about the Home Screen.
+      const guide = app.button("Continue in the browser");
+      const goal = app.heading("Choose your goal");
+      await expect(guide.or(goal)).toBeVisible({ timeout: 20_000 });
+      if (await guide.isVisible()) await guide.click();
+      await expect(goal).toBeVisible();
+    };
+    const bob = person(site).authenticator;
 
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.addInitScript(() => {
-      const seen: string[] = [];
-      Object.assign(window, { __openingTitles: seen });
-      const watch = () => {
-        const enter = document.querySelector("main.ac-enter.is-opening");
-        const title = enter?.querySelector("h1")?.textContent?.trim();
-        if (title && !seen.includes(title)) seen.push(title);
-        requestAnimationFrame(watch);
-      };
-      requestAnimationFrame(watch);
-    });
-
-    const app = new App(page, site.url);
-    await page.goto(`${site.url}#/create`);
-    await expect(app.heading("Formline didn’t answer")).toBeVisible();
-    await page.waitForTimeout(150);
-    expect(
-      await page.evaluate(() => Reflect.get(window, "__openingTitles")),
-    ).toEqual([]);
-
-    // Server recovers and user taps Try again -> real Welcome screen plays the opening.
-    healthy = true;
-    await app.button("Try again").click();
-    await expect(app.heading("Plan and log your workouts")).toBeVisible();
-    await expect(page.locator("main.ac-enter.is-opening")).toHaveCount(0, {
-      timeout: 1500,
-    });
-    expect(
-      await page.evaluate(() => Reflect.get(window, "__openingTitles")),
-    ).toEqual(["Plan and log your workouts"]);
-  },
-);
-
-withAccounts(
-  "arrival flag does not leak after returning sign-in or reduced-motion sign-up, and Open Formline skips arrival slide",
-  async ({ site, device, browserName }) => {
-    withAccounts.skip(
-      browserName !== "chromium",
-      "WebAuthn virtual authenticator is Chromium-only",
+    // Made with reduced motion on, which is then turned off.
+    const first = await phone(bob, "reduce");
+    await join(first, "Bob");
+    const [day] = await first.app.setup.shortPlan(1);
+    // A workout, so that there is something to back up for the other phone.
+    await first.app.start(day.name);
+    for (const { sets } of day.lifts)
+      for (let n = 1; n <= sets; n++)
+        await first.app.workout.log(n, { kg: "60", reps: "10", rir: "2" });
+    await first.app.workout.finish();
+    await first.app.button("Done").click();
+    await first.app.tab("Settings");
+    await expect(first.page.getByTestId("sync-status")).toHaveText(
+      /^Backed up/,
+      { timeout: 15_000 },
     );
-    // Part A: Create an account with reduced motion on (via first admin invite link) ->
-    // Setup must consume the flag so turning motion back on and visiting New plan later
-    // does NOT replay .fs-progress.is-entering.
-    const d1 = await device();
-    await d1.page.emulateMedia({ reducedMotion: "reduce" });
-    await d1.page.setViewportSize({ width: 390, height: 844 });
-    await d1.join(site.firstLink, "Alex");
-    await expect(d1.heading("Choose your goal")).toBeVisible();
-    await expect(d1.page.locator(".fs-progress.is-entering")).toHaveCount(0);
+    await first.page.emulateMedia({ reducedMotion: "no-preference" });
+    await goals(first);
+    let moved = await motion(first.page);
+    expect([slides(moved), progress(moved)]).toEqual([0, 0]);
+    await first.context.close();
 
-    // Finish setup and accept plan so this account has a saved plan on the server.
-    await d1.button("Continue").click();
-    await d1.button("Continue").click();
-    await d1.button("Continue").click();
-    await d1.button("Build my plan").click();
-    await expect(d1.button("Accept plan")).toBeVisible({ timeout: 15_000 });
-    await d1.button("Accept plan").click();
-    await expect(d1.button(/^Start /)).toBeVisible();
+    // Signed in to, with a plan to go straight on with.
+    const second = await phone(bob, "no-preference");
+    await second.page.goto(`${site.url}#/signin`);
+    await second.app.button("Sign in with a passkey").click();
+    await expect(second.app.button(/^Start /)).toBeVisible({ timeout: 20_000 });
+    moved = await motion(second.page);
+    expect([slides(moved), progress(moved)]).toEqual([1, 0]);
+    // Straight on to it: every screen that comes washes in, so Setup would show.
+    expect(moved.map(({ screen }) => screen)).not.toContain("Choose your goal");
+    await goals(second);
+    moved = await motion(second.page);
+    expect([slides(moved), progress(moved)]).toEqual([0, 0]);
+    await second.context.close();
 
-    // Re-enable motion and open New plan -> progress bar must NOT play .is-entering.
-    await d1.page.emulateMedia({ reducedMotion: "no-preference" });
-    await d1.page.evaluate(() => {
-      let saw = false;
-      Object.assign(window, { __sawEnteringProgress: () => saw });
-      const scan = () => {
-        if (document.querySelector(".fs-progress.is-entering")) saw = true;
-        requestAnimationFrame(scan);
-      };
-      requestAnimationFrame(scan);
-    });
-    await d1.tab("Plan");
-    await d1.button("New plan").click();
-    await d1.button("Build a new plan").click();
-    await expect(d1.heading("Choose your goal")).toBeVisible();
-    await d1.page.waitForTimeout(200);
-    expect(
-      await d1.page.evaluate(() =>
-        (Reflect.get(window, "__sawEnteringProgress") as () => boolean)(),
-      ),
-    ).toBe(false);
+    // A new account goes on to the first question, where both show, once.
+    const third = await phone(person(site).authenticator, "no-preference");
+    await join(third, "Cleo");
+    await expect.poll(async () => progress(await seen(third.page))).toBe(1);
+    expect(slides(await motion(third.page))).toBe(1);
+    await third.context.close();
 
-    // Wait for upload so returning sign-in on device 2 lands directly on Today.
-    await d1.button("Cancel").click();
-    await d1.expectStatus("Backed up");
-
-    // Part B: Returning person signs in on a second device (lands on Today).
-    // Later visiting Edit plan -> Goals must NOT replay .fs-progress.is-entering.
-    const d2 = await device();
-    await d1.passkeys.copyTo(d2.passkeys);
-    await d2.page.emulateMedia({ reducedMotion: "no-preference" });
-    await d2.page.setViewportSize({ width: 390, height: 844 });
-    await d2.open();
-    await d2.signIn();
-    await expect(d2.button(/^Start /)).toBeVisible({ timeout: 15_000 });
-
-    await d2.page.evaluate(() => {
-      let saw = false;
-      Object.assign(window, { __sawEnteringProgress: () => saw });
-      const scan = () => {
-        if (document.querySelector(".fs-progress.is-entering")) saw = true;
-        requestAnimationFrame(scan);
-      };
-      requestAnimationFrame(scan);
-    });
-    await d2.tab("Plan");
-    await d2.button("Edit plan").click();
-    await expect(d2.heading("Edit plan")).toBeVisible();
-    await d2.page.locator(".fs-back").click();
-    await expect(d2.heading("Choose your goal")).toBeVisible();
-    await d2.page.waitForTimeout(200);
-    expect(
-      await d2.page.evaluate(() =>
-        (Reflect.get(window, "__sawEnteringProgress") as () => boolean)(),
-      ),
-    ).toBe(false);
-
-    // Part C: Leaving an error screen via "Open Formline" must NOT play the account-arrived slide.
+    // No account, no arrival.
+    const fourth = await phone(person(site).authenticator, "no-preference");
     site.fault = ({ url }) =>
-      url === "/healthz" ? { status: 503, body: { status: "down" } } : undefined;
-    const d3 = await device();
-    await d3.page.emulateMedia({ reducedMotion: "no-preference" });
-    await d3.page.setViewportSize({ width: 390, height: 844 });
-    await d3.page.addInitScript(() => {
-      const slides: string[] = [];
-      Object.assign(window, { __shellSlides: slides });
-      const orig = Element.prototype.animate;
-      Element.prototype.animate = function (
-        this: Element,
-        keyframes,
-        options,
-      ) {
-        if (
-          Array.isArray(keyframes) &&
-          String(keyframes[0]?.transform ?? "").includes("translate3d(0, 12px")
-        ) {
-          slides.push(this.className.toString());
-        }
-        return orig.call(this, keyframes, options);
-      };
-    });
-    await d3.page.goto(`${site.url}#/signin`);
-    await expect(d3.heading("Formline didn’t answer")).toBeVisible();
-    await d3.button("Open Formline").click();
-    await expect(d3.heading("Choose your goal")).toBeVisible();
-    await d3.page.waitForTimeout(150);
-    expect(
-      await d3.page.evaluate(() => Reflect.get(window, "__shellSlides")),
-    ).toEqual([]);
+      url === "/healthz" ? { status: 503 } : undefined;
+    await fourth.page.goto(`${site.url}#/signin`);
+    await fourth.app.button("Open Formline").click();
+    await expect(fourth.app.heading("Choose your goal")).toBeVisible();
+    await fourth.page.waitForTimeout(100);
+    moved = await motion(fourth.page);
+    expect([slides(moved), progress(moved)]).toEqual([0, 0]);
+    await fourth.context.close();
   },
 );
 
 withAccounts(
-  "opening actions are visible by 420ms, background tabs skip opening, and priority counter has no bounce",
-  async ({ site, page, browser }) => {
+  "both actions can be seen 400 ms into the opening, and it ends within a second",
+  async ({ site, page }) => {
     openSignUps(site);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.setViewportSize({ width: 390, height: 844 });
-
-    // 1. Both primary and secondary actions must be visible (opacity > 0) by 420ms.
     await page.addInitScript(() => {
-      const probe = { startedAt: 0, sample: null as null | { create: number; signIn: number } };
-      Object.assign(window, { __actionTiming: probe });
-      const poll = () => {
-        const enter = document.querySelector("main.ac-enter.is-opening");
-        if (enter && !probe.startedAt) {
-          probe.startedAt = performance.now();
-          setTimeout(() => {
-            const buttons = [
-              ...document.querySelectorAll<HTMLButtonElement>("main button"),
-            ];
-            const createBtn = buttons.find((b) =>
-              b.textContent?.includes("Create account"),
-            );
-            const signInBtn = buttons.find(
-              (b) => b.textContent?.trim() === "Sign in",
-            );
-            probe.sample = {
-              create: createBtn ? Number(getComputedStyle(createBtn).opacity) : -1,
-              signIn: signInBtn ? Number(getComputedStyle(signInBtn).opacity) : -1,
-            };
-          }, 420);
-          return;
+      const look = () => {
+        const main = document.querySelector("main.is-opening");
+        if (!main) return void requestAnimationFrame(look);
+        const animations = main.getAnimations({ subtree: true });
+        const end = Math.max(
+          ...animations.map((a) =>
+            Number(a.effect!.getComputedTiming().endTime),
+          ),
+        );
+        for (const animation of animations) {
+          animation.pause();
+          animation.currentTime = 400;
         }
-        requestAnimationFrame(poll);
+        const shown: Record<string, number> = {};
+        for (const button of main.querySelectorAll("button")) {
+          let opacity = 1;
+          for (
+            let node: Element | null = button;
+            node;
+            node = node.parentElement
+          )
+            opacity *= Number(getComputedStyle(node).opacity);
+          shown[button.textContent!.trim()] = opacity;
+        }
+        Object.assign(window, { opening: { end, shown } });
       };
-      requestAnimationFrame(poll);
+      requestAnimationFrame(look);
     });
-    const app = new App(page, site.url);
-    await app.open();
-    await expect(page.locator("main.ac-enter.is-opening")).toHaveCount(0, {
+    await page.goto(site.url);
+    await page.waitForFunction(() => Reflect.get(window, "opening"));
+    const { end, shown } = await page.evaluate(
+      () =>
+        Reflect.get(window, "opening") as {
+          end: number;
+          shown: Record<string, number>;
+        },
+    );
+    expect(shown).toEqual({ "Create account": 1, "Sign in": 1 });
+    expect(end).toBeLessThan(1000);
+    await expect(page.locator("main.is-opening")).toHaveCount(0, {
       timeout: 1500,
     });
-    const sample = await page.evaluate(
-      () =>
-        (
-          Reflect.get(window, "__actionTiming") as {
-            sample: { create: number; signIn: number } | null;
-          }
-        ).sample,
-    );
-    expect(sample).not.toBeNull();
-    expect(sample!.create).toBeGreaterThan(0);
-    expect(sample!.signIn).toBeGreaterThan(0);
+  },
+);
 
-    // 2. Opened in a background tab (visibilityState === "hidden"), opening is skipped immediately.
-    const hiddenCtx = await browser.newContext({
-      viewport: { width: 390, height: 844 },
-    });
-    try {
-      const hiddenPage = await hiddenCtx.newPage();
-      await hiddenPage.emulateMedia({ reducedMotion: "no-preference" });
-      await hiddenPage.addInitScript(() => {
-        Object.defineProperty(document, "visibilityState", {
-          value: "hidden",
-          configurable: true,
-        });
-      });
-      await hiddenPage.goto(site.url);
-      await expect(
-        hiddenPage.getByRole("heading", { name: "Plan and log your workouts" }),
-      ).toBeVisible();
-      await expect(hiddenPage.locator("main.ac-enter.is-opening")).toHaveCount(
-        0,
-      );
-      const createOpacity = await hiddenPage
-        .getByRole("button", { name: "Create account" })
-        .evaluate((el) => Number(getComputedStyle(el).opacity));
-      expect(createOpacity).toBe(1);
-    } finally {
-      await hiddenCtx.close();
-    }
+withAccounts(
+  "a tab that opens in the background has everything in sight",
+  async ({ site, page }) => {
+    openSignUps(site);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await recordMotion(page);
+    await page.addInitScript(() =>
+      Object.defineProperty(document, "visibilityState", {
+        get: () => "hidden",
+      }),
+    );
+    const app = new App(page, site.url);
+    await page.goto(site.url);
+    await expect(app.button("Create account")).toBeVisible();
+    await expect(page.locator("main.is-opening")).toHaveCount(0);
+    await page.waitForTimeout(100);
+    expect((await motion(page)).filter(({ by }) => /^ac-/.test(by))).toEqual(
+      [],
+    );
   },
 );
 
 withoutAccounts(
-  "priority muscle counter updates without a scale bounce",
+  "the count of chosen muscles does not bounce",
   async ({ app }) => {
     const { page } = app;
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.setViewportSize({ width: 390, height: 844 });
+    await recordMotion(page);
     await app.open();
-    await app.button("Continue").click();
-    await expect(app.heading(/Muscle priorities/)).toBeVisible();
-
-    await page.evaluate(() => {
-      let bounced = false;
-      Object.assign(window, { __countBounced: () => bounced });
-      const count = document.querySelector(".fs-count")!;
-      const orig = count.animate.bind(count);
-      count.animate = ((...args: Parameters<typeof count.animate>) => {
-        bounced = true;
-        return orig(...args);
-      }) as typeof count.animate;
-    });
+    await app.setup.next("Set muscle priorities");
+    await motion(page);
     await page.locator(".ui-chip").first().click();
-    await page.waitForTimeout(80);
-    expect(
-      await page.evaluate(() =>
-        (Reflect.get(window, "__countBounced") as () => boolean)(),
-      ),
-    ).toBe(false);
+    await expect(page.locator(".fs-count")).toHaveText("1 selected");
+    expect((await motion(page)).filter(({ on }) => on === "fs-count")).toEqual(
+      [],
+    );
   },
 );

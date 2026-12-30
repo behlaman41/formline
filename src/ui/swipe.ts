@@ -174,8 +174,9 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
       if (MUST_STOP && !event.cancelable) return;
       if (!swipe.start(event.target as Element)) return;
       phase = "going";
-      // It moves from here, so that nothing jumps to where the finger is.
-      from = { x, y };
+      // Without what it took to tell. The first news of a quick finger can come
+      // late, and a screen that started there would stay behind all the way.
+      from = { x: from.x + Math.sign(dx) * Math.min(Math.abs(dx), DECIDE), y };
       trail = [];
     }
     if (MUST_STOP && event.cancelable) event.preventDefault();

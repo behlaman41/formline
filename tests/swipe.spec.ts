@@ -116,11 +116,11 @@ test.describe("with motion", () => {
     const [x, y] = middle(page);
     const finger = new Finger(page);
     await finger.down([x, y]);
-    // Decided here. From now on they move together.
-    await finger.move([x - 20, y], 0);
-    for (const dx of [-24, -60, -140, -30]) {
+    // The first that is heard of it can be late. It is under the finger at once,
+    // short only of the 6 px that it takes to tell which way it goes.
+    for (const dx of [-60, -64, -140, -30]) {
       await finger.move([x + dx, y], 0);
-      const gone = dx + 20;
+      const gone = dx + 6;
       await expect
         .poll(async () =>
           (await screens(page)).map(({ title, x }) => [title, Math.round(x)]),
@@ -134,7 +134,7 @@ test.describe("with motion", () => {
     // Past where it began, the screen on the other side comes in.
     await finger.move([x + 80, y], 60);
     const [, , today] = await screens(page);
-    expect(today.x).toBeCloseTo(100 - width, 0);
+    expect(today.x).toBeCloseTo(86 - width, 0);
     await expect(current(page)).toHaveText("History");
     expect(await hash(page)).toBe("#/history");
     // For a screen reader there is one screen all along.

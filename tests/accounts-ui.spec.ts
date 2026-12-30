@@ -46,13 +46,15 @@ withoutAccounts(
   },
 );
 
-/** Every invite works, and is from this person. */
+/** Every invite works, and is from this person. Every recovery link is Zoë’s. */
 const invited =
   (invitedBy: string | null): AccountServer["fault"] =>
   ({ url }) =>
     url === "/api/join/invite"
       ? { status: 200, body: { invitedBy } }
-      : undefined;
+      : url === "/api/recover/options"
+        ? { status: 200, body: { options: { user: { displayName: "Zoë" } } } }
+        : undefined;
 
 /** What the server says about new accounts, whether it has an admin or not. */
 const takes = (site: AccountServer, signUp: string) => {
@@ -220,7 +222,7 @@ withAccounts(
     site.fault = invited(null);
     for (const [hash, title] of [
       ["join/abc", "Join Formline"],
-      ["recover/abc", "Recover account"],
+      ["recover/abc", "Recover Zoë’s account"],
       ["signin", "Sign in"],
     ]) {
       await page.goto(`${site.url}#/${hash}`);

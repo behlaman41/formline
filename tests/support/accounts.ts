@@ -288,26 +288,42 @@ export class Device extends App {
   get welcome() {
     return this.heading("Plan and log your workouts");
   }
-  /** Creates an account from the screen that a new device starts with. */
-  async signUp(name: string) {
-    await expect(this.welcome).toBeVisible();
-    await this.page.getByRole("textbox", { name: "Your name" }).fill(name);
-    await this.button("Create account").click();
-    await expect(this.welcome).toBeHidden();
+  /** What a device shows once someone signed out: its log waits for them. */
+  get closed() {
+    return this.heading("Sign in");
   }
-  /** Signs in from there. */
+  /** Creates an account from there, or where someone signed out. */
+  async signUp(name: string) {
+    await expect(this.welcome.or(this.closed)).toBeVisible();
+    if (await this.closed.isVisible())
+      await this.button("Create account").click();
+    const field = this.page.getByRole("textbox", { name: "Your name" });
+    await field.fill(name);
+    await this.button("Create account").click();
+    await expect(field).toBeHidden();
+  }
+  /** Signs in from there, or on a device where someone signed out. */
   async signIn() {
-    await this.button("Sign in").click();
+    await expect(this.welcome.or(this.closed)).toBeVisible();
+    if (await this.welcome.isVisible()) await this.button("Sign in").click();
     await expect(this.heading("Sign in")).toBeVisible();
     await this.button("Sign in with a passkey").click();
     await expect(this.heading("Sign in")).toBeHidden({ timeout: 20_000 });
+  }
+  /** Signs in from Settings, where someone was signed out by the server. */
+  async signInFromSettings() {
+    await this.region("Account")
+      .getByRole("button", { name: "Sign in" })
+      .click();
+    await expect(this.heading("Sign in")).toBeVisible();
+    await this.button("Sign in with a passkey").click();
   }
   /** Signs out from the account page. */
   async signOut() {
     await this.manage();
     await this.button("Sign out").click();
     await this.confirm("Sign out?", "Sign out");
-    await expect(this.welcome).toBeVisible();
+    await expect(this.closed).toBeVisible();
   }
   /** Opens the app as it was before this site had accounts. */
   async openWithoutAccounts() {

@@ -45,13 +45,12 @@ test("people join by invite, and everyone's training lands in their own account"
   expect((await site.stored(ann.page)).map(history)).toEqual([1]);
 
   await ann.button("Admin").click();
-  await ann.button("Create invite").click();
-  const link = await ann.page.getByTestId("secret-link").innerText();
+  const link = await ann.invite();
   expect(link).toContain("/#/join/");
-  await ann.page.keyboard.press("Escape");
+  await ann.handOver();
   await expect(
     ann.page.getByRole("list", { name: "Open invites" }).getByRole("listitem"),
-  ).toContainText("Waiting");
+  ).toContainText("Copied, not used yet");
 
   const bob = await device();
   await bob.join(link, "Bob");
@@ -90,22 +89,21 @@ test("signing out keeps the training here, and signing in is one tap", async ({
     "Your training stays on this device",
   );
   await ann.confirm("Sign out?", "Sign out");
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.closed).toBeVisible();
   // Whoever is here now may not be Ann, so there is nothing to take along.
   await expect(ann.button(/^Download/)).toHaveCount(0);
 
   // Launching signed out never asks for the session, and has no way past.
   site.seen = [];
   await ann.reload();
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.closed).toBeVisible();
   await ann.page.goto(`${site.url}#/history`);
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.closed).toBeVisible();
   await expect(ann.page.getByRole("navigation")).toHaveCount(0);
   await expect(ann.button("Not now")).toHaveCount(0);
   expect(site.seen).toEqual([]);
 
   // Someone who closes the passkey prompt is told what to do instead.
-  await ann.button("Sign in").click();
   await ann.passkeys.verified(false);
   await ann.button("Sign in with a passkey").click();
   await expect(ann.page.getByRole("alert")).toContainText("wasn’t confirmed", {
@@ -115,7 +113,8 @@ test("signing out keeps the training here, and signing in is one tap", async ({
     ann.page.getByText("No passkey for Formline on this device?"),
   ).toBeVisible();
   await ann.button("Create account").click();
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.heading("Create account")).toBeVisible();
+  await ann.button("Sign in").click();
   await ann.passkeys.verified(true);
   await ann.signIn();
   expect(await ann.workouts()).toBe(1);
@@ -289,7 +288,7 @@ test("a restored server never silently replaces newer training", async ({
     ann.page.getByRole("complementary", { name: "Account notice" }),
   ).toContainText("You’ve been signed out");
   await ann.tab("Settings");
-  await ann.button("Sign in with a passkey").click();
+  await ann.signInFromSettings();
   const question = ann.sheet("Choose what to keep");
   await expect(question).toContainText("restored from an older copy");
   await expect(question).toContainText("This device’s log looks newer");
@@ -310,12 +309,8 @@ test("another person on a device with training starts with nothing, and leaves i
   const days = await owner(site, shared);
   const annsPasskeys = await shared.passkeys.list();
   await shared.button("Admin").click();
-  await shared.button("Create invite").click();
   // Joining takes the place of Ann's session, without her signing out.
-  await shared.join(
-    await shared.page.getByTestId("secret-link").innerText(),
-    "Bob",
-  );
+  await shared.join(await shared.invite(), "Bob");
   await expect(shared.heading("How do you want to start?")).toBeVisible();
   await expect(shared.page.getByRole("dialog")).toHaveCount(0);
   expect(await site.stored(shared.page)).toEqual([]);
@@ -325,7 +320,7 @@ test("another person on a device with training starts with nothing, and leaves i
   await shared.page.goto(`${site.url}#/account`);
   await shared.button("Sign out").click();
   await shared.confirm("Sign out?", "Sign out");
-  await expect(shared.welcome).toBeVisible();
+  await expect(shared.closed).toBeVisible();
   await expect(shared.button(/^Download/)).toHaveCount(0);
 
   await shared.passkeys.replace(annsPasskeys);
@@ -487,6 +482,13 @@ test("passkeys, devices and security events", async ({ site, device }) => {
   const devices = phone.region("Signed-in devices");
   await expect(devices.getByRole("listitem")).toHaveCount(2);
   await devices.getByRole("button", { name: /^Sign out .+ on / }).click();
+  // It says what that does to the other one, and changes nothing by itself.
+  const question = phone.sheet(/^Sign out .+\?$/);
+  await expect(question).toContainText("Its log stays on it");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(devices.getByRole("listitem")).toHaveCount(2);
+  await devices.getByRole("button", { name: /^Sign out .+ on / }).click();
+  await question.getByRole("button", { name: "Sign out device" }).click();
   await expect(devices.getByRole("listitem")).toHaveCount(1);
   await laptop.reload();
   await expect(
@@ -505,14 +507,16 @@ test("a recovery link gets someone back in, and they see that it was made", asyn
   await phone.button("Recovery link for Owner").click();
   await phone.confirm("Let Owner back in?", "Create recovery link");
   const link = await phone.page.getByTestId("secret-link").innerText();
-  await phone.page.keyboard.press("Escape");
+  await phone.handOver();
 
   // A new device without the old passkey.
   const laptop = await device();
   await laptop.page.goto(link);
+  await expect(laptop.heading("Recover Owner’s account")).toBeVisible();
   await laptop.button("Create new passkey").click();
   await expect(laptop.heading("Account")).toBeVisible({ timeout: 20_000 });
-  expect(new URL(laptop.page.url()).hash).toBe("#/account");
+  expect(new URL(laptop.page.url()).hash).toBe("#/account/recovered");
+  await expect(laptop.page.getByText("You’re back in")).toBeVisible();
   await expect(laptop.region("Passkeys").getByRole("listitem")).toHaveCount(2);
   await expect(laptop.region("Security")).toContainText(
     "A recovery link was used",
@@ -545,7 +549,7 @@ test("deleting the account saves the training as a file, and closes the device",
     ann.confirm("Delete your account?", "Delete account"),
   );
   expect(data.state.history).toHaveLength(1);
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.heading("Your account is deleted")).toBeVisible();
   await expect(site.ops("export", id)).rejects.toThrow(/There is no account/);
   await ann.reload();
   await expect(ann.page.getByText("New accounts are closed.")).toBeVisible();
@@ -563,9 +567,7 @@ test("two windows: a sign-out in one stops the other", async ({
   await page.goto(`${site.url}#/settings`);
   await expect(page.getByTestId("sync-status")).toHaveText(/^Backed up/);
   await ann.signOut();
-  await expect(
-    page.getByRole("heading", { name: "Plan and log your workouts" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 });
 
 const notice = (device: Device) =>
@@ -609,7 +611,7 @@ test("a session that the server ended leaves the app open and is said on every l
   // Leaving on purpose needs no notice.
   await ann.signOut();
   await ann.reload();
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.closed).toBeVisible();
   await expect(notice(ann)).toBeHidden();
 });
 
@@ -687,7 +689,7 @@ test("training from before the account is only backed up after a yes", async ({
 }) => {
   const ann = await device();
   const { days, question } = await trainedThenJoined(site, ann);
-  await question.getByRole("button", { name: "Not now" }).click();
+  await question.getByRole("button", { name: "Decide later" }).click();
   await expect(notice(ann)).toContainText("isn’t being backed up yet");
   await ann.train(days[1]);
   await ann.expectStatus("Needs your attention");
@@ -906,11 +908,7 @@ test("the admin sees how many accounts there are, and closes sign-ups", async ({
   await expect(early.button("Sign in")).toBeVisible();
 
   // An invite still works.
-  await ann.button("Create invite").click();
-  await early.join(
-    await ann.page.getByTestId("secret-link").innerText(),
-    "Eve",
-  );
+  await early.join(await ann.invite(), "Eve");
   await expect(early.heading("How do you want to start?")).toBeVisible();
 });
 
@@ -933,8 +931,7 @@ test("a full site says so, and an invite goes past the cap", async ({
   await expect(ann.region("New accounts")).toContainText(
     "Full, so invite only",
   );
-  await ann.button("Create invite").click();
-  await eve.join(await ann.page.getByTestId("secret-link").innerText(), "Eve");
+  await eve.join(await ann.invite(), "Eve");
   await expect(eve.heading("How do you want to start?")).toBeVisible();
 });
 
@@ -1060,12 +1057,12 @@ test("signed out, an account’s log stays closed when the server is gone", asyn
   await site.stop();
   await resume(ann);
   await ann.page.waitForTimeout(500);
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.closed).toBeVisible();
   await ann.reload();
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.closed).toBeVisible();
   await expect(ann.page.getByRole("navigation")).toHaveCount(0);
   await ann.page.waitForTimeout(3_500);
-  await expect(ann.welcome).toBeVisible();
+  await expect(ann.closed).toBeVisible();
   await site.start();
   await ann.signIn();
   await ann.expectStatus(/^Backed up/);
@@ -1096,9 +1093,9 @@ test("signed out, no address opens the training on the device", async ({
   for (const address of WELCOME_ADDRESSES) {
     // In the open window, and as a new launch.
     await page.evaluate((to) => (location.hash = `#/${to}`), address);
-    await expect(ann.welcome, address).toBeVisible();
+    await expect(ann.closed, address).toBeVisible();
     await page.reload();
-    await expect(ann.welcome, address).toBeVisible();
+    await expect(ann.closed, address).toBeVisible();
     await expect(page.getByRole("navigation"), address).toHaveCount(0);
   }
 });
@@ -1178,8 +1175,7 @@ test("a device with training opens where nobody new can get in, and says why", a
   // The invite is the way in, and takes the training along.
   await ann.tab("Settings");
   await ann.button("Admin").click();
-  await ann.button("Create invite").click();
-  await bob.join(await ann.page.getByTestId("secret-link").innerText(), "Bob");
+  await bob.join(await ann.invite(), "Bob");
   await bob
     .sheet("Is this training yours?")
     .getByRole("button", { name: "Yes, back it up" })

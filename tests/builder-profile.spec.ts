@@ -83,8 +83,7 @@ const BOBS = "1 of 2 days";
 async function inviteLink(ann: Device) {
   await ann.tab("Settings");
   await ann.button("Admin").click();
-  await ann.button("Create invite").click();
-  return ann.page.getByTestId("secret-link").innerText();
+  return ann.invite();
 }
 /**
  * Bob joins on a device that has Ann's log, which is put away for her. Returns
@@ -108,7 +107,7 @@ async function signOut(device: Device) {
   await expect(device.heading("Account")).toBeVisible();
   await device.button("Sign out").click();
   await device.confirm("Sign out?", "Sign out");
-  await expect(device.welcome).toBeVisible();
+  await expect(device.closed).toBeVisible();
 }
 
 accountTest.describe("people with accounts", () => {
@@ -328,10 +327,9 @@ accountTest.describe("people with accounts", () => {
 
       await shared.page.bringToFront();
       await signOut(shared);
-      const welcome = page.getByRole("heading", {
-        name: "Plan and log your workouts",
-      });
-      await expect(welcome).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
       await expect(other.week).toHaveCount(0);
       // Nor does the address open it, now or after a reload.
       for (const on of [page, shared.page]) {
@@ -339,7 +337,7 @@ accountTest.describe("people with accounts", () => {
         await on.goto(`${site.url}#/build`);
         await on.reload();
         await expect(
-          on.getByRole("heading", { name: "Plan and log your workouts" }),
+          on.getByRole("heading", { name: "Sign in" }),
         ).toBeVisible();
         expect(await words.take()).toEqual([]);
       }
@@ -450,7 +448,7 @@ accountTest.describe("people with accounts", () => {
         true,
       );
       const words = await watchWords(shared.page, [ANNS, MARK]);
-      await question.getByRole("button", { name: "Not now" }).click();
+      await question.getByRole("button", { name: "Decide later" }).click();
       await expectOwnStart(builder);
       // Training goes on meanwhile, and so does the question.
       await shared.tab("Today");

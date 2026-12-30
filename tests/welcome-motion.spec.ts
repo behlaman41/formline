@@ -444,7 +444,7 @@ withAccounts(
 
     // The server does not answer, and then it does.
     for (const [address, title] of [
-      ["#/create", "Plan and log your workouts"],
+      ["#/create", "Create account"],
       ["#/signin", "Sign in"],
     ]) {
       const { context, page, app } = await fresh();

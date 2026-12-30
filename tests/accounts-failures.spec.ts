@@ -92,7 +92,7 @@ test("signing up is sent once, however often it is pressed", async ({
 });
 
 for (const [route, action, title] of [
-  ["create", "Create account", "Plan and log your workouts"],
+  ["create", "Create account", "Create account"],
   ["join/some-invite", "Create passkey and join", "Join Formline"],
 ] as const)
   test(`closing the passkey prompt keeps the name and the place: ${route}`, async ({
@@ -158,7 +158,7 @@ test("a dead recovery link leads away from its code", async ({
   await prompt(page);
   const app = new Device(page, site.url);
   await page.goto(`${site.url}#/recover/dead-code`);
-  await app.button("Create new passkey").click();
+  // It says so at once, not after a passkey was asked for.
   await expect(app.heading("This recovery link doesn’t work")).toBeFocused();
   await expect(page.getByRole("button")).toHaveText(["Sign in"]);
   await app.button("Sign in").click();
@@ -312,9 +312,7 @@ test.describe("signed in", () => {
     await ann.setup.shortPlan(1);
     await ann.tab("Settings");
     await ann.button("Admin").click();
-    await ann.button("Create invite").click();
-    const link = ann.page.getByTestId("secret-link");
-    const text = await link.innerText();
+    const text = await ann.invite();
     const share = ann.button("Share");
     if (await share.count()) {
       // Closing the share sheet is not a fault.

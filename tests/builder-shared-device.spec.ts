@@ -61,7 +61,7 @@ async function unclaimed(shared: Device) {
 async function notNow(shared: Device) {
   const question = shared.sheet(QUESTION);
   await expect(question).toBeVisible();
-  await question.getByRole("button", { name: "Not now" }).click();
+  await question.getByRole("button", { name: "Decide later" }).click();
   await expect(shared.page.getByRole("dialog")).toHaveCount(0);
 }
 

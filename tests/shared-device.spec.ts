@@ -43,7 +43,7 @@ const signOut = async (device: Device, url: string) => {
   await device.page.goto(`${url}#/account`);
   await device.button("Sign out").click();
   await device.confirm("Sign out?", "Sign out");
-  await expect(device.welcome).toBeVisible();
+  await expect(device.closed).toBeVisible();
 };
 
 test("someone else starts with a device of their own, and the first gets hers back", async ({
@@ -120,7 +120,7 @@ test("signing out closes a workout in progress, and only its owner opens it agai
   const { page } = shared;
   for (const address of ["workout", "settings", "today", "account"]) {
     await page.evaluate((to) => (location.hash = `#/${to}`), address);
-    await expect(shared.welcome, address).toBeVisible();
+    await expect(shared.closed, address).toBeVisible();
     await expect(shared.workout.screen, address).toHaveCount(0);
     // A new launch does not show it for a moment either.
     await page.addInitScript(() => {
@@ -133,7 +133,7 @@ test("signing out closes a workout in progress, and only its owner opens it agai
       }).observe(document, { childList: true, subtree: true });
     });
     await page.reload();
-    await expect(shared.welcome, address).toBeVisible();
+    await expect(shared.closed, address).toBeVisible();
     expect(await page.evaluate(() => Reflect.get(window, "seen"))).not.toMatch(
       /Press|Bench|Today|Settings/,
     );
@@ -165,8 +165,7 @@ test("someone else signing in closes the workout that another window shows", asy
   const [day] = await shared.setup.shortPlan(1);
   await shared.tab("Settings");
   await shared.button("Admin").click();
-  await shared.button("Create invite").click();
-  const link = await shared.page.getByTestId("secret-link").innerText();
+  const link = await shared.invite();
   await shared.open();
   await shared.start(day.name);
   await shared.workout.log(1, { kg: "60", reps: "10", rir: "2" });

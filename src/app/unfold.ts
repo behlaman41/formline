@@ -20,52 +20,39 @@ function below(fold: Element): HTMLElement[] {
   return found;
 }
 
+let last = () => {};
+
 /**
- * Opens or closes a fold. The layout changes once. The rows below then travel to
- * their new place and uncover, or close over, what is between them, so each
- * needs a background of its own.
+ * Opens or closes the fold around a tapped summary. The layout changes once.
+ * The rows below then travel to their new place and uncover, or close over,
+ * what is between them, so each needs a background of its own.
  */
-function turn(fold: HTMLDetailsElement, open: boolean) {
+export function unfold(event: MouseEvent<HTMLElement>): boolean {
+  event.preventDefault();
+  last();
+  const fold = event.currentTarget.parentElement as HTMLDetailsElement;
   const rows = still() ? [] : below(fold);
   // Where they are now, also halfway through the last change.
   const from = rows.map((row) => row.getBoundingClientRect().top);
-  fold.open = open;
-  for (const row of rows) for (const move of row.getAnimations()) move.cancel();
-  const to = rows.map((row) => row.getBoundingClientRect().top);
-  rows.forEach((row, i) => {
-    if (Math.min(from[i], to[i]) > innerHeight) return;
-    const by = Math.max(-REACH, Math.min(REACH, from[i] - to[i]));
-    if (Math.abs(by) < 0.5) return;
-    play(
-      row,
-      [{ transform: `translateY(${by}px)` }, { transform: "none" }],
-      160,
-      "--e-move",
-    );
+  fold.open = !fold.open;
+  // It is open from here on. Where that takes the rows is asked in the frame
+  // that shows it, which lays out the screen anyway. Here it would do so in the
+  // middle of a frame, and one that falls due with the tap would come late.
+  last = atFrame(() => {
+    for (const row of rows)
+      for (const move of row.getAnimations()) move.cancel();
+    const to = rows.map((row) => row.getBoundingClientRect().top);
+    rows.forEach((row, i) => {
+      if (Math.min(from[i], to[i]) > innerHeight) return;
+      const by = Math.max(-REACH, Math.min(REACH, from[i] - to[i]));
+      if (Math.abs(by) < 0.5) return;
+      play(
+        row,
+        [{ transform: `translateY(${by}px)` }, { transform: "none" }],
+        160,
+        "--e-move",
+      );
+    });
   });
-}
-
-const foldOf = ({ currentTarget }: MouseEvent<HTMLElement>) =>
-  currentTarget.parentElement as HTMLDetailsElement;
-
-/** For the summary of a fold that React opens in the same commit. */
-export function unfold(event: MouseEvent<HTMLElement>): boolean {
-  event.preventDefault();
-  const fold = foldOf(event);
-  turn(fold, !fold.open);
   return fold.open;
-}
-
-let last = () => {};
-/**
- * The same for any other fold, at the start of the frame that shows it. It lays
- * out the screen, which would make a frame late that falls due with the tap.
- */
-export function unfoldSoon(event: MouseEvent<HTMLElement>): boolean {
-  event.preventDefault();
-  last();
-  const fold = foldOf(event);
-  const open = !fold.open;
-  last = atFrame(() => turn(fold, open));
-  return open;
 }

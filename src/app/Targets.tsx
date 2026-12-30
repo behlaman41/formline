@@ -7,7 +7,7 @@ import { prescribe } from "../progression";
 import { StatusAt } from "../ui/InlineStatus";
 import { at, dateText, isLogged, lastTrendPoint, loadText } from "./data";
 import { guide, setsText } from "./lineup";
-import { unfoldSoon } from "./unfold";
+import { unfold } from "./unfold";
 import { extraRep } from "../workout/logic";
 import "./today.css";
 
@@ -78,7 +78,7 @@ export function Targets({
             >
               <summary
                 onClick={(event) => {
-                  if (unfoldSoon(event)) opened?.add(slot.id);
+                  if (unfold(event)) opened?.add(slot.id);
                   else opened?.delete(slot.id);
                 }}
               >

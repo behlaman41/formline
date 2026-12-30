@@ -9,7 +9,7 @@ import { useApp } from "./context";
 import { muscleName, plural } from "./data";
 import { offerParts } from "./lineup";
 import { Turn } from "./Targets";
-import { unfoldSoon } from "./unfold";
+import { unfold } from "./unfold";
 
 /** They wait while a workout is open. */
 export function useReview() {
@@ -133,7 +133,7 @@ export function OfferList({
       )}
       {holds.length > 0 && (
         <details className="td-fold">
-          <summary onClick={unfoldSoon}>
+          <summary onClick={unfold}>
             <span className="ui-row-text">
               <b>Why some sets stayed the same</b>
               <small>

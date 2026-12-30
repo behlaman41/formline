@@ -55,7 +55,7 @@ import {
   TargetFigures,
 } from "./Screen";
 import { Page, Section } from "./ui";
-import { unfoldSoon } from "./unfold";
+import { unfold } from "./unfold";
 import { summaryTitle } from "./warm";
 
 const stops: Record<NonNullable<LoggedSet["stop"]>, string> = {
@@ -408,7 +408,7 @@ const NextTargets = memo(function NextTargets({
       <div className="fl-card fl-changes">
         {rows.map(({ slot, target, isHurt, delta }) => (
           <details className="fl-target fl-change" key={slot.id} open={isHurt}>
-            <summary onClick={unfoldSoon}>
+            <summary onClick={unfold}>
               <span className="fl-change-name">
                 <strong>{exercise(slot.exerciseId).name}</strong>
                 <span className="fl-change-sub">

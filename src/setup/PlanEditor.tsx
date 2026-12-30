@@ -191,8 +191,22 @@ function Picker({
     { title: "Same movement", list: shown.filter((x) => x.close) },
     { title: "Different movement", list: shown.filter((x) => !x.close) },
   ].filter((g) => g.list.length);
+  // From Plan a swap changes every workout with the lift. Here it does not.
+  const elsewhere =
+    slot &&
+    plan.days.some(
+      (d) =>
+        d.id !== day.id &&
+        d.slots.some((s) => s.exerciseId === slot.exerciseId),
+    );
   return (
     <>
+      {elsewhere && (
+        <p className="fs-note">
+          Changes only {day.name}. Your other workouts keep{" "}
+          {exercise(slot.exerciseId).name}.
+        </p>
+      )}
       <SearchBox value={query} onChange={setQuery} />
       <label className="fs-select">
         <span>Muscle</span>

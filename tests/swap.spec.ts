@@ -801,3 +801,28 @@ test("at twice the text size, Undo leaves the lift where it was", async ({
   await expect(opener).toBeVisible();
   expect(await pane.evaluate((el) => el.scrollTop)).toBeCloseTo(chosen, 0);
 });
+
+test("a swap while editing says that other workouts keep the lift", async ({
+  app,
+}) => {
+  const { editor } = app;
+  await open(app, secondWeek());
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  const said = app.sheet("Swap exercise").getByText(/^Changes only /);
+  const swap = async (lift: string) => {
+    await editor.openDay("Day B");
+    const sheet = app.sheet("Day B");
+    await sheet.getByRole("button", { name: new RegExp(`^${lift}`) }).click();
+    await sheet.getByRole("button", { name: "Swap", exact: true }).click();
+    await expect(app.sheet("Swap exercise")).toBeVisible();
+  };
+  await swap(HIP);
+  await expect(said).toHaveText(
+    `Changes only Day B. Your other workouts keep ${HIP}.`,
+  );
+  await app.button("Close").click();
+  // A lift that is only here needs no such line.
+  await swap("Romanian Deadlift");
+  await expect(said).toHaveCount(0);
+});

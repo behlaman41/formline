@@ -347,7 +347,8 @@ for (const reducedMotion of ["reduce", "no-preference"] as const)
       const [first] = await editor.dayNames();
       const day = await editor.openDay(first);
       await (await day.rename("Heavy day")).done();
-      await app.button("Cancel").click();
+      // The way back at the top left: Edit plan has no Cancel beside it now.
+      await app.button("Plan").click();
       await app
         .sheet("Discard your changes?")
         .getByRole("button", { name: "Discard changes" })

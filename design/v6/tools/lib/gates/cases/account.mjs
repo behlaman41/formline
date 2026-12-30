@@ -36,8 +36,9 @@ add("dead-recovery", "A dead recovery link", async (t) => {
   await refuse(t, "code_invalid", 404);
   await fresh(t, "open", "#/recover/dead-code");
   const dead = t.probe("dead", "S23.E I25.E", "It says so in the heading, moves focus there, and offers only signing in", async () => ({ heading: (await t.page.locator("main h1").innerText()).trim(), focus: await t.focus(), buttons: await t.page.locator("main button").allInnerTexts() }), (v) => /recovery link doesn’t work/.test(v.heading) && v.focus.startsWith("h1") && v.buttons.join() === "Sign in");
-  await dead.wrong("before the link was tried");
-  await t.tap("Create new passkey", { settle: 900 });
+  dead.judgeOnly("a link that works", { heading: "Recover account", focus: "body", buttons: ["Create new passkey", "Sign in instead"] });
+  // Newer versions say so as soon as the link is opened.
+  if (await t.button("Create new passkey").count()) await t.tap("Create new passkey", { settle: 900 });
   await dead.now();
   const clean = t.probe("no-code", "S23.C S23.E", "Leaving takes the code out of the address and out of what is kept", () => t.page.evaluate(() => /dead-code/.test(location.href + JSON.stringify(history.state) + JSON.stringify(localStorage))), (v) => v === false);
   await clean.wrong("on the link");
@@ -59,6 +60,8 @@ for (const [id, route, action, row] of [["sign-up", "#/create", "Create account"
     await retry.wrong("before the prompt");
     const once = t.probe("once", `${row}.D I25.D I01.D`, "Three quick presses ask once, and the button says that it is working", async () => ({ asked: t.asked, busy: (await button.innerText()).trim() }), (v) => v.asked === 1 && /…$/.test(v.busy));
     await once.wrong("before a press");
+    // A recovery link has asked once already, for whose account it opens.
+    t.asked = 0;
     const at = await t.tap(button, { settle: 0 });
     for (let i = 0; i < 2; i++) await t.page.touchscreen.tap(at.x, at.y);
     await t.page.waitForFunction(() => window.__refuse, null, { timeout: 5000 });
@@ -174,6 +177,8 @@ add("copy-failed", "A link that cannot be copied", async (t) => {
   await account(t, { route: "#/people" });
   await t.visible(t.page.getByText("Maya Lin"));
   await t.tap("Create invite", { settle: 900 });
+  // Newer versions make the link on a second button, once the words are there.
+  if (await t.button("Create link").count()) await t.tap("Create link", { settle: 900 });
   const link = t.page.getByTestId("secret-link");
   await t.visible(link);
   const text = await link.innerText();
@@ -371,7 +376,7 @@ add("slow-start", "A slow server when the app opens", async (t) => {
   await still.now();
   await still.prove();
   // A phone that never saw Formline must not be shown the wrong first screen.
-  // The app waits 3 s for the server and then lets people in to Setup.
+  // Setup would make way for the welcome screen as soon as the server answers.
   const shown = async (ms) => {
     await t.page.unroute(/\/(api\/|healthz)/);
     await account(t, { state: null, mode: "closed", route: "#/today" });
@@ -386,9 +391,13 @@ add("slow-start", "A slow server when the app opens", async (t) => {
   await t.page.addInitScript(() => { window.__shown = []; const look = () => { const now = (document.querySelector("main h1") ?? document.querySelector("#root"))?.textContent.trim().slice(0, 60) ?? ""; if (now && window.__shown.at(-1) !== now) window.__shown.push(now); requestAnimationFrame(look); }; requestAnimationFrame(look); });
   let screens;
   const right = t.probe("no-wrong-screen", "I24.E S19.E", "On a new phone where only invited people get in, Setup never flashes up while the server is asked", async () => screens, (v) => v.length > 0 && !v.some((x) => /How do you want to start|Choose your goal/.test(x)), { proxy: "A stand-in server whose every answer is held back for 1.5 s" });
+  // Setup used to come up for a moment when the answer took longer than 3 s.
+  const before = ["Formline", "How do you want to start?", "Plan and log your workouts"];
+  right.judgeOnly("Setup in between, as it was", before);
   screens = await shown(6000);
-  await right.wrong("a server that needs 6 s, longer than the app waits");
-  await t.observe("very-slow", "I24.E", "What a new phone shows in turn when the server needs 6 s, longer than the app waits", screens);
+  const late = t.probe("no-wrong-screen-late", "I24.E S19.E", "Nor when the server needs 6 s, longer than a phone with a log waits", async () => screens, (v) => v.length > 0 && !v.some((x) => /How do you want to start|Choose your goal/.test(x)), { proxy: "A stand-in server whose every answer is held back for 6 s" });
+  late.judgeOnly("Setup in between, as it was", before);
+  await late.now();
   screens = await shown(1500);
   await right.now();
 }, { envs: big });

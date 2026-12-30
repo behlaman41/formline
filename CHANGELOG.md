@@ -9,6 +9,7 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 ### Changed
 
 - The first screen for someone without a plan asks **How do you want to start?** and shows both ways as equals: **Suggest a plan**, which leads through the four steps, and **Build my own split**. Building your own used to be a small link below the goals. A split in progress waits there with Resume and Start over.
+- **An update is easier to notice.** Its line at the top has the app’s green and a solid **Update now**, and a soft light crosses it once when it arrives.
 
 ## [0.9.0] - 2026-12-30
 

@@ -272,6 +272,8 @@ test("a second window keeps both on their version, and is named", async ({
 
   const reason = /open in another window or tab\. Close it to update/;
   await expect(notice(app)).toContainText(reason);
+  // Closing the other window is the way, so no button stands out.
+  await expect(notice(app).locator(".ac-notice-go")).toHaveCount(0);
   await press(app, "Update now");
   await expect(notice(app)).toContainText(reason);
   expect(loads).toBe(0);
@@ -325,3 +327,173 @@ for (const [width, height] of [
     if (width < 840)
       await expect(app.button("Log set 2")).toBeInViewport({ ratio: 1 });
   });
+
+/** Notes every animation in the notice that script starts, from before it is there. */
+const watchMotion = (page: Page) =>
+  page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { noticeMotion: seen });
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.closest(".ac-notice")) {
+        const { duration, iterations } = animation.effect!.getTiming();
+        const name =
+          this instanceof SVGElement ? "arrows" : this.classList.item(0);
+        seen.push(`${name} ${duration} × ${iterations}`);
+      }
+      return animation;
+    };
+  });
+const motion = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { noticeMotion: string[] }).noticeMotion,
+  );
+const slide = "ac-notice 280 × 1";
+const light = ["ac-notice-light 1300 × 1", "arrows 1300 × 1"];
+
+test("the offer looks like an update, and moves nothing in reduced motion", async ({
+  app,
+  server,
+}) => {
+  await watchMotion(app.page);
+  await app.setup.shortPlan(1);
+  await app.readyOffline();
+  await download(app, server);
+  await expect(notice(app)).toBeVisible();
+  // A mark and a solid button, so it never rests on the tint alone.
+  await expect(notice(app)).toHaveAttribute("data-tone", "update");
+  await expect(notice(app).locator(".ac-notice-copy > svg")).toBeVisible();
+  const fill = (name: string) =>
+    notice(app)
+      .getByRole("button", { name, exact: true })
+      .evaluate((node) => getComputedStyle(node, "::before").backgroundColor);
+  expect(await fill("Update now")).toBe("rgb(58, 84, 68)");
+  await expect(
+    notice(app).getByRole("button", { name: "Update now", exact: true }),
+  ).toHaveCSS("color", "rgb(255, 255, 255)");
+  expect(await fill("Later")).toBe("rgba(0, 0, 0, 0)");
+  expect(await motion(app.page)).toEqual([]);
+  await expect(notice(app).locator(".ac-notice-light")).toHaveCSS(
+    "opacity",
+    "0",
+  );
+  await press(app, "Later");
+  await expect(notice(app)).toBeHidden();
+});
+
+test.describe("with motion", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("the offer arrives once, and again only after Later", async ({
+    app,
+    server,
+  }) => {
+    const { page } = app;
+    await watchMotion(page);
+    const [day] = await app.setup.shortPlan(1);
+    await app.readyOffline();
+    await app.start(day.name);
+    await download(app, server);
+    await expect(notice(app)).toBeVisible();
+    await expect.poll(() => motion(page)).toEqual([slide, ...light]);
+    // It ends, and other screens do not start it again.
+    const moving = () =>
+      notice(app).evaluate(
+        (node) => node.getAnimations({ subtree: true }).length,
+      );
+    await expect.poll(moving).toBe(0);
+    await app.button(/^Today, workout/).click();
+    await app.tab("Plan");
+    await comeBack(page);
+    await page.waitForTimeout(1_200);
+    expect(await motion(page)).toHaveLength(3);
+
+    await press(app, "Later");
+    await expect(notice(app)).toBeHidden();
+    await comeBack(page);
+    await expect(notice(app)).toBeVisible();
+    await expect
+      .poll(() => motion(page))
+      .toEqual([slide, ...light, slide, ...light]);
+  });
+
+  test("the light waits for a sheet to close", async ({ app, server }) => {
+    const { page } = app;
+    await watchMotion(page);
+    const [day] = await app.setup.shortPlan(1);
+    await app.readyOffline();
+    await app.start(day.name);
+    await app.workout.log(1, { kg: "60", reps: "8", rir: "2" });
+    await app.button("Finish").click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    await download(app, server);
+    await expect(page.locator(".ac-notice.is-update")).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(await motion(page)).toEqual([slide]);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect.poll(() => motion(page)).toEqual([slide, ...light]);
+  });
+
+  test("what someone reads stays put when the offer arrives", async ({
+    app,
+    server,
+  }) => {
+    const { page } = app;
+    await app.setup.shortPlan(1);
+    // Short enough that Settings has something to scroll.
+    await page.setViewportSize({ width: 320, height: 400 });
+    await app.readyOffline();
+    await app.tab("Settings");
+    await expect(app.button("Export backup")).toBeVisible();
+    const pane = page.locator(".fl-scroll");
+    await pane.evaluate((node) => {
+      node.scrollTop = (node.scrollHeight - node.clientHeight) / 2;
+    });
+    const place = () =>
+      app
+        .button("Export backup")
+        .evaluate((node) => node.getBoundingClientRect().y);
+    expect(await pane.evaluate((node) => node.scrollTop)).toBeGreaterThan(60);
+    const before = await place();
+    await download(app, server);
+    await expect(notice(app)).toBeVisible();
+    await expect
+      .poll(async () => Math.abs((await place()) - before))
+      .toBeLessThanOrEqual(1);
+  });
+});
+
+test("large text gives the words and both buttons their room at 320", async ({
+  app,
+  server,
+}) => {
+  const { page } = app;
+  await page.setViewportSize({ width: 320, height: 568 });
+  await app.setup.shortPlan(1);
+  await app.readyOffline();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await download(app, server);
+  await expect(notice(app)).toBeVisible();
+  const words = notice(app).getByRole("status");
+  const text = await words.evaluate((node) => ({
+    lines: node.clientHeight / parseFloat(getComputedStyle(node).lineHeight),
+    cut: node.scrollWidth - node.clientWidth,
+  }));
+  expect(text.lines).toBeLessThan(2.1);
+  expect(text.cut).toBeLessThanOrEqual(0);
+  for (const name of ["Later", "Update now"]) {
+    const button = notice(app).getByRole("button", { name, exact: true });
+    const box = (await button.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(
+      await button.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(0);
+  }
+});

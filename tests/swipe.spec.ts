@@ -137,8 +137,10 @@ test.describe("with motion", () => {
     expect(today.x).toBeCloseTo(86 - width, 0);
     await expect(current(page)).toHaveText("History");
     expect(await hash(page)).toBe("#/history");
-    // For a screen reader there is one screen all along.
+    // For a screen reader there is one screen all along, and for a tap as well.
     await expect(page.getByRole("main")).toHaveCount(1);
+    await page.locator("[data-aside] summary").first().dispatchEvent("click");
+    await expect(page.locator("[data-aside] details[open]")).toHaveCount(0);
     await finger.move([x - 10, y], 60);
     await finger.up({ still: true });
     await settled(page, "History");

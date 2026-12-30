@@ -11,6 +11,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal, flushSync } from "react-dom";
+import { atFrame } from "../ui/frame";
 import { play, presentX, still } from "../ui/motion";
 import { PaneContext, rehearse, type PaneId } from "../ui/pane";
 import {
@@ -290,7 +291,11 @@ export function Deck({
 
   useEffect(() => {
     const node = deck.current!;
-    const stops = [watchZoom(node), watchSwipe(node, rail.swipe)];
+    const stops = [
+      watchZoom(node),
+      watchSwipe(node, rail.swipe),
+      deafen(node, "[data-aside]"),
+    ];
     return () => {
       for (const stop of stops) stop();
       rail.stop();
@@ -329,6 +334,20 @@ export function Deck({
       )}
     </div>
   );
+}
+
+/** What matches can be seen, but neither pressed nor focused by a tap. */
+function deafen(node: HTMLElement, what: string) {
+  const stop = (event: Event) => {
+    if (!(event.target as Element).closest(what)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const types = ["mousedown", "click"];
+  for (const type of types) node.addEventListener(type, stop, true);
+  return () => {
+    for (const type of types) node.removeEventListener(type, stop, true);
+  };
 }
 
 type Rail = ReturnType<typeof createRail>;
@@ -386,15 +405,17 @@ function createRail({
     const main = host(name).firstElementChild as HTMLElement | null;
     if (!main) return false;
     main.style.removeProperty("display");
-    rehearse(main, paneOf(name));
+    const pane = paneOf(name);
+    atFrame(() => rehearse(main, pane));
     return true;
   };
 
   const put = (name: string, side: number) => {
     const node = host(name);
     node.style.left = side ? `${side * 100}%` : "";
-    // For what reads the page, there is one screen at any time.
-    node.toggleAttribute("inert", !!side);
+    // For what reads the page, there is one screen at any time. Not `inert`, nor
+    // a style that it hands down: both screens would be worked out again, all
+    // of them, in the very frame in which the finger lets go.
     node.toggleAttribute("data-aside", !!side);
     if (side) node.setAttribute("aria-hidden", "true");
     else node.removeAttribute("aria-hidden");

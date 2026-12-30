@@ -92,10 +92,6 @@ body {
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 
-.fl-host[data-aside] {
-  pointer-events: none;
-}
-
 .fl-deck[data-moving] > .fl-track {
   will-change: transform;
 }

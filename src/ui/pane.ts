@@ -8,6 +8,7 @@ import {
 } from "react";
 import { here, onLeave } from "../app/route";
 import { focusQuietly, lastControl } from "./focus";
+import { atFrame } from "./frame";
 
 /**
  * What a screen looked like when it was left, so that coming back shows it
@@ -99,11 +100,19 @@ function restore(node: HTMLElement, was: Kept) {
   place(node, was);
 }
 
-/** A screen arrives whole. What is open on it does not open again. */
+/**
+ * A screen arrives whole. What is open on it does not open again. The screen
+ * itself can be on its way in by now, and goes on.
+ */
 function settle(node: HTMLElement) {
-  for (const animation of node.getAnimations({ subtree: true }))
-    if (animation.effect?.getComputedTiming().endTime !== Infinity)
+  for (const animation of node.getAnimations({ subtree: true })) {
+    const { effect } = animation;
+    if (
+      effect?.getComputedTiming().endTime !== Infinity &&
+      (effect as KeyframeEffect | null)?.target !== node
+    )
       animation.finish();
+  }
 }
 
 /**
@@ -144,7 +153,11 @@ export function usePane(
   pinned?: RefObject<HTMLElement | null>,
 ) {
   const { id, scope } = useContext(PaneContext);
-  const [first] = useState({ mounting: true });
+  const [first] = useState({
+    mounting: true,
+    /** Puts it in its place right now, if that is still to come. */
+    arrive: () => {},
+  });
 
   // Gone from sight, but not always for good: a screen that is swiped away can
   // be pulled back before it is over. Then it opens like any other.
@@ -156,7 +169,6 @@ export function usePane(
     const mounting = first.mounting;
     first.mounting = false;
     const was = keptFor({ id, scope });
-    let stop: (() => void) | undefined;
     if (!mounting) {
       // The same screen with other content, as in History. What was just
       // tapped stays under the finger.
@@ -165,19 +177,33 @@ export function usePane(
         node.scrollTop = Math.max(stuck, was?.top ?? 0);
       return;
     }
-    if (was) {
-      restore(node, was);
-      stop = reconcile(node, was);
-    }
-    settle(node);
-    const caller =
-      was?.caller && move !== "peer" && move !== "swipe"
-        ? partsOf(node, FOCUSABLE)[was.caller.index]
-        : undefined;
-    if (caller && textOf(caller) === was!.caller!.text)
-      focusQuietly(caller as HTMLElement);
-    else heading.current?.focus({ preventScroll: true });
-    return stop;
+    // Each of these lays out the whole screen. Done here, that would be in the
+    // middle of a frame, wherever the tap fell, and would run past its end.
+    const { activeElement } = document;
+    let stop: (() => void) | undefined;
+    let gone = false;
+    first.arrive = atFrame(() => {
+      if (gone) return;
+      if (was) {
+        restore(node, was);
+        stop = reconcile(node, was);
+      }
+      settle(node);
+      // Something on it has asked for the focus itself.
+      const now = document.activeElement;
+      if (now && now !== document.body && now !== activeElement) return;
+      const caller =
+        was?.caller && move !== "peer" && move !== "swipe"
+          ? partsOf(node, FOCUSABLE)[was.caller.index]
+          : undefined;
+      if (caller && textOf(caller) === was!.caller!.text)
+        focusQuietly(caller as HTMLElement);
+      else heading.current?.focus({ preventScroll: true });
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
     // Only another screen is restored. A new scope is new content in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -186,11 +212,12 @@ export function usePane(
     () =>
       onLeave(() => {
         if (!ref.current || !id) return;
+        first.arrive();
         kept.delete(id);
         kept.set(id, describe(ref.current, scope));
         if (kept.size > LIMIT) kept.delete(kept.keys().next().value!);
       }),
-    [id, scope, ref],
+    [id, scope, ref, first],
   );
 }
 

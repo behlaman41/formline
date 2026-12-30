@@ -29,7 +29,7 @@ export function Shell({
   const row = useRef<HTMLDivElement>(null);
   const shown = useRef({ turn, screen });
 
-  // Screens have restored their place by now: their effects ran before this.
+  // Before the screen is laid out, which it is at the start of the next frame.
   useLayoutEffect(() => {
     if (held) return;
     const was = shown.current;
@@ -93,7 +93,8 @@ function enter(stage: HTMLElement, move: Move, page: string) {
   last = undefined;
   const main = stage.querySelector("main");
   const pane = main?.querySelector("[data-pane]") ?? main;
-  const ahead = getComputedStyle(stage).direction === "rtl" ? -1 : 1;
+  // Not from its style, which would have to be worked out for all of it.
+  const ahead = document.dir === "rtl" ? -1 : 1;
   const from = (transform: string) => [{ transform }, { transform: "none" }];
   switch (move) {
     case "peer":

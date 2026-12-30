@@ -12,9 +12,9 @@ import { here } from "../app/route";
 import { Sheet } from "../app/ui";
 import { focusQuietly } from "../ui/focus";
 import {
+  canMove,
   claimOpening,
   skipOpening,
-  still,
   watchQuietChange,
 } from "../ui/motion";
 import { fit } from "../ui/pane";
@@ -143,6 +143,7 @@ export function TaskButton({
 
 const STEM = "M178 376V204a68 68 0 0 1 68-68h110";
 const BAR = "M256 256h64";
+/** A little after the last of it, see account.css. */
 const OPENING_MS = 600;
 
 function Brand() {
@@ -194,7 +195,7 @@ export function Alone({
   detail?: string;
   /** It took the place of another screen because something went wrong. */
   announce?: boolean;
-  /** Plays the logo opening once per fresh launch when motion is allowed. */
+  /** An entry screen, which plays the logo opening once per fresh launch. */
   opening?: boolean;
   children?: ReactNode;
 }) {
@@ -208,14 +209,9 @@ export function Alone({
     if (node) fitCleanup.current = fit(node);
   }, []);
   const [isOpening, setIsOpening] = useState(() => {
+    // What stands in the way of an entry screen leaves the opening to it.
     if (!opening) return false;
-    if (
-      !announce &&
-      here().move === "none" &&
-      !still() &&
-      document.visibilityState !== "hidden"
-    )
-      return claimOpening();
+    if (here().move === "none" && canMove()) return claimOpening();
     skipOpening();
     return false;
   });

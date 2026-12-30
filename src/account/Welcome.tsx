@@ -5,7 +5,7 @@ import { isIOS, isStandalone } from "../app/install";
 import { go } from "../app/route";
 import { exportData } from "../storage";
 import { focusQuietly } from "../ui/focus";
-import { markAccountArrived, skipOpening } from "../ui/motion";
+import { markAccountArrived } from "../ui/motion";
 import "./account.css";
 import { CreateInstead, useSignIn } from "./AccountSection";
 import type { SignUps } from "./api";
@@ -35,9 +35,6 @@ const isShut = (signUp: SignUps | null): signUp is "closed" | "full" =>
 export function Welcome({ onDone, onSkip, onBackup }: Screen) {
   const { accounts, view } = useAccounts();
   const { signUp, answered, entering, left } = view;
-  useEffect(() => {
-    if (left) skipOpening();
-  }, [left]);
   // Just signed out, and the server has not said yet whether it takes people.
   const unknown = signUp === null && answered && !entering;
   return (
@@ -88,9 +85,6 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
 
 export function SignIn({ onDone, onSkip, onBackup }: Screen) {
   const { entering, signUp, left } = useAccounts().view;
-  useEffect(() => {
-    if (left) skipOpening();
-  }, [left]);
   const signIn = useSignIn(async () => {
     await onDone();
     typed = "";

@@ -41,9 +41,9 @@ import {
 } from "./equipment";
 import { useFit } from "../ui/pane";
 import {
-  consumeAccountArrived,
+  accountJustArrived,
+  canMove,
   play,
-  still,
   watchQuietChange,
 } from "../ui/motion";
 import { coverTap } from "../ui/tap";
@@ -616,7 +616,6 @@ const STEP_EASE = "cubic-bezier(0.22, 0.7, 0.2, 1)";
 export default function Goals({
   step,
   fromReview = false,
-  onUsedFromReview,
   animateStep = true,
   onStep,
   startSection,
@@ -643,9 +642,7 @@ export default function Goals({
   step: number;
   /** True when returning to Goals from PlanEditor Review. */
   fromReview?: boolean;
-  /** Clears the one-shot fromReview flag once Goals has mounted. */
-  onUsedFromReview?: () => void;
-  /** False on browser history traversals so the step restores immediately. */
+  /** Off when the browser went back or forward: that shows a step at once. */
   animateStep?: boolean;
   onStep: (step: number) => void;
   startSection?: "volume";
@@ -687,12 +684,9 @@ export default function Goals({
   const stepAnimRef = useRef<Animation | null>(null);
   const stepAnimGenRef = useRef(0);
   const first = useRef(step);
-  const [freshProgress, setFreshProgress] = useState(() => {
-    const arrived = consumeAccountArrived();
-    return (
-      arrived && step === 0 && !still() && document.visibilityState !== "hidden"
-    );
-  });
+  const [freshProgress, setFreshProgress] = useState(
+    () => step === 0 && accountJustArrived() && canMove(),
+  );
   useEffect(() => {
     if (!freshProgress) return;
     const stop = () => setFreshProgress(false);
@@ -721,14 +715,9 @@ export default function Goals({
       void import("../planner").catch(() => {});
     }
   }, [step]);
-  // Returning from Review glides in from the back edge once, then resets.
-  useEffect(() => {
-    if (fromReview) onUsedFromReview?.();
-    // Only once on mount so history traversals never replay the slide.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Returning from Review glides in from the back edge.
   useLayoutEffect(() => {
-    if (!fromReview || still() || document.visibilityState === "hidden") return;
+    if (!fromReview) return;
     const body = bodyRef.current;
     if (!body) return;
     const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
@@ -758,11 +747,6 @@ export default function Goals({
     }
     if (!body || typeof body.animate !== "function") return;
 
-    const reduced =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
     let currentX = 0;
     const running = stepAnimRef.current;
     if (running && running.playState === "running") {
@@ -781,7 +765,7 @@ export default function Goals({
     stepAnimGenRef.current += 1;
     const gen = stepAnimGenRef.current;
 
-    if (reduced || !animateStep || document.visibilityState === "hidden") {
+    if (!animateStep || !canMove()) {
       body.style.willChange = "";
       return;
     }

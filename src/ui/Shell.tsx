@@ -3,8 +3,8 @@ import { followLink, useRoute } from "../app/route";
 import type { Move } from "../app/route";
 import { dropGhost } from "./Modal";
 import {
-  clearAccountArrived,
-  consumeAccountShellArrival,
+  accountJustArrived,
+  forgetAccountArrived,
   play,
   skipOpening,
 } from "./motion";
@@ -42,15 +42,12 @@ export function Shell({
     shown.current = { turn, screen };
     dropGhost();
     coverTap();
-    if (screen !== "opening" && screen !== "enter") skipOpening();
-    const accountArrived =
-      was.screen === "enter" && screen !== "enter"
-        ? consumeAccountShellArrival()
-        : false;
-    if (was.screen === "enter" && screen !== "enter" && screen !== "setup")
-      clearAccountArrived();
-    else if (was.screen === "setup" && screen !== "setup")
-      clearAccountArrived();
+    let arrived = false;
+    if (screen !== "opening" && screen !== "enter") {
+      skipOpening();
+      arrived = accountJustArrived();
+      forgetAccountArrived();
+    }
     // The first screen is simply there.
     if (was.screen === "opening") return;
     enter(
@@ -59,7 +56,7 @@ export function Shell({
       page,
       was.screen,
       screen,
-      accountArrived,
+      arrived,
     );
   }, [held, turn, screen, move, page]);
 
@@ -106,7 +103,7 @@ function enter(
   page: string,
   fromScreen: string,
   toScreen: string,
-  accountArrived: boolean,
+  arrived: boolean,
 ) {
   for (const anim of running) anim.cancel();
   running = [];
@@ -146,10 +143,10 @@ function enter(
     }
   }
 
-  // Arriving in Setup or the app right after an account was actually created
-  // or signed in to (never for "Not now", "Open Formline", or error exits).
+  // Arriving in Setup or the app with an account that was just made or signed
+  // in to. "Not now" and "Open Formline" are ordinary changes of screen.
   if (
-    accountArrived &&
+    arrived &&
     fromScreen === "enter" &&
     (toScreen === "setup" || toScreen === "app")
   ) {

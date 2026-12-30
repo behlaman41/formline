@@ -200,67 +200,47 @@
   stroke: #a9c9b8;
 }
 
-/* ── Opening choreography (once per fresh launch; transform/opacity plus SVG stroke-dashoffset for the logo draw) ── */
+/* ── Opening, once per fresh launch ──
+   The logo draws itself, and everything to read and to use is there by 400 ms.
+   Drawing it changes stroke-dashoffset, which repaints two small drawings in
+   every frame. The rest is transform and opacity. */
 
 .ac-enter.is-opening .ac-brand-icon {
   transform-origin: center;
-  animation: ac-tile-in 130ms var(--e-enter) 0ms backwards;
+  animation: ac-tile-in 180ms var(--e-enter) backwards;
 }
 .ac-enter.is-opening .ac-brand-stem {
   stroke-dasharray: 400;
-  animation: ac-draw-stem 280ms var(--e-move) 35ms backwards;
+  animation: ac-draw-stem 380ms var(--e-move) 40ms backwards;
 }
 .ac-enter.is-opening .ac-brand-bar {
   stroke-dasharray: 72;
-  animation: ac-draw-bar 140ms var(--e-out) 195ms backwards;
+  animation: ac-draw-bar 180ms var(--e-out) 260ms backwards;
 }
 .ac-enter.is-opening .ac-enter-mark-stem {
   stroke-dasharray: 400;
-  animation: ac-draw-stem 320ms var(--e-move) 30ms backwards;
+  animation: ac-draw-stem 440ms var(--e-move) 40ms backwards;
 }
 .ac-enter.is-opening .ac-enter-mark-bar {
   stroke-dasharray: 72;
-  animation: ac-draw-bar 140ms var(--e-out) 205ms backwards;
+  animation: ac-draw-bar 180ms var(--e-out) 300ms backwards;
 }
 .ac-enter.is-opening .ac-brand-name {
-  animation: ac-name-in 170ms var(--e-enter) 160ms backwards;
+  animation: ac-name-in 200ms var(--e-enter) 160ms backwards;
 }
-.ac-enter.is-opening .ac-enter-title {
-  animation: ac-copy-in 170ms var(--e-enter) 210ms backwards;
+.ac-enter.is-opening :is(.ac-enter-title, .ac-enter-text, .ac-enter-detail) {
+  animation: ac-copy-in 200ms var(--e-enter) 180ms backwards;
 }
-.ac-enter.is-opening .ac-enter-text,
-.ac-enter.is-opening .ac-enter-detail {
-  animation: ac-copy-in 160ms var(--e-enter) 250ms backwards;
-}
-/* Panel and buttons reveal strictly in place (opacity only) so every control
-   sits in its final hit box and answers a tap from the first visible frame. */
+/* As one, and only in opacity: every control has its place from the first
+   frame and answers a tap there. */
 .ac-enter.is-opening .ac-enter-panel {
-  animation: ac-reveal 160ms var(--e-out) 280ms backwards;
-}
-.ac-enter.is-opening
-  .ac-enter-panel
-  :is(.ac-field, .ac-note, .ac-warning, .ac-steps),
-.ac-enter.is-opening .ac-enter-panel .ac-actions > .ac-closed {
-  animation: ac-reveal 160ms var(--e-out) 300ms backwards;
-}
-.ac-enter.is-opening .ac-enter-panel .ac-actions > :not(.ac-closed) {
-  animation: ac-reveal 170ms var(--e-out) 330ms backwards;
-}
-.ac-enter.is-opening
-  .ac-enter-panel
-  .ac-actions
-  > :not(.ac-closed)
-  ~ :not(.ac-closed) {
-  animation-delay: 375ms;
-}
-.ac-enter.is-opening .ac-device-logs {
-  animation: ac-reveal 160ms var(--e-out) 400ms backwards;
+  animation: ac-reveal 180ms var(--e-out) 200ms backwards;
 }
 
 @keyframes ac-tile-in {
   from {
     opacity: 0;
-    transform: scale(0.9);
+    transform: scale(0.88);
   }
 }
 @keyframes ac-draw-stem {
@@ -307,16 +287,10 @@
   }
 }
 
-/* Moment of arrival once the passkey succeeds: tick fades in on the button
-   without moving anything. */
+/* The passkey worked and the account is there. */
 .ac-arrived-mark {
   flex: none;
-  animation: ac-arrived-mark 160ms var(--e-out) backwards;
-}
-@keyframes ac-arrived-mark {
-  from {
-    opacity: 0;
-  }
+  animation: ac-reveal 160ms var(--e-out) backwards;
 }
 .ac-enter-title {
   margin: 0;

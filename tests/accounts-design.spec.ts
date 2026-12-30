@@ -77,7 +77,9 @@ withAccounts(
       site.fault = ({ url }) =>
         url === "/healthz"
           ? { status: 200, body: { status: "ok", degraded: [], signUp } }
-          : undefined;
+          : url === "/api/join/invite"
+            ? { status: 200, body: { invitedBy: null } }
+            : undefined;
     };
 
     // Clean device first: welcome empty, filled, sign-in, sign-in failed hint, closed, full.
@@ -260,8 +262,8 @@ withAccounts(
       await checkGeometry(ann.page, `manage-account@${width}`);
 
       await ann.button("Settings").click();
-      await ann.button("Invites and people").click();
-      await expect(ann.heading("Invites and people")).toBeVisible();
+      await ann.button("Admin").click();
+      await expect(ann.heading("Admin")).toBeVisible();
       await expect(
         ann
           .region("New accounts")
@@ -274,7 +276,7 @@ withAccounts(
 
     // Check toggled admin sign-up switch geometry as well, then restore it.
     await ann.page.setViewportSize({ width: 320, height: 568 });
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     const signUpSwitch = ann
       .region("New accounts")
       .getByRole("switch", { name: "Anyone can create an account" });
@@ -351,10 +353,10 @@ withAccounts(
 
     // Focus returns on People page sheets (Create invite, Recovery link).
     await ann.button("Settings").click();
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     const createInvite = ann.button("Create invite");
     await createInvite.click();
-    await expect(ann.sheet("Invite link")).toBeVisible();
+    await expect(ann.sheet("Send invite")).toBeVisible();
     await checkGeometry(ann.page, "sheet-invite-link");
     await ann.page.keyboard.press("Escape");
     await expect(createInvite).toBeFocused();
@@ -560,8 +562,8 @@ withAccounts(
     site.fault = () => undefined;
     const ann = await device();
     await owner(site, ann);
-    await ann.button("Invites and people").click();
-    await expect(ann.heading("Invites and people")).toBeVisible();
+    await ann.button("Admin").click();
+    await expect(ann.heading("Admin")).toBeVisible();
     await expect(
       ann
         .region("New accounts")

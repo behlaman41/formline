@@ -94,9 +94,9 @@ test("an invite made while the list is loading is in the list", async ({
     return route.continue();
   });
   await ann.tab("Settings");
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   await ann.button("Create invite").click();
-  await ann.sheet("Invite link").getByRole("button", { name: "Close" }).click();
+  await ann.sheet("Send invite").getByRole("button", { name: "Close" }).click();
   const listed = ann.page.getByRole("button", { name: /^Withdraw the invite/ });
   await expect(listed).toHaveCount(1);
   // The old answer does not take it away again.
@@ -109,11 +109,11 @@ test("nothing on People moves when lists come out of order", async ({
   device,
 }) => {
   const ann = await admin(site, device);
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   for (let made = 1; made <= 2; made++) {
     await ann.button("Create invite").click();
     await ann
-      .sheet("Invite link")
+      .sheet("Send invite")
       .getByRole("button", { name: "Close" })
       .click();
     await expect(
@@ -122,8 +122,8 @@ test("nothing on People moves when lists come out of order", async ({
   }
   await late(ann.page, { "sign-up/settings": 1500, invites: 900 });
   await ann.tab("Settings");
-  await ann.button("Invites and people").click();
-  await expect(ann.heading("Invites and people")).toBeVisible();
+  await ann.button("Admin").click();
+  await expect(ann.heading("Admin")).toBeVisible();
   await watch(ann.page);
   await expect(ann.region("People").getByRole("listitem")).toHaveCount(1);
   await ann.page.waitForTimeout(300);

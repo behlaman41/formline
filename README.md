@@ -67,7 +67,7 @@ Accounts only exist when the site is served by Formline's own server, and there 
 - **One log, never merged.** If two devices changed before they could sync, or another person signs in, Formline asks which log to keep. Before it replaces the log on a device at your request, it downloads a backup and also keeps a copy on the device, under **Settings → Kept on this device**. If you keep the device's log instead, the account's one is kept there too. Earlier copies in your account are under **Settings → Manage account**. Training from before you had an account is only backed up after you say so.
 - **Signing out or deleting the account** leaves the training on the device. Only signing in to the same account opens it again, also without a connection. Someone else who signs in starts with nothing, and your log waits for you. Deleting the account downloads a backup first, as the log cannot be opened here afterwards.
 
-The admin creates invites and recovery links under **Settings → Invites and people**, and decides there whether anyone can create an account. The first admin joins with the bootstrap link described in [Deploying Formline](docs/DEPLOY.md). The person who runs the server can read what is backed up. The code is in `src/sync` (rules and storage) and `src/account` (requests and screens).
+The admin creates invites and recovery links under **Settings → Admin**, and decides there whether anyone can create an account. The first admin joins with the bootstrap link described in [Deploying Formline](docs/DEPLOY.md). The person who runs the server can read what is backed up. The code is in `src/sync` (rules and storage) and `src/account` (requests and screens).
 
 ## Notifications
 

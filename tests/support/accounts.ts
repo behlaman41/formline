@@ -327,7 +327,8 @@ export class Device extends App {
     await this.page.goto(link);
     await this.page.getByRole("textbox", { name: "Your name" }).fill(name);
     await this.button("Create passkey and join").click();
-    await expect(this.heading("Join Formline")).toBeHidden();
+    // The form stays, busy, until the log is open.
+    await expect(this.page.getByLabel("Your name")).toBeHidden();
     expect(new URL(this.page.url()).hash).not.toContain("join");
   }
   /** Logs every set of the next workout and finishes it. */

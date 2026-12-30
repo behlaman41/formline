@@ -28,7 +28,11 @@ function open(site: AccountServer, more: (url: string) => Fault | undefined) {
 }
 const asksForPasskeys = (site: AccountServer) =>
   open(site, (url) =>
-    url.endsWith("/options") ? { status: 200, body: OPTIONS } : undefined,
+    url.endsWith("/options")
+      ? { status: 200, body: OPTIONS }
+      : url === "/api/join/invite"
+        ? { status: 200, body: { invitedBy: null } }
+        : undefined,
   );
 
 /** The passkey prompt: waits until `answer("refuse")`, in every browser. */
@@ -275,7 +279,7 @@ test.describe("signed in", () => {
     await ann.join(site.firstLink, "Owner");
     await ann.setup.shortPlan(1);
     await ann.tab("Settings");
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     const section = ann.region("New accounts");
     const toggle = section.getByRole("switch");
     await expect(toggle).toBeChecked();
@@ -305,18 +309,18 @@ test.describe("signed in", () => {
     await ann.join(site.firstLink, "Owner");
     await ann.setup.shortPlan(1);
     await ann.tab("Settings");
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     await ann.button("Create invite").click();
     const link = ann.page.getByTestId("secret-link");
     const text = await link.innerText();
-    const share = ann.button("Share link");
+    const share = ann.button("Share");
     if (await share.count()) {
       // Closing the share sheet is not a fault.
       await share.click();
-      await expect(ann.sheet("Invite link").getByRole("alert")).toHaveCount(0);
+      await expect(ann.sheet("Send invite").getByRole("alert")).toHaveCount(0);
     }
-    await ann.button("Copy link").click();
-    await expect(ann.sheet("Invite link").getByRole("alert")).toContainText(
+    await ann.button("Copy").click();
+    await expect(ann.sheet("Send invite").getByRole("alert")).toContainText(
       "copy it from there",
     );
     expect(await ann.page.evaluate(() => getSelection()!.toString())).toBe(
@@ -332,7 +336,7 @@ test.describe("signed in", () => {
     await ann.join(site.firstLink, "Owner");
     await ann.setup.shortPlan(1);
     await ann.tab("Settings");
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     await ann.button("Recovery link for Owner").click();
     await ann.confirm("Let Owner back in?", "Create recovery link");
     const link = await ann.page.getByTestId("secret-link").innerText();

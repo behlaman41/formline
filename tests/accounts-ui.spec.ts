@@ -46,6 +46,14 @@ withoutAccounts(
   },
 );
 
+/** Every invite works, and is from this person. */
+const invited =
+  (invitedBy: string | null): AccountServer["fault"] =>
+  ({ url }) =>
+    url === "/api/join/invite"
+      ? { status: 200, body: { invitedBy } }
+      : undefined;
+
 /** What the server says about new accounts, whether it has an admin or not. */
 const takes = (site: AccountServer, signUp: string) => {
   site.fault = ({ url }) =>
@@ -145,7 +153,10 @@ withAccounts(
         page.getByText("Open this page in Safari or Chrome"),
       ).toBeVisible();
       await expect(page.getByRole("textbox")).toHaveCount(0);
-      await expect(page.getByRole("button")).toHaveCount(0);
+      // A link is taken along to the browser that can use it.
+      await expect(page.getByRole("button")).toHaveText(
+        hash ? ["Copy link"] : [],
+      );
     }
     expect(site.seen).toEqual([]);
   },
@@ -176,9 +187,8 @@ withAccounts(
 
 withAccounts("a wrong invite link says what to do", async ({ site, page }) => {
   const app = new App(page, site.url);
+  // Said when the link opens, before anyone has typed a name for nothing.
   await page.goto(`${site.url}#/join/this-code-was-never-made-up-by-us`);
-  await page.getByRole("textbox", { name: "Your name" }).fill("Eve");
-  await app.button("Create passkey and join").click();
   await expect(app.heading("This invite doesn’t work")).toBeFocused();
   await expect(page.getByRole("alert")).toContainText("Ask for a new one");
   // Trying it again cannot help, so nothing offers that.
@@ -207,6 +217,7 @@ withAccounts(
     );
     await page.setViewportSize({ width: 320, height: 568 });
     const app = new App(page, site.url);
+    site.fault = invited(null);
     for (const [hash, title] of [
       ["join/abc", "Join Formline"],
       ["recover/abc", "Recover account"],

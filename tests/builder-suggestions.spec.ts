@@ -565,6 +565,34 @@ class ReviewSheet {
     );
   }
 
+  /** Lines of text that show in part, with where they are from the top edge. */
+  cutLines() {
+    return this.sheet.locator(".ui-panel-body").evaluate((pane) => {
+      const { top, bottom } = pane.getBoundingClientRect();
+      const cut: string[] = [];
+      const texts = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT);
+      while (texts.nextNode()) {
+        const text = texts.currentNode;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        for (const line of range.getClientRects()) {
+          const { x, y, width, height } = line;
+          // What only a screen reader gets is as good as not there.
+          if (width < 2 || line.bottom <= top || line.bottom > bottom) continue;
+          const seen = [0.2, 0.35, 0.5, 0.65, 0.8].map((part) => {
+            const at = y + height * part;
+            const hit =
+              at > top ? document.elementFromPoint(x + width / 2, at) : null;
+            return text.parentElement!.contains(hit);
+          });
+          if (new Set(seen).size > 1)
+            cut.push(`${Math.round(y - top)}: ${text.textContent}`);
+        }
+      }
+      return cut;
+    });
+  }
+
   /* By keyboard */
 
   /** Only with Tab, so that everything on the way can be left again. */
@@ -1790,3 +1818,61 @@ for (const [viewport, size] of [
       await screen.expectShows(said);
     });
   });
+
+for (const viewport of PHONES)
+  for (const size of ["100%", "200%"])
+    test(`no answer leaves half a line at the top, at ${viewport.width} × ${viewport.height} and ${size} text`, async ({
+      app,
+    }) => {
+      const { page } = app;
+      await page.setViewportSize(viewport);
+      const screen = new ReviewSheet(app);
+      const draft = draftOf(UNEVEN);
+      await screen.start(draft);
+      await screen.textSize(size);
+      await screen.open();
+      const pane = screen.sheet.locator(".ui-panel-body");
+      const scroll = () => pane.evaluate((node) => node.scrollTop);
+      const wrong: string[] = [];
+      const look = async (after: string) => {
+        await screen.rest();
+        for (const line of await screen.cutLines())
+          wrong.push(`${after}, ${line}`);
+      };
+      let scrolled = 0;
+      let now = draft;
+      // From wherever the last answer left the list, as a thumb would go on.
+      for (let turn = 0; turn < 4; turn++) {
+        const [finding] = changesIn(review(now));
+        const action = screen.action(finding);
+        await screen.builder.tap(action);
+        await expect(screen.said(finding)).toBeVisible();
+        await look(`Apply ${turn}`);
+        if (await scroll()) scrolled++;
+        await screen.touch(screen.undo);
+        await expect(screen.said(finding)).toBeHidden();
+        await look(`Undo ${turn}`);
+        await screen.builder.tap(action);
+        await expect(screen.said(finding)).toBeVisible();
+        now = applyFinding(now, finding);
+        const [next] = changesIn(review(now));
+        await screen.builder.tap(screen.keep(next));
+        await expect(screen.card(next)).toHaveCount(0);
+        now = keepFinding(now, next.id);
+        await look(`Keep ${turn}`);
+        await expectDraft(page, now);
+      }
+      // With the list at its top there would be nothing to cut.
+      expect(scrolled).toBeGreaterThan(0);
+      expect(wrong).toEqual([]);
+
+      // What was left out is there again as soon as someone scrolls.
+      await pane.evaluate((node) => {
+        node.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+        node.scrollTop = 1;
+      });
+      await screen.rest();
+      await expect(screen.sheet.locator("[data-cover] [data-on]")).toHaveCount(
+        0,
+      );
+    });

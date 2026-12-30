@@ -8,6 +8,7 @@ import {
   Plus,
   Repeat2,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   Fragment,
@@ -539,8 +540,10 @@ export default function PlanEditor({
           <button
             type="button"
             className="fs-action"
+            aria-description="Leaves without saving"
             onClick={() => (dirty ? setView({ kind: "discard" }) : onCancel())}
           >
+            <X size={18} strokeWidth={1.8} aria-hidden="true" />
             Cancel
           </button>
         )}

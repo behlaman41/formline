@@ -34,6 +34,8 @@ export interface AppContext {
   begin: () => void;
   backup: () => void;
   restore: () => void;
+  /** Asks, and then puts this log in place of the one on this device. */
+  replaceLog: (log: State, name: string) => void;
 }
 
 export const Context = createContext<AppContext | null>(null);

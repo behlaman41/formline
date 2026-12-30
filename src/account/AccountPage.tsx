@@ -1,6 +1,7 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { downloadJson } from "../app/Backup";
+import { Context, useApp } from "../app/context";
 import type { Question } from "../app/context";
 import { dateText } from "../app/data";
 import { go } from "../app/route";
@@ -404,6 +405,7 @@ function Copies({
  */
 export function KeptCopies() {
   const { accounts, view, ask } = useAccounts();
+  const { replaceLog } = useApp();
   const { accountId, cleanSaveId, baseRevision, signedIn } = view.sync.link;
   const { data, reload } = useFetched(
     () => accounts.kept(),
@@ -414,8 +416,7 @@ export function KeptCopies() {
   return (
     <Section title="Kept on this device">
       <p className="ac-over">
-        Logs that were replaced. To go back to one, download it and restore it
-        as a backup.
+        Logs that were replaced on this device.
         {signedIn && " Other accounts that sign in here don’t see yours."}
       </p>
       <div className="fl-card">
@@ -430,6 +431,12 @@ export function KeptCopies() {
                 </p>
               </div>
               <div className="ac-item-actions">
+                <button
+                  className="ui-quiet"
+                  onClick={() => replaceLog(copy.state, "Kept copy")}
+                >
+                  Restore
+                </button>
                 <button
                   className="ui-quiet"
                   onClick={() =>

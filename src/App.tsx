@@ -552,7 +552,11 @@ export default function App() {
 
   const backup = useCallback(
     () =>
-      attempt(() => latest.current && downloadJson(exportData(latest.current))),
+      attempt(() => {
+        // What went wrong with another file is over.
+        setNotice(null);
+        if (latest.current) downloadJson(exportData(latest.current));
+      }),
     [attempt],
   );
   const restore = useCallback(() => file.current?.click(), []);
@@ -562,40 +566,48 @@ export default function App() {
     const chosen = input.files?.[0];
     if (!chosen) return;
     try {
-      const backup = importData(await chosen.text());
-      const current = latest.current;
-      const { link } = accounts.engine.view;
-      // While a question about the logs is open, nothing is uploaded.
-      const uploads =
-        !!current && link.baseRevision !== null && link.paused === null;
-      const replace = () => {
-        // Asked for before the save, so it is written before it.
-        if (uploads) void accounts.engine.replacing().catch(() => {});
-        // A temporary read failure doesn't tell us whether the log is damaged.
-        commit(backup, load.kind === "failed" && isCorrupt(load.error));
-        setLoad({ kind: "ready" });
-        setStartingOver(false);
-        go(backup.active ? "workout" : "today", undefined, true);
-        setNotice({ text: "Backup restored", afterSave: true });
-      };
-      if (!current && load.kind === "ready") replace();
-      else
-        setQuestion({
-          title: "Replace this device’s log?",
-          detail: <Replacing current={current} backup={backup} />,
-          body: current
-            ? `${current.active ? "The workout in progress is replaced too. " : ""}Export a backup first if you might want your current log back.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
-            : "The backup replaces the data that couldn’t be opened.",
-          action: "Replace log",
-          danger: true,
-          onConfirm: replace,
-        });
+      replaceLog(importData(await chosen.text()), "Backup file");
     } catch (error) {
       setNotice({ text: `${message(error)} Nothing was changed.` });
     } finally {
       input.value = "";
     }
   };
+
+  /** The one way to put another log in place of the one that is here. */
+  const replaceLog = (backup: State, name: string) => {
+    const current = latest.current;
+    const { link } = accounts.engine.view;
+    // While a question about the logs is open, nothing is uploaded.
+    const uploads =
+      !!current && link.baseRevision !== null && link.paused === null;
+    const replace = () => {
+      if (current)
+        downloadJson(exportData(current), "formline-before-replacing");
+      // Asked for before the save, so it is written before it.
+      if (uploads) void accounts.engine.replacing().catch(() => {});
+      // A temporary read failure doesn't tell us whether the log is damaged.
+      commit(backup, load.kind === "failed" && isCorrupt(load.error));
+      setLoad({ kind: "ready" });
+      setStartingOver(false);
+      go(backup.active ? "workout" : "today", undefined, true);
+      setNotice({ text: "Backup restored", afterSave: true });
+    };
+    if (!current && load.kind === "ready") replace();
+    else
+      setQuestion({
+        title: "Replace this device’s log?",
+        detail: <Replacing current={current} backup={backup} name={name} />,
+        body: current
+          ? `${current.active ? "The workout in progress is replaced too. " : ""}We download a backup of your current log first.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
+          : "The backup replaces the data that couldn’t be opened.",
+        action: "Replace log",
+        danger: true,
+        onConfirm: replace,
+      });
+  };
+  const replacer = useRef(replaceLog);
+  replacer.current = replaceLog;
 
   const updateWorkout = (session: Session) => {
     const current = latest.current;
@@ -659,6 +671,7 @@ export default function App() {
           ),
         backup,
         restore,
+        replaceLog: (log, name) => replacer.current(log, name),
       },
     [state, act, attempt, backup, restore, commit, withSession],
   );

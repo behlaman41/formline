@@ -70,7 +70,9 @@ export async function startServer(appDir, outDir) {
     const secMod = await import(
       pathToFileURL(join(absApp, "server/security.ts")).href
     );
-    staticHandler = staticMod.serveStatic(outDir);
+    // It counts what each address asks for. Every case here comes from one, so
+    // nothing is counted. Older copies of the app take only the folder.
+    staticHandler = staticMod.serveStatic(outDir, { use() {}, count() {} }, false);
     securityHeaders = secMod.SECURITY_HEADERS ?? [];
   } catch {
     // Fallback if server/static.ts cannot be loaded

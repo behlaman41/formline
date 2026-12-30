@@ -90,6 +90,10 @@ const SETTLE = 600;
  * It ends as soon as anyone moves it. Most start with a touch, the wheel or a
  * key. A screen reader or a voice command just scrolls, or clicks, so a place
  * that is not the one it was put in ends it too.
+ *
+ * Until then the browser may not move it as well. Chrome keeps the letters at the
+ * top where they are, and a late font can sit a few pixels lower in a line that
+ * stays as high. That looks just like someone who scrolls.
  */
 export function holdPlace(
   node: HTMLElement,
@@ -115,16 +119,18 @@ export function holdPlace(
     clearTimeout(timer);
     for (const type of types) removeEventListener(type, stop, true);
     node.removeEventListener("scroll", scrolled);
+    node.style.removeProperty("overflow-anchor");
     then?.();
   };
   // Comes before the sizes in every frame, so no scroll is taken back unseen.
   const scrolled = () => {
     if (Math.abs(node.scrollTop - at) <= 1) return;
-    // With another size the browser moves it too, to keep a row in sight or to
-    // stay within the end. It never does that at the top.
+    // With another size the browser moves it too, to stay within the end. It
+    // never does that at the top.
     if (!at || sizeOf() === size) stop();
   };
   const timer = setTimeout(stop, SETTLE);
+  node.style.setProperty("overflow-anchor", "none");
   put();
   for (const type of types) addEventListener(type, stop, true);
   node.addEventListener("scroll", scrolled, { passive: true });

@@ -6,11 +6,29 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 
 ## [Unreleased]
 
+### Added
+
+- **Block complete** leads to a new plan with **Make a new plan instead**, and Plan leads from a finished block to what comes next.
+- **Plan says when a split is waiting** and resumes it there.
+- **Delete draft** for a split in progress, on the first screen, after New plan and at the end of the week. It says what goes and what stays.
+
 ### Changed
 
-- The first screen for someone without a plan asks **How do you want to start?** and shows both ways as equals: **Suggest a plan**, which leads through the four steps, and **Build my own split**. Building your own used to be a small link below the goals. A split in progress waits there with Resume and a way to start the draft over.
+- The first screen for someone without a plan asks **How do you want to start?** and shows both ways as equals: **Suggest a plan**, which leads through the four steps, and **Build my own split**. Building your own used to be a small link below the goals. A split in progress waits there with **Resume split** and **Delete draft**.
 - **Plan → New plan** asks the same question, so a split of your own from scratch is one of two clear choices. It says that your current plan stays until you confirm the new one, and both ways end in the same **Replace your plan?**.
+- **One way to end a new plan.** A suggested plan is saved with **Save plan**, like a split of your own. A new suggestion made in **Edit plan** now also asks **Replace your plan?** and starts its own block, instead of swapping the whole plan at once.
+- **Edit plan** goes back to where you opened it at the top left. Goal, time, volume and equipment each have a line that opens them.
+- **Back agrees with itself.** In setup the top left names the step or screen you came from, and the phone’s Back leads there too. In the split builder, Back closes the week or the search before it leaves, and leaving leads to where you opened the split.
+- Weights carry on when you replace your plan from **Edit plan**, and the question says so.
+- Each goal has one name wherever it shows: Balanced growth, Specialize or Maintain.
 - **An update is easier to notice.** Its line at the top has the app’s green and a solid **Update now**, and a soft light crosses it once when it arrives.
+
+### Fixed
+
+- Goals changed in Edit plan or before a new plan is saved are no longer left out in silence. The plan says that it does not follow them yet, with **Update plan** and **Undo choices**.
+- Leaving a new plan halfway asks first if you had chosen or built something.
+- Choosing weekdays in Edit plan says how to change them.
+- With very large text on a small phone, the two buttons at the top of a setup step no longer overlap.
 
 ## [0.9.0] - 2026-12-30
 

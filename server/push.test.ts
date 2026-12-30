@@ -10,14 +10,20 @@ import { once } from "node:events";
 import { createServer, request, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { encrypt, type Subscription, Vapid, validKeys } from "./push-crypto.ts";
+import {
+  encrypt,
+  MAX_TOKENS,
+  type Subscription,
+  Vapid,
+  validKeys,
+} from "./push-crypto.ts";
 import {
   allowedEndpoint,
   type Message,
   type Outcome,
   sender,
 } from "./push-send.ts";
-import { MAX_DEVICES, Push } from "./push.ts";
+import { HOLD_A_DAY, MAX_DEVICES, Push } from "./push.ts";
 import type { Device } from "./testing/device.ts";
 import { DAY, Harness, HOUR, MINUTE } from "./testing/harness.ts";
 
@@ -145,6 +151,20 @@ describe("the encryption", () => {
       vapid.authorization("https://web.push.apple.com/y", at + 7 * HOUR),
     ).not.toBe(header);
     expect(() => new Vapid("A".repeat(43), "x")).toThrow("not a key for P-256");
+  });
+
+  it("keeps a limited number of signatures, whatever names are made up", () => {
+    const vapid = new Vapid(newKey(), "https://formline.test");
+    const at = Date.parse("2027-01-10T12:00:00Z");
+    const sign = (name: string) =>
+      vapid.authorization(`https://${name}.push.apple.com/x`, at);
+    for (let i = 0; i < 3 * MAX_TOKENS; i++) sign(`made-up-${i}`);
+    expect(vapid.tokens).toBe(50);
+    // One in use is still kept for hours.
+    const real = sign("web");
+    for (let i = 1; i < MAX_TOKENS; i++) sign(`more-${i}`);
+    expect(sign("web")).toBe(real);
+    expect(vapid.tokens).toBe(50);
   });
 });
 
@@ -894,6 +914,84 @@ describe("notifications", () => {
     await put(owner, "reminder", [item(HOUR, "Upper")]);
     h.time += HOUR + 82 * MINUTE;
     expect((await tick()).body).toEqual({ due: 1 });
+  });
+
+  it("keep the machine up through long workouts, but not for ever", async () => {
+    await turnOn(owner, "phone");
+    const friend = await h.friend(owner);
+    await turnOn(friend, "other");
+    let visits = 0;
+    const site = createServer((_, response) => {
+      visits++;
+      response.writeHead(204).end();
+    }).listen(0, "127.0.0.1");
+    await once(site, "listening");
+    const { port } = site.address() as AddressInfo;
+    const push = new Push(
+      {
+        ...h.config,
+        trustFlyProxy: true,
+        appOrigin: `http://127.0.0.1:${port}`,
+      },
+      h.db,
+      () => {},
+      { now: () => h.time, send: h.send },
+    );
+    const rest = async (device: Device, ms: number) => {
+      expect((await put(device, "rest", [item(ms)])).status).toBe(204);
+      push.arm();
+    };
+    /** Two hours: 40 sets of a minute, each with two minutes of rest. */
+    const workout = async (device: Device) => {
+      for (let set = 0; set < 40; set++) {
+        await rest(device, 2 * MINUTE);
+        expect(push.busy).toBe(true);
+        h.time += 2 * MINUTE;
+        await put(device, "rest", []);
+        push.arm();
+        expect(push.busy).toBe(false);
+        h.time += MINUTE;
+      }
+    };
+    try {
+      await workout(owner);
+      await workout(owner);
+      h.time += DAY;
+
+      // A script that starts a new rest before the last one is over.
+      const started = h.time;
+      while (h.time - started < DAY) {
+        await rest(owner, 14 * MINUTE);
+        if (!push.busy) break;
+        h.time += 5 * MINUTE;
+        push.arm();
+      }
+      expect(h.time - started).toBe(HOLD_A_DAY);
+      await soon();
+      const before = visits;
+      push.arm();
+      await soon();
+      expect(visits).toBe(before);
+
+      // Someone else is not affected, and it still goes out if the machine is
+      // up.
+      await rest(friend, 2 * MINUTE);
+      expect(push.busy).toBe(true);
+      await expect.poll(() => visits).toBe(before + 1);
+      await put(friend, "rest", []);
+      sent.length = 0;
+      await rest(owner, MINUTE);
+      h.time += MINUTE;
+      await push.deliver();
+      expect(sent.map(({ to }) => to)).toEqual(["phone"]);
+
+      h.time = started + DAY;
+      await rest(owner, 2 * MINUTE);
+      expect(push.busy).toBe(true);
+    } finally {
+      push.stop();
+      site.close();
+    }
   });
 
   it("only keep the machine up for a rest, and let go when it is over", async () => {

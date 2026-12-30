@@ -239,6 +239,59 @@ for (const viewport of [
     await expect(app.button(/^Start Day/)).toHaveCount(0);
   });
 
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+])
+  test(`a slow double tap on Finish saves nothing, and Save plan then answers at once, at ${viewport.width} px`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize(viewport);
+    const builder = new BuilderScreen(app);
+    await page.clock.install();
+    await app.open();
+    await builder.open(2);
+    await fill(builder, [BENCH]);
+    await builder.goOn("Finish and go to Day 2");
+    await fill(builder, [SQUAT]);
+    const last = app.button("Finish & review week");
+    for (const apart of [320, 460]) {
+      await doubleTap(page, last, builder.save, apart);
+      // It was on Save plan, or this would prove nothing.
+      expect(test.info().annotations.at(-1)?.description).toBe("Save plan");
+      await expect(builder.save).toBeVisible();
+      await expect(page).toHaveURL(/#\/build$/);
+      await builder.tap(builder.weekDay("Day 2"));
+      // It is done by now, and has to be finished again.
+      if (apart === 320) {
+        await (
+          await builder.edit(SQUAT)
+        )
+          .getByRole("button", { name: "More sets" })
+          .tap();
+        await app.button("Done").tap();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      }
+    }
+    await builder.kept();
+  });
+
+test("a second tap half a second after Finish saves the plan", async ({
+  app,
+}) => {
+  const { page } = app;
+  const builder = new BuilderScreen(app);
+  await page.clock.install();
+  await app.open();
+  await builder.open(2);
+  await fill(builder, [BENCH]);
+  await builder.goOn("Finish and go to Day 2");
+  await fill(builder, [SQUAT]);
+  await doubleTap(page, app.button("Finish & review week"), builder.save, 560);
+  await expect(app.button("Start Day 1")).toBeVisible();
+});
+
 /** Every size the way on has to be read at, the smallest with large text last. */
 const SIZES = [
   { width: 390, height: 844, text: "100%" },

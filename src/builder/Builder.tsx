@@ -17,7 +17,7 @@ import { focusQuietly } from "../ui/focus";
 import { play } from "../ui/motion";
 import { holdPlace } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
-import { coverTap } from "../ui/tap";
+import { coverTap, SLOW } from "../ui/tap";
 import Day from "./Day";
 import { dayState, finishDay, nextOpenDay } from "./days-done";
 import LiftEditor from "./LiftEditor";
@@ -271,7 +271,11 @@ export default function Builder(props: BuilderProps) {
   }, [view, filter]);
 
   // The main action stays where it was and does something else in every view.
-  useLayoutEffect(coverTap, [view, turn]);
+  // In Week it saves, and on a new device at once.
+  useLayoutEffect(
+    () => coverTap(view === "week" ? SLOW : undefined),
+    [view, turn],
+  );
 
   // The builder opens on its heading, and never on the keyboard.
   useLayoutEffect(() => {

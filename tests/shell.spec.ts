@@ -460,6 +460,8 @@ test.describe("a sheet in motion", () => {
       [...document.querySelectorAll<HTMLElement>(".fl-tabs a")][2].click();
       for (let i = 0; i < 200 && !document.querySelector(".fl-plan"); i++)
         await new Promise((done) => setTimeout(done, 5));
+      // In the first frame of it that anyone sees, right before that is drawn.
+      await new Promise(requestAnimationFrame);
       return document
         .querySelector(".fl-plan")!
         .getAnimations({ subtree: true })

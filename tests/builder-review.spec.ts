@@ -368,7 +368,7 @@ for (const width of [320, 390])
     );
     await app.reload();
     const asked = app.sheet("Is this training yours?");
-    await builder.tap(asked.getByRole("button", { name: "Not now" }));
+    await builder.tap(asked.getByRole("button", { name: "Decide later" }));
     await builder.askForPlan();
     await builder.tap(builder.start);
     const why = app.sheet("Whose training is this?");

@@ -1,6 +1,7 @@
-import { AlertTriangle, Check, TrendingUp } from "lucide-react";
+import { AlertTriangle, Check, Pencil, TrendingUp } from "lucide-react";
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -23,6 +24,8 @@ import { Reason } from "../notes";
 import { Whole } from "../ui/Whole";
 import { dayMinutes } from "../planning/dose";
 import { prescribe } from "../progression";
+import { comesBack, correctSet, removeSession } from "../correct";
+import { StatusAt } from "../ui/InlineStatus";
 import { Context, useApp } from "./context";
 import {
   at,
@@ -31,11 +34,13 @@ import {
   effortText,
   isDeload,
   isLogged,
+  isSkipped,
   loadText,
   muscleName,
   number,
   plural,
   previousPoint,
+  setText,
   sameWorkContext,
   sessionStats,
   targetText,
@@ -45,7 +50,8 @@ import {
   whenNext,
 } from "./data";
 import { Offers } from "./Offers";
-import { go, here, leave } from "./route";
+import { loadable } from "./loadable";
+import { go, goBack, here, leave } from "./route";
 import {
   Fact,
   scheduledDay,
@@ -57,6 +63,11 @@ import {
 import { Page, Section } from "./ui";
 import { unfold } from "./unfold";
 import { summaryTitle } from "./warm";
+
+const EditSet = loadable(
+  () => import("./EditSet").then((m) => ({ default: m.EditSet })),
+  { inline: true },
+);
 
 const stops: Record<NonNullable<LoggedSet["stop"]>, string> = {
   effort: "Reached target effort",
@@ -95,12 +106,66 @@ const DisclosureChevron = ({ className }: { className?: string }) => (
   </svg>
 );
 
+/** The same sets while the workout is edited. Each row opens its set. */
+function EditRows({
+  entry,
+  onEdit,
+}: {
+  entry: Entry;
+  onEdit: (slotId: string, index: number) => void;
+}) {
+  const id = entry.slot.exerciseId;
+  return (
+    <ul className="fl-list fl-edit-rows">
+      {entry.sets.map((set, i) => (
+        <li key={i}>
+          <button
+            type="button"
+            className="fl-row"
+            aria-haspopup="dialog"
+            data-set={`${entry.slot.id}:${i}`}
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              onEdit(entry.slot.id, i);
+            }}
+          >
+            <span className="fl-num">
+              <span className="fl-sr">Edit set </span>
+              {i + 1}
+            </span>{" "}
+            <span className="fl-row-text">
+              {isLogged(set) ? (
+                <strong className="fl-num">{setText(set, id)}</strong>
+              ) : (
+                <span>Skipped</span>
+              )}
+              {isLogged(set) && (set.rir !== null || set.partial) && (
+                <span>
+                  {[
+                    set.partial && "One side",
+                    set.rir !== null && `${set.rir} RIR`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              )}
+            </span>
+            <Pencil size={16} strokeWidth={1.8} aria-hidden />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const EntryLog = memo(function EntryLog({
   entry,
   session,
+  onEdit,
 }: {
   entry: Entry;
   session: Session;
+  onEdit?: (slotId: string, index: number) => void;
 }) {
   const { state } = useApp();
   const id = entry.slot.exerciseId;
@@ -147,7 +212,8 @@ const EntryLog = memo(function EntryLog({
           Target {targetText(entry.target, id)} · {entry.target.rir} RIR
         </p>
       </div>
-      <table className="fl-num">
+      {onEdit && <EditRows entry={entry} onEdit={onEdit} />}
+      <table className="fl-num" hidden={!!onEdit}>
         <caption className="fl-sr">{name} sets</caption>
         <thead>
           <tr>
@@ -203,6 +269,11 @@ const EntryLog = memo(function EntryLog({
           )}
         </tbody>
       </table>
+      <StatusAt
+        at={`entry:${entry.slot.id}`}
+        className="fl-entry-said"
+        returnTo={`[data-item="${entry.slot.id}"] button`}
+      />
       {comparison && (
         <p className={`fl-entry-foot fl-num is-${comparison.kind}`}>
           {comparison.text}
@@ -217,9 +288,11 @@ function SessionMeta({ session }: { session: Session }) {
   const { logged, planned, minutes } = sessionStats(session);
   const when = `${session.deload ? "Deload" : `Week ${session.pass}`} · ${dateText(at(session), true)}`;
   const parts = [
-    logged >= planned && planned > 0
-      ? plural(logged, "set")
-      : `${logged} of ${plural(planned, "set")} logged`,
+    isSkipped(session)
+      ? "Skipped, nothing logged"
+      : logged >= planned && planned > 0
+        ? plural(logged, "set")
+        : `${logged} of ${plural(planned, "set")} logged`,
   ];
   if (minutes !== null) parts.push(`${minutes} min`);
   return (
@@ -232,6 +305,36 @@ function SessionMeta({ session }: { session: Session }) {
 }
 
 export function SessionLog({ session }: { session: Session }) {
+  const { state, act, ask } = useApp();
+  const [editing, setEditing] = useState(false);
+  const [set, setSet] = useState<{ slot: string; index: number } | null>(null);
+  const onEdit = useCallback(
+    (slot: string, index: number) => setSet({ slot, index }),
+    [],
+  );
+  const opened = set && session.entries.find((e) => e.slot.id === set.slot);
+  const remove = () => {
+    const { logged } = sessionStats(session);
+    ask({
+      title: "Delete this workout?",
+      body: [
+        logged
+          ? `The ${plural(logged, "set")} you logged on ${dateText(at(session))} leave History and your trends, and your next targets are worked out without them.`
+          : `Nothing was logged in it. It leaves History.`,
+        comesBack(state, session)
+          ? `${session.name} is then to do again this week.`
+          : "Your place in the plan stays the same.",
+      ].join(" "),
+      action: "Delete workout",
+      danger: true,
+      onConfirm: () => {
+        // Its summary is about nothing now. Anywhere else is still there.
+        if (here().from === "summary") go("history", undefined, true);
+        else goBack("history");
+        act("Workout deleted", (s) => removeSession(s, session.id));
+      },
+    });
+  };
   const notes = useMemo(
     () =>
       Object.entries(session.feedback).flatMap(([muscle, value]) => {
@@ -258,10 +361,30 @@ export function SessionLog({ session }: { session: Session }) {
       title={session.name}
       back={{ page: "history", label: "History" }}
       meta={<SessionMeta session={session} />}
+      action={
+        <button
+          type="button"
+          className="ui-quiet"
+          onClick={() => setEditing(!editing)}
+        >
+          {editing ? "Done" : "Edit"}
+        </button>
+      }
     >
+      {editing && (
+        <p className="fl-hint">
+          Tap a set to correct it. Each change is saved at once, and your next
+          targets and trends follow it.
+        </p>
+      )}
       <div className="fl-stack fl-session-entries">
         {session.entries.map((entry) => (
-          <EntryLog key={entry.slot.id} entry={entry} session={session} />
+          <EntryLog
+            key={entry.slot.id}
+            entry={entry}
+            session={session}
+            onEdit={editing ? onEdit : undefined}
+          />
         ))}
       </div>
       {notes.length > 0 && (
@@ -277,6 +400,36 @@ export function SessionLog({ session }: { session: Session }) {
             ))}
           </dl>
         </Section>
+      )}
+      {editing && (
+        <button
+          type="button"
+          className="ui-secondary fl-delete-workout"
+          onClick={remove}
+        >
+          Delete workout
+        </button>
+      )}
+      {set && opened && (
+        <EditSet
+          entry={opened}
+          index={set.index}
+          open={!!state.active}
+          onClose={() => setSet(null)}
+          onSave={(value) => {
+            const before = opened.sets[set.index];
+            setSet(null);
+            if (JSON.stringify(before) === JSON.stringify(value)) return;
+            act(
+              value === "skip"
+                ? `Set ${set.index + 1} marked as skipped`
+                : `Set ${set.index + 1} saved`,
+              (s) => correctSet(s, session.id, set.slot, set.index, value),
+              undefined,
+              `entry:${set.slot}`,
+            );
+          }}
+        />
       )}
     </Page>
   );
@@ -586,7 +739,7 @@ export function Summary({ session }: { session: Session }) {
     <Screen
       className="fl-summary"
       eyebrow={`${dateText(at(session), true)} · ${week}`}
-      title={summaryTitle(session.name)}
+      title={summaryTitle(session.name, isSkipped(session))}
       footer={
         <button className="fl-primary" onClick={() => leave("today")}>
           Done
@@ -673,7 +826,8 @@ export function Summary({ session }: { session: Session }) {
 
       <Offers />
 
-      {step > 0 && <BestSets session={session} />}
+      {/* A skipped workout has none. */}
+      {step > 0 && !isSkipped(session) && <BestSets session={session} />}
 
       {day && later && step > 1 && (
         <NextTargets session={session} day={day} later={later} />

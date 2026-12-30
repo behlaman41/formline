@@ -1124,6 +1124,41 @@ details[open] > summary > .fl-disclosure-chevron {
   font-weight: 600;
 }
 
+.fl-entry-said {
+  padding: 0 var(--space-16);
+}
+
+/* A past workout while it is edited */
+
+.fl-edit-rows {
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.fl-edit-rows > li > .fl-row {
+  min-height: 48px;
+}
+
+.fl-edit-rows > li > .fl-row > .fl-num {
+  min-width: 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.workout.fl-edit-set {
+  height: auto;
+  overflow: visible;
+  padding: 0;
+  gap: 8px;
+  background: none;
+}
+
+.ui-secondary.fl-delete-workout {
+  width: 100%;
+  margin: 24px 0 16px;
+  color: var(--danger);
+}
+
 .fl-entry-foot {
   margin: 0;
   padding: 11px var(--space-16);

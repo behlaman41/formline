@@ -64,6 +64,7 @@ import {
   recoverySource,
   replaceEntry,
   REST_MS,
+  RIR_OPTIONS,
   step,
   STOP_REASONS,
   STOP_SHORT,
@@ -503,7 +504,7 @@ function LiveWorkout({
       onFeedback={setFeedback}
     />
   );
-  const title = `${session.name}, ${session.deload ? "lighter week" : `week ${session.pass}`}`;
+  const title = `${session.name}, ${session.deload ? "deload week" : `week ${session.pass}`}`;
 
   if (!entry)
     return (
@@ -767,7 +768,7 @@ function LiveWorkout({
     if (!previous)
       return entry.target.kg === null && !bodyweight
         ? "Choose a weight you can control."
-        : "First time logging this lift.";
+        : "First time logging this exercise.";
     if (!isLogged(previousSet)) return `No set ${selected + 1} last time.`;
     const diff = kg === null ? 0 : kg - previousSet.kg;
     // The target, the row and the fields say these numbers already.

@@ -110,6 +110,10 @@
   .fs .fs-nav > .fs-action {
     grid-column: 3;
   }
+  .fs .fs-nav > .fs-back,
+  .fs .fs-nav > .fs-action {
+    padding: 0 4px;
+  }
 }
 
 /* The same before container queries: Safari 15, Chrome 104. */
@@ -125,6 +129,10 @@
     }
     .fs .fs-nav > .fs-action {
       grid-column: 3;
+    }
+    .fs .fs-nav > .fs-back,
+    .fs .fs-nav > .fs-action {
+      padding: 0 4px;
     }
   }
 }
@@ -353,6 +361,7 @@
   /* Below the words above it. */
   padding-inline: 80px 16px;
   justify-content: flex-start;
+  color: var(--danger);
   border-top: 1px solid var(--hairline);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
 }

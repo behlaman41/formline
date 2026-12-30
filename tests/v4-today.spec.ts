@@ -35,7 +35,7 @@ async function focusedWeek(app: App) {
   await setup.next("Equipment and effort");
   await setup.build();
   const days = await editor.read();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.heading(days[0].name)).toBeVisible();
   return days;
 }
@@ -125,7 +125,7 @@ for (const [width, height] of [
     await setup.next("Plan your time");
     await setup.next("Equipment and effort");
     await setup.build();
-    await app.button("Accept plan").click();
+    await app.button("Save plan").click();
     const start = app.button(/^Start /);
     await expect(start).toBeVisible();
     expect(await travel(page)).toBe(0);

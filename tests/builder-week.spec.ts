@@ -193,11 +193,12 @@ test("Keep as is counts for one draft, and not for the next", async ({
 
   await toDay(app).tap();
   await builder.back.tap();
-  await app.button("Start the draft over").tap();
+  await app.button("Delete draft").tap();
   await app
-    .sheet("Start the draft over?")
-    .getByRole("button", { name: "Start over" })
+    .sheet("Delete this draft?")
+    .getByRole("button", { name: "Delete draft" })
     .tap();
+  await app.button("Build my own split").tap();
   await builder.tap(
     app.sheet("How many days?").getByRole("button", { name: "2 days" }),
   );
@@ -294,9 +295,9 @@ test("an earlier visit does not fold what was opened since", async ({
   await app.open();
   await shortWeek(builder);
   // The browser remembers this visit with everything folded.
-  await app.page.goBack();
+  await app.page.evaluate(() => (location.hash = "#/today"));
   await expect(app.button("Resume split · 2 of 2 days")).toBeVisible();
-  await app.page.goForward();
+  await app.page.goBack();
   await expect(builder.save).toBeVisible();
   await also(app).locator("summary").tap();
   await toDay(app).tap();
@@ -436,8 +437,17 @@ for (const viewport of [
       await app.open();
       await shortWeek(builder);
       const top = await scrollWeek(app);
+      // Out by an address, as from a link, and in again.
+      await app.page.evaluate(() => (location.hash = "#/today"));
+      await builder.resume("2 of 2 days");
+      await expectWeekAt(app, top);
+      // Back leads to a day first, as the way out on screen does, then out.
+      await app.page.goBack();
+      await expect(builder.save).toBeHidden();
+      await expect(builder.week).toBeVisible();
       await app.page.goBack();
       await builder.resume("2 of 2 days");
+      await builder.week.tap();
       await expectWeekAt(app, top);
       await expect(app.page.locator("input:focus, textarea:focus")).toHaveCount(
         0,

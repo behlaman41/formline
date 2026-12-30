@@ -107,7 +107,7 @@ const storedPlan = (app: App) =>
 /** The plan in use, from outside the builder. */
 async function livePlan(builder: BuilderScreen) {
   await builder.tap(builder.app.button(/^Back to Day/));
-  await builder.tap(builder.back);
+  await builder.leave();
   return (await builder.saved()).plan;
 }
 
@@ -677,6 +677,9 @@ for (const grows of [false, true])
       expect(await storedPlan(app)).toBe(before);
       // No step of a sheet is left behind.
       await page.goBack();
-      await expect(app.button("New plan")).toBeVisible();
+      await expect(builder.save).toBeHidden();
+      await expect(builder.week).toBeVisible();
+      await page.goBack();
+      await expect(app.setup.asksAgain).toBeVisible();
     });
   });

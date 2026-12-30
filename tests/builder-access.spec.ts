@@ -55,9 +55,9 @@ for (const viewport of phones)
         await builder.tap(builder.back);
         await expect(app.button("Resume split · 1 of 4 days")).toBeVisible();
         await expectAccess(page, "Resume");
-        await builder.tap(app.button("Start the draft over"));
-        await expect(app.sheet("Start the draft over?")).toBeVisible();
-        await expectAccess(page, "Start over");
+        await builder.tap(app.button("Delete draft"));
+        await expect(app.sheet("Delete this draft?")).toBeVisible();
+        await expectAccess(page, "Delete this draft");
       });
 
       test("Lifts", async ({ app }) => {

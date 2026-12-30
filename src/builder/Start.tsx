@@ -1,10 +1,12 @@
-import { useContext, useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { useContext, useId, useState } from "react";
 import { useAccounts } from "../account/context";
 import { Context } from "../app/context";
 import { go, here, leave } from "../app/route";
 import type { State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
 import { SplitGlyph, Way } from "../setup/parts";
+import { plural } from "../planning/dose";
 import { MIN_DAYS } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
 import { Sheet } from "../ui/Sheet";
@@ -17,13 +19,13 @@ import {
   templateDraft,
   templates,
 } from "./starts";
-import { blockMark, putDraft, type Shelf } from "./storage";
+import { blockMark, clearDraft, putDraft, type Shelf } from "./storage";
 import "./entry.css";
 
 /* The way into the builder, from the first question of Setup. */
 
-/** The builder takes the place of Setup, so leaving it leads to Plan. */
-const openBuilder = () => go("build", "", here().page === "new");
+/** On top of where it was asked for, so leaving it leads back there. */
+const openBuilder = () => go("build");
 
 const counts = Array.from(
   { length: MAX_DAYS - MIN_DAYS + 1 },
@@ -38,7 +40,7 @@ function StartSheet({
 }: {
   owner: string;
   state: State | null;
-  /** A draft is still there. It goes when a start is chosen, not before. */
+  /** One that cannot be opened goes when a start is chosen, not before. */
   replaces: boolean;
   onClose: () => void;
 }) {
@@ -58,7 +60,7 @@ function StartSheet({
       >
         <p className="ui-panel-text be-note">
           It names the days. You pick the lifts.
-          {replaces && " Choosing one replaces your draft."}
+          {replaces && " Choosing one replaces your old draft."}
         </p>
         <div className="be-templates">
           {templates.map((template) => (
@@ -98,7 +100,7 @@ function StartSheet({
       </div>
       {replaces && (
         <p className="ui-panel-text be-note">
-          Choosing a number{copies && " or copying your plan"} replaces your
+          Choosing a number{copies && " or copying your plan"} replaces your old
           draft.
         </p>
       )}
@@ -136,30 +138,70 @@ function StartSheet({
   );
 }
 
-function OverDialog({
+/** The last question before a split in progress is gone for good. */
+export function DeleteDraft({
+  draft,
   state,
-  shelf,
+  owner,
+  onClose,
+}: {
+  draft: Draft;
+  state: State | null;
+  owner: string;
+  onClose: () => void;
+}) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <Dialog
+      title="Delete this draft?"
+      body={
+        failed
+          ? "It couldn’t be deleted. Try again."
+          : `${lossIn(draft)} Once deleted, it can’t be brought back.${state ? " Your plan and History stay." : ""}`
+      }
+      onClose={onClose}
+      actions={
+        <>
+          <button
+            type="button"
+            className="ui-danger"
+            onClick={() => (clearDraft(owner) ? onClose() : setFailed(true))}
+          >
+            Delete draft
+          </button>
+          <button type="button" className="ui-secondary" onClick={onClose}>
+            Keep draft
+          </button>
+        </>
+      }
+    />
+  );
+}
+
+const lossIn = ({ plan }: Draft) => {
+  const lifts = plan.days.flatMap((day) => day.slots).length;
+  return `A split of ${plan.days.length} days with ${lifts ? plural(lifts, "lift") : "no lifts yet"}.`;
+};
+
+/** What is there was made by another version, so nobody can say what is in it. */
+function OldDraft({
+  state,
   onReplace,
   onClose,
 }: {
   state: State | null;
-  shelf: Shelf;
   onReplace: () => void;
   onClose: () => void;
 }) {
   return (
     <Dialog
-      title="Start the draft over?"
-      body={`${
-        shelf.kind === "draft"
-          ? `It has lifts on ${progress(shelf.draft)}.`
-          : "It can’t be opened in this version of Formline."
-      } New days replace it.${state ? " Your plan and History stay." : ""}`}
+      title="Replace your old draft?"
+      body={`There is a split here that can’t be opened in this version of Formline. A new one replaces it.${state ? " Your plan and History stay." : ""}`}
       onClose={onClose}
       actions={
         <>
           <button type="button" className="ui-danger" onClick={onReplace}>
-            Start over
+            Replace draft
           </button>
           <button type="button" className="ui-secondary" onClick={onClose}>
             Keep draft
@@ -192,7 +234,7 @@ function DoubtSheet({ doubt, onClose }: { doubt: Doubt; onClose: () => void }) {
               onClick={() => {
                 onClose();
                 // Questions about the account wait while a plan is being made.
-                leave("plan");
+                if (here().page !== "plan") leave("plan");
                 decide();
               }}
             >
@@ -214,7 +256,7 @@ function DoubtSheet({ doubt, onClose }: { doubt: Doubt; onClose: () => void }) {
   );
 }
 
-type Step = "count" | "over" | "doubt";
+type Step = "count" | "over" | "delete" | "doubt";
 
 function useStart(state: State | null) {
   const found = useOwner();
@@ -229,17 +271,20 @@ function useStart(state: State | null) {
   const step =
     opened &&
     opened.owner === owner &&
-    (opened.step === "doubt") === (doubt !== null)
+    (opened.step === "delete" || (opened.step === "doubt") === (doubt !== null))
       ? opened.step
       : null;
   const open = (step: Step) =>
-    owner !== null && setOpened({ step: doubt ? "doubt" : step, owner });
+    owner !== null &&
+    // Deleting takes nothing from the log, whoever it belongs to.
+    setOpened({ step: doubt && step !== "delete" ? "doubt" : step, owner });
   const close = () => setOpened(null);
   return {
     shelf,
     ready: owner !== null,
     /** Nothing that is there is ever replaced without asking. */
     begin: () => open(shelf.kind === "empty" ? "count" : "over"),
+    remove: () => open("delete"),
     resume: () => {
       if (doubt) return open("doubt");
       openBuilder();
@@ -254,24 +299,32 @@ function useStart(state: State | null) {
           replaces={shelf.kind !== "empty"}
           onClose={close}
         />
-      ) : (
-        <OverDialog
+      ) : step === "over" ? (
+        <OldDraft
           state={state}
-          shelf={shelf}
           onReplace={() => open("count")}
           onClose={close}
         />
-      ),
+      ) : shelf.kind === "draft" ? (
+        <DeleteDraft
+          draft={shelf.draft}
+          state={state}
+          owner={owner}
+          onClose={close}
+        />
+      ) : null,
   };
 }
 
 const resumeLabel = (shelf: Shelf & { kind: "draft" }) =>
   `Resume split · ${progress(shelf.draft)}`;
 
+const UNFINISHED = "Your unfinished draft, saved on this device.";
+
 /** An answer to how to start, beside the way to a suggested plan. */
 export function OwnWay() {
   const state = useContext(Context)?.state ?? null;
-  const { shelf, ready, begin, resume, sheet } = useStart(state);
+  const { shelf, ready, begin, remove, resume, sheet } = useStart(state);
   return (
     <>
       {shelf.kind === "draft" ? (
@@ -279,11 +332,11 @@ export function OwnWay() {
           <Way
             glyph={<SplitGlyph />}
             title={resumeLabel(shelf)}
-            text="Your unfinished draft, saved on this device."
+            text={UNFINISHED}
             onClick={resume}
           />
-          <button type="button" className="ui-quiet" onClick={begin}>
-            Start the draft over
+          <button type="button" className="ui-quiet" onClick={remove}>
+            Delete draft
           </button>
         </div>
       ) : (
@@ -294,6 +347,34 @@ export function OwnWay() {
           disabled={!ready}
           onClick={begin}
         />
+      )}
+      {sheet}
+    </>
+  );
+}
+
+/** On Plan: a split that is not the plan yet, and the way back to it. */
+export function WaitingDraft() {
+  const state = useContext(Context)?.state ?? null;
+  const { shelf, resume, sheet } = useStart(state);
+  const id = useId();
+  return (
+    <>
+      {shelf.kind === "draft" && (
+        <button
+          type="button"
+          className="be-waiting"
+          aria-labelledby={`${id}title`}
+          aria-describedby={`${id}text`}
+          disabled={!!state?.active}
+          onClick={resume}
+        >
+          <span className="ui-row-text">
+            <b id={`${id}title`}>{resumeLabel(shelf)}</b>{" "}
+            <small id={`${id}text`}>{UNFINISHED}</small>
+          </span>
+          <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
+        </button>
       )}
       {sheet}
     </>

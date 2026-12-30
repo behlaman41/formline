@@ -235,6 +235,9 @@ for (const viewport of [
     await expect(builder.save).toBeVisible();
     // No plan was made: the way in still offers the split.
     await page.goBack();
+    await expect(builder.save).toBeHidden();
+    await expect(builder.week).toBeVisible();
+    await page.goBack();
     await expect(app.button("Resume split · 2 of 2 days")).toBeVisible();
     await expect(app.button(/^Start Day/)).toHaveCount(0);
   });

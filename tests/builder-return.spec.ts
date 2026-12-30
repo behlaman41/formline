@@ -175,17 +175,25 @@ for (const viewport of [
       await builder.tap(builder.day(2));
       await builder.find("curl");
       await builder.pick(curls);
-      // At once, with the keyboard still open.
-      await page.goBack();
-      await expect(app.heading("How do you want to start?")).toBeVisible();
+      // At once, with the keyboard still open. Like the cross, Back closes the
+      // search first, and only then leaves.
+      const leave = async () => {
+        await page.goBack();
+        await expect(builder.search).toBeHidden();
+        await placed(page, 0);
+        await page.goBack();
+        await expect(app.heading("How do you want to start?")).toBeVisible();
+      };
+      await leave();
 
       for (const way of ["Resume", "Forward"]) {
         if (way === "Resume") await builder.resume("1 of 3 days");
         else {
-          await page.goBack();
-          await expect(app.heading("How do you want to start?")).toBeVisible();
+          await leave();
           await page.goForward();
         }
+        await builder.find("curl");
+        await page.locator("body").press("Tab");
         await expect(builder.search).toHaveValue("curl");
         await expect(builder.search).not.toBeFocused();
         await expect(builder.day(2)).toHaveAccessibleName(

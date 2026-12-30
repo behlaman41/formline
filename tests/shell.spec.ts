@@ -849,7 +849,7 @@ for (const [width, height] of [
     await app.setup.build();
     // Faster than anyone could have seen Accept, it would still be covered.
     await expect(page.locator(".ui-tapped")).toHaveCount(0);
-    await twice(page, app.button("Accept plan"));
+    await twice(page, app.button("Save plan"));
     await expect(app.button(/^Start /)).toBeVisible();
     await page.waitForTimeout(700);
     expect(await hash(page)).toBe("#/today");
@@ -954,7 +954,7 @@ for (const when of ["drawing", "covered"] as const)
     await app.setup.next("Equipment and effort");
     await app.setup.build();
     await expect(page.locator(".ui-tapped")).toHaveCount(0);
-    const [x, y] = await middle(app.button("Accept plan"));
+    const [x, y] = await middle(app.button("Save plan"));
     await page.evaluate(() => {
       const w = window as unknown as { waits: number[] };
       w.waits = [];

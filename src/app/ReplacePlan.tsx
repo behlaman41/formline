@@ -10,6 +10,7 @@ export function ReplacePlan({
   first,
   state,
   newer = false,
+  keepsWeights = false,
   onReplace,
   onClose,
 }: {
@@ -17,6 +18,8 @@ export function ReplacePlan({
   state: State;
   /** It is not the plan that was there when the draft was started. */
   newer?: boolean;
+  /** Nobody was asked where the weights of the new plan start. */
+  keepsWeights?: boolean;
   onReplace: () => void;
   onClose: () => void;
 }) {
@@ -36,7 +39,7 @@ export function ReplacePlan({
           </p>
         )
       }
-      body={`Your next workout will be ${first}. ${blockComplete ? "" : "This ends the current block. "}Past workouts stay in History.`}
+      body={`Your next workout will be ${first}. ${blockComplete ? "" : "This ends the current block. "}Past workouts stay in History.${keepsWeights ? " Weights carry on from them." : ""}`}
       onClose={onClose}
       actions={
         <>

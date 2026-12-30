@@ -245,49 +245,6 @@ for (const viewport of phones)
       });
   });
 
-test("a draft stays until a template is chosen in its place", async ({
-  app,
-}) => {
-  const { page } = app;
-  const builder = new BuilderScreen(app);
-  await app.open();
-  await builder.open(3);
-  await builder.pick(UPPER.slice(0, 1));
-  await builder.kept();
-  await builder.back.click();
-  const before = await stored(page);
-  expect(before).toContain("barbell-bench-press");
-  const open = async () => {
-    await app.button("Start the draft over").tap();
-    await app
-      .sheet("Start the draft over?")
-      .getByRole("button", { name: "Start over" })
-      .tap();
-    await useTemplate(app).tap();
-    await expect(templateSheet(app)).toContainText(
-      "Choosing one replaces your draft.",
-    );
-    expect(await stored(page)).toBe(before);
-  };
-  await open();
-  await templateSheet(app).getByRole("button", { name: "Back" }).tap();
-  await expect(countSheet(app)).toContainText(
-    "Choosing a number replaces your draft.",
-  );
-  await countSheet(app).getByRole("button", { name: "Close" }).tap();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await open();
-  await templateSheet(app).getByRole("button", { name: "Close" }).tap();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await stored(page)).toBe(before);
-  await expect(app.button("Resume split · 1 of 3 days")).toBeVisible();
-
-  await open();
-  await template(app, FOUR).tap();
-  await expectEmptyDays(builder, FOUR_DAYS);
-  expect(await stored(page)).not.toContain("barbell-bench-press");
-});
-
 test("a template keeps training preferences, and the plan in use as it is", async ({
   app,
 }) => {
@@ -309,7 +266,7 @@ test("a template keeps training preferences, and the plan in use as it is", asyn
     ...before.plan.profile,
     days: 4,
   } satisfies State["plan"]["profile"]);
-  await builder.back.click();
+  await builder.leave();
   expect(await builder.saved()).toEqual(before);
 });
 
@@ -499,7 +456,7 @@ for (const viewport of phones)
       // Back leads to its first day, and from there out of the builder.
       await app.button(/^(Back to )?Day 1$/).tap();
       await builder.expectLifts(["Leg Press", "Cable Curl"]);
-      await builder.back.tap();
+      await builder.leave();
       await expect(app.heading("Winter block")).toBeVisible();
       await expect(app.button("New plan")).toBeVisible();
     });
@@ -548,40 +505,6 @@ for (const viewport of phones)
       });
   });
 
-test("a draft stays until the plan is copied in its place", async ({ app }) => {
-  const { page } = app;
-  await restore(app, inUse());
-  const builder = new BuilderScreen(app);
-  await builder.askForPlan();
-  await builder.open(2);
-  await builder.pick(UPPER.slice(0, 1));
-  await builder.kept();
-  await builder.back.click();
-  const before = await stored(page);
-  await builder.askForPlan();
-  await app.button("Start the draft over").tap();
-  await app
-    .sheet("Start the draft over?")
-    .getByRole("button", { name: "Start over" })
-    .tap();
-  await expect(countSheet(app)).toContainText(
-    "Choosing a number or copying your plan replaces your draft.",
-  );
-  await expect(copyPlan(app)).toBeVisible();
-  await countSheet(app).getByRole("button", { name: "Close" }).tap();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect(await stored(page)).toBe(before);
-
-  await app.button("Start the draft over").tap();
-  await app
-    .sheet("Start the draft over?")
-    .getByRole("button", { name: "Start over" })
-    .tap();
-  await copyPlan(app).tap();
-  await expect(app.heading("Winter block")).toBeVisible();
-  expect(await stored(page)).not.toContain("barbell-bench-press");
-});
-
 test("a copy asks again about a focus without direct work", async ({ app }) => {
   await restore(
     app,
@@ -610,3 +533,53 @@ test("nothing can be copied before there is a plan", async ({ app }) => {
   await expect(copyPlan(app)).toHaveCount(0);
   await expect(countSheet(app)).not.toContainText("copied");
 });
+
+/** A split from a version that this one cannot read. */
+const unreadable = (page: Page) =>
+  page.evaluate(() =>
+    localStorage.setItem("formline-builder:device", '{"version":99}'),
+  );
+
+for (const from of ["template", "copy"] as const)
+  test(`a draft that cannot be opened stays until a ${from} is chosen in its place`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await restore(app, inUse());
+    await unreadable(page);
+    await app.reload();
+    const builder = new BuilderScreen(app);
+    await builder.askForPlan();
+    const before = await stored(page);
+    const open = async () => {
+      await builder.start.tap();
+      const old = app.sheet("Replace your old draft?");
+      await expect(old).toContainText("Your plan and History stay.");
+      await old.getByRole("button", { name: "Replace draft" }).tap();
+      await expect(countSheet(app)).toContainText(
+        "Choosing a number or copying your plan replaces your old draft.",
+      );
+      if (from === "template") {
+        await useTemplate(app).tap();
+        await expect(templateSheet(app)).toContainText(
+          "Choosing one replaces your old draft.",
+        );
+      }
+      expect(await stored(page)).toBe(before);
+    };
+    await open();
+    const sheet = from === "template" ? templateSheet(app) : countSheet(app);
+    await sheet.getByRole("button", { name: "Close" }).tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await stored(page)).toBe(before);
+
+    await open();
+    if (from === "template") {
+      await template(app, FOUR).tap();
+      await expectEmptyDays(builder, FOUR_DAYS);
+    } else {
+      await copyPlan(app).tap();
+      await expect(app.heading("Winter block")).toBeVisible();
+    }
+    expect(await stored(page)).not.toBe(before);
+  });

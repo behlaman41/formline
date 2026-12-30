@@ -58,6 +58,7 @@ const NAMES: Record<string, string> = {
   session: "Workout",
   summary: "Summary",
   plan: "Plan",
+  new: "New plan",
   settings: "Settings",
   account: "Account",
   people: "Admin",
@@ -347,10 +348,32 @@ export function leave(page: string) {
   const now = start();
   // Still on the way out. What the screen says until then comes too late.
   if (expected !== "none") return;
+  if (now.from === "new" && now.index) return leaveBoth(page);
   const before = visits[now.index - 1];
   // After a reload only its name is known.
   if (now.from === page && (before?.page ?? page) === page) goBack(page);
   else go(page, "", true);
+}
+
+/** A split was opened from the question about a new plan, which goes with it. */
+function leaveBoth(page: string) {
+  const now = start();
+  const index = now.index - 1;
+  const from = visits[index]?.from ?? null;
+  const before = visits[index - 1];
+  if (from === page && before?.page === page) {
+    travel(-2 - layered, index - 1, Infinity);
+    layered = 0;
+    show(before, "return");
+  } else {
+    const visit: Visit = { page, id: "", key: newKey(), index, from };
+    travel(-1 - layered, index, 0);
+    steps.push({ kind: "replace", visit, layer: 0 });
+    layered = 0;
+    visits.length = index;
+    show(visit, moveBetween(now.page, page));
+  }
+  run();
 }
 
 /* Sheets. Each layer has a place in the history, so Back closes it first. */

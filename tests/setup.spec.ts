@@ -21,7 +21,7 @@ test("changed priorities reshape the suggested plan", async ({ app }) => {
   expect(setsFor(balanced, "Calves")).toBeGreaterThan(0);
 
   // Same days, time and equipment. Only the goal and muscles change.
-  await app.button("Goals").click();
+  await app.button(/^Edit goal/).click();
   await setup.choose("Goal", "Specialize");
   await app.button("Continue").click();
   await expect(page.getByRole("alert")).toHaveText(
@@ -33,12 +33,12 @@ test("changed priorities reshape the suggested plan", async ({ app }) => {
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
   await app.button("Update plan").click();
-  await expect(app.button("Accept plan")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
   const focused = await editor.read();
   expect(setsFor(focused, "Chest")).toBeGreaterThan(setsFor(balanced, "Chest"));
   expect(setsFor(focused, "Calves")).toBe(0);
 
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.heading(focused[0].name)).toBeVisible();
   const plan = await app.savedPlan();
   expect(plan.days).toEqual(focused.map((day) => day.name));
@@ -131,7 +131,7 @@ test("plan edits are accepted exactly and survive a reload", async ({
   // An empty day cannot be accepted, and the app says which one.
   await app.button("Add day").click();
   await app.sheet("Day 4").getByRole("button", { name: "Done" }).click();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.sheet("Day 4").getByRole("alert")).toHaveText(
     "Add an exercise to Day 4, or remove the day.",
   );
@@ -147,7 +147,7 @@ test("plan edits are accepted exactly and survive a reload", async ({
   await app.sheet("Rename plan").getByRole("button", { name: "Done" }).click();
   expect(await editor.read()).toEqual(plan);
 
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.heading(two.name)).toBeVisible();
   const expected = {
     name: "Winter block",
@@ -167,7 +167,7 @@ test("plan edits are accepted exactly and survive a reload", async ({
   day = await editor.openDay("Day 4");
   await day.addSets(added, 2);
   await day.done();
-  await app.button("Cancel").click();
+  await app.button("Plan").click();
   await app
     .sheet("Discard your changes?")
     .getByRole("button", { name: "Discard changes" })
@@ -196,20 +196,19 @@ test("a replacement suggestion starts at its first workout and preserves past lo
   await app.workout.finish();
   await app.tab("Plan");
   await app.button("Edit plan and goals").click();
-  await app.button("Goals").click();
+  await app.button(/^Edit goal/).click();
   await app.setup.next("Set muscle priorities");
   await app.setup.next("Plan your time");
   await app.setup.choose("Training days a week", "3");
   await app.setup.next("Equipment and effort");
   await app.button("Update plan").click();
   await app.button("Replace with a new suggestion").click();
-  await expect(app.button("Save changes")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
   const days = await app.editor.dayNames();
   expect(days).toHaveLength(3);
-  await app.button("Save changes").click();
-  await expect(app.button("Edit plan and goals")).toBeVisible();
+  await app.setup.replace();
+  await expect(app.button(`Start ${days[0]}`)).toBeVisible();
   await app.reload();
-  await app.tab("Today");
   await expect(app.heading(days[0])).toBeVisible();
   await expect(
     app.page.getByRole("list", { name: "Workouts, 0 of 3 done" }),
@@ -236,7 +235,7 @@ test("keeping workouts updates the cut guidance without renaming a custom plan",
   await app.setup.suggest();
   await build();
   await app.setup.build();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   const original = await app.savedPlan();
   expect(original.name).toMatch(/ · cut$/);
   for (const custom of [false, true]) {
@@ -249,7 +248,7 @@ test("keeping workouts updates the cut guidance without renaming a custom plan",
         .getByRole("button", { name: "Done" })
         .click();
     }
-    await app.button("Goals").click();
+    await app.button(/^Edit goal/).click();
     await build();
     await app.button("Update plan").click();
     await app.button("Keep my workouts").click();

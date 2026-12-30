@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { Plan, State } from "../src/model";
 import { fresh } from "../src/session";
 import { handPlan } from "../src/simulation/driver";
@@ -229,6 +229,93 @@ test("the days and Week stay above the keyboard", async ({ app }) => {
   await builder.search.press("Enter");
   await expect(builder.toDay).toBeInViewport({ ratio: 1 });
 });
+
+for (const way of ["over", "shrink"] as const)
+  for (const text of ["100%", "110%", "150%", "200%"])
+    test(`a whole result can be picked with the keyboard ${way === "over" ? "over the page" : "beside a shorter window"}, ${text} text`, async ({
+      app,
+    }) => {
+      const { page } = app;
+      const [width, height, keys] = [320, 568, 260];
+      await page.setViewportSize({ width, height });
+      const builder = new BuilderScreen(app);
+      await app.open();
+      await page.evaluate(
+        (text) => (document.documentElement.style.fontSize = text),
+        text,
+      );
+      await builder.open(6);
+      await builder.filter("Search").tap();
+      await expect(builder.search).toBeFocused();
+      if (way === "shrink")
+        await page.setViewportSize({ width, height: height - keys });
+      else
+        await page.evaluate((keys) => {
+          Object.defineProperty(visualViewport!, "height", {
+            get: () => innerHeight - keys,
+          });
+          visualViewport!.dispatchEvent(new Event("resize"));
+        }, keys);
+      const box = async (target: Locator) => {
+        const { y, height } = (await target.boundingBox())!;
+        return { top: y, bottom: y + height };
+      };
+      await expect
+        .poll(async () => (await box(builder.day(1))).bottom)
+        .toBeLessThanOrEqual(height - keys);
+      // The last is the longest name there is.
+      for (const words of ["curl", "press", "dumbbell overhead"]) {
+        await builder.search.fill(words);
+        const row = page.locator("main [data-item]").first();
+        const [field, first, days] = [
+          await box(builder.search),
+          await box(row),
+          await box(builder.day(1)),
+        ];
+        expect(first.top).toBeGreaterThanOrEqual(field.bottom);
+        expect(first.bottom).toBeLessThanOrEqual(days.top);
+        const { x } = (await row.boundingBox())!;
+        await page.touchscreen.tap(x + 40, first.bottom - 4);
+        await expect(row).toHaveAttribute("aria-pressed", "true");
+        await expect(builder.search).toBeFocused();
+        await expect(builder.search).toHaveValue(words);
+      }
+    });
+
+for (const gone of ["Remove", "Move to day"])
+  test(`Undo of “${gone}” brings the list back to where it was`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize({ width: 320, height: 568 });
+    const builder = new BuilderScreen(app);
+    await app.open();
+    await builder.open(2);
+    await builder.pick(UPPER);
+    await builder.tap(builder.toDay);
+    const pane = page.locator("[data-pane]");
+    const top = () => pane.evaluate((node) => node.scrollTop);
+    await pane.evaluate((node) => (node.scrollTop = node.scrollHeight));
+    const row = builder.row("Cable Curl");
+    const was = { top: await top(), y: (await row.boundingBox())!.y };
+    expect(was.top).toBeGreaterThan(60);
+    const sheet = await builder.edit("Cable Curl");
+    await sheet.getByRole("button", { name: gone, exact: true }).tap();
+    if (gone !== "Remove")
+      await app
+        .sheet("Move Cable Curl")
+        .getByRole("button", { name: /Day 2/ })
+        .tap();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(row).toHaveCount(0);
+    // The list is too short now to be scrolled as far. What is said of a move is
+    // longer, and can fill the place of the lift.
+    if (gone === "Remove") expect(await top()).toBeLessThan(was.top);
+    await app.button("Undo").tap();
+    await expect(row).toBeVisible();
+    await expect.poll(top).toBe(was.top);
+    expect((await row.boundingBox())!.y).toBeCloseTo(was.y, 0);
+  });
 
 /** A plan in use whose gym and avoid list keep two lifts out. */
 function limited(): State {

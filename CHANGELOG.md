@@ -6,9 +6,37 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-30
+
+Invite people from the app, and a first open that feels made.
+
 ### Added
 
+- **Admin** in Settings, for the person who runs a Formline: everyone with an account, and invites as links with your own words. A link can be copied or shared straight to WhatsApp or any other app, and its message says how to put Formline on the home screen.
+- An invited person sees who invited them before making an account, and a link opened inside another app's browser says how to open it in Safari or Chrome, where a passkey works.
+- The logo draws itself when Formline opens for someone new, the setup steps move in the direction you go, and a built plan and the first Today fade in as a whole.
 - The MIT licence, and documents for people who find the project: a new README, a guide, an architecture overview, a design gallery and how to contribute.
+
+### Changed
+
+- In a split you built yourself, offers of extra sets follow the plan's own count of sets.
+- Signing in to an account that has a plan goes straight to Today.
+- Finished lifts keep their mark through a swap, and the review of a week puts leg isolation before calves.
+
+### Fixed
+
+- Coming back to the week in the builder, and to any screen, leaves the list where it was.
+- On phones without container queries (iOS 15), the chosen answer of a switch shows again, and large text keeps its room in a workout, in Plan and on Block complete.
+- A weight and its reps stay on one line in large text, Log stays above the keyboard, and Cancel in the plan editor reads as the way out.
+- Searching for a lift in the builder with large text and the keyboard open shows whole results you can pick.
+- Setup keeps the weekdays and time limits you chose for each number of days.
+- Undo in the builder returns the list to where it was, and a slow double tap on "Finish & review week" no longer saves the plan.
+- The split builder lays out on phones without container queries.
+
+### Security
+
+- Requests that are refused no longer hold a connection open, uploads are written to disk as they arrive, and each address and account has a limit on what it can send and fetch in an hour.
+- An account keeps its 50 most recently used sessions and a bounded record of passkey use.
 
 ## [0.8.0] - 2026-12-30
 
@@ -123,7 +151,8 @@ The first commit of this repository, and the first version made to be hosted.
 - Targets that change with what you logged and say why, set changes that ask first, and a lighter week at the end of a block.
 - History, backup to a file and restore.
 
-[unreleased]: https://github.com/behlaman41/formline/compare/v0.8.0...HEAD
+[unreleased]: https://github.com/behlaman41/formline/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/behlaman41/formline/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/behlaman41/formline/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/behlaman41/formline/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/behlaman41/formline/compare/v0.5.0...v0.6.0

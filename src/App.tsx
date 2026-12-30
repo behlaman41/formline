@@ -23,6 +23,7 @@ import { DamageDownload, downloadJson, Replacing } from "./app/Backup";
 import { Context, StatusContext } from "./app/context";
 import type { AppContext, Question } from "./app/context";
 import { message } from "./app/data";
+import { isIOS, isStandalone } from "./app/install";
 import { loadable } from "./app/loadable";
 import {
   go,
@@ -60,6 +61,7 @@ import type { SaveVersion, StoredLog } from "./storage";
 import { dropOtherDrafts, forgetSetup } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
+import { markFirstPlanArrival } from "./ui/motion";
 import { PaneContext } from "./ui/pane";
 import { Shell } from "./ui/Shell";
 import { Toast } from "./ui/Toast";
@@ -104,6 +106,7 @@ const ENTER_PAGES: readonly EnterPage[] = [
   "signin",
   "join",
   "recover",
+  "install",
 ];
 
 type Load =
@@ -183,7 +186,7 @@ export default function App() {
             !saver.idle() ||
             activating.current ||
             (latest.current !== null && EDITING.includes(here().page)),
-          refresh: () => void refresh.current(),
+          refresh: () => refresh.current(),
         },
         import.meta.url,
       ),
@@ -463,7 +466,11 @@ export default function App() {
     (locked ||
       (gate === "shut" && !training) ||
       ((gate === "unreached" || gate === "barred") && !state));
-  const entering = isEnterPage(route.page) ? route.page : gated && "create";
+  // An iPhone gives an installed app storage of its own, so whoever put it on
+  // the Home Screen made their account in Safari, and signs in here.
+  const entering = isEnterPage(route.page)
+    ? route.page
+    : gated && (isIOS() && isStandalone() ? "signin" : "create");
   useEffect(() => {
     // An address that someone typed is not enough. A workout stays held once
     // it is finished, until its summary opens.
@@ -871,6 +878,7 @@ export default function App() {
               if (!startingOver) void saved.then(() => tieToFirstPlan(next));
               setLoad({ kind: "ready" });
               setStartingOver(false);
+              markFirstPlanArrival();
               leave("today");
             }),
           )

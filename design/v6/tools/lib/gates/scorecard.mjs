@@ -1,5 +1,7 @@
-// Canonical registry of all 51 scorecard rows (S01–S26, I01–I25) from
-// design/v6/direction.md §7, plus explicit hardware-only verification items.
+// Canonical registry of the 51 frozen scorecard rows (S01–S26, I01–I25) from
+// design/v6/direction.md §7, of the two that were added later (S27, I26, marked
+// `extension`, in no mean or total of the frozen rows), plus explicit
+// hardware-only verification items.
 
 export const SCORECARD_ROWS = [
   // ==================== SCREENS (S01–S26) ====================
@@ -251,6 +253,16 @@ export const SCORECARD_ROWS = [
     hardwareOnly: ["Real airplane-mode toggle & live multi-device sync race"],
   },
 
+  {
+    id: "S27",
+    kind: "screen",
+    name: "Split builder",
+    p0: false,
+    extension: true,
+    probe:
+      "A blank six-day week from “Build my own” to Today: name a day, pick, review, finish, copy, skip a day and return to it, look at the week, reload, save. The primary names what comes next, nothing moves by more than 1 px, every pick counts once, and with storage full nothing says “Draft saved”.",
+    hardwareOnly: ["The phone’s own keyboard over the search", "One thumb through a six-day week", "VoiceOver/TalkBack reading of the day bar and its marks"],
+  },
   // ==================== INTERACTIONS (I01–I25) ====================
   {
     id: "I01",
@@ -480,6 +492,16 @@ export const SCORECARD_ROWS = [
     probe:
       "Passkey cancel/retry, sign out and session expiry mid-workout. Keep OS handoff and local continuity.",
     hardwareOnly: ["Real OS WebAuthn modal handoff & external browser/app-switch return"],
+  },
+  {
+    id: "I26",
+    kind: "interaction",
+    name: "Assign and rearrange training days",
+    p0: false,
+    extension: true,
+    probe:
+      "With weekdays and without: copy a day into an empty one, change the copy, move a day in Week, move a lift to another day, remove a day, undo each. One move and one undo, focus stays with the day, Undo puts it back within 1 px and Cancel changes nothing.",
+    hardwareOnly: ["VoiceOver/TalkBack announcement of a move and its Undo"],
   },
 ];
 

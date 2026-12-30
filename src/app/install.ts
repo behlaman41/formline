@@ -6,6 +6,8 @@ interface InstallEvent extends Event {
 }
 
 let offer: InstallEvent | null = null;
+/** It was installed during this visit. Android needs a moment to finish. */
+let installed = false;
 const listeners = new Set<() => void>();
 const set = (next: InstallEvent | null) => {
   offer = next;
@@ -18,7 +20,10 @@ export function watchInstall() {
     event.preventDefault();
     set(event as InstallEvent);
   });
-  window.addEventListener("appinstalled", () => set(null));
+  window.addEventListener("appinstalled", () => {
+    installed = true;
+    set(null);
+  });
 }
 
 export const isStandalone = () =>
@@ -27,21 +32,24 @@ export const isStandalone = () =>
 
 export const isIOS = () =>
   /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1);
+  // An iPad says it is a Mac. No browser on one calls itself plain Chrome.
+  (/Macintosh(?!.* Chrome\/)/.test(navigator.userAgent) &&
+    navigator.maxTouchPoints > 1);
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+export const useInstalled = () =>
+  useSyncExternalStore(subscribe, () => installed);
 
 export function useInstall(): (() => Promise<void>) | null {
-  const event = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => offer,
-  );
+  const event = useSyncExternalStore(subscribe, () => offer);
   return (
     event &&
     (async () => {
       await event.prompt();
-      await event.userChoice;
+      installed ||= (await event.userChoice).outcome === "accepted";
       set(null);
     })
   );

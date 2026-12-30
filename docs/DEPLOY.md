@@ -115,7 +115,7 @@ Do this once, in this order. Steps 1 to 3 come **before** the push. They do not 
 
 Anyone who opens the site can create an account, up to 50 accounts. They are ordinary accounts: only an admin sees the list of people, and nobody sees anyone else's training in the app. Nobody can sign up before the first admin has joined.
 
-- **Switch it off or on** under **Settings → Invites and people → Anyone can create an account**, which asks for your passkey, or with `ops.ts sign-ups off`. It applies at once. Everyone who has an account keeps it.
+- **Switch it off or on** under **Settings → Admin → Anyone can create an account**, which asks for your passkey, or with `ops.ts sign-ups off`. It applies at once. Everyone who has an account keeps it.
 - **The cap** is `MAX_ACCOUNTS` under `[env]` in `fly.toml`. Change it there and deploy. Lowering it removes nobody.
 - **Invite links always work**, also when sign-ups are off or the cap is reached. An invited person can take the site past the cap, and counts towards it.
 - **Limits:** 10 accounts can be made in any 24 hours, all together. That is counted in the database (`server/sign-ups.ts`). One address can also make only 5 a day and start 20 an hour, and everyone together can start 200 an hour (`server/limits.ts`), but **do not rely on those**: they are kept in memory and start again at every restart, and the machine stops whenever it is quiet. Invites are not held up by any of them.
@@ -132,7 +132,7 @@ They cannot see anyone's training, and what they can store is bounded: see [What
    fly ssh console --app formline -C "node /app/server/ops.ts sign-ups off"
    ```
 
-2. Look at who is there. `audit` shows `account_signed_up` for everyone who came without an invite, and so does **Settings → Invites and people**.
+2. Look at who is there. `audit` shows `account_signed_up` for everyone who came without an invite, and so does **Settings → Admin**.
 
    ```sh
    fly ssh console --app formline -C "node /app/server/ops.ts accounts"

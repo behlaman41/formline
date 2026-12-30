@@ -94,6 +94,22 @@
   margin-top: 8px;
 }
 
+/* What was done rests at the top. What comes next rests on its button. */
+.td-complete > .fl-scroll {
+  display: flex;
+  flex-direction: column;
+}
+
+.td-complete > .fl-scroll > .fl-column {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.td-ahead {
+  margin-top: auto;
+}
+
 .td-after > .td-line {
   min-height: 52px;
 }
@@ -111,6 +127,36 @@
   border-radius: var(--radius-control);
   background: var(--moss-wash);
   color: var(--moss-ink);
+  container-type: inline-size;
+}
+
+/* The sets of each week, standing on its mark. */
+.td-shape {
+  height: clamp(8.5rem, 21vh, 14rem);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.td-shape > span {
+  flex: 0 1 1.75rem;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  font: var(--type-target);
+  font-variant-numeric: tabular-nums;
+}
+
+.td-shape i {
+  width: 100%;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  background: var(--moss-soft);
 }
 
 .td-marks {
@@ -633,5 +679,27 @@ details[open] > summary > .td-turn {
 
   .td-facts {
     margin: 0 0 4px;
+  }
+}
+
+/* A short phone or large text has no empty room, and the totals come first. */
+@media (max-height: 700px) {
+  .td-shape {
+    display: none;
+  }
+}
+
+@container (max-width: 15rem) {
+  .td-shape {
+    display: none;
+  }
+}
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 19.5rem) {
+    .td-shape {
+      display: none;
+    }
   }
 }

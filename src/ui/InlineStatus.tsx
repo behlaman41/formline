@@ -231,6 +231,10 @@ interface LineProps {
   vacated?: boolean;
   /** Selects what gets focus after Undo, when what led here is not there. */
   returnTo?: string;
+  /** How far its pane was scrolled right before the change. A list that got
+      shorter can no longer stay there, and Undo leads back to it. The first
+      message after that takes it. */
+  before?: RefObject<number | null>;
   className?: string;
 }
 
@@ -242,6 +246,7 @@ function Line({
   message,
   vacated = false,
   returnTo,
+  before,
   className = "",
   host,
 }: LineProps & {
@@ -298,8 +303,13 @@ function Line({
     seen.current = !!message;
     if (!message || !(first || message.undo)) return;
     if (host && performance.now() - since > 1_000) return;
+    const from = before?.current ?? null;
+    if (before) before.current = null;
     const look = () => {
       moved.current = reveal(root.current!, moved.current);
+      const pane = root.current!.closest<HTMLElement>(PANE);
+      if (from !== null && pane && Math.abs(pane.scrollTop - from) >= 1)
+        moved.current = { pane, from, to: pane.scrollTop };
     };
     // Behind a sheet the next frame is soon enough: nothing is drawn before it.
     if (!covered(root.current!)) look();

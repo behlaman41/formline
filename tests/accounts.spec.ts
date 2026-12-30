@@ -44,14 +44,14 @@ test("people join by invite, and everyone's training lands in their own account"
   await owner(site, ann);
   expect((await site.stored(ann.page)).map(history)).toEqual([1]);
 
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   await ann.button("Create invite").click();
   const link = await ann.page.getByTestId("secret-link").innerText();
   expect(link).toContain("/#/join/");
   await ann.page.keyboard.press("Escape");
   await expect(
     ann.page.getByRole("list", { name: "Open invites" }).getByRole("listitem"),
-  ).toContainText("Not used yet");
+  ).toContainText("Waiting");
 
   const bob = await device();
   await bob.join(link, "Bob");
@@ -59,24 +59,23 @@ test("people join by invite, and everyone's training lands in their own account"
   await bob.train(days[0], "40");
   await bob.train(days[1], "40");
   await bob.expectStatus(/^Backed up/);
-  await expect(bob.button("Invites and people")).toHaveCount(0);
+  await expect(bob.button("Admin")).toHaveCount(0);
   expect((await site.stored(bob.page)).at(-1)!.history).toHaveLength(2);
   expect((await site.stored(ann.page)).at(-1)!.history).toHaveLength(1);
 
-  // The link works once.
+  // The link works once, and says so before anyone types a name.
   const eve = await device();
   await eve.page.goto(link);
-  await eve.page.getByRole("textbox", { name: "Your name" }).fill("Eve");
-  await eve.button("Create passkey and join").click();
   await expect(eve.page.getByRole("alert")).toContainText("Ask for a new one");
+  await expect(eve.page.getByRole("textbox")).toHaveCount(0);
 
   await ann.tab("Settings");
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   const people = ann.page.getByRole("list", { name: "People" });
   await expect(people.getByRole("listitem")).toHaveCount(2);
   await expect(people).toContainText("Owner (admin)");
   await expect(people).toContainText(/Bob.*Joined/s);
-  await expect(ann.page.getByText("No open invites.")).toBeVisible();
+  await expect(ann.page.getByText("No invites waiting.")).toBeVisible();
 });
 
 test("signing out keeps the training here, and signing in is one tap", async ({
@@ -310,7 +309,7 @@ test("another person on a device with training starts with nothing, and leaves i
   const shared = await device();
   const days = await owner(site, shared);
   const annsPasskeys = await shared.passkeys.list();
-  await shared.button("Invites and people").click();
+  await shared.button("Admin").click();
   await shared.button("Create invite").click();
   // Joining takes the place of Ann's session, without her signing out.
   await shared.join(
@@ -502,7 +501,7 @@ test("a recovery link gets someone back in, and they see that it was made", asyn
 }) => {
   const phone = await device();
   await owner(site, phone);
-  await phone.button("Invites and people").click();
+  await phone.button("Admin").click();
   await phone.button("Recovery link for Owner").click();
   await phone.confirm("Let Owner back in?", "Create recovery link");
   const link = await phone.page.getByTestId("secret-link").innerText();
@@ -827,7 +826,7 @@ test("anyone can create an account from the welcome screen", async ({
   await zoe.train(day, "40");
   await zoe.expectStatus(/^Backed up/);
   await expect(zoe.region("Account")).toContainText("Zoë");
-  await expect(zoe.button("Invites and people")).toHaveCount(0);
+  await expect(zoe.button("Admin")).toHaveCount(0);
   expect((await site.stored(zoe.page)).map(history)).toEqual([1]);
 
   // Another device of hers gets the training, without Setup in between.
@@ -880,12 +879,12 @@ test("the admin sees how many accounts there are, and closes sign-ups", async ({
   await early.open();
   await expect(early.welcome).toBeVisible();
 
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   const section = ann.region("New accounts");
   const toggle = section.getByRole("switch", {
     name: "Anyone can create an account",
   });
-  await expect(section).toContainText("1 of 50 accounts");
+  await expect(section).toContainText("1 of 50 places used");
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
@@ -929,9 +928,10 @@ test("a full site says so, and an invite goes past the cap", async ({
     eve.page.getByText("This Formline is full. Ask the admin"),
   ).toBeVisible();
   await expect(eve.page.getByRole("textbox")).toHaveCount(0);
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
+  await expect(ann.region("New accounts")).toContainText("1 of 1 places used");
   await expect(ann.region("New accounts")).toContainText(
-    "1 of 1 account. Full, so invite only",
+    "Full, so invite only",
   );
   await ann.button("Create invite").click();
   await eve.join(await ann.page.getByTestId("secret-link").innerText(), "Eve");
@@ -1177,7 +1177,7 @@ test("a device with training opens where nobody new can get in, and says why", a
 
   // The invite is the way in, and takes the training along.
   await ann.tab("Settings");
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   await ann.button("Create invite").click();
   await bob.join(await ann.page.getByTestId("secret-link").innerText(), "Bob");
   await bob
@@ -1229,7 +1229,7 @@ test("the admin can tell people apart, and nobody takes a name that is there", a
   ).toBeVisible();
   await other.signUp("Owner B");
   await ann.tab("Settings");
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   const people = ann.page.getByRole("list", { name: "People" });
   await expect(people.getByRole("listitem")).toContainText([
     /Owner.*\(admin\).*Joined .+, last seen/s,

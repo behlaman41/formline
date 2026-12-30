@@ -51,8 +51,11 @@ export interface SyncApi {
 
 /** The window the engine runs in. */
 export interface SyncHost {
-  /** Shows what is stored, after sync changed it here or in another window. */
-  refresh(): void;
+  /**
+   * Shows what is stored, after sync changed it here or in another window.
+   * A promise ends once it is on screen.
+   */
+  refresh(): void | Promise<void>;
   /** Whether replacing the log now would pull it from under someone. */
   busy(): boolean;
 }
@@ -261,7 +264,7 @@ export class SyncEngine {
       account.id === this.view.link.accountId ? this.#schedule.notBefore : 0;
     await this.#change({ type: "signedIn", account, now: Date.now() });
     // The log may have been put away with its owner, or have come back.
-    this.#host.refresh();
+    void this.#host.refresh();
     this.#schedule = { ...NEW_SCHEDULE, notBefore };
     this.#set({ outcome: null });
     this.ask("now");
@@ -271,7 +274,7 @@ export class SyncEngine {
   async signedOut(byServer = false): Promise<void> {
     this.#cancel();
     await this.#change({ type: "signedOut", byServer });
-    this.#host.refresh();
+    void this.#host.refresh();
   }
 
   /**
@@ -530,7 +533,7 @@ export class SyncEngine {
     if (this.#host.busy()) return "busy";
     const replace = async () => {
       const written = await this.#change(write);
-      if (written.ok) this.#host.refresh();
+      if (written.ok) void this.#host.refresh();
       return written;
     };
     if (!navigator.locks) return replace();
@@ -560,7 +563,7 @@ export class SyncEngine {
   async #heard({ stop }: Message): Promise<void> {
     if (stop) this.#cancel();
     await this.reload().catch(() => {});
-    if (stop) this.#host.refresh();
+    if (stop) void this.#host.refresh();
   }
 
   #show(records: Records): void {

@@ -149,6 +149,31 @@ export default function Workout(props: Props) {
   ) : null;
 }
 
+/** While a number is typed Log stays in view under it, above the keyboard.
+ * With the largest text there can be room for only one, and that is the number. */
+function keepLog(main: HTMLElement | null, field: Element) {
+  const editor = field.closest(".wk-editor");
+  const number = field.closest(".wk-step-value");
+  const log = editor?.querySelector(".wk-cta");
+  if (!main || !editor || !number || !log) return;
+  const { height } = log.getBoundingClientRect();
+  const room = editor.clientHeight - height;
+  main.style.setProperty("--log", `${Math.ceil(height)}px`);
+  main.toggleAttribute(
+    "data-log",
+    number.getBoundingClientRect().height <= room,
+  );
+  main.toggleAttribute("data-over", editor.scrollHeight > editor.clientHeight);
+  // Rows leave from the top, whole, until Log no longer cuts the number's keys.
+  const { top, bottom } = number.parentElement!.getBoundingClientRect();
+  const first = [...editor.querySelectorAll(":scope > *")]
+    .map((row) => row.getBoundingClientRect().top)
+    .find((row) => row <= top && bottom - row <= room);
+  if (first !== undefined)
+    editor.scrollTop += first - editor.getBoundingClientRect().top;
+  field.scrollIntoView({ block: "nearest" });
+}
+
 function LiveWorkout({
   state,
   session,
@@ -373,8 +398,10 @@ function LiveWorkout({
       settle();
     };
     const typing = ({ target }: FocusEvent) => {
-      if ((target as Element).matches(".wk-editor input"))
-        mainRef.current?.setAttribute("data-typing", "");
+      const field = target as Element;
+      if (!field.matches(".wk-editor input")) return;
+      mainRef.current?.setAttribute("data-typing", "");
+      keepLog(mainRef.current, field);
     };
     document.addEventListener("focusin", typing);
     document.addEventListener("focusout", settle);
@@ -409,7 +436,7 @@ function LiveWorkout({
         return;
       // The system may have pushed the page up already. Once is enough.
       if (covered > 0) window.scrollTo(0, 0);
-      field.scrollIntoView({ block: "nearest" });
+      keepLog(mainRef.current, field);
     };
     visible.addEventListener("resize", fitKeyboard);
     return () => visible.removeEventListener("resize", fitKeyboard);
@@ -737,6 +764,20 @@ function LiveWorkout({
         : "First time logging this lift.";
     if (!isLogged(previousSet)) return `No set ${selected + 1} last time.`;
     const diff = kg === null ? 0 : kg - previousSet.kg;
+    // The target, the row and the fields say these numbers already.
+    const same =
+      kg === previousSet.kg &&
+      reps === previousSet.reps &&
+      draft?.side === "both" &&
+      !previousSet.sides &&
+      !previousSet.partial;
+    if (same)
+      return (
+        <span className="wk-last">
+          Same as last time
+          {previousSet.rir !== null && `, at ${formatRir(previousSet.rir)} RIR`}
+        </span>
+      );
     const detail = [
       formatSides(previousSet),
       previousSet.partial && "One side",

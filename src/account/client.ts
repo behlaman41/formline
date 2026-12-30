@@ -50,6 +50,11 @@ export interface SecretLink {
   expiresAt: string;
 }
 
+/** `id` finds it in the list of invites. The link is only known now. */
+export interface NewInvite extends SecretLink {
+  id: string;
+}
+
 export interface SignUpSettings {
   enabled: boolean;
   accounts: number;
@@ -139,11 +144,19 @@ export class Accounts {
   /** This device's sync record did not open, so nobody knows who is here. */
   #unreadable = false;
 
+  /** The app is reading the log that sync stored last. */
+  #showing: void | Promise<void> = undefined;
+
   constructor(host: SyncHost, build: string) {
     this.engine = new SyncEngine({
       store: idbStore,
       api: syncApi,
-      host,
+      host: {
+        busy: () => host.busy(),
+        refresh: () => {
+          this.#showing = host.refresh();
+        },
+      },
       build,
       changed: () => this.#set({ sync: this.engine.view }),
     });
@@ -423,6 +436,13 @@ export class Accounts {
       throw error;
     }
   }
+  /** Who sent this invite. Null for the link that makes the first account. */
+  async invitedBy(code: string): Promise<string | null> {
+    const { invitedBy } = accept(
+      await this.#send("POST", "/api/join/invite", { code }, false),
+    );
+    return typeof invitedBy === "string" ? invitedBy : null;
+  }
   async join(code: string, displayName: string): Promise<void> {
     await this.#enter("/api/join", { code, displayName }, createPasskey);
   }
@@ -452,8 +472,20 @@ export class Accounts {
     await this.refresh().catch(() => {});
   }
 
-  /** Waits for the first run after signing in, but not for ever. */
+  /**
+   * Waits for the first run after signing in, but not for ever, and then until
+   * its log is on screen. Without that, someone who has a plan would see Setup
+   * for a moment on the way to it.
+   */
   async settled(timeout = 15_000): Promise<void> {
+    await this.#ran(timeout);
+    // Reading the log back must not keep anyone on the entry screen either.
+    await Promise.race([
+      Promise.resolve(this.#showing).catch(() => {}),
+      new Promise<void>((resolve) => setTimeout(resolve, 3_000)),
+    ]);
+  }
+  async #ran(timeout: number): Promise<void> {
     const done = () => {
       const { running, outcome } = this.view.sync;
       return !running && outcome !== null;
@@ -602,10 +634,10 @@ export class Accounts {
   async invites(): Promise<Invite[]> {
     return (await this.#get<{ invites: Invite[] }>("/api/invites")).invites;
   }
-  async invite(): Promise<SecretLink> {
+  async invite(): Promise<NewInvite> {
     return (await this.#proven(() =>
       this.#change("POST", "/api/invites", {}),
-    )) as unknown as SecretLink;
+    )) as unknown as NewInvite;
   }
   async revokeInvite(id: string): Promise<void> {
     await this.#change("DELETE", `/api/invites/${encodeURIComponent(id)}`);
@@ -613,10 +645,10 @@ export class Accounts {
   signUpSettings(): Promise<SignUpSettings> {
     return this.#get("/api/sign-up/settings");
   }
-  async allowSignUps(enabled: boolean): Promise<void> {
-    await this.#proven(() =>
+  async allowSignUps(enabled: boolean): Promise<SignUpSettings> {
+    return (await this.#proven(() =>
       this.#change("PUT", "/api/sign-up/settings", { enabled }),
-    );
+    )) as unknown as SignUpSettings;
   }
   async people(): Promise<Person[]> {
     return (await this.#get<{ accounts: Person[] }>("/api/accounts")).accounts;

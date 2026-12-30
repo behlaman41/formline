@@ -46,7 +46,7 @@ interface Mark {
 
 const TABS = ["today", "history", "exercises", "plan", "settings"];
 const TASKS = ["workout", "new", "edit", "build", "summary"];
-const ENTRY = ["create", "signin", "join", "recover"];
+const ENTRY = ["create", "signin", "join", "recover", "install"];
 /** Screens that a detail can go back to, as its Back button names them. */
 const NAMES: Record<string, string> = {
   today: "Today",
@@ -58,7 +58,7 @@ const NAMES: Record<string, string> = {
   plan: "Plan",
   settings: "Settings",
   account: "Account",
-  people: "People",
+  people: "Admin",
 };
 
 export function parseRoute(hash: string): Route {
@@ -80,6 +80,7 @@ export function moveBetween(from: string, to: string): Move {
   if (TASKS.includes(to)) return "task";
   if (TABS.includes(to))
     return TASKS.includes(from) || ENTRY.includes(from) ? "return" : "peer";
+  if (from === "signin" && to === "create") return "back";
   return "push";
 }
 

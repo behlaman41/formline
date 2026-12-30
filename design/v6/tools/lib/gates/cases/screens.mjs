@@ -1,6 +1,7 @@
 // Every screen and sheet, judged as a whole: targets, hits, names, contrast,
 // cut text, sideways and empty travel. Also with insets and at 200 % text.
 import { auditScreen } from "../audit.mjs";
+import { lift, listed, open as builder } from "./builder.mjs";
 import { account, passkey, answerOptions, refuse } from "./account-tools.mjs";
 
 const envs = (e) => e.kind !== "reduced";
@@ -14,7 +15,11 @@ const IS = {
   "workout-fresh": "Log set 1", "workout-logging": "Log set 2", "workout-one-arm": "One side", "workout-unequal": "left[\\s\\S]*right", "workout-caution": "iscomfort", "workout-done": "of \\d+ sets logged", "workout-rest": "Rest\\s*\\d:", "workout-options": "options", "finish-early": "Finish early", "finish-all": "Finish workout\\?", "swap-in-workout": "Just today",
   "summary-partial": "finished", "summary-discomfort": "iscomfort", "summary-full": "finished", "summary-block-end": "Block complete", plan: "Workouts", "plan-swap": "Exclude", "plan-new": "Build a new plan", editor: "Save changes", "editor-day": "Remove day", "editor-reorder": "Done",
   history: "Week \\d", "history-exercises": "Latest top set|kg", "history-empty": "No workouts|first workout|nothing", "past-session": "kg", trend: "Total work", "settings-local": "Export backup", "settings-signed-in": "Alex Rivera|Backed up",
-  welcome: "Create account", "welcome-invite-only": "Sign in", "sign-up": "Your name", "sign-up-cancelled": "Try again", "sign-in": "^Sign in", join: "Join Formline", "join-dead": "doesn’t work|no longer|invite", recover: "Create new passkey", account: "Delete account", people: "Maya Lin", "sync-question": "Choose what to keep",
+  welcome: "Create account", "welcome-invite-only": "Sign in", "sign-up": "Your name", "sign-up-cancelled": "Try again", "sign-in": "^Sign in", join: "Join Formline|invited you to Formline", "join-dead": "doesn’t work|no longer|invite", recover: "Create new passkey", account: "Delete account", people: "Maya Lin", "sync-question": "Choose what to keep",
+  "builder-days": "How many days", "builder-setup-resume": "Resume split", "builder-start-over": "Replace draft", "builder-template": "It names the days", "builder-empty": "Tap a lift to add", "builder-picked": "Review day", "builder-search": "Adding to", "builder-muscle": "All muscles", "builder-day": "Finish and go to Day 2", "builder-day-done": "Go to Day 2", "builder-last-day": "Finish & review week",
+  "builder-order": "Choose a number for", "builder-menu": "Rename this day", "builder-name": "Save name", "builder-copy": "Copy lifts into", "builder-lift": "Smallest weight increase", "builder-lift-move": "goes last", "builder-lift-swap": "Same movement", "builder-lift-moved": "moved to",
+  "builder-week": "Started[\\s\\S]*Save plan", "builder-week-full": "Review my week", "builder-week-dated": "Mon|Tue", "builder-week-edit": "Tap a day to move it", "builder-week-place": "Tap its new place", "builder-week-moved": "is now", "builder-week-removed": "removed", "builder-week-muscle": "direct sets? a week", "builder-week-stopped": "or remove the day",
+  "builder-review": "Keep it as it is", "builder-review-applied": "Undo", "builder-review-kept": "Suggest again", "builder-review-quiet": "Nothing (else )?to suggest", "builder-replace": "Replace your plan",
 };
 /** row, further rows for the targets, how to get there. */
 const screen = (owner, id, row, also, open) =>
@@ -166,10 +171,15 @@ screen("account", "sign-up-cancelled", "S20", ["I25"], async (t) => {
 });
 screen("account", "sign-in", "S21", [], (t) => account(t, { state: null, mode: "open", route: "#/signin" }));
 screen("account", "join", "S22", [], (t) => account(t, { state: null, mode: "open", route: "#/join/abc" }));
+/** Newer versions say so as soon as the link is opened, without a form. */
+const deadOnOpening = async (t) => Boolean(await t.page.getByRole("heading", { name: /doesn’t work/ }).count());
 screen("account", "join-dead", "S22", [], async (t) => {
   await passkey(t, "refuse");
   await refuse(t, "code_invalid", 404);
+  await t.page.route("**/api/join/invite", (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "code_invalid" }) }));
   await account(t, { state: null, mode: "open", route: "#/join/abc" });
+  await t.settle(600);
+  if (await deadOnOpening(t)) return;
   await t.page.getByRole("textbox", { name: "Your name" }).fill("Alex");
   await t.tap("Create passkey and join", { settle: 700 });
 });
@@ -186,4 +196,44 @@ screen("account", "sync-question", "S26", [], async (t) => {
   await account(t, { route: "#/today", paused: { kind: "ask", reason: "both" } });
   await t.visible(t.sheet());
 });
+// The split builder
+const review = async (t, draft = "uneven") => { await builder(t, draft); await t.tap(t.page.getByRole("button", { name: "Review my week" }), { settle: 800 }); };
+const weekDay = (t, n) => t.page.locator(`.bw-day[data-item="day-${n}"]`);
+const reorder = async (t) => { await builder(t, "moving"); await t.tap("Reorder or remove"); };
+const openLift = async (t) => { await builder(t, "day"); await t.tap(lift(t, "Cable Curl"), { settle: 600 }); };
+const filter = (t, name) => t.tap(t.page.getByRole("radiogroup", { name: "Find lifts by" }).locator("label").filter({ hasText: name }));
+const B = (id, also, open) => screen("builder", `builder-${id}`, "S27", also, open);
+B("days", ["I05"], async (t) => { await t.seed(null); await t.tap("Build my own"); });
+B("setup-resume", [], (t) => t.seed(null, { draft: "states" }));
+B("start-over", ["I06"], async (t) => { await t.seed(null, { draft: "states" }); await t.tap("Start over"); });
+B("template", ["I05"], async (t) => { await t.seed(null); await t.tap("Build my own"); await t.tap(t.sheet().getByRole("button", { name: "Use a template" })); });
+B("empty", ["I11", "I12"], (t) => builder(t, "blank"));
+B("picked", ["I12"], async (t) => { await builder(t, "blank"); await t.tap(listed(t, "barbell-bench-press")); await t.tap(listed(t, "seated-cable-row")); });
+B("search", ["I16"], async (t) => { await builder(t, "blank"); await filter(t, /^Search$/); await t.page.getByRole("searchbox", { name: "Search lifts" }).fill("curl"); });
+B("muscle", ["I11"], async (t) => { await builder(t, "blank"); await filter(t, /^Muscle$/); await t.tap(t.page.getByRole("group", { name: "Muscle" }).getByRole("button", { name: "Back" })); });
+B("day", [], (t) => builder(t, "day"));
+B("day-done", [], (t) => builder(t, "dayDone"));
+B("last-day", [], (t) => builder(t, "lastDay"));
+B("order", ["I20"], async (t) => { await builder(t, "day"); await t.tap("Reorder"); await t.tap(lift(t, "Cable Curl")); });
+B("menu", ["I05"], async (t) => { await builder(t, "copying"); await t.tap("Day options"); });
+B("name", ["I16"], async (t) => { await builder(t, "day"); await t.tap(/^Rename /); });
+B("copy", ["I26", "I05"], async (t) => { await builder(t, "copying"); await t.tap(/^Copy from…/); });
+B("lift", ["I10"], openLift);
+B("lift-swap", ["I22"], async (t) => { await openLift(t); await t.tap(t.sheet().getByRole("button", { name: "Swap", exact: true })); });
+B("lift-move", ["I26"], async (t) => { await openLift(t); await t.tap(t.sheet().getByRole("button", { name: "Move to day" })); });
+B("lift-moved", ["I26", "I19"], async (t) => { await builder(t, "moving"); await t.tap(weekDay(t, 1).getByRole("button"), { settle: 700 }); await t.tap(lift(t, "Cable Curl"), { settle: 600 }); await t.tap(t.sheet().getByRole("button", { name: "Move to day" })); await t.tap(t.sheet().getByRole("button", { name: /Lower A/ }), { settle: 700 }); });
+B("week", [], (t) => builder(t, "states"));
+B("week-full", [], (t) => builder(t, "week"));
+B("week-dated", ["I26"], (t) => builder(t, "movingDated"));
+B("week-edit", ["I26", "I20"], reorder);
+B("week-place", ["I26", "I20"], async (t) => { await reorder(t); await t.tap(weekDay(t, 1).locator(".bw-pick")); });
+B("week-moved", ["I26", "I19"], async (t) => { await reorder(t); await t.tap(weekDay(t, 1).locator(".bw-pick")); await t.tap(weekDay(t, 3).locator(".bw-pick"), { settle: 700 }); });
+B("week-removed", ["I26", "I19"], async (t) => { await reorder(t); await t.tap(weekDay(t, 2).getByRole("button", { name: /^Remove / }), { settle: 700 }); });
+B("week-muscle", ["I05"], async (t) => { await builder(t, "week"); await t.tap(t.page.locator('[data-muscle="biceps"]')); });
+B("week-stopped", ["I24"], async (t) => { await builder(t, "states"); await t.tap("Save plan"); });
+B("review", ["I05"], (t) => review(t));
+B("review-applied", ["I19"], async (t) => { await review(t); await t.tap(t.sheet().locator(".rv-do"), { settle: 700 }); });
+B("review-kept", ["I21"], async (t) => { await review(t); await t.tap(t.sheet().getByRole("button", { name: /^Keep it as it is/ }), { settle: 600 }); await t.tap(t.sheet().locator("summary").filter({ hasText: "Kept as it is" })); });
+B("review-quiet", [], (t) => review(t, "quiet"));
+B("replace", ["I06"], async (t) => { await builder(t, "undone", { state: "month" }); await t.tap("Save plan"); });
 export default S;

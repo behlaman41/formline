@@ -30,7 +30,7 @@ export async function launch(appDir, engine) {
   return pw.webkit.launch({ executablePath: path });
 }
 
-export async function openPage(browser, env, { cpu = 1, context: more = {} } = {}) {
+export async function openPage(browser, env, { cpu = 1, context: { browserTab = false, ...more } = {} } = {}) {
   const context = await browser.newContext({
     viewport: { width: env.width, height: env.height },
     deviceScaleFactor: 2,
@@ -43,14 +43,15 @@ export async function openPage(browser, env, { cpu = 1, context: more = {} } = {
     serviceWorkers: "block",
     ...more,
   });
-  // As installed on the home screen, which is how the app is meant to be used.
-  await context.addInitScript(() => {
+  // As installed on the home screen, which is how the app is meant to be used,
+  // or as a tab of a browser. A headless browser is neither.
+  await context.addInitScript((installed) => {
     const real = window.matchMedia;
     window.matchMedia = (query) =>
       /display-mode: standalone/.test(query)
-        ? { matches: true, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
+        ? { matches: installed, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }
         : real.call(window, query);
-  });
+  }, !browserTab);
   if (env.text)
     await context.addInitScript(
       (scale) => addEventListener("DOMContentLoaded", () => (document.documentElement.style.fontSize = `${scale * 100}%`)),

@@ -31,7 +31,7 @@ import { InlineStatus, type Message } from "../ui/InlineStatus";
 import { Modal } from "../ui/Modal";
 import { play, presentY } from "../ui/motion";
 import { coverTap } from "../ui/tap";
-import { PaneContext } from "../ui/pane";
+import { holdPlace, PaneContext } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
 import { Sheet } from "../ui/Sheet";
 import { createAway } from "./away";
@@ -131,8 +131,6 @@ const Parts = ({ items }: { items: ReactNode[] }) =>
 
 /** How long the place has to be still before it is stored. */
 const REST = 200;
-/** Text can take a moment to get its size, and the place waits for it. */
-const SETTLE = 600;
 
 /**
  * Keeps with the draft how the week was left: what was put away, whether "Also
@@ -218,22 +216,14 @@ function useLeft(
     // the place depends on it.
     if (fold.current)
       fold.current.open = latest.current.draft.alsoOpen ?? false;
-    const place = () => (node.scrollTop = known.current);
-    const sizes = new ResizeObserver(place);
-    const touches = ["pointerdown", "wheel", "keydown"];
-    const settled = () => {
-      restoring.current = false;
-      sizes.disconnect();
-      clearTimeout(settling);
-      for (const type of touches) removeEventListener(type, settled, true);
-    };
-    const settling = setTimeout(settled, SETTLE);
     // Also the top, which Page would leave for the place of an earlier visit.
     // Nothing is on its way there, so a scroll from it counts at once.
     restoring.current = known.current > 0;
-    place();
-    sizes.observe(node.firstElementChild!);
-    for (const type of touches) addEventListener(type, settled, true);
+    const release = holdPlace(
+      node,
+      () => (node.scrollTop = known.current),
+      () => (restoring.current = false),
+    );
 
     const leave = () => latestKeep.current(true);
     const hide = () =>
@@ -243,7 +233,7 @@ function useLeft(
     document.addEventListener("visibilitychange", hide);
     const stay = onLeave(leave);
     return () => {
-      settled();
+      release();
       // A view that takes over has the place already. See `put`.
       clearTimeout(resting);
       node.removeEventListener("scroll", scrolled);

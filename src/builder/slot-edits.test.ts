@@ -271,7 +271,7 @@ describe("undo on a day that was done", () => {
     expect(states(fill(back, 1, ["back-squat"]))).toEqual(["done", "open"]);
   });
 
-  test("a review that swaps the only lift gives the mark back with it", () => {
+  test("a review that swaps the only lift of a finished day keeps its mark", () => {
     const { plan, ...rest } = fill(
       fill(fill(createDraft(3, null), 0, ["reverse-pec-deck"]), 1, [
         "incline-barbell-press",
@@ -298,7 +298,7 @@ describe("undo on a day that was done", () => {
     )!;
     const swapped = applyFinding(week, finding);
     expect(ids(swapped, 0)).toEqual(["leg-press"]);
-    expect(states(swapped)[0]).toBe("open");
+    expect(states(swapped)[0]).toBe("changed");
     const back = undoChange(swapped, record(week, swapped, finding.id))!;
     expect(back.plan).toEqual(week.plan);
     expect(back.done).toEqual(week.done);

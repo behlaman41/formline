@@ -142,10 +142,15 @@
     flex: 1 1 0;
     display: block;
     fill: none;
-    stroke: var(--moss-wash);
     stroke-width: 44;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+  .ac-enter-mark-stem {
+    stroke: #d3dfd2;
+  }
+  .ac-enter-mark-bar {
+    stroke: #b5cab7;
   }
 }
 /* Next to more screen it is a card. */
@@ -162,7 +167,7 @@
   }
 }
 .ac-brand {
-  margin: 0 0 var(--space-16);
+  margin: 0 0 var(--space-12);
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -170,15 +175,122 @@
   letter-spacing: var(--track-section);
   color: var(--moss);
 }
-.ac-brand rect {
-  fill: var(--moss);
+.ac-brand-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
 }
-.ac-brand path {
+@media (min-height: 700px) {
+  .ac-brand-icon {
+    width: 40px;
+    height: 40px;
+  }
+}
+.ac-brand-stem,
+.ac-brand-bar {
   fill: none;
-  stroke: var(--paper);
   stroke-width: 44;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+.ac-brand-stem {
+  stroke: #f7f7f5;
+}
+.ac-brand-bar {
+  stroke: #a9c9b8;
+}
+
+/* ── Opening, once per fresh launch ──
+   The logo draws itself, and everything to read and to use is there by 400 ms.
+   Drawing it changes stroke-dashoffset, which repaints two small drawings in
+   every frame. The rest is transform and opacity. */
+
+.ac-enter.is-opening .ac-brand-icon {
+  transform-origin: center;
+  animation: ac-tile-in 180ms var(--e-enter) backwards;
+}
+.ac-enter.is-opening .ac-brand-stem {
+  stroke-dasharray: 400;
+  animation: ac-draw-stem 380ms var(--e-move) 40ms backwards;
+}
+.ac-enter.is-opening .ac-brand-bar {
+  stroke-dasharray: 72;
+  animation: ac-draw-bar 180ms var(--e-out) 260ms backwards;
+}
+.ac-enter.is-opening .ac-enter-mark-stem {
+  stroke-dasharray: 400;
+  animation: ac-draw-stem 440ms var(--e-move) 40ms backwards;
+}
+.ac-enter.is-opening .ac-enter-mark-bar {
+  stroke-dasharray: 72;
+  animation: ac-draw-bar 180ms var(--e-out) 300ms backwards;
+}
+.ac-enter.is-opening .ac-brand-name {
+  animation: ac-name-in 200ms var(--e-enter) 160ms backwards;
+}
+.ac-enter.is-opening :is(.ac-enter-title, .ac-enter-text, .ac-enter-detail) {
+  animation: ac-copy-in 200ms var(--e-enter) 180ms backwards;
+}
+/* As one, and only in opacity: every control has its place from the first
+   frame and answers a tap there. */
+.ac-enter.is-opening .ac-enter-panel {
+  animation: ac-reveal 180ms var(--e-out) 200ms backwards;
+}
+
+@keyframes ac-tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+}
+@keyframes ac-draw-stem {
+  0% {
+    stroke-dashoffset: 400;
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes ac-draw-bar {
+  0% {
+    stroke-dashoffset: 72;
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes ac-name-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-6px, 0, 0);
+  }
+}
+@keyframes ac-copy-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+@keyframes ac-reveal {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The passkey worked and the account is there. */
+.ac-arrived-mark {
+  flex: none;
+  animation: ac-reveal 160ms var(--e-out) backwards;
 }
 .ac-enter-title {
   margin: 0;
@@ -778,4 +890,158 @@
 .ac-logs dt + dd {
   font: var(--type-row);
   color: var(--ink);
+}
+
+/* ── A link that was opened ─────────────────────────────── */
+
+.ac-steps {
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-16);
+  list-style: none;
+  counter-reset: step;
+}
+.ac-steps > li {
+  position: relative;
+  min-height: 32px;
+  padding: 4px 0 0 44px;
+  counter-increment: step;
+  font: var(--type-body);
+  text-wrap: pretty;
+}
+.ac-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  min-width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--moss-wash);
+  font: var(--type-target);
+  color: var(--moss-ink);
+}
+.ac-steps b {
+  font-weight: 700;
+}
+.ac-steps svg {
+  margin: 0 1px;
+  vertical-align: -3px;
+  color: var(--moss);
+}
+.ac-steps small {
+  display: block;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.ac-stay {
+  width: 100%;
+  margin-top: var(--space-8);
+}
+
+/* ── Admin ──────────────────────────────────────────────── */
+
+.fl-card.ad-entry {
+  margin-top: var(--space-12);
+}
+.ad-invite {
+  margin-top: var(--space-16);
+}
+.ad-invite > p {
+  margin: var(--space-8) 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.ad-invite > .ac-problem {
+  margin-top: var(--space-8);
+}
+.ad-places {
+  padding: var(--space-12) var(--space-12) var(--space-16);
+  border-bottom: 1px solid var(--hairline-soft);
+}
+.ad-places p {
+  margin: 0 0 var(--space-8);
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+.ad-places b {
+  margin-right: 2px;
+  font: var(--type-timer);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ad-places svg {
+  display: block;
+  fill: var(--stone-press);
+}
+.ad-places rect + rect {
+  fill: var(--moss);
+}
+.ad-icon {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 6px;
+  color: var(--ink-rest);
+}
+.ad-icon[data-tone="good"] {
+  color: var(--moss);
+}
+.ad-note {
+  margin: 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+/* Words that can be changed and a link that cannot, as one message. */
+.ad-message {
+  margin-top: var(--space-12);
+  padding: var(--space-12);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+}
+.ad-message:focus-within {
+  border-color: var(--moss);
+  box-shadow: inset 0 0 0 1px var(--moss);
+}
+.ad-message textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 0;
+  display: block;
+  overflow: hidden;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: none;
+  font: var(--type-body);
+  color: var(--ink);
+  caret-color: var(--moss);
+}
+.ad-message p {
+  margin: var(--space-16) 0 0;
+  font: var(--type-support);
+  overflow-wrap: anywhere;
+  color: var(--moss);
+  -webkit-user-select: all;
+  user-select: all;
+}
+.ad-reset {
+  margin: var(--space-4) 0 0 calc(-1 * var(--space-8));
+}
+.ad-send {
+  display: grid;
+  gap: var(--space-8);
+}
+.ad-send a {
+  text-decoration: none;
+}
+/* Two beside each other, unless large text needs the room. */
+.ad-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
+  gap: var(--space-8);
 }

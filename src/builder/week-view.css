@@ -326,6 +326,58 @@
   }
 }
 
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 23rem) {
+    .bw-day-text {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    .bw-day-text > b {
+      flex: 0 1 auto;
+    }
+    .bw-day-text > :is(.bw-state, .bw-empty) {
+      margin-left: auto;
+    }
+    .bw-figures {
+      order: 1;
+      flex: 1 0 100%;
+      min-width: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 12px;
+      text-align: left;
+    }
+    .bw-figures b {
+      font-size: 1.125rem;
+    }
+    /* What it is over by goes below the minutes before it leaves the row. As in
+       `bw-parts`, the dot before it is then behind the edge. */
+    .bw-figures > span:has(> strong) {
+      --dot: 0.85em;
+      margin-left: calc(-1 * var(--dot));
+      text-indent: var(--dot);
+      white-space: normal;
+      clip-path: inset(0 0 0 var(--dot));
+    }
+    .bw-figures strong {
+      position: relative;
+      display: inline-block;
+      padding-left: var(--dot);
+      text-indent: 0;
+      white-space: nowrap;
+    }
+    .bw-figures i {
+      position: absolute;
+      left: 0;
+      display: block;
+      width: var(--dot);
+      text-align: center;
+      font-style: normal;
+    }
+  }
+}
+
 .bw-edit {
   display: flex;
   align-items: center;
@@ -466,6 +518,15 @@
 @container (min-width: 17.75rem) {
   .bw-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (min-width: 19.5rem) {
+    .bw-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 }
 .bw-muscle {
@@ -696,6 +757,28 @@
 .bs-muscle .ui-rail {
   --need: calc(var(--word) * min(0.862rem, 6.9cqw));
 }
+/* Before container units (Safari 15, Chrome 104) the page says it. A field is as
+   wide as that without the gutters, and nine tenths of it on a small phone. */
+@supports not (width: 1cqw) {
+  .bs-field .ui-cell {
+    font-size: min(0.875rem, 5.9vw);
+  }
+  .bs-field .ui-rail {
+    --need: calc(var(--word) * min(0.862rem, 5.8vw));
+  }
+  .bs-field .is-long .ui-cell {
+    font-size: 0.875rem;
+  }
+  .bs-field .is-long .ui-rail {
+    --need: calc(var(--word) * 0.862rem);
+  }
+  .bs-muscle .ui-cell {
+    font-size: min(0.875rem, 6.3vw);
+  }
+  .bs-muscle .ui-rail {
+    --need: calc(var(--word) * min(0.862rem, 6.2vw));
+  }
+}
 .bs-head {
   margin-bottom: 8px;
   display: flex;
@@ -801,6 +884,15 @@
 @container (min-width: 18rem) {
   .bs-muscle {
     grid-template-columns: 5.25rem minmax(0, 1fr);
+  }
+}
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (min-width: 19.75rem) {
+    .bs-muscle {
+      grid-template-columns: 5.25rem minmax(0, 1fr);
+    }
   }
 }
 .bs-recent {

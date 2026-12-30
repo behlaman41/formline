@@ -96,6 +96,16 @@ export async function realServer(t, env = {}) {
     recovery: async (admin, id) => ok(await admin.send("POST", `/api/accounts/${id}/recovery`, {})).link,
     passkeys: async (device) => ok(await device.get("/api/passkeys")).passkeys,
     session: async (device) => ok(await device.get("/api/session")),
+    /** Moves the end of every open invite into the past. The server itself makes none that is shorter than a day. */
+    async expireInvites() {
+      const { DatabaseSync } = await import("node:sqlite");
+      const db = new DatabaseSync(join(dir, "formline.sqlite"));
+      try {
+        return db.prepare("UPDATE invites SET expires_at = ? WHERE used_at IS NULL").run(Date.now() - 60_000).changes;
+      } finally {
+        db.close();
+      }
+    },
     /** Puts a training log into an account, as an upload from that phone. */
     async train(device, state) {
       ok(await device.put(t.fx.mod.syncDocument.documentOf(state), null));

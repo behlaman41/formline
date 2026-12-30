@@ -138,7 +138,6 @@ export function changeOf(
     draft.plan.days.find((d) => d.id === id)?.slots ?? [];
   const was = slots(before, dayId).findIndex((s) => s.id === at);
   const stays = slots(after, dayId).some((s) => s.id === at);
-  // A swap can empty a day and fill it again, so its lifts alone do not tell.
   const marks = Object.entries(before.done ?? {}).filter(
     ([id]) => !Object.hasOwn(after.done ?? {}, id),
   );

@@ -166,6 +166,21 @@ describe("a real split that a coach went over", () => {
     expect(over(draft)).toEqual([0, 0, 0, 0, 0, 0]);
   });
 
+  it("puts what it adds for the legs before the calves", () => {
+    let draft = split();
+    const day = () => lifts(draft)[3];
+    for (let next; (next = offered(draft)[0]);)
+      draft = applyFinding(draft, next);
+    expect(day()).toEqual([
+      "back-squat 3",
+      "bulgarian-split-squat 3",
+      "leg-extension 3",
+      "seated-leg-curl 2",
+      "seated-calf-raise 3",
+      "leg-press-calf-raise 3",
+    ]);
+  });
+
   it("has nothing to say about the coach's week", () => {
     expect(review(week(COACH, OWNER, NAMES))).toEqual({
       headline: null,

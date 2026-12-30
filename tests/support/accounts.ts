@@ -28,7 +28,9 @@ export type Fault =
   /** The request never arrives. */
   | "drop"
   /** The request arrives and is carried out, but its answer is lost. */
-  | "lose answer";
+  | "lose answer"
+  /** The request arrives once this is over. */
+  | Promise<void>;
 
 /**
  * The real server with an empty database. A small proxy stands in front of it,
@@ -62,7 +64,7 @@ export class AccountServer {
 
   /** Makes the site reachable. The address stays the same after `stop`. */
   async start() {
-    this.#proxy = createServer((request, response) => {
+    this.#proxy = createServer(async (request, response) => {
       const path = request.url!;
       const note = (status: number) => {
         if (path.startsWith("/api"))
@@ -73,7 +75,8 @@ export class AccountServer {
           base: request.headers["if-match"],
           replaces: request.headers["formline-replaces"] as string | undefined,
         });
-      const fault = this.fault(request);
+      const chosen = this.fault(request);
+      const fault = chosen instanceof Promise ? void (await chosen) : chosen;
       if (fault === "drop") {
         note(0);
         request.socket.destroy();
@@ -327,7 +330,8 @@ export class Device extends App {
     await this.page.goto(link);
     await this.page.getByRole("textbox", { name: "Your name" }).fill(name);
     await this.button("Create passkey and join").click();
-    await expect(this.heading("Join Formline")).toBeHidden();
+    // The form stays, busy, until the log is open.
+    await expect(this.page.getByLabel("Your name")).toBeHidden();
     expect(new URL(this.page.url()).hash).not.toContain("join");
   }
   /** Logs every set of the next workout and finishes it. */

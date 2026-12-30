@@ -6,6 +6,11 @@ export default defineConfig({
   base: "./",
   plugins: [offline()],
   build: {
+    // iOS 15.4 and the Chrome of that month are the oldest the app is for. Vite
+    // would build for Safari 16 by itself, and a later one for newer still. This
+    // is about syntax only. It adds no missing methods, see src/compat.test.ts,
+    // and the stylesheets have their own ways round what came later.
+    target: ["safari15.4", "chrome99"],
     // Never inline small .woff2 subsets (e.g. cyrillic-ext) into CSS as data URLs;
     // keep them as precached files loaded on demand via unicode-range.
     assetsInlineLimit: 0,

@@ -39,7 +39,13 @@ import {
   same,
 } from "../setup/edit";
 import { orderNote, suggestedOrder } from "../setup/order";
-import { counted, removeLift, swapLift, type Draft } from "./model";
+import {
+  counted,
+  removeLift,
+  swapLift,
+  withoutEmptyMarks,
+  type Draft,
+} from "./model";
 import { cheapestCut } from "./cheapest-cut";
 import { placeSlot, suggestedSlots, withSlots } from "./slot-edits";
 import {
@@ -607,12 +613,30 @@ function apart(plan: Plan, a: number, b: number): number {
 }
 
 /**
- * Where a new lift goes: its suggested place on a day that follows the suggested
- * order. Any other order is someone's own, so there it goes last, a compound lift
- * after the other compounds, or before the first lift that it would otherwise
- * come too late for.
+ * Where a new lift goes. One for the thighs alone joins the other work for the
+ * legs, so never after the calves that a day ends its leg work with.
  */
 function placeFor(plan: Plan, day: Day, exerciseId: string): number {
+  const at = turnOf(plan, day, exerciseId);
+  if (isCompound(exerciseId) || !THIGHS.includes(muscleOf(exerciseId)))
+    return at;
+  const before = day.slots.reduce(
+    (n, { exerciseId: id }, i) =>
+      isCompound(id) || THIGHS.includes(muscleOf(id)) ? i + 1 : n,
+    0,
+  );
+  const calves = day.slots.findIndex(
+    (s, i) => i >= before && muscleOf(s.exerciseId) === "calves",
+  );
+  return calves < 0 ? at : Math.min(at, calves);
+}
+
+/**
+ * Its suggested place on a day that follows the suggested order. Any other order
+ * is someone's own, so there it goes last, a compound lift after the other
+ * compounds, or before the first lift that it would otherwise come too late for.
+ */
+function turnOf(plan: Plan, day: Day, exerciseId: string): number {
   const id = "new";
   if (day.slots.length > 1 && !suggestedOrder(day, plan.profile)) {
     const slots = [...day.slots, { id, exerciseId, sets: FEWEST }];
@@ -1476,9 +1500,11 @@ export function review(draft: Draft): Review {
 export function applyFinding(draft: Draft, finding: Finding): Draft {
   const { findings, kept } = review(draft);
   const now = [...findings, ...kept].find((x) => x.id === finding.id);
-  return now?.change && same(now.change, finding.change)
-    ? now.change.edits.reduce(edit, draft)
-    : draft;
+  if (!now?.change || !same(now.change, finding.change)) return draft;
+  const next = now.change.edits.reduce(edit, draft);
+  // One lift out and another in can empty a finished day for a moment. It was
+  // finished all the same, so only a day that ends up empty loses its mark.
+  return draft.done ? withoutEmptyMarks({ ...next, done: draft.done }) : next;
 }
 
 /** "Keep it as it is". Silences this finding and no other. */

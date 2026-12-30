@@ -18,7 +18,7 @@ updates:
     ignore:
       # Follows the Node.js version that the server runs on.
       - dependency-name: "@types/node"
-        update-types: [version-update:semver-major]
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /server

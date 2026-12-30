@@ -147,10 +147,10 @@
     stroke-linejoin: round;
   }
   .ac-enter-mark-stem {
-    stroke: var(--moss-wash);
+    stroke: #d3dfd2;
   }
   .ac-enter-mark-bar {
-    stroke: #cfdacc;
+    stroke: #b5cab7;
   }
 }
 /* Next to more screen it is a card. */
@@ -167,7 +167,7 @@
   }
 }
 .ac-brand {
-  margin: 0 0 var(--space-16);
+  margin: 0 0 var(--space-12);
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -177,13 +177,13 @@
 }
 .ac-brand-icon {
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
 }
 @media (min-height: 700px) {
   .ac-brand-icon {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
 }
 .ac-brand-stem,
@@ -226,30 +226,30 @@
   animation: ac-name-in 220ms var(--e-enter) 230ms backwards;
 }
 .ac-enter.is-opening .ac-enter-title {
-  animation: ac-copy-in 220ms var(--e-enter) 350ms backwards;
+  animation: ac-copy-in 210ms var(--e-enter) 320ms backwards;
 }
 .ac-enter.is-opening .ac-enter-text,
 .ac-enter.is-opening .ac-enter-detail {
-  animation: ac-copy-in 220ms var(--e-enter) 430ms backwards;
+  animation: ac-copy-in 200ms var(--e-enter) 390ms backwards;
 }
 /* Panel and buttons reveal strictly in place (opacity only) so every control
    sits in its final hit box and answers a tap from the first visible frame. */
 .ac-enter.is-opening .ac-enter-panel {
-  animation: ac-reveal 220ms var(--e-out) 480ms backwards;
+  animation: ac-reveal 200ms var(--e-out) 440ms backwards;
 }
 .ac-enter.is-opening
   .ac-enter-panel
   :is(.ac-field, .ac-note, .ac-closed, .ac-warning) {
-  animation: ac-reveal 200ms var(--e-out) 540ms backwards;
+  animation: ac-reveal 190ms var(--e-out) 490ms backwards;
 }
 .ac-enter.is-opening .ac-enter-panel .ac-actions > :nth-child(1) {
-  animation: ac-reveal 200ms var(--e-out) 620ms backwards;
+  animation: ac-reveal 190ms var(--e-out) 560ms backwards;
 }
 .ac-enter.is-opening .ac-enter-panel .ac-actions > :nth-child(n + 2) {
-  animation: ac-reveal 200ms var(--e-out) 680ms backwards;
+  animation: ac-reveal 190ms var(--e-out) 620ms backwards;
 }
 .ac-enter.is-opening .ac-device-logs {
-  animation: ac-reveal 200ms var(--e-out) 700ms backwards;
+  animation: ac-reveal 190ms var(--e-out) 640ms backwards;
 }
 
 @keyframes ac-tile-in {

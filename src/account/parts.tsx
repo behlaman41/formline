@@ -142,7 +142,7 @@ export function TaskButton({
 
 const STEM = "M178 376V204a68 68 0 0 1 68-68h110";
 const BAR = "M256 256h64";
-const OPENING_MS = 940;
+const OPENING_MS = 860;
 
 function Brand() {
   const gradId = useId();

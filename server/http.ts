@@ -4,6 +4,7 @@ import type {
   ServerResponse,
 } from "node:http";
 import { isIP } from "node:net";
+import { pieceRead } from "./memory.ts";
 
 export type Handler = (
   request: IncomingMessage,
@@ -72,46 +73,83 @@ export function clientAddress(
     .join(":");
 }
 
+/** How large the body says it is. One sent in pieces may be up to `max`. */
+export function bodySize({ headers }: IncomingMessage, max: number): number {
+  if (headers["transfer-encoding"]) return max;
+  return Number(headers["content-length"] ?? 0);
+}
+
+/**
+ * Closing the connection instead would often reach a browser that is still
+ * sending as a network error, and the app would never learn that its document
+ * is too large. Not part of `readBody`, as what is made in there keeps what
+ * has been read of the body in memory.
+ */
+function throwAway(rest: IncomingMessage): void {
+  rest.on("data", (chunk: Buffer) => pieceRead(chunk.length)).resume();
+}
+
 /**
  * Reads a body, giving up as soon as it passes `maxBytes`. After `maxMs` the
- * connection is closed.
+ * connection is closed. When `stop` is aborted, its reason is thrown.
  */
-export async function readBody(
+export function readBody(
   request: IncomingMessage,
   maxBytes: number,
   maxMs: number,
+  stop?: AbortSignal,
 ): Promise<Buffer> {
-  const tooLarge = () => {
-    // The rest is read and thrown away. Closing the connection instead would
-    // often reach a browser that is still sending as a network error, and the
-    // app would never learn that its document is too large.
-    request.resume();
-    return new ApiError(413, "body_too_large", { details: { maxBytes } });
-  };
-  const declared = Number(request.headers["content-length"]);
-  if (declared > maxBytes) throw tooLarge();
-  // With a known length the bytes go straight to their place, so a body is
-  // never held twice.
-  const whole = declared ? Buffer.allocUnsafeSlow(declared) : undefined;
-  const chunks: Buffer[] = [];
-  let size = 0;
-  const deadline = setTimeout(() => request.destroy(), maxMs);
-  try {
-    // Leaving the loop early must not close the socket before the answer.
-    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-      if (size + chunk.length > maxBytes) throw tooLarge();
-      if (whole) chunk.copy(whole, size);
-      else chunks.push(chunk);
-      size += chunk.length;
-    }
-  } catch (error) {
-    if (error instanceof ApiError) throw error;
+  return new Promise((resolve, reject) => {
+    const declared = bodySize(request, maxBytes);
+    const tooLarge = () =>
+      new ApiError(413, "body_too_large", { details: { maxBytes } });
     // The client went away. Nobody will read this answer.
-    throw new ApiError(400, "body_incomplete");
-  } finally {
-    clearTimeout(deadline);
-  }
-  return whole ?? Buffer.concat(chunks);
+    const incomplete = () => new ApiError(400, "body_incomplete");
+
+    const finish = () => {
+      clearTimeout(deadline);
+      stop?.removeEventListener("abort", onStop);
+      request
+        .off("data", onData)
+        .off("end", onEnd)
+        .off("error", onGone)
+        .off("close", onGone);
+    };
+    const refuse = (error: unknown) => {
+      finish();
+      throwAway(request);
+      reject(error);
+    };
+    const onData = (chunk: Buffer) => {
+      if (size + chunk.length > maxBytes) return refuse(tooLarge());
+      chunk.copy(whole, size);
+      size += chunk.length;
+      pieceRead(chunk.length);
+    };
+    const onEnd = () => {
+      finish();
+      resolve(whole.subarray(0, size));
+    };
+    const onGone = () => {
+      finish();
+      reject(incomplete());
+    };
+    const onStop = () => refuse(stop!.reason);
+    const deadline = setTimeout(() => request.destroy(), maxMs);
+
+    if (request.destroyed) return onGone();
+    if (stop?.aborted) return onStop();
+    if (declared > maxBytes) return refuse(tooLarge());
+    // The bytes go straight to their place, so a body is never held twice.
+    const whole = Buffer.allocUnsafeSlow(declared);
+    let size = 0;
+    stop?.addEventListener("abort", onStop);
+    request
+      .on("data", onData)
+      .on("end", onEnd)
+      .on("error", onGone)
+      .on("close", onGone);
+  });
 }
 
 /** The value of a small JSON body, which must be an object. */

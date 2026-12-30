@@ -17,3 +17,19 @@ const LARGE = 1024 * 1024;
 export function tidyUp(bytes: number): void {
   if (bytes >= LARGE) collect();
 }
+
+/** What may pile up in between. */
+const PILE = 8 * LARGE;
+let piled = 0;
+
+/**
+ * Call it with every piece of a body, also of one that is thrown away. Each is
+ * a buffer that is dead right after, and a few accounts that send much at once
+ * would otherwise fill those 64 MB before the first of them is done.
+ */
+export function pieceRead(bytes: number): void {
+  piled += bytes;
+  if (piled < PILE) return;
+  piled = 0;
+  collect();
+}

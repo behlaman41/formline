@@ -10,6 +10,7 @@ import type { Config } from "./config.ts";
 import { type Db, storageProblem, storeId } from "./db.ts";
 import {
   ApiError,
+  bodySize,
   clientAddress,
   type Handler,
   parseObject,
@@ -17,10 +18,19 @@ import {
   readBody,
   send,
 } from "./http.ts";
-import { type Limits, type Rule, Transfers } from "./limits.ts";
+import {
+  ANSWER_BYTES,
+  Gate,
+  type Limits,
+  type Place,
+  Room,
+  type Rule,
+  Turns,
+} from "./limits.ts";
 import { tidyUp } from "./memory.ts";
 import type { Push } from "./push.ts";
 import { authenticate, requireFresh, type Session } from "./sessions.ts";
+import { MAX_DOCUMENT_BYTES } from "./sync.ts";
 
 /** What every API module needs. */
 export interface Services {
@@ -91,9 +101,19 @@ interface Route extends RouteOptions {
 const SMALL_BODY = 16 * 1024;
 /** Strangers who send slowly would otherwise use up the connections. */
 const SMALL_BODY_MS = 15_000;
-/** Large documents held in memory at once, in each direction. */
-const MAX_UPLOADS = 2;
-const MAX_DOWNLOADS = 3;
+/**
+ * Memory for uploads that are arriving: 2 of the largest there can be, or 7
+ * typical logs after two years. Nobody has to be fast. See `Room`.
+ */
+const UPLOAD_ROOM = 12 * 1024 * 1024;
+/** Uploads checked and stored at once, which takes the server a moment. */
+const MAX_STORING = 2;
+/**
+ * The same for compressed documents that are being sent: 3 of the largest, or
+ * 48 of what people really have, each with what sending takes besides.
+ */
+const DOWNLOAD_ROOM = 3 * MAX_DOCUMENT_BYTES;
+const SENDING_BYTES = 128 * 1024;
 /** Names the account a request is meant for, and in answers the one it was. */
 export const ACCOUNT_HEADER = "Formline-Account";
 export const STORE_HEADER = "Formline-Store";
@@ -189,6 +209,7 @@ async function sendDocument(
   status: number,
   { before, gzip, size, after }: NonNullable<Reply["document"]>,
   maxMs: number,
+  stop?: AbortSignal,
 ): Promise<void> {
   response.writeHead(status, {
     "Content-Type": "application/json",
@@ -196,7 +217,9 @@ async function sendDocument(
   });
   response.write(before);
   // Someone who reads a little at a time would otherwise keep their place.
-  const deadline = setTimeout(() => response.destroy(), maxMs);
+  const cut = () => response.destroy();
+  const deadline = setTimeout(cut, maxMs);
+  stop?.addEventListener("abort", cut);
   try {
     await pipeline(Readable.from([gzip]), createGunzip(), response, {
       end: false,
@@ -208,6 +231,7 @@ async function sendDocument(
     throw error;
   } finally {
     clearTimeout(deadline);
+    stop?.removeEventListener("abort", cut);
   }
   response.end(after);
 }
@@ -219,10 +243,12 @@ export function serveApi(
   log: (line: string) => void,
 ): Handler {
   const { config, db, limits, transferMs } = services;
-  const gates = {
-    read: new Transfers(MAX_DOWNLOADS),
-    write: new Transfers(MAX_UPLOADS),
-  };
+  // One at a time for each account, so stalling only holds up its own devices.
+  const own = { read: new Turns(), write: new Turns() };
+  const uploads = new Room(Math.max(UPLOAD_ROOM, config.maxSyncBytes));
+  const downloads = new Room(DOWNLOAD_ROOM);
+  const storing = new Gate(MAX_STORING);
+  const storingFrom = new Turns();
 
   function find(request: IncomingMessage) {
     const path = pathOf(request).split("/");
@@ -264,10 +290,12 @@ export function serveApi(
   async function reply(
     response: ServerResponse,
     { status, headers, body, document }: Reply,
+    stop?: AbortSignal,
   ): Promise<void> {
     for (const [name, value] of Object.entries(headers ?? {}))
       if (value !== undefined) response.setHeader(name, value);
-    if (document) await sendDocument(response, status, document, transferMs);
+    if (document)
+      await sendDocument(response, status, document, transferMs, stop);
     else if (body === undefined) response.writeHead(status).end();
     else send(response, status, "application/json", JSON.stringify(body));
   }
@@ -285,20 +313,42 @@ export function serveApi(
     let session =
       route.access === "anyone" ? undefined : signIn(route, request, response);
     if (route.limit) limits.use(route.limit, address);
-    const leave =
-      route.sync && (await gates[route.sync].enter(session!.accountId));
+    const accountId = session?.accountId ?? "";
+    /** What to call at the end, whatever happens. */
+    const leaving: (() => void)[] = [];
+    let place: Place | undefined;
     let moved = 0;
     try {
-      if (route.sync === "write") limits.use("sync", session!.accountId);
       let body: Buffer = Buffer.alloc(0);
-      if (route.method !== "GET")
+      if (route.sync === "write") {
+        leaving.push(await own.write.enter(accountId));
+        limits.use("sync", accountId);
+        const size = bodySize(request, route.maxBytes);
+        // One that is too large is refused without being held.
+        if (size <= route.maxBytes) {
+          place = await uploads.enter(accountId, size);
+          leaving.push(place.leave);
+          moved = size;
+        }
         body = await readBody(
           request,
           route.maxBytes,
-          route.sync ? transferMs : SMALL_BODY_MS,
+          transferMs,
+          place?.signal,
         );
-      moved = body.length;
-      if (session && (leave || body.length))
+        // Only now that nothing depends on the sender any more.
+        place?.keep();
+        leaving.push(await storingFrom.enter(address));
+        leaving.push(await storing.enter());
+      } else if (route.sync === "read") {
+        limits.check("downloadByAccount", accountId);
+        limits.check("downloadByAddress", address);
+        leaving.push(await own.read.enter(accountId));
+        place = await downloads.enter(accountId, MAX_DOCUMENT_BYTES);
+        leaving.push(place.leave);
+      } else if (route.method !== "GET")
+        body = await readBody(request, route.maxBytes, SMALL_BODY_MS);
+      if (session && (route.sync || body.length))
         session = signIn(route, request, response);
       const answer = await route.handle({
         ...services,
@@ -311,11 +361,18 @@ export function serveApi(
         // session.
         session: session as Session,
       });
-      moved += answer.document?.size ?? 0;
-      await reply(response, answer);
+      const { document } = answer;
+      moved += document?.size ?? 0;
+      if (route.sync === "read") {
+        const bytes = ANSWER_BYTES + (document?.size ?? 0);
+        limits.count("downloadByAccount", accountId, bytes);
+        limits.count("downloadByAddress", address, bytes);
+        place!.shrink(SENDING_BYTES + (document?.gzip.length ?? 0));
+      }
+      await reply(response, answer, place?.signal);
     } finally {
       tidyUp(moved);
-      leave?.();
+      for (const leave of leaving.reverse()) leave();
     }
   }
 

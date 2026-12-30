@@ -234,6 +234,13 @@ function LiveWorkout({
     onChange(next);
   };
 
+  // Where Back leads, which is where the workout was opened from.
+  const [origin] = useState(() => {
+    const name = backName("today");
+    // A past workout. Its name says nothing in an open one.
+    return !name || name === "Workout" ? "Back" : name;
+  });
+
   const { entries } = session;
   const at = Math.min(session.index, entries.length - 1);
   const entry = entries[at];
@@ -503,7 +510,7 @@ function LiveWorkout({
       <main className="workout" aria-label="Active workout">
         <header className="wk-nav">
           <button type="button" className="wk-back" onClick={onExit}>
-            <ChevronLeft size={22} aria-hidden /> Today
+            <ChevronLeft size={22} aria-hidden /> {origin}
           </button>
         </header>
         <div className="wk-empty">
@@ -821,11 +828,11 @@ function LiveWorkout({
         <button
           type="button"
           className="wk-back"
-          aria-label="Today, workout stays open"
+          aria-label={`${origin}, workout stays open`}
           onClick={onExit}
         >
           <ChevronLeft size={22} aria-hidden />
-          <span>Today</span>
+          <span>{origin}</span>
         </button>
         <button
           type="button"
@@ -1235,8 +1242,12 @@ function LiveWorkout({
       </p>
 
       {open?.kind === "exercises" && (
-        <Sheet title="Today’s exercises" onClose={() => setOpen(null)}>
-          <p className="wk-note">{title}</p>
+        <Sheet title="Exercises" onClose={() => setOpen(null)}>
+          <p className="wk-note">
+            {title}
+            {wasLeftOpen(session, Date.now()) &&
+              `. Started ${dayText(session.startedAt)}.`}
+          </p>
           <ExerciseList session={session} onPick={goTo} />
           {editing && swapButton && (
             <div className="wk-actions">{swapButton}</div>

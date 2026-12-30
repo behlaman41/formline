@@ -12,7 +12,7 @@ import { play } from "./motion";
 const GAP = 8;
 
 /** The bars at the bottom of a screen. The highest visible one counts. */
-const SHELVES = ".fl-footer, .fs-foot, .wk-editor, .fl-tabs";
+const SHELVES = ".fl-footer, .fs-foot, .wk-editor, .fl-open, .fl-tabs";
 
 const PANES = ".fl-scroll, .fs-scroll, .ui-stage > .fl-alone";
 const CONTROLS = "button, a[href], summary, input, select, textarea";

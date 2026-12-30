@@ -15,6 +15,7 @@ import { useApp, useSaveStatus } from "./context";
 import {
   at,
   dateText,
+  dayText,
   daysBetween,
   daySets,
   isDeload,
@@ -529,7 +530,7 @@ function NextWorkout() {
                 <b>{stats!.logged}</b> of <b>{stats!.planned}</b>{" "}
                 {stats!.planned === 1 ? "set" : "sets"}
               </>,
-              <>Started {dateText(active.startedAt)}</>,
+              <>Started {dayText(active.startedAt)}</>,
             ]}
           </Facts>
           <div className="td-status">

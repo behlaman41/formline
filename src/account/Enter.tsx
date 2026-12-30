@@ -144,6 +144,7 @@ function Join({ code, onDone, onSkip }: Link) {
     );
   return (
     <Alone
+      opening
       form
       title="Join Formline"
       text="Use this invite to create your account."
@@ -166,6 +167,7 @@ function Recover({ code, onDone, onSkip }: Link) {
     return <DeadLink title="This recovery link doesn’t work" onSkip={onSkip} />;
   return (
     <Alone
+      opening
       title="Recover account"
       text="Create a new passkey on this device."
       detail="Existing passkeys and devices still work. Review them after recovery."

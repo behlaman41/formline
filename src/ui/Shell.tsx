@@ -2,7 +2,12 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { followLink, useRoute } from "../app/route";
 import type { Move } from "../app/route";
 import { dropGhost } from "./Modal";
-import { play } from "./motion";
+import {
+  clearAccountArrived,
+  consumeAccountShellArrival,
+  play,
+  skipOpening,
+} from "./motion";
 import { coverTap } from "./tap";
 
 const SCROLLERS = ".fl-scroll, .fs-scroll, .wk-top";
@@ -37,6 +42,15 @@ export function Shell({
     shown.current = { turn, screen };
     dropGhost();
     coverTap();
+    if (screen !== "opening" && screen !== "enter") skipOpening();
+    const accountArrived =
+      was.screen === "enter" && screen !== "enter"
+        ? consumeAccountShellArrival()
+        : false;
+    if (was.screen === "enter" && screen !== "enter" && screen !== "setup")
+      clearAccountArrived();
+    else if (was.screen === "setup" && screen !== "setup")
+      clearAccountArrived();
     // The first screen is simply there.
     if (was.screen === "opening") return;
     enter(
@@ -45,6 +59,7 @@ export function Shell({
       page,
       was.screen,
       screen,
+      accountArrived,
     );
   }, [held, turn, screen, move, page]);
 
@@ -91,6 +106,7 @@ function enter(
   page: string,
   fromScreen: string,
   toScreen: string,
+  accountArrived: boolean,
 ) {
   for (const anim of running) anim.cancel();
   running = [];
@@ -130,8 +146,13 @@ function enter(
     }
   }
 
-  // Arriving in Setup or the app right after creating an account or signing in.
-  if (fromScreen === "enter" && (toScreen === "setup" || toScreen === "app")) {
+  // Arriving in Setup or the app right after an account was actually created
+  // or signed in to (never for "Not now", "Open Formline", or error exits).
+  if (
+    accountArrived &&
+    fromScreen === "enter" &&
+    (toScreen === "setup" || toScreen === "app")
+  ) {
     track(
       play(
         stage.querySelector(".ui-wash"),

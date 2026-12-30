@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import {
   claimOpening,
+  clearAccountArrived,
   consumeAccountArrived,
+  consumeAccountShellArrival,
   consumeFirstPlanArrival,
   markAccountArrived,
   markFirstPlanArrival,
@@ -15,10 +17,18 @@ test("opening can only be claimed once per launch", () => {
   expect(claimOpening()).toBe(false);
 });
 
-test("account arrival handoff is consumed once", () => {
+test("account arrival handoffs are consumed once and cleared together", () => {
+  expect(consumeAccountShellArrival()).toBe(false);
   expect(consumeAccountArrived()).toBe(false);
   markAccountArrived();
+  expect(consumeAccountShellArrival()).toBe(true);
+  expect(consumeAccountShellArrival()).toBe(false);
   expect(consumeAccountArrived()).toBe(true);
+  expect(consumeAccountArrived()).toBe(false);
+
+  markAccountArrived();
+  clearAccountArrived();
+  expect(consumeAccountShellArrival()).toBe(false);
   expect(consumeAccountArrived()).toBe(false);
 });
 

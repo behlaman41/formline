@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -24,7 +25,7 @@ import {
   weekdayName,
 } from "./data";
 import { StatusAt } from "../ui/InlineStatus";
-import { consumeFirstPlanArrival, still, watchQuietChange } from "../ui/motion";
+import { consumeFirstPlanArrival, play, still } from "../ui/motion";
 import { loadable } from "./loadable";
 import { OfferList, useReview } from "./Offers";
 import { go } from "./route";
@@ -427,36 +428,46 @@ function SaveState() {
 function NextWorkout() {
   const { state, act, ask, begin } = useApp();
   const [layer, show] = useState<Layer | null>(null);
-  const [firstArrival, setFirstArrival] = useState(
-    () => consumeFirstPlanArrival() && !still(),
-  );
+  const [firstArrival, setFirstArrival] = useState(() => {
+    const fresh = consumeFirstPlanArrival();
+    return fresh && !still() && document.visibilityState !== "hidden";
+  });
   const review = useReview();
   const offers = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => {
+  // Single calm opacity-only reveal on the workout pane after accepting the
+  // initial plan. Runs after Screen's usePane; every row stays in its final box.
+  useLayoutEffect(() => {
     if (!firstArrival) return;
-    const finish = () => {
-      document
-        .querySelector(".fl-today.is-first-arrival")
-        ?.classList.remove("is-first-arrival");
-      setFirstArrival(false);
-    };
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") finish();
-    };
-    const timer = setTimeout(finish, 560);
-    const stopQuiet = watchQuietChange(finish);
-    addEventListener("pointerdown", finish, { capture: true, passive: true });
-    addEventListener("keydown", finish, { capture: true, passive: true });
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      clearTimeout(timer);
-      stopQuiet();
+    const column = document.querySelector(".fl-today .fl-column");
+    let settled = false;
+    const onDone = () => {
+      if (settled) return;
+      settled = true;
       removeEventListener("pointerdown", finish, true);
       removeEventListener("keydown", finish, true);
-      document.removeEventListener("visibilitychange", onHidden);
+      setFirstArrival(false);
     };
-  }, [firstArrival]);
+    const anim = play(
+      column,
+      [{ opacity: 0 }, { opacity: 1 }],
+      260,
+      "--e-out",
+      { then: onDone },
+    );
+    const finish = () => anim?.finish();
+    if (!anim) return;
+    addEventListener("pointerdown", finish, { capture: true, passive: true });
+    addEventListener("keydown", finish, { capture: true, passive: true });
+    return () => {
+      settled = true;
+      removeEventListener("pointerdown", finish, true);
+      removeEventListener("keydown", finish, true);
+      anim.cancel();
+    };
+    // Only on initial arrival mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { active } = state;
   const day = nextDay(state);
   const last = state.history.at(-1);

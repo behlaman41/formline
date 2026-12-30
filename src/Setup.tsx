@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
 import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
+import { clearAccountArrived } from "./ui/motion";
 import { BuildOwn } from "./builder/Start";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
@@ -171,6 +172,7 @@ export default function Setup({
     "built" | "forward" | "none"
   >("none");
   const [goalsFromReview, setGoalsFromReview] = useState(false);
+  const [stepAnimate, setStepAnimate] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const buildReqRef = useRef(0);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
@@ -183,6 +185,13 @@ export default function Setup({
   const editing = stop.kind === "review" && !!plan;
   const step = stop.kind === "goals" ? stop.step : 0;
   const section = stop.kind === "goals" ? stop.section : undefined;
+  // Opening Setup anywhere other than step 1 (e.g. Edit plan -> Review or
+  // equipment shortcut) must not leave a stale account-arrival flag behind.
+  useEffect(() => {
+    if (editing || step !== 0) clearAccountArrived();
+    // Only on initial Setup mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const edited = !!plan && !same(plan, origin);
   const pending =
@@ -239,6 +248,9 @@ export default function Setup({
     const cur = trailRef.current;
     if (cur.cursor <= 0) return;
     stopBuilding();
+    setReviewEntrance("none");
+    setGoalsFromReview(false);
+    setStepAnimate(false);
     const mark = (history.state as { formline?: { layer?: number } } | null)
       ?.formline;
     const next = backTrail(cur, mark?.layer);
@@ -294,6 +306,9 @@ export default function Setup({
         return;
       }
       stopBuilding();
+      setReviewEntrance("none");
+      setGoalsFromReview(false);
+      setStepAnimate(false);
       commitTrail(next);
     };
     addEventListener("popstate", onPopState);
@@ -369,6 +384,7 @@ export default function Setup({
     entrance: "built" | "forward" = "forward",
   ) => {
     setReviewEntrance(entrance);
+    setGoalsFromReview(false);
     const next = reviewTrail(trailRef.current, clearForward);
     commitTrail(asksAt(next) ? dropForward(next) : next);
   };
@@ -531,6 +547,7 @@ export default function Setup({
           asksOnBack={trail.cursor === 0}
           saveLabel={initial ? "Save changes" : "Accept plan"}
           entrance={reviewEntrance}
+          onUsedEntrance={() => setReviewEntrance("none")}
           footerNotice={
             reviewShortfall ? (
               <div className="fs-review-gap" role="status">
@@ -546,7 +563,9 @@ export default function Setup({
                   type="button"
                   className="fs-review-gap-fix"
                   onClick={() => {
+                    setReviewEntrance("none");
                     setGoalsFromReview(true);
+                    setStepAnimate(true);
                     commitTrail(
                       pushStop(trailRef.current, {
                         kind: "goals",
@@ -564,7 +583,9 @@ export default function Setup({
           onChange={change}
           onSave={save}
           onGoals={(nextStep = 0, nextSection) => {
+            setReviewEntrance("none");
             setGoalsFromReview(true);
+            setStepAnimate(true);
             commitTrail(
               pushStop(
                 trailRef.current,
@@ -580,8 +601,12 @@ export default function Setup({
         <Goals
           step={step}
           fromReview={goalsFromReview}
+          onUsedFromReview={() => setGoalsFromReview(false)}
+          animateStep={stepAnimate}
           onStep={(nextStep) => {
             stopBuilding();
+            setGoalsFromReview(false);
+            setStepAnimate(true);
             commitTrail(stepTrail(trailRef.current, nextStep));
           }}
           startSection={section}

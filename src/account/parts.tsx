@@ -142,7 +142,7 @@ export function TaskButton({
 
 const STEM = "M178 376V204a68 68 0 0 1 68-68h110";
 const BAR = "M256 256h64";
-const OPENING_MS = 860;
+const OPENING_MS = 600;
 
 function Brand() {
   const gradId = useId();
@@ -182,8 +182,7 @@ export function Alone({
   detail,
   form = false,
   announce = false,
-  opening = true,
-  arriving = false,
+  opening = false,
   children,
 }: {
   title: string;
@@ -196,8 +195,6 @@ export function Alone({
   announce?: boolean;
   /** Plays the logo opening once per fresh launch when motion is allowed. */
   opening?: boolean;
-  /** The passkey succeeded and the account now exists. */
-  arriving?: boolean;
   children?: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -210,7 +207,13 @@ export function Alone({
     if (node) fitCleanup.current = fit(node);
   }, []);
   const [isOpening, setIsOpening] = useState(() => {
-    if (opening && !announce && here().move === "none" && !still())
+    if (!opening) return false;
+    if (
+      !announce &&
+      here().move === "none" &&
+      !still() &&
+      document.visibilityState !== "hidden"
+    )
       return claimOpening();
     skipOpening();
     return false;
@@ -247,7 +250,7 @@ export function Alone({
 
   return (
     <main
-      className={`fl-alone ac-enter ${form ? "has-form" : ""} ${isOpening ? "is-opening" : ""} ${arriving ? "is-arriving" : ""}`}
+      className={`fl-alone ac-enter ${form ? "has-form" : ""} ${isOpening ? "is-opening" : ""}`}
       ref={setMain}
     >
       <div className="ac-enter-head">

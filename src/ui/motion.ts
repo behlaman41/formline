@@ -40,7 +40,8 @@ export function watchQuietChange(onQuiet: () => void): () => void {
 
 /** One-shot motion handoffs across screen mounts within a single launch. */
 let openingClaimed = false;
-let accountArrived = false;
+let accountShellArrived = false;
+let accountSetupArrived = false;
 let firstPlanArrived = false;
 
 /** Claims the cold-open entry choreography once per fresh launch. */
@@ -57,13 +58,28 @@ export function skipOpening(): void {
 
 /** Notes that an account was just created or signed in, for continuous arrival. */
 export function markAccountArrived(): void {
-  accountArrived = true;
+  accountShellArrived = true;
+  accountSetupArrived = true;
 }
 
-export function consumeAccountArrived(): boolean {
-  if (!accountArrived) return false;
-  accountArrived = false;
+/** Consumes the Shell arrival handoff right after an account is made or signed in. */
+export function consumeAccountShellArrival(): boolean {
+  if (!accountShellArrived) return false;
+  accountShellArrived = false;
   return true;
+}
+
+/** Consumes the Setup step-1 arrival handoff unconditionally on first render. */
+export function consumeAccountArrived(): boolean {
+  if (!accountSetupArrived) return false;
+  accountSetupArrived = false;
+  return true;
+}
+
+/** Clears any unconsumed account arrival flags when leaving entry for elsewhere. */
+export function clearAccountArrived(): void {
+  accountShellArrived = false;
+  accountSetupArrived = false;
 }
 
 /** Notes that a new person's first plan was just accepted, for Today's arrival. */

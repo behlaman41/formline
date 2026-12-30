@@ -5,7 +5,7 @@ import { isIOS, isStandalone } from "../app/install";
 import { go } from "../app/route";
 import { exportData } from "../storage";
 import { focusQuietly } from "../ui/focus";
-import { markAccountArrived } from "../ui/motion";
+import { markAccountArrived, skipOpening } from "../ui/motion";
 import "./account.css";
 import { CreateInstead, useSignIn } from "./AccountSection";
 import type { SignUps } from "./api";
@@ -35,7 +35,9 @@ const isShut = (signUp: SignUps | null): signUp is "closed" | "full" =>
 export function Welcome({ onDone, onSkip, onBackup }: Screen) {
   const { accounts, view } = useAccounts();
   const { signUp, answered, entering, left } = view;
-  const [arriving, setArriving] = useState(false);
+  useEffect(() => {
+    if (left) skipOpening();
+  }, [left]);
   // Just signed out, and the server has not said yet whether it takes people.
   const unknown = signUp === null && answered && !entering;
   return (
@@ -44,7 +46,6 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
       text="An account backs up your log across devices."
       form
       opening={!left}
-      arriving={arriving}
     >
       {isShut(signUp) ? (
         <div className="ac-actions">
@@ -76,7 +77,6 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
           action="Create account"
           doing="Creating account…"
           create={(name) => accounts.signUp(name)}
-          onArriving={setArriving}
           onDone={onDone}
           onSkip={onSkip}
         />
@@ -88,6 +88,9 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
 
 export function SignIn({ onDone, onSkip, onBackup }: Screen) {
   const { entering, signUp, left } = useAccounts().view;
+  useEffect(() => {
+    if (left) skipOpening();
+  }, [left]);
   const signIn = useSignIn(async () => {
     await onDone();
     typed = "";
@@ -103,7 +106,6 @@ export function SignIn({ onDone, onSkip, onBackup }: Screen) {
           : undefined
       }
       opening={!left}
-      arriving={signIn.opening}
     >
       <div className="ac-form">
         <Note error={signIn.error}>{HOW}</Note>
@@ -225,7 +227,6 @@ export function CreateForm({
   named = true,
   hold = true,
   create,
-  onArriving,
   onDone,
   onSkip,
 }: {
@@ -238,7 +239,6 @@ export function CreateForm({
   /** Keeps this screen until the log has arrived. */
   hold?: boolean;
   create: (name: string) => Promise<void>;
-  onArriving?: (arriving: boolean) => void;
   onDone: () => Promise<void>;
   onSkip?: () => void;
 }) {
@@ -292,11 +292,9 @@ export function CreateForm({
         await create(name.trim());
         markAccountArrived();
         setOpening(true);
-        onArriving?.(true);
         await done();
       } finally {
         setOpening(false);
-        onArriving?.(false);
       }
     };
     void run(() => (hold ? accounts.hold(work) : work()));

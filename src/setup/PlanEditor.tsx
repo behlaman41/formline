@@ -30,7 +30,7 @@ import { eligibleExercises } from "../planning/dose";
 import { planWarnings } from "../planning/explain";
 import { guardBack } from "../app/route";
 import { Dialog } from "../ui/Dialog";
-import { play, still, watchQuietChange } from "../ui/motion";
+import { play, still } from "../ui/motion";
 import { fit } from "../ui/pane";
 import { Whole } from "../ui/Whole";
 import { Notes } from "../notes";
@@ -310,6 +310,7 @@ export default function PlanEditor({
   asksOnBack,
   saveLabel,
   entrance = "none",
+  onUsedEntrance,
   footerNotice,
   onChange,
   onSave,
@@ -321,8 +322,10 @@ export default function PlanEditor({
   /** Whether the system's Back would leave, not only go a step back. */
   asksOnBack: boolean;
   saveLabel: string;
-  /** How Review entered: fresh build cascade, forward step, or direct edit. */
+  /** How Review entered: freshly built plan, forward step, or direct edit. */
   entrance?: "built" | "forward" | "none";
+  /** Clears the one-shot entrance mode once Review has mounted. */
+  onUsedEntrance?: () => void;
   /** Optional unresolved-shortfall notice carried from Setup above Accept. */
   footerNotice?: ReactNode;
   /** exact restores an earlier plan as it was, without marking a new edit. */
@@ -349,52 +352,62 @@ export default function PlanEditor({
   const heading = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [builtReveal, setBuiltReveal] = useState(
-    () => entrance === "built" && !still(),
+    () =>
+      entrance === "built" &&
+      !still() &&
+      document.visibilityState !== "hidden",
   );
   const { list: lifts, mark: markLifts } = useReorder<HTMLDivElement>();
   const { list: sessions, mark: markDays } = useReorder<HTMLElement>();
 
   useLayoutEffect(coverTap, []);
-  useLayoutEffect(() => {
-    if (entrance !== "forward" || still()) return;
-    const body = bodyRef.current;
-    if (!body) return;
-    const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
-    const anim = play(
-      body,
-      [
-        { transform: `translate3d(${16 * ahead}px, 0, 0)`, opacity: 0.2 },
-        { transform: "translate3d(0, 0, 0)", opacity: 1 },
-      ],
-      "--t-move",
-      "--e-move",
-    );
-    return () => anim?.cancel();
-    // Only on mount from Goals.
+  useEffect(() => {
+    if (entrance !== "none") onUsedEntrance?.();
+    // Only once on mount so history traversals never replay the entrance.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    if (entrance === "forward") {
+      if (still()) return;
+      const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
+      const anim = play(
+        body,
+        [
+          { transform: `translate3d(${16 * ahead}px, 0, 0)`, opacity: 0.2 },
+          { transform: "translate3d(0, 0, 0)", opacity: 1 },
+        ],
+        "--t-move",
+        "--e-move",
+      );
+      return () => anim?.cancel();
+    }
     if (!builtReveal) return;
-    const finish = () => {
-      bodyRef.current?.classList.remove("is-built-enter");
-      setBuiltReveal(false);
-    };
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") finish();
-    };
-    const timer = setTimeout(finish, 480);
-    const stopQuiet = watchQuietChange(finish);
-    addEventListener("pointerdown", finish, { capture: true, passive: true });
-    addEventListener("keydown", finish, { capture: true, passive: true });
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      clearTimeout(timer);
-      stopQuiet();
+    let settled = false;
+    const onDone = () => {
+      if (settled) return;
+      settled = true;
       removeEventListener("pointerdown", finish, true);
       removeEventListener("keydown", finish, true);
-      document.removeEventListener("visibilitychange", onHidden);
+      setBuiltReveal(false);
     };
-  }, [builtReveal]);
+    const anim = play(body, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out", {
+      then: onDone,
+    });
+    const finish = () => anim?.finish();
+    if (!anim) return;
+    addEventListener("pointerdown", finish, { capture: true, passive: true });
+    addEventListener("keydown", finish, { capture: true, passive: true });
+    return () => {
+      settled = true;
+      removeEventListener("pointerdown", finish, true);
+      removeEventListener("keydown", finish, true);
+      anim.cancel();
+    };
+    // Only on initial mount from Goals.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     // The control that opened a sheet can be gone, for example after removing its day.

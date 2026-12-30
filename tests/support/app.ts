@@ -88,6 +88,8 @@ export class App {
       .getByRole("navigation", { name: "Main" })
       .getByRole("link", { name })
       .click();
+    // It is laid out in the frame that shows it. Nobody scrolls it sooner.
+    await this.page.evaluate(() => new Promise(requestAnimationFrame));
   }
 
   /**

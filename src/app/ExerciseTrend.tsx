@@ -11,7 +11,7 @@ import {
 import { exercise } from "../model";
 import type { LoggedSet } from "../model";
 import { Segments } from "../ui/Segmented";
-import { useKept } from "../ui/pane";
+import { layOutNow, useKept } from "../ui/pane";
 import { Whole } from "../ui/Whole";
 import { useApp } from "./context";
 import {
@@ -356,6 +356,7 @@ function Chart({
         gestureRef.current.svgLeft = rect.left;
       }
     };
+    layOutNow();
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(measure);

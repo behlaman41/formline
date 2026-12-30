@@ -771,6 +771,58 @@ test.describe("with motion", () => {
     await expect(view).toHaveText("Workouts");
   });
 
+  test("a screen that comes is laid out apart from the tap, and from the first step of a finger", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    // Safari lays out what is new right after a tap. A whole screen is so much
+    // that the next frame comes late.
+    const tapped = await page.evaluate(async () => {
+      const heights = () =>
+        document.querySelector("main:not([data-aside] *)")!.clientHeight;
+      const link = [
+        ...document.querySelectorAll<HTMLElement>(".fl-tabs a"),
+      ].find((node) => node.textContent === "Plan")!;
+      link.click();
+      await null;
+      const title = document.querySelector("main h1")!.textContent;
+      const inTap = heights();
+      await new Promise(requestAnimationFrame);
+      return { title, inTap, inFrame: heights() > 0 };
+    });
+    expect(tapped).toEqual({ title: "Synthetic", inTap: 0, inFrame: true });
+
+    await app.tab("History");
+    await ready(page);
+    await page.evaluate(() => {
+      const frames: [moved: boolean, there: boolean][] = [];
+      Object.assign(window, { frames });
+      const look = () => {
+        const track = document.querySelector<HTMLElement>(".fl-track")!;
+        const aside = document.querySelector("[data-aside] main");
+        frames.push([!!track.style.transform, !!aside?.clientHeight]);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    await finger.down([x, y]);
+    await finger.move([x - 90, y], 160);
+    const frames = await page.evaluate(
+      () => Reflect.get(window, "frames") as [boolean, boolean][],
+    );
+    // The screen follows at once, and the one beside it is there right after.
+    const first = frames.findIndex(([moved]) => moved);
+    expect(frames[first]).toEqual([true, false]);
+    const there = frames.findIndex(([, there]) => there);
+    expect(there).toBeGreaterThan(first);
+    expect(there).toBeLessThanOrEqual(first + 2);
+    await finger.up({ still: true });
+    await settled(page, "History");
+  });
+
   test("a notice that comes during a slide moves what is read, not what leaves", async ({
     app,
   }) => {

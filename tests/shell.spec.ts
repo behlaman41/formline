@@ -55,7 +55,12 @@ async function open(app: App, count = 24) {
 }
 
 const scroller = (page: Page) => page.locator(".fl-scroll");
-const top = (page: Page) => scroller(page).evaluate((node) => node.scrollTop);
+/** As it is seen: a screen is put in its place in the frame that shows it. */
+const top = (page: Page) =>
+  scroller(page).evaluate(async (node) => {
+    await new Promise(requestAnimationFrame);
+    return node.scrollTop;
+  });
 const y = async (target: Locator) => (await target.boundingBox())!.y;
 const hash = (page: Page) => page.evaluate(() => location.hash);
 const tabs = (page: Page) => page.getByRole("navigation", { name: "Main" });

@@ -13,7 +13,13 @@ import {
 import { createPortal, flushSync } from "react-dom";
 import { afterFrame, atFrame } from "../ui/frame";
 import { play, presentX, still } from "../ui/motion";
-import { PaneContext, rehearse, type PaneId } from "../ui/pane";
+import {
+  layOutLater,
+  layOutNow,
+  PaneContext,
+  rehearse,
+  type PaneId,
+} from "../ui/pane";
 import {
   glide,
   isBusy,
@@ -444,17 +450,21 @@ function createRail({
     `translateX(${(at() - (width ? x / width : 0)) * 100}%)`;
 
   /** Shows it as it will be. React hides what is not open by its own style. */
-  const reveal = (name: string) => {
+  const reveal = (name: string, when = atFrame) => {
     const main = host(name).firstElementChild as HTMLElement | null;
     // One from an earlier log can be from the log of someone else.
     if (!main || !isFresh(name)) return false;
     main.style.removeProperty("display");
     const pane = paneOf(pageOf(name));
-    atFrame(() => rehearse(main, pane));
+    when(() => {
+      // Once it is the one that is open, it does this itself.
+      if (name !== shown) rehearse(main, pane);
+    });
     return true;
   };
 
-  const put = (name: string, side: number) => {
+  /** What is new in the page is laid out `when` it says, or else at once. */
+  const put = (name: string, side: number, when?: typeof atFrame) => {
     const node = host(name);
     node.style.left = side ? `${side * 100}%` : "";
     // For what reads the page, there is one screen at any time. Not `inert`, nor
@@ -464,7 +474,9 @@ function createRail({
     if (side) node.setAttribute("aria-hidden", "true");
     else node.removeAttribute("aria-hidden");
     if (side) beside.set(side, name);
-    if (node.parentNode !== track) track!.append(node);
+    if (node.parentNode === track) return;
+    if (when) layOutLater(node, when);
+    track!.append(node);
   };
 
   const request = (name: string) => {
@@ -477,8 +489,11 @@ function createRail({
     const name = tabs[at() + side];
     if (!name) return false;
     if (beside.get(side) === name) return true;
-    put(name, side);
-    if (!reveal(name)) request(name);
+    // To lay out a whole screen and to draw it is more than one frame of work.
+    // The first shows that the screen follows the finger. What it uncovers by
+    // then is no more than the margin of the one beside it.
+    put(name, side, afterFrame);
+    if (!reveal(name, afterFrame)) request(name);
     return true;
   };
 
@@ -546,10 +561,12 @@ function createRail({
     presses++;
     const was = shown;
     track = node;
+    // Let go of so soon that it was not laid out yet.
+    atFrame(layOutNow);
     if (!going) {
       rest(name);
       shown = name;
-      put(name, 0);
+      put(name, 0, atFrame);
       // A drag that this broke off had taken the mark with it.
       if (mark.current && at() >= 0) mark.current.style.transform = markAt(0);
       for (const other of [...node.children])

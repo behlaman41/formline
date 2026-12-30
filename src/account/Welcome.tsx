@@ -1,6 +1,7 @@
 import { AlertCircle, Download, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { downloadJson } from "../app/Backup";
+import { isIOS, isStandalone } from "../app/install";
 import { go } from "../app/route";
 import { exportData } from "../storage";
 import { focusQuietly } from "../ui/focus";
@@ -86,7 +87,7 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
 }
 
 export function SignIn({ onDone, onSkip, onBackup }: Screen) {
-  const { entering, signUp } = useAccounts().view;
+  const { entering, signUp, left } = useAccounts().view;
   const signIn = useSignIn(async () => {
     await onDone();
     typed = "";
@@ -96,6 +97,12 @@ export function SignIn({ onDone, onSkip, onBackup }: Screen) {
     <Alone
       title="Sign in"
       text="Bring your training to this device."
+      detail={
+        isIOS() && isStandalone()
+          ? "Made your account in Safari? Sign in with the same passkey."
+          : undefined
+      }
+      opening={!left}
       arriving={signIn.opening}
     >
       <div className="ac-form">

@@ -275,6 +275,83 @@ withAccounts(
   },
 );
 
+withAccounts(
+  "invite arrival and invite-only Welcome play the opening cleanly and stay tappable",
+  async ({ site, page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const app = new App(page, site.url);
+
+    // 1. Invite-only Welcome (default closed sign-ups on the live server).
+    await page.goto(site.url);
+    await expect(page.locator("main.ac-enter.is-opening")).toBeVisible();
+    await expect(app.heading("Plan and log your workouts")).toBeVisible();
+    await expect(page.getByText(/New accounts are closed/)).toBeVisible();
+    await expect(page.locator("main.ac-enter.is-opening")).toHaveCount(0, {
+      timeout: 1500,
+    });
+    await expect(app.button("Sign in")).toBeInViewport({ ratio: 1 });
+
+    // Tapping Sign in during the invite-only opening works immediately.
+    await page.reload();
+    await expect(page.locator("main.ac-enter.is-opening")).toBeVisible();
+    await app.button("Sign in").click();
+    await expect(app.heading("Sign in")).toBeVisible();
+    await expect(page.locator("main.ac-enter.is-opening")).toHaveCount(0);
+
+    // 2. Arriving via an invite link plays the opening once and ends settled.
+    await page.goto(`${site.url}#/join/demo-invite-code`);
+    await page.reload();
+    await expect(page.locator("main.ac-enter.is-opening")).toBeVisible();
+    await expect(app.heading("Join Formline")).toBeVisible();
+    await expect(page.locator("main.ac-enter.is-opening")).toHaveCount(0, {
+      timeout: 1500,
+    });
+    await expect(app.button("Create passkey and join")).toBeInViewport({
+      ratio: 1,
+    });
+  },
+);
+
+withAccounts(
+  "installed iOS Sign in shows the Safari passkey hint, and browser mode omits it",
+  async ({ site, page, browser }) => {
+    const hint = "Made your account in Safari? Sign in with the same passkey.";
+    const app = new App(page, site.url);
+    await page.goto(`${site.url}#/signin`);
+    await expect(app.heading("Sign in")).toBeVisible();
+    await expect(page.getByText(hint)).toHaveCount(0);
+
+    const iosContext = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+    });
+    try {
+      const iosPage = await iosContext.newPage();
+      await iosPage.addInitScript(() => {
+        Object.defineProperty(navigator, "standalone", {
+          value: true,
+          configurable: true,
+        });
+      });
+      await iosPage.emulateMedia({ reducedMotion: "no-preference" });
+      await iosPage.goto(`${site.url}#/signin`);
+      await expect(
+        iosPage.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+      await expect(iosPage.getByText(hint)).toBeVisible();
+      await expect(iosPage.locator("main.ac-enter.is-opening")).toHaveCount(0, {
+        timeout: 1500,
+      });
+    } finally {
+      await iosContext.close();
+    }
+  },
+);
+
 withoutAccounts(
   "onboarding steps move directionally, Build my plan cascades, and Today arrives once",
   async ({ app }) => {

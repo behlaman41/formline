@@ -182,7 +182,7 @@ export function Alone({
   detail,
   form = false,
   announce = false,
-  opening = false,
+  opening = true,
   arriving = false,
   children,
 }: {

@@ -145,7 +145,6 @@ function Join({ code, onDone, onSkip }: Link) {
   return (
     <Alone
       form
-      opening={!view.left}
       title="Join Formline"
       text="Use this invite to create your account."
     >

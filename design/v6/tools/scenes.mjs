@@ -1934,6 +1934,34 @@ export function buildMotionScenes(meta) {
       settleWaitMs: 1100,
     },
     {
+      id: "motion-join-opening",
+      title: "Opening: Invited person logo draw and join arrival",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/join/demo-invite-code",
+      setup: [
+        { waitVisible: { role: "heading", name: /Join Formline/i } },
+      ],
+      action: {
+        kind: "reload",
+      },
+      settleWaitMs: 1100,
+    },
+    {
+      id: "motion-welcome-closed-opening",
+      title: "Opening: Invite-only Welcome logo draw and Sign in arrival",
+      fixture: "new",
+      accountMode: "closed",
+      route: "#/create",
+      setup: [
+        { waitVisible: { role: "heading", name: /Plan and log your workouts/i } },
+      ],
+      action: {
+        kind: "reload",
+      },
+      settleWaitMs: 1100,
+    },
+    {
       id: "motion-welcome-to-signin",
       title: "Entry: Welcome -> Sign in",
       fixture: "new",

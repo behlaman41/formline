@@ -239,14 +239,19 @@
 }
 .ac-enter.is-opening
   .ac-enter-panel
-  :is(.ac-field, .ac-note, .ac-closed, .ac-warning) {
+  :is(.ac-field, .ac-note, .ac-warning, .ac-steps),
+.ac-enter.is-opening .ac-enter-panel .ac-actions > .ac-closed {
   animation: ac-reveal 190ms var(--e-out) 490ms backwards;
 }
-.ac-enter.is-opening .ac-enter-panel .ac-actions > :nth-child(1) {
+.ac-enter.is-opening .ac-enter-panel .ac-actions > :not(.ac-closed) {
   animation: ac-reveal 190ms var(--e-out) 560ms backwards;
 }
-.ac-enter.is-opening .ac-enter-panel .ac-actions > :nth-child(n + 2) {
-  animation: ac-reveal 190ms var(--e-out) 620ms backwards;
+.ac-enter.is-opening
+  .ac-enter-panel
+  .ac-actions
+  > :not(.ac-closed)
+  ~ :not(.ac-closed) {
+  animation-delay: 620ms;
 }
 .ac-enter.is-opening .ac-device-logs {
   animation: ac-reveal 190ms var(--e-out) 640ms backwards;

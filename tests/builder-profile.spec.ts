@@ -98,7 +98,7 @@ async function bobJoins(ann: Device) {
     ({ credentialId }) => !known.has(credentialId),
   );
   expect(bobs).toHaveLength(1);
-  await expect(ann.heading("Choose your goal")).toBeVisible();
+  await expect(ann.heading("How do you want to start?")).toBeVisible();
   await expect(ann.page.getByRole("dialog")).toHaveCount(0);
   return { anns, bobs };
 }
@@ -135,7 +135,9 @@ accountTest.describe("people with accounts", () => {
       await annsDraft(builder);
       await builder.back.click();
       await builder.askForPlan();
-      await expect(resume(shared)).toHaveText(`Resume split · ${ANNS}`);
+      await expect(resume(shared)).toHaveAccessibleName(
+        `Resume split · ${ANNS}`,
+      );
       await shared.button("Cancel").click();
       // The watch does see a draft that is shown.
       expect((await words.take()).sort()).toEqual([ANNS, MARK].sort());
@@ -152,7 +154,7 @@ accountTest.describe("people with accounts", () => {
 
       // The address of the builder has nothing to open for him.
       await shared.page.evaluate(() => (location.hash = "#/build"));
-      await expect(shared.heading("Choose your goal")).toBeVisible();
+      await expect(shared.heading("How do you want to start?")).toBeVisible();
       await expect(builder.week).toHaveCount(0);
       expect(await drafts(shared.page)).toEqual({ [ann]: annsText });
 
@@ -188,7 +190,9 @@ accountTest.describe("people with accounts", () => {
       await shared.passkeys.replace(anns);
       await shared.signIn();
       await builder.askForPlan();
-      await expect(resume(shared)).toHaveText(`Resume split · ${ANNS}`);
+      await expect(resume(shared)).toHaveAccessibleName(
+        `Resume split · ${ANNS}`,
+      );
       await builder.resume(ANNS);
       expect(await words.take()).not.toContain(BOBS);
       await builder.expectLifts([UPPER[0], MARK]);
@@ -201,7 +205,9 @@ accountTest.describe("people with accounts", () => {
       const annsLast = (await drafts(shared.page))[ann];
       await shared.passkeys.replace(bobs);
       await shared.signIn();
-      await expect(resume(shared)).toHaveText(`Resume split · ${BOBS}`);
+      await expect(resume(shared)).toHaveAccessibleName(
+        `Resume split · ${BOBS}`,
+      );
       expect(await words.take()).toEqual([BOBS]);
       expect(await drafts(shared.page)).toEqual({
         [ann]: annsLast,
@@ -287,7 +293,7 @@ accountTest.describe("people with accounts", () => {
       // Someone is working on Ann's split there. It closes with her log.
       await expect(kept).toHaveCount(0);
       await expect(
-        page.getByRole("heading", { name: "Choose your goal" }),
+        page.getByRole("heading", { name: "How do you want to start?" }),
       ).toBeVisible();
       for (const on of [shared, new App(page, site.url)]) {
         await expect(new BuilderScreen(on).start).toBeEnabled();
@@ -474,7 +480,7 @@ accountTest.describe("people with accounts", () => {
       const words = await watchWords(shared.page, [ANNS, MARK]);
       await shared.join(site.firstLink, "Owner");
       // There is no log to ask about, so nobody said that anything is theirs.
-      await expect(shared.heading("Choose your goal")).toBeVisible();
+      await expect(shared.heading("How do you want to start?")).toBeVisible();
       await expect(builder.start).toBeEnabled();
       await shared.reload();
       await expect(builder.start).toBeEnabled();
@@ -623,7 +629,7 @@ accountTest.describe("people with accounts", () => {
         await shared.downloading(() =>
           question.getByRole("button", { name: FRESH }).click(),
         );
-        await expect(shared.heading("Choose your goal")).toBeVisible();
+        await expect(shared.heading("How do you want to start?")).toBeVisible();
         await expect(builder.start.or(resume(shared))).toBeEnabled();
         expect(await words.take()).toEqual([]);
         expect(await drafts(shared.page)).toEqual(before);

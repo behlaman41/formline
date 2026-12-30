@@ -177,13 +177,13 @@ for (const viewport of [
       await builder.pick(curls);
       // At once, with the keyboard still open.
       await page.goBack();
-      await expect(app.heading("Choose your goal")).toBeVisible();
+      await expect(app.heading("How do you want to start?")).toBeVisible();
 
       for (const way of ["Resume", "Forward"]) {
         if (way === "Resume") await builder.resume("1 of 3 days");
         else {
           await page.goBack();
-          await expect(app.heading("Choose your goal")).toBeVisible();
+          await expect(app.heading("How do you want to start?")).toBeVisible();
           await page.goForward();
         }
         await expect(builder.search).toHaveValue("curl");
@@ -235,7 +235,7 @@ for (const viewport of [
 
       await placed(page, 0);
       await page.goBack();
-      await expect(app.heading("Choose your goal")).toBeVisible();
+      await expect(app.heading("How do you want to start?")).toBeVisible();
       await builder.resume("1 of 2 days");
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await kept();

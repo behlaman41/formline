@@ -33,7 +33,7 @@ async function startOver(app: App) {
     .sheet("Start with a new plan?")
     .getByRole("button", { name: "Build a new plan" })
     .click();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
 }
 
 test("a split of one's own can replace a damaged log, and Back changes nothing", async ({
@@ -137,7 +137,7 @@ test("a split is not saved as the plan of someone who just signed in elsewhere",
   expect(stored).toContain(`${KEY}device`);
   await page.goto(`${app.url}#/today`);
   await app.reload();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
   await expect(app.button(/^Start /)).toHaveCount(0);
 });
 
@@ -161,6 +161,6 @@ test("a reload with a view open in a sheet leaves one step back", async ({
   await expect.poll(layer).toBe(0);
   await builder.expectLifts(UPPER.slice(0, 1));
   await page.goBack();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
   await expect(app.button("Resume split · 1 of 2 days")).toBeVisible();
 });

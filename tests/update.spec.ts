@@ -233,6 +233,7 @@ test("setup is not reloaded, and Update now says what it clears", async ({
 }) => {
   await app.open();
   await app.readyOffline();
+  await app.setup.suggest();
   await app.setup.next("Set muscle priorities");
   await download(app, server);
   await expect(notice(app)).toBeVisible();

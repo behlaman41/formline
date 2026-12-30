@@ -1,15 +1,14 @@
 /* The ways into the builder. The builder itself has its own styles. */
 
-/* Beside each other, so the first setup screen still fits a small phone. */
+/* Below the goals of another plan. */
 .fs-other-ways {
   margin-top: 16px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 24px;
 }
-/* Their words start where the title does, also one below the other. */
-.fs .fs-other-ways > .ui-quiet,
-.fs .fs-other-ways > .fs-quiet {
+/* Its words start where the title does. */
+.fs .fs-other-ways > .ui-quiet {
   width: auto;
   margin: 0;
   padding-inline: 0;

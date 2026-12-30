@@ -174,8 +174,9 @@ export class BuilderScreen {
 
   /* The way in, and back */
 
+  /** On the first screen, and shorter under Plan → New plan. */
   get start() {
-    return this.app.button("Build my own");
+    return this.app.button(/^Build my own( split)?$/);
   }
   get back() {
     return this.app.button("Back");

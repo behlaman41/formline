@@ -25,6 +25,7 @@ const escape = (text: string) => text.replace(/[+]/g, "\\+");
 async function focusedWeek(app: App) {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Set muscle priorities");
   await setup.choose("Side delts priority", "Focus");
@@ -119,6 +120,7 @@ for (const [width, height] of [
     const { page, setup } = app;
     await page.setViewportSize({ width, height });
     await app.open();
+    await setup.suggest();
     await setup.next("Set muscle priorities");
     await setup.next("Plan your time");
     await setup.next("Equipment and effort");

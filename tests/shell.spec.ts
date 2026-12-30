@@ -825,6 +825,10 @@ for (const [width, height] of [
     const { page } = app;
     await page.setViewportSize({ width, height });
     await app.open();
+    await twice(page, app.button("Suggest a plan"));
+    await page.waitForTimeout(500);
+    await expect(app.heading("Choose your goal")).toBeVisible();
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
     await twice(page, app.button("Continue"));
     await page.waitForTimeout(500);
     await expect(app.heading("Muscle priorities")).toBeVisible();
@@ -855,6 +859,8 @@ for (const [width, height] of [
     const { page } = app;
     await page.setViewportSize({ width, height });
     await app.open();
+    await app.setup.suggest();
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
     const [x, y] = await middle(app.button("Continue"));
     await page.evaluate(() => {
       const w = window as unknown as { taps: object[] };
@@ -930,6 +936,7 @@ for (const when of ["drawing", "covered"] as const)
     const { page } = app;
     await page.setViewportSize({ width: 320, height: 568 });
     await app.open();
+    await app.setup.suggest();
     await app.setup.next("Muscle priorities");
     await app.setup.next("Plan your time");
     await app.setup.next("Equipment and effort");
@@ -1260,6 +1267,7 @@ test("a step back that the browser is slow to take is not taken twice", async ({
 }) => {
   const { page } = app;
   await app.open();
+  await app.setup.suggest();
   await app.setup.next("Set muscle priorities");
   await app.setup.next("Plan your time");
   await app.setup.next("Equipment and effort");
@@ -1267,16 +1275,17 @@ test("a step back that the browser is slow to take is not taken twice", async ({
     page.evaluate(
       () => (history.state as { formline: { layer: number } }).formline.layer,
     );
-  await expect.poll(layer).toBe(3);
+  // One for each step, after the question before them.
+  await expect.poll(layer).toBe(4);
   await page.evaluate(() => {
     const go = history.go.bind(history);
     history.go = (by) => void setTimeout(() => go(by), 900);
   });
   await app.button("Time").click();
-  await expect.poll(layer).toBe(2);
+  await expect.poll(layer).toBe(3);
   // Time enough for a second one to arrive.
   await page.waitForTimeout(1500);
-  expect(await layer()).toBe(2);
+  expect(await layer()).toBe(3);
   await expect(app.heading("Plan your time")).toBeVisible();
 });
 
@@ -1419,6 +1428,7 @@ for (const [width, height] of [
       expect.soft(cut, place).toEqual([]);
     };
     // Three in a row at the usual size on an ordinary phone, two on a small one.
+    await setup.suggest();
     await setup.next("Set muscle priorities");
     const columns = () =>
       page

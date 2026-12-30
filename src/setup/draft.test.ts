@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { defaultProfile } from "../planning/dose";
 import { handPlan } from "../simulation/driver";
 import type { DraftId, SetupDraft } from "./draft";
+import { START } from "./trail";
 
 const plan = handPlan({ A: [["leg-press", 2]] }, {});
 const draft: SetupDraft = {
@@ -14,11 +15,12 @@ const draft: SetupDraft = {
   agreed: ["calves"],
   trail: {
     stops: [
+      { kind: "goals", step: START },
       { kind: "goals", step: 0 },
       { kind: "goals", step: 3, section: "volume" },
       { kind: "review" },
     ],
-    cursor: 2,
+    cursor: 3,
   },
   plan,
   origin: plan,
@@ -55,8 +57,31 @@ describe("Setup's draft", () => {
     // Without the plan, review is the step before it.
     expect((await load()).readDraft({ ...first, visit: "b" })).toEqual({
       ...choices,
-      trail: { stops: draft.trail.stops.slice(0, 2), cursor: 1 },
+      trail: { stops: draft.trail.stops.slice(0, 3), cursor: 2 },
     });
+  });
+
+  test("from before the question how to start, begins with it", async () => {
+    const start = { kind: "goals" as const, step: START };
+    const steps = [0, 1, 2].map((step) => ({ kind: "goals" as const, step }));
+    for (const [cursor, now] of [
+      // Still on the goals: the question is asked, and nothing chosen is lost.
+      [0, 0],
+      [2, 3],
+    ]) {
+      (await load()).writeDraft(first, {
+        ...draft,
+        trail: { stops: steps, cursor },
+      });
+      const read = (await load()).readDraft(first);
+      expect(read?.trail).toEqual({ stops: [start, ...steps], cursor: now });
+      expect(read?.profile).toEqual(draft.profile);
+    }
+    // Plan → New plan has asked it already.
+    const fresh: DraftId = { kind: "new", visit: "n", initial: null };
+    const trail = { stops: steps, cursor: 1 };
+    (await load()).writeDraft(fresh, { ...draft, trail });
+    expect((await load()).readDraft(fresh)?.trail).toEqual(trail);
   });
 
   test("belongs to one kind of Setup, one visit and one plan", async () => {

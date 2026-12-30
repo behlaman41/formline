@@ -316,11 +316,11 @@ test("another person on a device with training starts with nothing, and leaves i
     await shared.page.getByTestId("secret-link").innerText(),
     "Bob",
   );
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
   await expect(shared.page.getByRole("dialog")).toHaveCount(0);
   expect(await site.stored(shared.page)).toEqual([]);
   await shared.reload();
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
 
   await shared.page.goto(`${site.url}#/account`);
   await shared.button("Sign out").click();
@@ -712,7 +712,7 @@ test("someone else's training can make room for a fresh start", async ({
       .click(),
   );
   expect(saved.data.state.history).toHaveLength(1);
-  await expect(ann.heading("Choose your goal")).toBeVisible();
+  await expect(ann.heading("How do you want to start?")).toBeVisible();
   const [day] = await ann.setup.shortPlan(1);
   await ann.train(day, "40");
   await ann.expectStatus(/^Backed up/);
@@ -865,7 +865,7 @@ test("a lost answer to a sign-up points to the account that was made", async ({
   await expect(zoe.page.getByText("try signing in first")).toBeVisible();
   site.fault = () => undefined;
   await zoe.button("Sign in with a passkey").click();
-  await expect(zoe.heading("Choose your goal")).toBeVisible();
+  await expect(zoe.heading("How do you want to start?")).toBeVisible();
   expect((await site.ops("accounts")).match(/Zoë/g)).toHaveLength(1);
 });
 
@@ -911,7 +911,7 @@ test("the admin sees how many accounts there are, and closes sign-ups", async ({
     await ann.page.getByTestId("secret-link").innerText(),
     "Eve",
   );
-  await expect(early.heading("Choose your goal")).toBeVisible();
+  await expect(early.heading("How do you want to start?")).toBeVisible();
 });
 
 test("a full site says so, and an invite goes past the cap", async ({
@@ -935,7 +935,7 @@ test("a full site says so, and an invite goes past the cap", async ({
   );
   await ann.button("Create invite").click();
   await eve.join(await ann.page.getByTestId("secret-link").innerText(), "Eve");
-  await expect(eve.heading("Choose your goal")).toBeVisible();
+  await expect(eve.heading("How do you want to start?")).toBeVisible();
 });
 
 test("training from before the site had accounts: asked for an account, and never in the middle of a workout", async ({

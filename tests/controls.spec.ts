@@ -25,6 +25,7 @@ const animations = (page: Page) =>
 test("a press tints at once and moving away cancels it", async ({ app }) => {
   const { page } = app;
   await app.open();
+  await app.setup.suggest();
   const goal = page.getByRole("radio", { name: /^Specialize/ });
   const row = label(goal);
   const box = await row.boundingBox();
@@ -75,6 +76,7 @@ test("a finger that pans away presses nothing", async ({
   test.skip(browserName !== "chromium", "Only Chrome can move a finger");
   const { page } = app;
   await app.open();
+  await app.setup.suggest();
   const goal = page.getByRole("radio", { name: /^Specialize/ });
   const row = label(goal);
   const { x, y } = await centre(row);
@@ -98,6 +100,7 @@ test("a touch shows no focus ring and a keyboard shows one", async ({
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   const chip = setup.focusTile("Side delts");
@@ -116,6 +119,7 @@ test("one plate travels to the last answer, even when tapped mid-move", async ({
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   const group = page.getByRole("radiogroup", { name: "Days per week" });
@@ -153,6 +157,7 @@ test.describe("with motion", () => {
   }) => {
     const { page, setup } = app;
     await app.open();
+    await setup.suggest();
     await setup.next("Set muscle priorities");
     await setup.next("Plan your time");
     const group = page.getByRole("radiogroup", { name: "Days per week" });
@@ -213,6 +218,7 @@ test("weekdays keep full targets and a mark at 320 px", async ({ app }) => {
   const { page, setup } = app;
   await page.setViewportSize({ width: 320, height: 568 });
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   const toggle = page.getByRole("switch", { name: /Choose weekdays/ });
@@ -245,6 +251,7 @@ test.describe("with reduced motion", () => {
   test("a choice lands without moving", async ({ app }) => {
     const { page } = app;
     await app.open();
+    await app.setup.suggest();
     const goal = page.getByRole("radio", { name: /^Specialize/ });
     await label(goal).tap();
     await expect(goal).toBeChecked();

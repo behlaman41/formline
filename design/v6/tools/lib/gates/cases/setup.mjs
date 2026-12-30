@@ -9,7 +9,7 @@ const heading = (t) => t.page.locator("main h1").first();
 const title = async (t) => (await heading(t).innerText()).trim();
 const on = (n, text) => new RegExp(TITLES[n]).test(text);
 export async function toStep(t, step, { seed = true } = {}) {
-  if (seed) await t.seed(null);
+  if (seed) await t.steps();
   for (let i = 0; i < step; i++) await t.tap("Continue", { settle: 450 });
 }
 /** The app's own Back. The phone's is judged in "system-back". */
@@ -111,7 +111,7 @@ add("rapid-back", "Back while plans are being worked out", async (t) => {
   const raced = await count();
   const alone = {};
   for (const n of [50, 90]) {
-    await t.seed(null);
+    await t.steps();
     await toStep(t, 2, { seed: false });
     await minutes(t, n);
     await t.tap("Continue", { settle: 0 });
@@ -400,7 +400,7 @@ const deficit = (t) => t.page.getByRole("switch", { name: /calorie deficit/i });
 
 add("deficit", "What the calorie deficit changes in the plan", async (t) => {
   const build = async (cut) => {
-    await t.seed(null);
+    await t.steps();
     await t.tap(radio(t, "Specialize"));
     if (cut) await t.tap(deficit(t));
     await t.tap("Continue", { settle: 500 });
@@ -423,7 +423,7 @@ add("deficit", "What the calorie deficit changes in the plan", async (t) => {
   await target.wrong("the plan without the switch");
   value = [eating, cut];
   await target.now({ image: false });
-  await t.seed(null);
+  await t.steps();
   const notes = async () => flatText(await t.page.locator("main").innerText());
   const says = t.probe("says", "S01.E I15.E", "The switch says what it does before it is used, and turned on it offers the way to allow extra sets", async () => ({ off: /Extra sets are off by default/.test(await notes()), anyway: await t.page.getByRole("switch", { name: /Suggest extra sets anyway/ }).count(), on: await deficit(t).isChecked() }), (v) => v.off && v.anyway === 1 && v.on);
   await says.wrong("before the switch");
@@ -525,7 +525,7 @@ add("stations", "Taking away stations changes what fits", async (t) => {
   await lost.wrong("a plan for a full gym");
   shownPlan = planned;
   await lost.now({ image: false });
-  await t.seed(null);
+  await t.steps();
   await toStep(t, 3, { seed: false });
   await solved(t);
   await t.settle(1200);

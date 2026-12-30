@@ -198,6 +198,16 @@ export class App {
 class SetupScreen {
   constructor(private readonly app: App) {}
 
+  /** What a device without a plan asks first. */
+  get asks() {
+    return this.app.heading("How do you want to start?");
+  }
+  /** Answers it with the four steps. */
+  async suggest() {
+    await this.app.button("Suggest a plan").click();
+    await expect(this.app.heading("Choose your goal")).toBeVisible();
+  }
+
   /** Finds an option by its visible text, which can differ from its label. */
   async choose(group: string, option: string) {
     const { page } = this.app;
@@ -263,6 +273,7 @@ class SetupScreen {
   async shortPlan(perDay: number) {
     const { app } = this;
     await app.open();
+    await this.suggest();
     await this.next("Set muscle priorities");
     await this.next("Plan your time");
     await this.choose("Training days a week", "2");

@@ -41,17 +41,13 @@ import {
   type Confirmed,
 } from "./equipment";
 import { useFit } from "../ui/pane";
-import {
-  accountJustArrived,
-  canMove,
-  play,
-  watchQuietChange,
-} from "../ui/motion";
+import { canMove, play, watchQuietChange } from "../ui/motion";
 import { coverTap } from "../ui/tap";
 import { Mark, SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
-import { GoalGlyph, Sheet } from "./parts";
+import { GoalGlyph, Sheet, Way } from "./parts";
 import { seedSchedule, withoutSchedule } from "./schedule";
+import { START } from "./trail";
 import { applyExtraMinutes } from "./volume-meta";
 import { warmPlannerWorker } from "./worker-client";
 import WeekFields from "./WeekFields";
@@ -638,6 +634,7 @@ export default function Goals({
   onLeave,
   leaveLabel,
   onRestore,
+  asksHow = false,
   own,
 }: {
   step: number;
@@ -666,8 +663,10 @@ export default function Goals({
   onLeave?: () => void;
   leaveLabel: string;
   onRestore?: () => void;
-  /** Adds the way to a split of one's own beside the one to a backup. */
-  own?: (restore: ReactNode) => ReactNode;
+  /** Whether the question how to get a plan comes before the first step. */
+  asksHow?: boolean;
+  /** The way to a split of one's own: an answer there, or below the goals. */
+  own?: ReactNode;
 }) {
   const [tuning, setTuning] = useState(false);
   const [avoiding, setAvoiding] = useState(false);
@@ -686,10 +685,8 @@ export default function Goals({
   const prevStepRef = useRef(step);
   const stepAnimRef = useRef<Animation | null>(null);
   const stepAnimGenRef = useRef(0);
-  const first = useRef(step);
-  const [freshProgress, setFreshProgress] = useState(
-    () => step === 0 && accountJustArrived() && canMove(),
-  );
+  const first = useRef<number | null>(step);
+  const [freshProgress, setFreshProgress] = useState(false);
   useEffect(() => {
     if (!freshProgress) return;
     const stop = () => setFreshProgress(false);
@@ -707,7 +704,7 @@ export default function Goals({
   }, [freshProgress]);
   useEffect(() => {
     if (first.current !== step) heading.current?.focus({ preventScroll: true });
-    first.current = -1;
+    first.current = null;
     // Warm-preload later setup chunks and idle worker thread once past the
     // opening screen so Step 4 and Build my plan open without main-thread stalls.
     if (step >= 1) {
@@ -748,6 +745,8 @@ export default function Goals({
     if (scroller && !(startSection === "volume" && step === 3)) {
       scroller.scrollTop = 0;
     }
+    // The bar comes with the steps, and fills as they begin.
+    setFreshProgress(prev === START && animateStep && canMove());
     if (!body || typeof body.animate !== "function") return;
 
     let currentX = 0;
@@ -915,8 +914,10 @@ export default function Goals({
     else onFinish();
   };
 
-  const { title, text } =
-    step === 1 && profile.goal === "specialize"
+  const starting = step === START;
+  const { title, text } = starting
+    ? { title: "How do you want to start?", text: undefined }
+    : step === 1 && profile.goal === "specialize"
       ? {
           title: "Choose your focus",
           text: undefined,
@@ -924,11 +925,7 @@ export default function Goals({
       : steps[step];
 
   const restore = onRestore && (
-    <button
-      type="button"
-      className="fs-quiet fs-restore-in-pane"
-      onClick={onRestore}
-    >
+    <button type="button" className="fs-quiet fs-restore" onClick={onRestore}>
       Restore a backup
     </button>
   );
@@ -941,20 +938,20 @@ export default function Goals({
       }}
     >
       <header className="fs-nav">
-        {step > 0 ? (
+        {step > (asksHow ? START : 0) ? (
           <button
             type="button"
             className="fs-back"
             onClick={() => onStep(step - 1)}
           >
             <ChevronLeft size={22} aria-hidden="true" />
-            {steps[step - 1].name}
+            {step ? steps[step - 1].name : "Back"}
           </button>
         ) : (
           <span className="fs-brand">Formline</span>
         )}
         <span className="fs-nav-mid" ref={stepMidRef}>
-          Step {step + 1} of {steps.length}
+          {!starting && `Step ${step + 1} of ${steps.length}`}
         </span>
         {onLeave && (
           <button type="button" className="fs-action" onClick={onLeave}>
@@ -962,20 +959,40 @@ export default function Goals({
           </button>
         )}
       </header>
-      <div
-        className={`fs-progress ${freshProgress ? "is-entering" : ""}`}
-        aria-hidden="true"
-      >
-        {steps.map((s, i) => (
-          <i key={s.title} className={i <= step ? "is-on" : ""} />
-        ))}
-      </div>
+      {!starting && (
+        <div
+          className={`fs-progress ${freshProgress ? "is-entering" : ""}`}
+          aria-hidden="true"
+        >
+          {steps.map((s, i) => (
+            <i key={s.title} className={i <= step ? "is-on" : ""} />
+          ))}
+        </div>
+      )}
       <div className="fs-scroll" ref={scrollRef}>
-        <div className="fs-column fs-step-body" ref={bodyRef}>
+        <div
+          className={`fs-column fs-step-body ${starting ? "fs-start" : ""}`}
+          ref={bodyRef}
+        >
           <h1 className="fs-heading" ref={heading} tabIndex={-1}>
             {title}
           </h1>
           {text && <p className="fs-lead">{text}</p>}
+
+          {starting && (
+            <>
+              <div className="fs-ways">
+                <Way
+                  glyph={<GoalGlyph goal="specialize" />}
+                  title="Suggest a plan"
+                  text="Formline picks lifts for your goal."
+                  onClick={() => onStep(0)}
+                />
+                {own}
+              </div>
+              {restore}
+            </>
+          )}
 
           {step === 0 && (
             <>
@@ -1036,11 +1053,7 @@ export default function Goals({
                   </div>
                 )}
               </div>
-              {own ? (
-                <div className="fs-other-ways">{own(restore)}</div>
-              ) : (
-                restore
-              )}
+              {!asksHow && own && <div className="fs-other-ways">{own}</div>}
             </>
           )}
 
@@ -1316,34 +1329,36 @@ export default function Goals({
           )}
         </div>
       </div>
-      <footer className="fs-foot">
-        <div className="fs-column">
-          {(problem || error) && (
-            <p className="fs-problem" role="alert">
-              {problem || error}
-            </p>
-          )}
-          {!problem && !error && step === 3 && shortfall && (
-            <p className="fs-foot-shortfall">
-              <TriangleAlert size={14} strokeWidth={2.2} aria-hidden="true" />
-              <span>{shortfall}</span>
-            </p>
-          )}
-          <button
-            type="submit"
-            className="fs-primary"
-            disabled={!!problem || busy}
-            aria-busy={busy || undefined}
-          >
-            {busy && <i className="ui-spinner" aria-hidden="true" />}
-            {busy
-              ? finishLabel === "Update plan"
-                ? "Updating plan…"
-                : "Building plan…"
-              : steps[step].next || finishLabel}
-          </button>
-        </div>
-      </footer>
+      {!starting && (
+        <footer className="fs-foot">
+          <div className="fs-column">
+            {(problem || error) && (
+              <p className="fs-problem" role="alert">
+                {problem || error}
+              </p>
+            )}
+            {!problem && !error && step === 3 && shortfall && (
+              <p className="fs-foot-shortfall">
+                <TriangleAlert size={14} strokeWidth={2.2} aria-hidden="true" />
+                <span>{shortfall}</span>
+              </p>
+            )}
+            <button
+              type="submit"
+              className="fs-primary"
+              disabled={!!problem || busy}
+              aria-busy={busy || undefined}
+            >
+              {busy && <i className="ui-spinner" aria-hidden="true" />}
+              {busy
+                ? finishLabel === "Update plan"
+                  ? "Updating plan…"
+                  : "Building plan…"
+                : steps[step].next || finishLabel}
+            </button>
+          </div>
+        </footer>
+      )}
       {checking && (
         <SetupSheet
           profile={profile}

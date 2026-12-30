@@ -1,9 +1,10 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useState } from "react";
 import { useAccounts } from "../account/context";
 import { Context } from "../app/context";
 import { go, here } from "../app/route";
 import type { State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
+import { SplitGlyph, Way } from "../setup/parts";
 import { MIN_DAYS } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
 import { Sheet } from "../ui/Sheet";
@@ -278,11 +279,40 @@ function useStart(state: State | null, onClose?: () => void) {
 const resumeLabel = (shelf: Shelf & { kind: "draft" }) =>
   `Resume split · ${progress(shelf.draft)}`;
 
-/**
- * On the first setup screen, below the way to a suggested plan. `restore`, the
- * other way on from there, keeps its place at the edge until there is a draft.
- */
-export function BuildOwn({ restore }: { restore: ReactNode }) {
+/** An answer to how to start, beside the way to a suggested plan. */
+export function OwnWay() {
+  const state = useContext(Context)?.state ?? null;
+  const { shelf, ready, begin, resume, sheet } = useStart(state);
+  return (
+    <>
+      {shelf.kind === "draft" ? (
+        <div className="fs-way-more">
+          <Way
+            glyph={<SplitGlyph />}
+            title={resumeLabel(shelf)}
+            text="Your draft is saved on this device."
+            onClick={resume}
+          />
+          <button type="button" className="ui-quiet" onClick={begin}>
+            Start over
+          </button>
+        </div>
+      ) : (
+        <Way
+          glyph={<SplitGlyph />}
+          title="Build my own split"
+          text="Choose your days and lifts yourself."
+          disabled={!ready}
+          onClick={begin}
+        />
+      )}
+      {sheet}
+    </>
+  );
+}
+
+/** Below the goals of another plan, after New plan has offered it as well. */
+export function BuildOwn() {
   const state = useContext(Context)?.state ?? null;
   const { shelf, ready, begin, resume, sheet } = useStart(state);
   return (
@@ -299,20 +329,16 @@ export function BuildOwn({ restore }: { restore: ReactNode }) {
           <button type="button" className="ui-quiet" onClick={begin}>
             Start over
           </button>
-          {restore}
         </>
       ) : (
-        <>
-          {restore}
-          <button
-            type="button"
-            className="ui-quiet"
-            disabled={!ready}
-            onClick={begin}
-          >
-            Build my own
-          </button>
-        </>
+        <button
+          type="button"
+          className="ui-quiet"
+          disabled={!ready}
+          onClick={begin}
+        >
+          Build my own
+        </button>
       )}
       {sheet}
     </>

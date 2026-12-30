@@ -5,6 +5,7 @@ test("specialization builds a focused week, restores the grouped order and keeps
 }, info) => {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   await setup.choose("Side delts priority", "Focus");

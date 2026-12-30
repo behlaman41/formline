@@ -21,6 +21,7 @@ const ONE_ARM = [
 ];
 
 // The split builder. Its drafts are made in lib/drafts.mjs.
+const OWN = { role: "button", name: /^Build my own/ };
 const LIFTS_BY = { role: "radiogroup", name: "Find lifts by" };
 const pickLift = (id) => ({ tap: { fallbackCss: `[data-pane] button[data-item="${id}"]` }, afterMs: 260 });
 const weekDay = (n, inside) => ({ fallbackCss: `.bw-day[data-item="day-${n}"] ${inside}` });
@@ -32,8 +33,8 @@ const CURL = { tap: { role: "button", name: /^Cable Curl/ }, afterMs: 500 };
 function builderStills() {
   const still = (id, title, draft, setup = [], more = {}) => ({ id: `still-builder-${id}`, title: `Split builder: ${title}`, fixture: "new", draft, route: "#/build", setup, ...more });
   const scenes = [
-    still("setup", "The way in from Setup", null, [{ waitVisible: { role: "button", name: "Build my own" } }], { route: "#/today" }),
-    still("days", "How many days", null, [{ tap: { role: "button", name: "Build my own" }, afterMs: 500 }, { waitVisible: DIALOG }], { route: "#/today" }),
+    still("setup", "The way in from Setup", null, [{ waitVisible: OWN }], { route: "#/today" }),
+    still("days", "How many days", null, [{ tap: OWN, afterMs: 500 }, { waitVisible: DIALOG }], { route: "#/today" }),
     still("plan", "The way in from Plan", null, [{ tap: { role: "button", name: "New plan" }, afterMs: 500 }, { waitVisible: { role: "button", name: "Build my own", within: DIALOG } }], { fixture: "month", route: "#/plan" }),
     still("resume", "A draft waits on the first screen", "states", [{ waitVisible: { role: "button", name: /^Resume split/ } }], { route: "#/today" }),
     still("empty", "First day, empty", "blank"),
@@ -64,7 +65,7 @@ function builderStills() {
     still("replace", "Saving beside a plan", "undone", [{ tap: { role: "button", name: "Save plan" }, afterMs: 500 }], { fixture: "month" }),
     still("saved", "Today after Save plan", "undone", [{ tap: { role: "button", name: "Save plan" }, afterMs: 1500 }, { waitVisible: { role: "button", name: /^Start Upper A/ } }]),
   ];
-  const large = ["empty", "picking", "day", "last-day", "week", "reorder", "moved", "review", "review-applied", "copy"];
+  const large = ["setup", "resume", "empty", "picking", "day", "last-day", "week", "reorder", "moved", "review", "review-applied", "copy"];
   return [...scenes, ...scenes.filter(({ id }) => large.some((x) => id === `still-builder-${x}`)).map((scene) => ({ ...scene, id: `${scene.id}-text200`, title: `${scene.title}, at 200 % text`, textScale: 2 }))];
 }
 
@@ -81,6 +82,18 @@ function builderMotions() {
   ];
 }
 
+/** The four steps of a first plan come after the question how to start. Builds
+ *  up to 0.9.0 begin with them. */
+const SUGGEST = { tap: { role: "button", name: "Suggest a plan" }, ifThere: true, afterMs: 500 };
+const inSteps = ({ fixture, route, setup = [], action }) =>
+  fixture === "new" &&
+  route === "#/today" &&
+  [...setup.map((step) => step.tap ?? step.waitVisible), action?.target].some(
+    (target) => target && (target.name === "Continue" || ["radio", "switch"].includes(target.role) || String(target.name).includes("Choose your goal")),
+  );
+const pastStart = (scenes) =>
+  scenes.map((scene) => (inSteps(scene) ? { ...scene, setup: [SUGGEST, ...(scene.setup ?? [])] } : scene));
+
 /**
  * Every still screen & state to capture at each viewport size, browser, and theme.
  */
@@ -88,7 +101,7 @@ export function buildStillScenes(meta) {
   const sessionRoute = `#/session/${meta.latestSessionId}`;
   const trendRoute = `#/exercise/${meta.firstTrendExerciseId}`;
 
-  return [
+  return pastStart([
     // --- Setup steps ---
     {
       id: "still-setup-goal",
@@ -768,7 +781,7 @@ export function buildStillScenes(meta) {
       ],
     },
     ...(meta.hasBuilder ? builderStills() : []),
-  ];
+  ]);
 }
 
 /**
@@ -778,7 +791,7 @@ export function buildMotionScenes(meta) {
   const sessionRoute = `#/session/${meta.latestSessionId}`;
   const trendRoute = `#/exercise/${meta.firstTrendExerciseId}`;
 
-  return [
+  return pastStart([
     // ==================== 1. TAB CHANGES ====================
     {
       id: "motion-tab-today-to-history",
@@ -2124,5 +2137,5 @@ export function buildMotionScenes(meta) {
       settleWaitMs: 750,
     },
     ...(meta.hasBuilder ? builderMotions() : []),
-  ];
+  ]);
 }

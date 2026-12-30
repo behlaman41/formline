@@ -18,7 +18,7 @@ withoutAccounts(
       if (/^\/(api|healthz)/.test(pathname)) asked.push(pathname);
     });
     await app.open();
-    await expect(app.heading("Choose your goal")).toBeVisible();
+    await expect(app.heading("How do you want to start?")).toBeVisible();
     await expect(app.heading("Plan and log your workouts")).toHaveCount(0);
     await expect.poll(() => asked).toEqual(["/healthz"]);
     await app.setup.shortPlan(1);
@@ -41,7 +41,7 @@ withoutAccounts(
     await app.page.goto(`${server.url}#/join/some-code-from-elsewhere`);
     await expect(app.heading("There are no accounts here")).toBeVisible();
     await app.button("Open Formline").click();
-    await expect(app.heading("Choose your goal")).toBeVisible();
+    await expect(app.heading("How do you want to start?")).toBeVisible();
     expect(new URL(app.page.url()).hash).toBe("#/today");
   },
 );

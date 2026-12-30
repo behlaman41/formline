@@ -161,6 +161,7 @@ for (const viewport of [
       const { page, setup, editor } = app;
       await page.setViewportSize(viewport);
       await app.open();
+      await setup.suggest();
       await setup.next("Set muscle priorities");
       await setup.next("Plan your time");
       await setup.next("Equipment and effort");

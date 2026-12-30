@@ -1,6 +1,9 @@
 export type SetupStop =
   { kind: "goals"; step: number; section?: "volume" } | { kind: "review" };
 
+/** The question before the first step of a first plan: how to get one. */
+export const START = -1;
+
 export interface SetupTrail {
   stops: SetupStop[];
   cursor: number;

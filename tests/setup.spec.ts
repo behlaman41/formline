@@ -10,7 +10,8 @@ const setsFor = (plan: { lifts: Lift[] }[], muscle: string) =>
 test("changed priorities reshape the suggested plan", async ({ app }) => {
   const { page, setup, editor } = app;
   await app.open();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(setup.asks).toBeVisible();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -52,6 +53,7 @@ test("changed priorities reshape the suggested plan", async ({ app }) => {
 test("time, days and equipment choices are respected", async ({ app }) => {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.choose("Training days a week", "3");
@@ -92,6 +94,7 @@ test("plan edits are accepted exactly and survive a reload", async ({
 }) => {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.choose("Training days a week", "3");
@@ -230,6 +233,7 @@ test("keeping workouts updates the cut guidance without renaming a custom plan",
     await app.setup.next("Equipment and effort");
   };
   await app.open();
+  await app.setup.suggest();
   await build();
   await app.setup.build();
   await app.button("Accept plan").click();

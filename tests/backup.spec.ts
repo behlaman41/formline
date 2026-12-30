@@ -44,7 +44,7 @@ test("a backup restores everything on a new device", async ({
 
   const phone = await newDevice();
   await phone.open();
-  await expect(phone.heading("Choose your goal")).toBeVisible();
+  await expect(phone.heading("How do you want to start?")).toBeVisible();
   await phone.chooseBackup(backup.path);
   // The unfinished workout opens where it was left.
   const logged = /^Set 1, logged\. 85 kg × \d+, 1 in reserve/;
@@ -78,10 +78,10 @@ test("invalid files are refused on a new device", async ({
       await phone.chooseBackup({ name, content });
       await expect(phone.toast(reason)).toBeVisible();
       await expect(phone.toast(reason)).toContainText("Nothing was changed.");
-      await expect(phone.heading("Choose your goal")).toBeVisible();
+      await expect(phone.heading("How do you want to start?")).toBeVisible();
     });
   await phone.reload();
-  await expect(phone.heading("Choose your goal")).toBeVisible();
+  await expect(phone.heading("How do you want to start?")).toBeVisible();
   // A refusal does not get in the way of the right file.
   await phone.chooseBackup(backup.path);
   await expect(phone.workout.screen).toBeVisible();
@@ -191,14 +191,18 @@ test("Back from starting over on a damaged log leads to what it said", async ({
       .sheet("Start with a new plan?")
       .getByRole("button", { name: "Build a new plan" })
       .click();
-    await expect(app.heading("Choose your goal")).toBeVisible();
+    await expect(app.heading("How do you want to start?")).toBeVisible();
   };
   const settled = () => page.waitForTimeout(50);
   await startOver();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await settled();
   await page.goBack();
   await expect(app.heading("Choose your goal")).toBeVisible();
+  await settled();
+  await page.goBack();
+  await expect(setup.asks).toBeVisible();
   await settled();
   await page.goBack();
   await expect(failed).toBeVisible();
@@ -214,6 +218,7 @@ test("Back from starting over on a damaged log leads to what it said", async ({
   await expect(failed).toBeVisible();
 
   await startOver();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");

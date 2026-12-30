@@ -224,7 +224,7 @@ async function drafted(app: App) {
   await builder.pick(UPPER.slice(0, 1));
   await builder.kept();
   await builder.back.click();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
   return builder;
 }
 
@@ -259,11 +259,7 @@ for (const { viewport, text } of sizes)
         app.button("Start over"),
         app.button("Restore a backup"),
       ];
-      for (const way of ways) {
-        await expectReachable(way);
-        // What stays below the list never covers it, and never goes away.
-        await expectWhole(app.button("Continue"));
-      }
+      for (const way of ways) await expectReachable(way);
       // And back up again, from the end of the screen.
       for (const way of ways.toReversed()) await expectReachable(way);
 
@@ -283,7 +279,7 @@ for (const { viewport, text } of sizes)
       await drafted(app);
       await restart(app, text);
       const resume = app.button("Resume split · 1 of 4 days");
-      await page.getByRole("switch").or(page.getByRole("checkbox")).focus();
+      await app.button("Suggest a plan").focus();
       for (const way of [
         resume,
         app.button("Start over"),

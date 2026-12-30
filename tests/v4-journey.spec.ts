@@ -16,6 +16,7 @@ test("a focused week survives an offline substitution and returns to the planned
   };
   await app.open();
   await app.readyOffline();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   await setup.focusTile("Side delts").click();
@@ -95,6 +96,7 @@ test("a bodyweight substitution keeps added kilos separate from the planned lift
   const { setup, workout, page } = app;
   await page.setViewportSize({ width: 320, height: 568 });
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   await setup.focusTile("Side delts").click();

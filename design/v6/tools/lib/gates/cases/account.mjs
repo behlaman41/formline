@@ -385,7 +385,7 @@ add("slow-start", "A slow server when the app opens", async (t) => {
   };
   await t.page.addInitScript(() => { window.__shown = []; const look = () => { const now = (document.querySelector("main h1") ?? document.querySelector("#root"))?.textContent.trim().slice(0, 60) ?? ""; if (now && window.__shown.at(-1) !== now) window.__shown.push(now); requestAnimationFrame(look); }; requestAnimationFrame(look); });
   let screens;
-  const right = t.probe("no-wrong-screen", "I24.E S19.E", "On a new phone where only invited people get in, Setup never flashes up while the server is asked", async () => screens, (v) => v.length > 0 && !v.some((x) => /Choose your goal/.test(x)), { proxy: "A stand-in server whose every answer is held back for 1.5 s" });
+  const right = t.probe("no-wrong-screen", "I24.E S19.E", "On a new phone where only invited people get in, Setup never flashes up while the server is asked", async () => screens, (v) => v.length > 0 && !v.some((x) => /How do you want to start|Choose your goal/.test(x)), { proxy: "A stand-in server whose every answer is held back for 1.5 s" });
   screens = await shown(6000);
   await right.wrong("a server that needs 6 s, longer than the app waits");
   await t.observe("very-slow", "I24.E", "What a new phone shows in turn when the server needs 6 s, longer than the app waits", screens);

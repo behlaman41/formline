@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
 import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
-import { BuildOwn } from "./builder/Start";
+import { BuildOwn, OwnWay } from "./builder/Start";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
 import {
@@ -51,6 +51,7 @@ import {
   initTrail,
   pushStop,
   reviewTrail,
+  START,
   stepTrail,
   type SetupTrail,
 } from "./setup/trail";
@@ -108,6 +109,9 @@ export default function Setup({
     initial: initial ?? null,
   }));
   const visitKey = draftId.visit;
+  /** With no plan yet, how to get one is asked first. Plan → New plan has
+      asked that already. */
+  const asksHow = draftId.kind === "first" || draftId.kind === "over";
   const [restored] = useState<SetupDraft | null>(() => readDraft(draftId));
   /** Saved or cancelled, unless Setup is still there and goes on. */
   const finished = useRef(false);
@@ -163,7 +167,10 @@ export default function Setup({
   const [trail, setTrail] = useState<SetupTrail>(
     () =>
       restored?.trail ??
-      initTrail(!!initial && !equipment, initial && equipment ? 3 : 0),
+      initTrail(
+        !!initial && !equipment,
+        asksHow ? START : initial && equipment ? 3 : 0,
+      ),
   );
   const [choosing, setChoosing] = useState(false);
   const [building, setBuilding] = useState(false);
@@ -656,7 +663,8 @@ export default function Setup({
           }
           leaveLabel={plan ? "Back to plan" : "Cancel"}
           onRestore={plan ? undefined : onRestore}
-          own={plan ? undefined : (restore) => <BuildOwn restore={restore} />}
+          asksHow={asksHow}
+          own={asksHow ? <OwnWay /> : plan ? undefined : <BuildOwn />}
         />
       )}
       {choosing && plan && (

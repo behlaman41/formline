@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { isStandalone, useInstall, useInstalled } from "../app/install";
 import { phone } from "./browser";
 import { useAccounts, useTask } from "./context";
-import { Alone, CopyButton, Problem } from "./parts";
+import { Alone, CopyButton, Opening, Problem } from "./parts";
 
 const ICON = { size: 18, strokeWidth: 1.8, "aria-hidden": true } as const;
 
@@ -18,12 +18,16 @@ export function InstallGuide({ onDone }: { onDone: () => void }) {
   const install = useInstall();
   const installed = useInstalled();
   const kind = phone();
+  // Who is here takes a moment to read, and only then does the rest count.
   const pointless =
-    !kind || isStandalone() || (view.ready && !signedIn) || !view.available;
+    !kind ||
+    isStandalone() ||
+    (view.ready && (!signedIn || view.available === false));
   useEffect(() => {
     if (pointless) onDone();
   }, [pointless]);
   if (pointless) return null;
+  if (!view.ready) return <Opening />;
 
   const later = (
     <button className="ui-quiet" onClick={onDone}>

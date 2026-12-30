@@ -117,8 +117,11 @@ for (const { keys, ...viewport } of phones)
         await expect(builder.search).toBeFocused();
         await expect(cues(page)).toHaveText([CUE]);
 
+        // The keyboard leaves room for either the whole name or all the facts.
+        const roomy = text === "100%";
         // Nothing is chosen for anyone, and the words can still be kept.
-        await expect(builder.week).toHaveText(/^View week\D*0 sets/);
+        if (roomy) await expect(builder.week).toHaveText(/^View week\D*0 sets/);
+        else await expect(builder.week).toBeHidden();
         await expect(builder.row(LIFT)).toHaveAttribute(
           "aria-pressed",
           "false",
@@ -130,20 +133,22 @@ for (const { keys, ...viewport } of phones)
           const { y, height } = await boxOf(target);
           return y + height;
         };
-        await expect.poll(() => bottom(builder.week)).toBeLessThanOrEqual(end);
-        // Before any scrolling the name and what it looks like are in view. In
-        // the largest text on the small phone they take a scroll.
+        await expect
+          .poll(() => bottom(roomy ? builder.week : builder.day(1)))
+          .toBeLessThanOrEqual(end);
+        // Before any scrolling the whole lift is in view, with what it looks
+        // like. In the largest text on the small phone that waits for Enter.
         const days = (await boxOf(builder.day(1))).y;
-        if (text === "100%")
-          expect(await bottom(builder.row(LIFT))).toBeLessThanOrEqual(days);
-        await builder.reach(cues(page));
-        await expect(cues(page)).toBeInViewport({ ratio: 1 });
-        await builder.reach(builder.row(LIFT));
+        expect(await bottom(builder.row(LIFT))).toBeLessThanOrEqual(days);
+        if (viewport.width > 320 || roomy)
+          await expect(cues(page)).toBeInViewport({ ratio: 1 });
+        else await expect(cues(page)).toBeHidden();
         await builder.pick([LIFT]);
         await expect(builder.search).toHaveValue(REMEMBERED);
         await expect(builder.search).toBeFocused();
-        await expect(builder.week).toHaveText(/^View week\D*3 sets/);
         await builder.search.press("Enter");
+        await expect(cues(page)).toBeVisible();
+        await expect(builder.week).toHaveText(/^View week\D*3 sets/);
         await builder.tap(builder.toDay);
         await builder.expectLifts([LIFT]);
       });

@@ -70,7 +70,9 @@ export async function startServer(appDir, outDir) {
     const secMod = await import(
       pathToFileURL(join(absApp, "server/security.ts")).href
     );
-    // Filming loads the app far more often than a person does.
+    // It counts what each address asks for. Filming and the gates load the app
+    // far more often than a person does, so nothing is counted here. Older
+    // copies of the app take only the folder.
     const unlimited = { use() {}, count() {} };
     staticHandler = staticMod.serveStatic(outDir, unlimited, false);
     securityHeaders = secMod.SECURITY_HEADERS ?? [];

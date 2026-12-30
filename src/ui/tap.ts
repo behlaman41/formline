@@ -8,6 +8,9 @@
 
 /** As long as phones wait for the second tap of a double tap. */
 const DOUBLE = 300;
+/** As long as a slow hand takes for one. For a screen that puts something under
+    the finger that cannot be taken back. Nobody reads and answers that soon. */
+export const SLOW = 500;
 /** A screen that came late, after saving. Nobody reacts to it sooner. */
 const UNSEEN = 150;
 /** After this long a new screen has nothing to do with the last tap. */
@@ -51,7 +54,7 @@ if (typeof window !== "undefined") {
 }
 
 /** Call it in the commit that shows something new. */
-export function coverTap() {
+export function coverTap(wait = DOUBLE) {
   if (down) stale = true;
   spot?.remove();
   spot = undefined;
@@ -77,7 +80,7 @@ export function coverTap() {
         node.remove();
         if (spot === node) spot = undefined;
       },
-      Math.max(time + DOUBLE - now, UNSEEN),
+      Math.max(time + wait - now, UNSEEN),
     );
   });
 }

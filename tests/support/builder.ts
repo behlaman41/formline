@@ -66,18 +66,23 @@ export const settled = (page: Page) =>
     );
   });
 /**
- * Two touches on one spot, 120 ms apart on the page's own clock. That clock
+ * Two touches on one spot, 120 ms apart on the page's own clock or as asked. That clock
  * stands still while `landed` comes up, so a slow machine cannot turn the
  * second touch into a deliberate one. Needs `clock.install` before the app opens.
  */
-export async function doubleTap(page: Page, button: Locator, landed: Locator) {
+export async function doubleTap(
+  page: Page,
+  button: Locator,
+  landed: Locator,
+  apart = 120,
+) {
   await settled(page);
   const box = (await button.boundingBox())!;
   // Not in the middle, which is the seam between two tabs on Today.
   const [x, y] = [box.x + box.width * 0.3, box.y + box.height / 2];
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
   await page.touchscreen.tap(x, y);
-  await page.clock.runFor(120);
+  await page.clock.runFor(apart);
   await expect(landed).toBeVisible();
   // For the report: what the second touch would reach without protection.
   const under = await page.evaluate(

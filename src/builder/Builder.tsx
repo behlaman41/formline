@@ -17,7 +17,7 @@ import { focusQuietly } from "../ui/focus";
 import { play } from "../ui/motion";
 import { holdPlace } from "../ui/pane";
 import { Segments } from "../ui/Segmented";
-import { coverTap } from "../ui/tap";
+import { coverTap, SLOW } from "../ui/tap";
 import Day from "./Day";
 import { dayState, finishDay, nextOpenDay } from "./days-done";
 import LiftEditor from "./LiftEditor";
@@ -78,16 +78,30 @@ const listOf = (draft: Place): string =>
 /** How far each list was scrolled, as it is stored. None is the top. */
 const PLACES = ["scroll", "muscleScroll", "searchScroll", "dayScroll"] as const;
 
-/** Lifts the bottom of the screen above the keyboard while someone types. */
+/* What a keyboard leaves, in the reader's own text size. Below the first there is
+   no room for a whole result beside the facts, then not for its own details. */
+const SHORT = 19;
+const SHORTEST = 13;
+type Room = "short" | "shortest" | undefined;
+
+/**
+ * Lifts the bottom of the screen above the keyboard while someone types, and
+ * says how much room that leaves. Some browsers do not cover the window but make
+ * it shorter, which shows only beside the height it had before.
+ */
 function useKeyboard(
   root: RefObject<HTMLElement | null>,
   input: RefObject<HTMLInputElement | null>,
-): boolean {
+): { up: boolean; room: Room } {
   const [up, setUp] = useState(false);
+  const [room, setRoom] = useState<Room>();
   useEffect(() => {
     const view = window.visualViewport;
     if (!view) return;
+    let full = { width: 0, height: 0 };
     const measure = () => {
+      if (innerWidth !== full.width || innerHeight > full.height)
+        full = { width: innerWidth, height: innerHeight };
       const typing =
         !!input.current && document.activeElement === input.current;
       const covered =
@@ -95,7 +109,19 @@ function useKeyboard(
           ? Math.max(0, Math.round(innerHeight - view.height - view.offsetTop))
           : 0;
       root.current?.style.setProperty("--keyboard", `${covered}px`);
-      setUp(covered > 80);
+      const keys =
+        covered > 80 ||
+        (typing && view.scale <= 1.01 && full.height - innerHeight > 80);
+      const text = getComputedStyle(document.documentElement).fontSize;
+      const height = view.height / parseFloat(text);
+      setUp(keys);
+      setRoom(
+        !keys || height >= SHORT
+          ? undefined
+          : height >= SHORTEST
+            ? "short"
+            : "shortest",
+      );
     };
     measure();
     view.addEventListener("resize", measure);
@@ -109,7 +135,7 @@ function useKeyboard(
       document.removeEventListener("focusout", measure);
     };
   }, [root, input]);
-  return up;
+  return { up, room };
 }
 
 export default function Builder(props: BuilderProps) {
@@ -123,7 +149,7 @@ export default function Builder(props: BuilderProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const shortcuts = useRef<HTMLDivElement>(null);
   const wash = useRef<HTMLDivElement>(null);
-  const keyboard = useKeyboard(root, input);
+  const { up: keyboard, room } = useKeyboard(root, input);
   const [panel, setPanel] = useState<Panel | null>(null);
   // Another window can go to Week. A sheet left open here would wait behind it.
   if (view === "week" && panel) setPanel(null);
@@ -271,7 +297,11 @@ export default function Builder(props: BuilderProps) {
   }, [view, filter]);
 
   // The main action stays where it was and does something else in every view.
-  useLayoutEffect(coverTap, [view, turn]);
+  // In Week it saves, and on a new device at once.
+  useLayoutEffect(
+    () => coverTap(view === "week" ? SLOW : undefined),
+    [view, turn],
+  );
 
   // The builder opens on its heading, and never on the keyboard.
   useLayoutEffect(() => {
@@ -557,6 +587,7 @@ export default function Builder(props: BuilderProps) {
       className="fl-page sb"
       ref={root}
       data-keyboard={keyboard || undefined}
+      data-room={room}
     >
       <header className="sb-top">
         <div className="fl-column">

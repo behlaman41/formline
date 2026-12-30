@@ -8,6 +8,7 @@ import { finish, fresh, start } from "../src/session";
 import { handPlan } from "../src/simulation/driver";
 import { exportData } from "../src/storage";
 import type { App } from "./support/app";
+import { BuilderScreen, UPPER } from "./support/builder";
 import { expect, test } from "./support/test";
 
 const HOUR = 3_600_000;
@@ -215,4 +216,157 @@ for (const old of [true, false])
     const b = await words(count!);
     expect(b.left).toBeGreaterThanOrEqual(a.right);
     expect(b.top).toBeLessThan(a.bottom);
+  });
+
+/* The split builder */
+
+/** Buttons whose words run out of them, and titles that leave the screen. */
+const spilled = (page: Page) =>
+  page.evaluate(() => {
+    const top = document.querySelector("dialog[open]") ?? document.body;
+    return [...top.querySelectorAll("button, label, h1, h2, summary")].flatMap(
+      (node) => {
+        const box = node.getBoundingClientRect();
+        // Words that are only read aloud are cut off on purpose.
+        if (box.width < 2 || box.height < 2) return [];
+        const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let text; (text = walk.nextNode());) {
+          // A dot between two facts waits behind the edge when they wrap.
+          if (/^[\s·]*$/.test(text.textContent!)) continue;
+          const parent = text.parentElement!.getBoundingClientRect();
+          if (parent.width < 2 || parent.height < 2) continue;
+          range.selectNodeContents(text);
+          for (const { left, right } of range.getClientRects())
+            if (
+              left < Math.max(box.left, 0) - 1 ||
+              right > Math.min(box.right, innerWidth) + 1
+            )
+              return [text.textContent!];
+        }
+        return [];
+      },
+    );
+  });
+
+/** How many lines the words of an element take. */
+const linesOf = (node: Locator) =>
+  node.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    return new Set(
+      [...range.getClientRects()].map(({ bottom }) => Math.round(bottom / 8)),
+    ).size;
+  });
+
+/** Every view of the builder, from the way in to the review of the week. */
+async function throughBuilder(
+  app: App,
+  check: (view: string) => Promise<void>,
+) {
+  const { page } = app;
+  const builder = new BuilderScreen(app);
+  await app.tab("Plan");
+  await app.button("New plan").click();
+  await check("New plan");
+  await builder.start.click();
+  await expect(app.sheet("How many days?")).toBeVisible();
+  await check("How many days");
+  await app.button("2 days").click();
+  await expect(builder.day(1)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await check("picking, an empty day");
+  // Copy joins the names once another day has lifts.
+  await builder.pick(UPPER.slice(0, 2));
+  await check("picking");
+  await builder.toDay.click();
+  await expect(builder.lifts).toBeVisible();
+  await check("a day");
+  // A long title of a sheet goes into what scrolls.
+  await builder.row(UPPER[0]!).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Swap", exact: true })
+    .click();
+  await expect(app.sheet(`Swap ${UPPER[0]}`)).toBeVisible();
+  await check("a swap");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await app.button("Finish and go to Day 2").click();
+  await expect(builder.day(2)).toHaveAccessibleName(/, selected$/);
+  await expect(page.locator(".ui-tapped")).toHaveCount(0);
+  await check("picking, with a day to copy");
+  await builder.pick(["Back Squat"]);
+  await builder.toDay.click();
+  await app.button("Finish & review week").click();
+  await expect(builder.save).toBeVisible();
+  await expect(page.locator(".ui-tapped")).toHaveCount(0);
+  await check("the week");
+  await app.button("Review my week").click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await check("the review");
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await builder.weekDay("Day 1").click();
+  await page.getByRole("button", { name: / min$/ }).first().click();
+  await expect(page.locator(".bs-field").first()).toBeVisible();
+  await check("settings");
+}
+
+for (const { name, viewport, font } of LARGE)
+  test(`without container queries: the builder, ${name}`, async ({
+    app,
+    browserName,
+  }) => {
+    test.skip(!!font && browserName !== "chromium", "only Chrome sets this");
+    const { page } = app;
+    await open(app, trained(1));
+    await page.setViewportSize(viewport);
+    if (font) {
+      const session = await page.context().newCDPSession(page);
+      await session.send("Page.setFontSizes", {
+        fontSizes: { standard: font, fixed: font },
+      });
+    }
+    await throughBuilder(app, async (view) => {
+      expect(await spilled(page), view).toEqual([]);
+      const says = page.locator(".sb-time");
+      if (await says.isVisible())
+        expect(await linesOf(says), view).toBeLessThanOrEqual(1);
+    });
+  });
+
+for (const viewport of [PHONE, SMALL])
+  test(`the builder looks the same without container queries at ${viewport.width} px`, async ({
+    newDevice,
+  }) => {
+    /** What can be read or tapped in each view, and where it is. */
+    const places = async (old: boolean) => {
+      const app = await newDevice();
+      const { page } = app;
+      const seen = new Map<string, string[]>();
+      await open(app, trained(1), old);
+      await page.setViewportSize(viewport);
+      await throughBuilder(app, async (view) => {
+        await page.waitForTimeout(400);
+        const found = await page.evaluate(() => {
+          const top = document.querySelector("dialog[open]") ?? document.body;
+          return [...top.querySelectorAll("button, label, b, small, h1, h2")]
+            .map((node) => ({
+              text: node.textContent!.trim().slice(0, 40),
+              box: node.getBoundingClientRect(),
+            }))
+            .filter(({ box }) => box.width > 1 && box.height > 1)
+            .map(({ text, box: { x, y, width, height } }) =>
+              [text, ...[x, y, width, height].map(Math.round)].join(" | "),
+            );
+        });
+        expect(found.length, view).toBeGreaterThan(2);
+        seen.set(view, found);
+      });
+      return seen;
+    };
+    const [now, older] = [await places(false), await places(true)];
+    for (const [view, found] of now)
+      expect(older.get(view), view).toEqual(found);
   });

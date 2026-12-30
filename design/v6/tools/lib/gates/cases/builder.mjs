@@ -595,7 +595,7 @@ for (const way of ["over", "shrink"])
     const first = t.page.locator("[data-pane] button[data-item]").first();
     const seen = () => t.page.evaluate(() => {
       const left = Math.round(window.visualViewport.height);
-      const whole = (el) => { const b = el?.getBoundingClientRect(); return Boolean(b && b.width && b.top >= -0.5 && b.bottom <= left + 0.5 && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))); };
+      const whole = (el) => { const b = el?.getBoundingClientRect(); return Boolean(b && b.width && b.top >= -0.5 && b.bottom <= left + 0.5 && [b.y + b.height / 2, b.bottom - 2].every((y) => el.contains(document.elementFromPoint(b.x + b.width / 2, y)))); };
       return { left, field: whole(document.querySelector("main input")), lifts: [...document.querySelectorAll("[data-pane] button[data-item]")].filter(whole).length, days: whole(document.querySelector('[role=group][aria-label="Days"] button')) };
     });
     const above = t.probe("above", "S27.E S27.C", "Field, at least one result and the day bar stay above the keyboard", seen, (v) => v.field && v.lifts >= 1 && v.days, { proxy, budget: "inside what the keyboard leaves" });

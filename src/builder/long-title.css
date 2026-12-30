@@ -43,3 +43,34 @@
     color: var(--ink);
   }
 }
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 16.4rem) {
+    /* It still names the sheet and takes the focus, between Back and Close. */
+    .ui-panel:has(> .ui-panel-body .be-long-title) > .ui-panel-head h2 {
+      height: 1px;
+      padding: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    /* A dialog has neither, so nothing is left of its head. */
+    .is-dialog > .ui-panel:has(.be-long-title) > .ui-panel-head {
+      min-height: 0;
+      padding: 12px 0 0;
+    }
+    /* As the heading is. */
+    .be-long-title {
+      display: block;
+      margin: 0;
+      padding-bottom: 9px;
+      font-family: var(--font-display);
+      font-size: 1.3125rem;
+      font-weight: 700;
+      line-height: 1.625rem;
+      letter-spacing: -0.01em;
+      overflow-wrap: anywhere;
+      color: var(--ink);
+    }
+  }
+}

@@ -39,8 +39,41 @@ const test = base.extend<Fixtures>({
 
 const link = (page: Page) => page.getByTestId("secret-link");
 const list = (page: Page, name: string) => page.getByRole("list", { name });
+/** Nothing is wider than the page, nor cut off by the card it is in. */
 const fits = (page: Page) =>
-  page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  page.evaluate(
+    () =>
+      document.documentElement.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll(".fl-card, .ui-sheet")].every(
+        ({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth,
+      ),
+  );
+/** Every address that Back leads to from here, up to the first. */
+async function behind(page: Page) {
+  const addresses: string[] = [];
+  for (let i = await page.evaluate(() => history.length); i > 1; i--) {
+    if (!(await page.goBack())) await page.waitForTimeout(300);
+    if (page.url() === "about:blank") break;
+    addresses.push(page.url());
+  }
+  return addresses;
+}
+/** Notes every heading from the next load on, also one that is gone at once. */
+const recordHeadings = (page: Page) =>
+  page.addInitScript(() => {
+    const headings: string[] = [];
+    Object.assign(window, { headings });
+    new MutationObserver(() => {
+      const text = document.querySelector("h1")?.textContent;
+      if (text && headings.at(-1) !== text) headings.push(text);
+    }).observe(document, { childList: true, subtree: true });
+  });
+const shown = (page: Page) =>
+  page.evaluate(() => Reflect.get(window, "headings") as string[]);
+const setSignUps = async (owner: Person, enabled: boolean) =>
+  expect(
+    (await owner.send("PUT", "/api/sign-up/settings", { enabled })).status,
+  ).toBe(200);
 
 async function signIn(app: App) {
   await app.page.goto(`${app.url}#/signin`);
@@ -233,22 +266,13 @@ test("nobody but the admin finds the panel, whatever the device says", async ({
         };
       }),
   );
-  const shown = () =>
-    page.evaluate(() => Reflect.get(window, "headings") as string[]);
-  await page.addInitScript(() => {
-    const headings: string[] = [];
-    Object.assign(window, { headings });
-    new MutationObserver(() => {
-      const text = document.querySelector("h1")?.textContent;
-      if (text && headings.at(-1) !== text) headings.push(text);
-    }).observe(document, { childList: true, subtree: true });
-  });
+  await recordHeadings(page);
   await page.goto(`${site.url}healthz`);
   await page.goto(`${site.url}#/people`);
   await expect(app.heading("Settings")).toBeVisible();
   await expect(app.region("Account")).toContainText("Bob");
   await expect(app.button("Admin")).toHaveCount(0);
-  expect(await shown()).not.toContain("Admin");
+  expect(await shown(page)).not.toContain("Admin");
   expect(panelAsked()).toEqual([]);
 
   // And if the server cannot be asked, there is nothing either.
@@ -256,7 +280,105 @@ test("nobody but the admin finds the panel, whatever the device says", async ({
   await page.goto(`${site.url}healthz`);
   await page.goto(`${site.url}#/people`);
   await expect(page.getByRole("alert")).toContainText("Couldn’t load");
+  await expect(app.heading("Formline didn’t answer")).toBeVisible();
+  await expect(app.heading("One moment")).toHaveCount(0);
   expect(panelAsked()).toEqual([]);
+});
+
+test("an invite that was used in the meantime brings the new person along", async ({
+  site,
+  phone,
+}) => {
+  const asha = await admin(site);
+  const forEve = await inviteFrom(asha);
+  const app = await phone(asha);
+  await panel(app);
+  const people = list(app.page, "People").getByRole("listitem");
+  const places = app.region("New accounts");
+  await expect(people).toHaveCount(1);
+  await expect(places).toContainText("1 of 50 places used");
+
+  await person(site).join(codeIn(forEve), "Eve");
+  await app.button(/^Withdraw the invite/).click();
+  await expect(app.region("Invites").getByRole("alert")).toContainText(
+    "already used this invite",
+  );
+  await expect(list(app.page, "Past invites")).toContainText("Used by Eve");
+  await expect(people).toHaveCount(2);
+  await expect(people.nth(1)).toContainText("Eve");
+  await expect(places).toContainText("2 of 50 places used");
+
+  // The same when it only comes to light with the next invite.
+  const forMax = await inviteFrom(asha);
+  await person(site).join(codeIn(forMax), "Max");
+  await app.button("Create invite").click();
+  await expect(link(app.page)).toBeVisible();
+  await app.page.keyboard.press("Escape");
+  await expect(list(app.page, "Past invites")).toContainText("Used by Max");
+  await expect(people).toHaveCount(3);
+  await expect(places).toContainText("3 of 50 places used");
+});
+
+test("the sign-up switch shows what the server answered, without asking again", async ({
+  site,
+  phone,
+}) => {
+  const app = await phone(await admin(site));
+  await panel(app);
+  const places = app.region("New accounts");
+  const toggle = places.getByRole("switch");
+  await expect(toggle).toBeChecked();
+  site.fault = ({ url, method }) =>
+    method === "GET" && url === "/api/sign-up/settings" ? "drop" : undefined;
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(places).toContainText("Invite only");
+  await expect(places.getByRole("alert")).toHaveCount(0);
+  expect(await site.ops("sign-ups")).toContain("Sign-ups are off");
+});
+
+test("withdrawing without a connection says so once, and changes nothing", async ({
+  site,
+  phone,
+}) => {
+  const asha = await admin(site);
+  await inviteFrom(asha);
+  const app = await phone(asha);
+  await panel(app);
+  const invites = app.region("Invites");
+  const withdraw = app.button(/^Withdraw the invite/);
+  await expect(withdraw).toBeVisible();
+  site.fault = ({ url }) =>
+    url?.startsWith("/api/invites") ? "drop" : undefined;
+  await withdraw.click();
+  await expect(invites.getByRole("alert")).toContainText("didn’t answer");
+  await expect(withdraw).toBeEnabled();
+  await expect(invites.getByRole("alert")).toHaveCount(1);
+  site.fault = () => undefined;
+  await withdraw.click();
+  await expect(app.page.getByText("No invites waiting.")).toBeVisible();
+  await expect(invites.getByRole("alert")).toHaveCount(0);
+});
+
+test("a withdrawal goes on showing while a recovery link is asked for", async ({
+  site,
+  phone,
+}) => {
+  const asha = await admin(site);
+  await inviteFrom(asha);
+  const app = await phone(asha);
+  await panel(app);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  site.fault = ({ method }) => (method === "DELETE" ? held : undefined);
+  await app.button(/^Withdraw the invite/).click();
+  const row = list(app.page, "Open invites").getByRole("listitem");
+  await expect(row).toContainText("Withdrawing…");
+  await app.button("Recovery link for Asha").click();
+  await expect(app.sheet("Let Asha back in?")).toBeVisible();
+  await expect(row).toContainText("Withdrawing…");
+  answer();
+  await expect(row).toHaveText("No invites waiting.");
 });
 
 test("someone who stops being an admin loses the panel", async ({
@@ -330,6 +452,165 @@ test("on an iPhone: let in by name, an account, then the Home Screen, then the s
   // No guide to where they already are.
   await installed.page.goto(`${site.url}#/install`);
   await expect(installed.heading("Choose your goal")).toBeVisible();
+});
+
+test("with sign-ups closed, an invite and the installed iPhone app still work", async ({
+  site,
+  phone,
+}) => {
+  const asha = await admin(site);
+  await setSignUps(asha, false);
+  const bob = person(site);
+  const app = await phone(bob, { userAgent: IPHONE });
+  await join(app, await inviteFrom(asha), "Bob");
+  await expect(app.heading("Put Formline on your Home Screen")).toBeVisible();
+
+  const installed = await phone(bob, { userAgent: IPHONE });
+  await installed.page.addInitScript(() =>
+    Object.defineProperty(navigator, "standalone", { value: true }),
+  );
+  await installed.open();
+  await expect(installed.heading("Sign in")).toBeVisible();
+  await expect(installed.button("Sign in with a passkey")).toBeVisible();
+  await expect(installed.button("Create account")).toHaveCount(0);
+  await expect(installed.page.getByRole("textbox")).toHaveCount(0);
+  await installed.button("Sign in with a passkey").click();
+  await expect(installed.heading("Choose your goal")).toBeVisible({
+    timeout: 20_000,
+  });
+});
+
+for (const [what, spoil] of [
+  [
+    "used",
+    async (site: AccountServer, _: Person, code: string) =>
+      expect((await person(site).join(code, "Eve")).status).toBe(201),
+  ],
+  [
+    "withdrawn",
+    async (_: AccountServer, owner: Person) => {
+      const [{ id }] = (await owner.get("/api/invites")).body.invites;
+      const { status } = await owner.send("DELETE", `/api/invites/${id}`);
+      expect(status).toBe(204);
+    },
+  ],
+] as const)
+  test(`an invite that is ${what} while its page is open says so`, async ({
+    site,
+    phone,
+  }) => {
+    const asha = await admin(site);
+    await setSignUps(asha, false);
+    const invite = await inviteFrom(asha);
+    const app = await phone(person(site), { userAgent: IPHONE });
+    const { page } = app;
+    await page.goto(invite);
+    await expect(app.heading("Asha invited you to Formline")).toBeVisible();
+    await spoil(site, asha, codeIn(invite));
+    await page.getByRole("textbox", { name: "Your name" }).fill("Bob");
+    await app.button("Create passkey and join").click();
+    await expect(app.heading("This invite doesn’t work")).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("Ask for a new one");
+    await expect(page.getByRole("textbox")).toHaveCount(0);
+    await expect(app.button("Create account")).toHaveCount(0);
+    await app.button("Sign in").click();
+    await expect(app.heading("Sign in")).toBeVisible();
+    expect((await behind(page)).join()).not.toContain(codeIn(invite));
+  });
+
+test("Back never leads to a code, whichever way someone left its page", async ({
+  site,
+  phone,
+}) => {
+  const asha = await admin(site);
+  const bob = person(site);
+  const invite = await inviteFrom(asha);
+  // Where they were before. Its Back entry shows that Back was really tried.
+  const start = async (app: App, address: string) => {
+    await app.page.goto(`${site.url}healthz`);
+    await app.page.goto(address);
+  };
+  const forgets = async (app: App, address: string) => {
+    const addresses = await behind(app.page);
+    expect(addresses).toContain(`${site.url}healthz`);
+    expect(addresses.join()).not.toContain(codeIn(address));
+  };
+
+  // By signing in instead, which leaves the invite as good as it was.
+  const ashas = await phone(asha);
+  await start(ashas, invite);
+  await ashas.button("Sign in").click();
+  await ashas.button("Sign in with a passkey").click();
+  await expect(ashas.heading("Choose your goal")).toBeVisible();
+  await forgets(ashas, invite);
+
+  // By joining.
+  const bobs = await phone(bob, { userAgent: IPHONE });
+  await start(bobs, invite);
+  await bobs.page.getByRole("textbox", { name: "Your name" }).fill("Bob");
+  await bobs.button("Create passkey and join").click();
+  await expect(bobs.heading("Put Formline on your Home Screen")).toBeVisible();
+  await bobs.button("Continue in the browser").click();
+  await expect(bobs.heading("Choose your goal")).toBeVisible();
+  await forgets(bobs, invite);
+
+  const recovery = async () => {
+    const { accounts } = (await asha.get("/api/accounts")).body;
+    const { id } = accounts.find(
+      ({ displayName }: { displayName: string }) => displayName === "Bob",
+    );
+    const path = `/api/accounts/${id}/recovery`;
+    const { status, body } = await asha.send("POST", path, {});
+    expect(status).toBe(201);
+    return body.link as string;
+  };
+  // By signing in instead of recovering.
+  const second = await phone(bob);
+  const spare = await recovery();
+  await start(second, spare);
+  await second.button("Sign in instead").click();
+  await second.button("Sign in with a passkey").click();
+  await expect(second.heading("Choose your goal")).toBeVisible();
+  await forgets(second, spare);
+
+  // By recovering.
+  const third = await phone(bob);
+  const last = await recovery();
+  await start(third, last);
+  await third.button("Create new passkey").click();
+  await expect(third.heading("Account")).toBeVisible();
+  await forgets(third, last);
+});
+
+test("the guide waits until it is known who is here", async ({
+  site,
+  phone,
+}) => {
+  const asha = await admin(site);
+  const bob = person(site);
+  const app = await phone(bob, { userAgent: IPHONE });
+  const { page } = app;
+  await recordHeadings(page);
+  const guide = "Put Formline on your Home Screen";
+  await join(app, await inviteFrom(asha), "Bob");
+  await expect(app.heading(guide)).toBeVisible();
+
+  // Signed in, on a phone that forgot everything it can look up quickly.
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(app.heading(guide)).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(3);
+  expect(page.url()).toBe(`${site.url}#/install`);
+
+  // Signed out, on a phone that remembers a site with accounts.
+  const other = await phone(bob, { userAgent: IPHONE });
+  await other.open();
+  await expect(other.heading("Plan and log your workouts")).toBeVisible();
+  await recordHeadings(other.page);
+  await other.page.goto(`${site.url}healthz`);
+  await other.page.goto(`${site.url}#/install`);
+  await expect(other.heading("Plan and log your workouts")).toBeVisible();
+  expect(await shown(other.page)).not.toContain(guide);
 });
 
 test("on Android: one tap where Chrome offers it, else the menu", async ({
@@ -430,10 +711,25 @@ test("every new screen fits 320 with text twice as large", async ({
       document.documentElement.style.fontSize = "200%";
     });
   const asha = await admin(site, "Maximiliana Featherstonehaugh");
+  // Two admins, and invites of every kind that there is to show.
+  const second = person(site);
+  await second.join(codeIn(await inviteFrom(asha)), "Maximiliana’s laptop");
+  await site.ops("make-admin", second.account!);
+  await inviteFrom(asha);
+  const [{ id }] = (await asha.get("/api/invites")).body.invites;
+  await asha.send("DELETE", `/api/invites/${id}`);
+  await inviteFrom(asha);
+  await setSignUps(asha, false);
   const app = await phone(asha, small);
   await panel(app);
   await twice(app.page);
-  await expect(list(app.page, "People")).toBeVisible();
+  await expect(
+    list(app.page, "People").getByText("(admin)", { exact: false }),
+  ).toHaveCount(2);
+  await expect(app.button(/^Withdraw the invite/)).toBeVisible();
+  await expect(
+    list(app.page, "Past invites").getByRole("listitem"),
+  ).toContainText(["Withdrawn", "Used by Maximiliana’s laptop"]);
   expect(await fits(app.page)).toBe(true);
   await app.button("Create invite").click();
   const whatsApp = app.page.getByRole("link", { name: "Send on WhatsApp" });
@@ -441,6 +737,14 @@ test("every new screen fits 320 with text twice as large", async ({
   expect(await fits(app.page)).toBe(true);
 
   const invite = await link(app.page).innerText();
+  const inside = await phone(person(site), { ...small, userAgent: WHATSAPP });
+  await inside.page.goto(invite);
+  await twice(inside.page);
+  await expect(inside.heading("Open this in Safari")).toBeVisible();
+  await inside.button("Copy link").scrollIntoViewIfNeeded();
+  await expect(inside.button("Copy link")).toBeInViewport({ ratio: 1 });
+  expect(await fits(inside.page)).toBe(true);
+
   const guest = await phone(person(site), { ...small, userAgent: IPHONE });
   await guest.page.goto(invite);
   await twice(guest.page);

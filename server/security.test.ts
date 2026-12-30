@@ -26,6 +26,7 @@ describe("requests that change something", () => {
     for (const [method, path] of [
       ["POST", "/api/sign-in/options"],
       ["POST", "/api/join/options"],
+      ["POST", "/api/join/invite"],
       ["PUT", "/api/sync"],
       ["DELETE", "/api/session"],
       ["PATCH", "/api/account"],
@@ -45,11 +46,13 @@ describe("requests that change something", () => {
     const owner = await h.owner();
     // A Buffer body, so fetch does not add a type of its own.
     const body = Buffer.from("{}");
-    expect(
-      await owner.send("DELETE", "/api/sessions", body, {
-        "Content-Type": type,
-      }),
-    ).toMatchObject({ status: 415, body: { error: "json_required" } });
+    for (const [method, path] of [
+      ["DELETE", "/api/sessions"],
+      ["POST", "/api/join/invite"],
+    ])
+      expect(
+        await owner.send(method, path, body, { "Content-Type": type }),
+      ).toMatchObject({ status: 415, body: { error: "json_required" } });
     expect((await owner.get("/api/session")).status).toBe(200);
   });
 

@@ -1,5 +1,7 @@
 # Formline · Touch, motion and screen direction
 
+> **About the evidence links.** Links into `evidence/` point to captures of build `c7fe9d2` that were not kept in the repository. The direction and the scorecard do not depend on them.
+
 Design acceptance contract · 28 December 2026 · frozen production build `c7fe9d2` · version 1 of the scorecard
 
 **Start with what happens between two stills.** Tap a day count and Chrome paints a bright blue square. Touch the weekday switch and the whole control disappears from under your thumb. Log a set on a short phone and the exercise name scrolls away. These are three different defects. Give the contact point immediate feedback, keep the object being operated in place and show only the part that changed.

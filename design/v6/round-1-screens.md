@@ -35,7 +35,7 @@ What the app does and what it saves: plans, targets, progression, the swap defau
 
 As `building.md` describes. Capture your screens and interactions at 390×844 and 320×568 in Chrome (CPU slowed 4×) and WebKit (`WEBKIT_EXECUTABLE="$HOME/Library/Caches/ms-playwright/webkit-2359/pw_run.sh"`). Open the images. Judge them against the direction and against your own taste. Fix and capture again. Keep going until you would hand each screen to the owner without excuses; a screen that merely matches the checklist but still looks ordinary is not done. Compare with the `baseline` capture so you can show the difference.
 
-Save before and after images and numbers under `/private/tmp/claude-502/-Users-AB--t3-scratch-2026-12-24-what-is-a-software-factory-2e8f905a/a4efd89d-436f-45bb-bbf0-f1a0ff56e945/scratchpad/ui-review/round-1/<your screens>/`.
+Save before and after images and numbers under `ui-review/round-1/<your screens>/` in the working folder outside the repository.
 
 ## Checks before you report
 

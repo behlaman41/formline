@@ -8,7 +8,14 @@ import type {
   Profile,
   Slot,
 } from "../model";
-import { available, directMuscles, isFor } from "../movements";
+import {
+  available,
+  directMuscles,
+  isFor,
+  libraryMuscles,
+  pattern,
+  usedMuscles,
+} from "../movements";
 import {
   EXPERIENCE,
   VOLUME,
@@ -337,6 +344,25 @@ export const setsFor = (days: Day[], muscle: Muscle): number =>
       .map(validSets),
   );
 
+/**
+ * Whether two days are both hinge days and no count of sets says so. A deadlift
+ * has no direct sets, so next to rows it says nothing. Two days with another
+ * hinge have the hamstrings in common already.
+ */
+export function shareHinge(a: Day, b: Day): boolean {
+  const [one, other] = [a, b].map((day) =>
+    day.slots.filter(
+      (s) =>
+        validSets(s) > 0 &&
+        byId.has(s.exerciseId) &&
+        pattern(s.exerciseId) === "hinge",
+    ),
+  );
+  const counts = (slots: Slot[]) =>
+    slots.some((s) => directMuscles(s.exerciseId).length > 0);
+  return one.length > 0 && other.length > 0 && !(counts(one) && counts(other));
+}
+
 /** The reason that a plan keeps for as long as its workouts are someone's own. */
 export const CHOSEN_REASON = "You chose these workouts.";
 
@@ -364,6 +390,13 @@ export function directOptions(profile: Profile, muscle: Muscle): Exercise[] {
 /** The usable lifts whose sets this way of counting gives to a muscle. */
 export const optionsBy = (count: typeof directSets): typeof directOptions =>
   count === directSets ? directOptions : eligibleExercises;
+
+/**
+ * The muscles that this plan has a lift for. A log has no opinion of its own, so
+ * its sets count by this as well. A deadlift that someone chose is for none.
+ */
+export const usesOf = (plan: Pick<Plan, "reasons">): typeof usedMuscles =>
+  countFor(plan) === setsByMuscle ? libraryMuscles : usedMuscles;
 
 /** The sets that can be too many for a muscle, as this plan is counted. */
 export const loadOn = (

@@ -77,6 +77,10 @@ node design/v6/tools/gates.mjs --list
 
 **Order and load.** Timed cases run first, one at a time, and wait for a one-minute load below 0.36 per core. A timing above 0.65 per core is marked “load too high” and is never a pass. One that failed or passed narrowly in between is taken again.
 
+**The split builder.** Its drafts are made in `lib/drafts.mjs` with the builder’s own functions. `t.seed("month", { route: "#/build", draft: "uneven" })` opens one beside a log, and a scene takes the same `draft`. Copies of the app from before the builder have no such drafts: `look.mjs` leaves the scenes out, and the `builder-…`, `screen-builder-…` and `time-builder-…` cases stop with “No drafts”. `lib/gates/words.mjs` finds words that lie on each other, are broken in the middle or are cut off. Timed cases that go there and back need an even `--reps`.
+
+**A browser tab.** Cases see the app as installed. `context: { browserTab: true }` on a case shows it as a tab.
+
 **One label, one version.** For a sign-off, measure a frozen copy, not the checkout: `mkdir <folder> && git archive <commit> | tar -x -C <folder>`, link `node_modules` into it, and pass `--app <folder>` to `gates.mjs` and `look.mjs`. `gates.mjs` refuses to add to a label whose app source has changed.
 
 **Double-tap guard.** After a screen change the app ignores the spot of the last tap for about 300 ms (`.ui-tapped`). Steps wait until it is gone (`uncovered` in `kit.mjs`). `shell-next-tap` checks how long it lasts.

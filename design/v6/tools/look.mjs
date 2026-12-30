@@ -282,6 +282,7 @@ async function main() {
                   accountMode: scene.accountMode ?? "off",
                   route: scene.route ?? "#/today",
                   restRemainingMs: scene.restRemainingMs ?? null,
+                  draft: scene.draft ? fixtures.draftText(scene.draft, fixtures.states[scene.fixture]) : null,
                   insets: scene.insets ?? null,
                   reducedMotion: scene.reducedMotion ?? null,
                   textScale: scene.textScale ?? null,
@@ -361,6 +362,7 @@ async function main() {
               accountMode: scene.accountMode ?? "off",
               route: scene.route ?? "#/today",
               restRemainingMs: scene.restRemainingMs ?? null,
+              draft: scene.draft ? fixtures.draftText(scene.draft, fixtures.states[scene.fixture]) : null,
             });
             await runSetupSteps(page, scene.setup);
 
@@ -390,6 +392,7 @@ async function main() {
                 accountMode: scene.accountMode ?? "off",
                 route: scene.route ?? "#/today",
                 restRemainingMs: scene.restRemainingMs ?? null,
+                draft: scene.draft ? fixtures.draftText(scene.draft, fixtures.states[scene.fixture]) : null,
               });
               await runSetupSteps(page, scene.setup);
               unthrottled = await captureMotion({

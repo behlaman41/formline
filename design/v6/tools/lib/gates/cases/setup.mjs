@@ -27,6 +27,7 @@ const minutes = async (t, value) => {
 };
 /** Two days of 45 minutes, seven days, … through the real controls. */
 const days = (t, n) => t.tap(t.page.getByRole("radiogroup", { name: "Days per week" }).getByRole("radio", { name: new RegExp(`^${n}`) }));
+const flatText = (text) => text.replace(/\s+/g, " ").trim();
 const solved = (t) => t.page.waitForFunction(() => !/Estimating|Checking|Working out/i.test(document.querySelector("main").innerText), null, { timeout: 15000 });
 
 add("goal", "Goal: switch, lighter tint, nothing moves", async (t) => {
@@ -385,5 +386,159 @@ add("equipment", "Equipment: off and on, stations, exercises to avoid", async (t
   await focus.wrong("inside the sheet");
   await t.back();
   await focus.now();
+});
+const accept = async (t) => {
+  await solved(t);
+  await t.tap("Build my plan", { settle: 0 });
+  await t.visible(t.button("Accept plan"), 20000);
+  await t.settle(400);
+  await t.tap("Accept plan", { settle: 1200 });
+  return (await t.state()).plan;
+};
+const perMuscle = (t, plan) => { const out = {}; for (const day of plan.days) for (const { exerciseId, sets } of day.slots) { const m = t.fx.mod.exercise(exerciseId).muscleGroup; out[m] = (out[m] ?? 0) + sets; } return out; };
+const deficit = (t) => t.page.getByRole("switch", { name: /calorie deficit/i });
+
+add("deficit", "What the calorie deficit changes in the plan", async (t) => {
+  const build = async (cut) => {
+    await t.seed(null);
+    await t.tap(radio(t, "Specialize"));
+    if (cut) await t.tap(deficit(t));
+    await t.tap("Continue", { settle: 500 });
+    await t.tap(t.page.getByRole("group", { name: "Priority muscles" }).getByRole("button", { name: /^Chest/ }));
+    await t.tap("Continue", { settle: 500 });
+    await minutes(t, 90);
+    await t.tap("Continue", { settle: 500 });
+    const plan = await accept(t);
+    return { plan, chest: perMuscle(t, plan).chest ?? 0, cutting: plan.profile.cutting };
+  };
+  const eating = await build(false);
+  const cut = await build(true);
+  let value = [eating, eating];
+  const fewer = t.probe("fewer", "S01.E I15.E", "Specialize with Chest first: in a deficit the plan leaves out the extra sets for it, and the plan knows why", async () => ({ without: value[0].chest, deficit: value[1].chest, said: value[1].cutting }), (v) => v.deficit > 0 && v.deficit < v.without && v.said, { budget: "fewer direct chest sets a week than without the switch" });
+  await fewer.wrong("the same plan twice, without the switch");
+  value = [eating, cut];
+  await fewer.now();
+  const target = t.probe("as-meant", "S01.E", "The plan asks for no more than the planner’s own target in a deficit", async () => ({ chest: value[1].chest, target: t.fx.mod.dose.targetSets(cut.plan.profile, "chest") }), (v) => v.chest <= v.target);
+  value = [eating, eating];
+  await target.wrong("the plan without the switch");
+  value = [eating, cut];
+  await target.now({ image: false });
+  await t.seed(null);
+  const notes = async () => flatText(await t.page.locator("main").innerText());
+  const says = t.probe("says", "S01.E I15.E", "The switch says what it does before it is used, and turned on it offers the way to allow extra sets", async () => ({ off: /Extra sets are off by default/.test(await notes()), anyway: await t.page.getByRole("switch", { name: /Suggest extra sets anyway/ }).count(), on: await deficit(t).isChecked() }), (v) => v.off && v.anyway === 1 && v.on);
+  await says.wrong("before the switch");
+  await t.tap(deficit(t));
+  await says.now();
+}, { envs: (e) => e.kind === "plain" && e.width === 390 });
+
+add("recent", "All muscles: a level, and recent weekly sets", async (t) => {
+  await toStep(t, 1);
+  const opener = t.button(/^Adjust all muscles/);
+  await t.tap(opener, { settle: 600 });
+  const levels = () => t.sheet().getByRole("radiogroup", { name: "Back priority" });
+  const level = (name) => levels().locator("label").filter({ hasText: name });
+  const chosen = async () => (await levels().locator("input:checked").evaluateAll((all) => all.map((el) => el.closest("label").innerText.trim()))).join();
+  const field = () => t.sheet().getByRole("textbox", { name: "Back, sets per week" });
+  // Large text puts the row below the window; touching it would scroll.
+  await levels().evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await t.settle(300);
+  const still = await t.anchors("still", "S02.C I11.C", "Another level moves neither its row nor the next one", { row: levels(), next: t.sheet().getByRole("radiogroup").nth(2) });
+  await t.tap(level("Hold"));
+  await still.now();
+  await still.prove();
+  await t.tap(t.sheet().getByRole("button", { name: /Recent weekly sets/ }), { settle: 500 });
+  await t.tap(field());
+  await t.page.keyboard.type("14a");
+  await t.settle(200);
+  const typed = t.probe("typed", "S02.E I16.E", "Only digits are taken", () => field().inputValue(), (v) => v === "14", { proxy: "Desktop key presses. A phone’s number pad is only on a phone" });
+  await typed.now();
+  await field().fill("");
+  await typed.wrong("emptied");
+  await field().fill("14");
+  await t.tap(t.sheet().getByRole("button", { name: "Done" }), { settle: 700 });
+  const kept = t.probe("kept", "S02.E I11.E", "Closed and opened again, and after Continue and Back, the level and the sets are still there", async () => ({ level: await t.sheet().count() ? await chosen() : "", sets: await t.sheet().count() ? await field().inputValue({ timeout: 500 }).catch(() => "") : "" }), (v) => /Hold/.test(v.level) && v.sets === "14");
+  await kept.wrong("with the sheet closed");
+  await t.tap("Continue", { settle: 700 });
+  await stepBack(t);
+  await t.tap(opener, { settle: 600 });
+  await kept.now();
+  await t.tap(t.sheet().getByRole("button", { name: "Done" }), { settle: 700 });
+  await t.tap("Continue", { settle: 500 });
+  await minutes(t, 90);
+  await t.tap("Continue", { settle: 500 });
+  const plan = await accept(t);
+  const used = t.probe("used", "S02.E S05.E", "The plan holds Back at what was trained: no more than 14 sets, and it remembers both answers", async () => ({ level: plan.profile.priorities.back, recent: plan.profile.recent.back, target: t.fx.mod.dose.targetSets(plan.profile, "back"), sets: perMuscle(t, plan).back ?? 0 }), (v) => v.level === "maintain" && v.recent === 14 && v.sets > 0 && v.sets <= 14);
+  used.judgeOnly("the answers dropped", { level: "grow", recent: undefined, sets: 16 });
+  await used.now({ image: false });
+}, { envs: large });
+
+add("day-count", "Another number of days, and back", async (t) => {
+  await toStep(t, 2);
+  await minutes(t, 95);
+  const read = async () => ({ days: (await t.page.getByRole("radiogroup", { name: "Days per week" }).locator("input:checked").evaluate((el) => el.closest("label").innerText.trim())).slice(0, 1), time: await slider(t).inputValue({ timeout: 300 }).catch(() => "gone"), weekdays: await t.page.locator("[role=group] input[type=checkbox]:checked").count(), limits: await t.page.getByRole("combobox", { name: /time limit$/ }).evaluateAll((all) => all.map((el) => el.value)), cleared: /Weekdays cleared/.test(await t.page.locator("main").innerText()) });
+  const was = await read();
+  const plain = t.probe("time-stays", "S03.E S03.C I11.E", "From 4 days to 5 and back, without weekdays, the time stays at 95 min", read, (v) => v.days === was.days && v.time === "95" && !v.cleared);
+  await days(t, 5);
+  await plain.wrong("with five days");
+  await days(t, was.days);
+  await plain.now();
+  await t.tap(t.page.getByRole("switch", { name: /Choose weekdays/ }), { settle: 600 });
+  await t.page.getByRole("combobox", { name: /time limit$/ }).first().selectOption("45");
+  await t.settle(300);
+  const chosen = await read();
+  const told = t.probe("says-cleared", "S03.E", "With weekdays chosen, another number of days says that they are cleared and how many to choose", async () => flatText(await t.page.locator("main").innerText()).match(/Weekdays cleared\.[^.]*\./)?.[0] ?? "", (v) => /Choose them again for 5 days/.test(v));
+  await told.wrong("before the change");
+  await days(t, 5);
+  await t.settle(300);
+  await told.now();
+  await days(t, was.days);
+  await t.settle(300);
+  const back = await read();
+  const honest = t.probe("no-silent-loss", "S03.E", "Back at 4 days, the weekdays and their limits are either there again or said to be cleared", async () => back, (v) => v.days === was.days && (v.cleared || JSON.stringify(v.limits) === JSON.stringify(chosen.limits)));
+  honest.judgeOnly("gone without a word", { ...back, limits: [], weekdays: 0, cleared: false });
+  await honest.now();
+  await t.observe("there-and-back", "S03.E", "What was chosen before, and what is there after 4 → 5 → 4", { before: chosen, after: back }, { image: false });
+}, { envs: large });
+
+add("stations", "Taking away stations changes what fits", async (t) => {
+  await toStep(t, 3);
+  await solved(t);
+  await t.settle(1200);
+  const promise = async () => ({ levels: (await t.page.locator(".fs-vol-option").allInnerTexts()).map(flatText), row: flatText(await t.button(/^Benches, racks/).innerText()) });
+  const was = await promise();
+  const change = async (on) => {
+    await t.tap(/^Benches, racks/, { settle: 600 });
+    for (const box of await t.sheet().getByRole("checkbox").all()) if ((await box.isChecked()) !== on) await t.tap(box, { settle: 80 });
+    await t.tap(t.sheet().getByRole("button", { name: "This is what I have" }), { settle: 300 });
+    await solved(t);
+    await t.settle(1500);
+  };
+  const row = t.probe("row-says", "S04.E", "The row says that the list was confirmed, no longer that it is assumed", async () => (await promise()).row, (v) => /None|\d+ confirmed/.test(v) && !/assumed/.test(v));
+  await row.wrong("before anyone looked");
+  await change(false);
+  await row.now();
+  const without = await promise();
+  t.fixture += " · every bench, rack and station taken away through the app";
+  const planned = await accept(t);
+  const lost = t.probe("plan-obeys", "S04.E S05.E", "Without a bench, a rack or any station the plan has no lift that needs one", async () => { const list = shownPlan; return { lifts: list.days.flatMap((d) => d.slots).length, need: [...new Set(list.days.flatMap((d) => d.slots).filter((s) => t.fx.mod.movements.missing(planned.profile, s.exerciseId).length).map((s) => s.exerciseId))] }; }, (v) => v.lifts > 0 && !v.need.length);
+  let shownPlan = t.fx.states.fresh.plan;
+  await lost.wrong("a plan for a full gym");
+  shownPlan = planned;
+  await lost.now({ image: false });
+  await t.seed(null);
+  await toStep(t, 3, { seed: false });
+  await solved(t);
+  await t.settle(1200);
+  await change(false);
+  await change(true);
+  const again = await promise();
+  let shown = without;
+  const returns = t.probe("estimate-returns", "S04.E", "With everything back, every level promises the same sets as at the start", async () => shown.levels, (v) => JSON.stringify(v) === JSON.stringify(was.levels));
+  // If nothing fits differently without stations, the reading proves nothing.
+  if (JSON.stringify(without.levels) !== JSON.stringify(was.levels)) await returns.wrong("with every station taken away");
+  else returns.judgeOnly("another number", ["Lean 1 sets"]);
+  shown = again;
+  await returns.now();
+  await t.observe("estimate", "S04.E", "What the levels promise with everything, and with no station at all", { all: was.levels, none: without.levels }, { image: false });
 });
 export default cases;

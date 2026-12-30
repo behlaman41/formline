@@ -272,4 +272,67 @@ add("editor-weekdays", "Weekdays and minutes", async (t) => {
   }
 });
 
+add("direct-sets", "Direct and indirect sets a week against the lifts in the editor", async (t) => {
+  await t.seed("month", { route: "#/plan" });
+  const { exercises, exercise } = t.fx.mod;
+  const list = t.region("Direct sets per week");
+  const shown = Object.fromEntries(await list.getByRole("listitem").evaluateAll((all) => all.map((el) => [el.firstElementChild.textContent.trim(), Number(el.querySelector(".fl-num").textContent)])));
+  // “Also trained”: which lifts help a muscle, with their sets.
+  const helps = await t.region("Also trained").locator("details").evaluateAll((all) => Object.fromEntries(all.map((el) => [el.querySelector("summary strong").textContent.trim(), { total: parseInt(el.querySelector("summary .fl-num").textContent, 10), lifts: el.querySelector(".nt-body").textContent.replace(/\s+/g, " ").trim() }])));
+  await t.tap("Edit plan and goals", { settle: 700 });
+  await t.visible(t.button("Save changes"));
+  const names = exercises.map((x) => x.name).sort((a, b) => b.length - a.length);
+  /** Sets a week of every lift, as the editor shows them. */
+  let each = {};
+  /** What the editor itself shows, day by day. */
+  const sums = async () => {
+    const out = {};
+    each = {};
+    for (let i = 0; i < (await sessions(t).count()); i++) {
+      await t.tap(sessions(t).nth(i), { settle: 500 });
+      for (const row of await t.sheet().getByRole("button", { name: / sets? · / }).all()) {
+        const said = ((await row.getAttribute("aria-label")) ?? (await row.innerText())).replace(/\s+/g, " ");
+        const name = names.find((n) => said.includes(n));
+        const sets = Number(said.match(/(\d+) sets?\b/)?.[1]);
+        if (!name || !sets) throw new Error(`Cannot read the editor’s row “${said}”`);
+        const muscle = t.fx.mod.muscleName(exercises.find((x) => x.name === name).muscleGroup);
+        out[muscle] = (out[muscle] ?? 0) + sets;
+        each[name] = (each[name] ?? 0) + sets;
+      }
+      await t.back();
+    }
+    return out;
+  };
+  let edited = await sums();
+  const sorted = (o) => JSON.stringify(Object.entries(o).sort());
+  const same = t.probe("same", "S16.E S17.E", "For every muscle, Plan’s direct sets are the sets of its lifts in the editor", async () => ({ plan: shown, editor: edited }), (v) => Object.keys(v.plan).length > 3 && sorted(v.plan) === sorted(v.editor));
+  await same.now();
+  const helping = () => {
+    const out = {};
+    for (const [name, sets] of Object.entries(each))
+      for (const m of t.fx.mod.movements.overlaps(exercises.find((x) => x.name === name).id)) {
+        const at = (out[t.fx.mod.muscleName(m)] ??= { total: 0, lifts: {} });
+        at.total += sets;
+        at.lifts[name] = sets;
+      }
+    return out;
+  };
+  const also = t.probe("same-indirect", "S16.E", "For every muscle, “Also trained” has the sets of the lifts in the editor that help it, lift by lift, and keeps them out of the direct sets", async () => ({ plan: helps, editor: helping() }), (v) => Object.keys(v.plan).length > 1 && sorted(Object.fromEntries(Object.entries(v.plan).map(([m, x]) => [m, x.total]))) === sorted(Object.fromEntries(Object.entries(v.editor).map(([m, x]) => [m, x.total]))) && Object.entries(v.editor).every(([m, x]) => Object.entries(x.lifts).every(([name, sets]) => new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} · ${sets} sets?`).test(v.plan[m].lifts))));
+  await also.now({ image: false });
+  // A lift that helps another muscle, so that both sums must differ.
+  const helper = names.find((name) => each[name] && t.fx.mod.movements.overlaps(exercises.find((x) => x.name === name).id).length);
+  let row = null;
+  for (let i = 0; i < (await sessions(t).count()) && !row; i++) {
+    await t.tap(sessions(t).nth(i), { settle: 500 });
+    const lift = t.sheet().getByRole("button", { name: new RegExp(`${helper}.* sets? · `) });
+    if (await lift.count()) row = lift.first();
+    else await t.back();
+  }
+  await t.tap(row, { settle: 300 });
+  await t.tap(t.sheet().getByRole("button", { name: "More sets" }), { settle: 300 });
+  await t.back();
+  edited = await sums();
+  await same.wrong("one more set in the editor, not saved");
+  await also.wrong("one more set in the editor, not saved");
+});
 export default cases;

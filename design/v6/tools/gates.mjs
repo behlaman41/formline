@@ -25,7 +25,7 @@ const HELP = `node design/v6/tools/gates.mjs [options]
   --app <folder>       The app to build and judge (default: this repository)
   --out <folder>       Another place for the results
   --only a,b           Cases whose id starts with one of these
-  --owner a,b          Cases of these screens: today workout plan setup history account shell timing
+  --owner a,b          Cases of these screens: today workout plan builder setup history account shell timing
   --browser chrome|webkit|both
   --env a,b            Environments, for example chrome-390,webkit-320-text200
   --reps <n>           Measured repetitions of each timed action (20, after one warm-up)

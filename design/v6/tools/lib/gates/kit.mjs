@@ -37,12 +37,14 @@ export class Tester {
 
   // ---------------------------------------------------------------- driving
   /** Opens the app with a state the app's own modules made. */
-  async seed(name, options = {}) {
+  async seed(name, { draft, ...options } = {}) {
     const known = name === null ? null : this.fx.states[name];
     if (known === undefined) throw new Error(`No fixture "${name}"`);
     this.fixture = name === null ? "empty device" : `${name}: ${this.fx.how[name] ?? "see fixtures.mjs"}`;
+    if (draft) this.fixture += `. In the builder, ${draft}: ${this.fx.draftHow[draft] ?? "see drafts.mjs"}`;
     await seedPage(this.page, this.server, {
       state: known,
+      draft: draft ? this.fx.draftText(draft, known) : null,
       textScale: this.env.text ?? null,
       ...options,
     });
@@ -69,6 +71,7 @@ export class Tester {
     await loc.waitFor({ state: "attached", timeout: 5000 });
     await uncovered(this.page);
     const box = await hitBox(loc);
+    if (box.scrolled) this.helped = (this.helped ?? 0) + 1;
     const x = box.x + box.width * (position?.[0] ?? 0.5);
     const y = box.y + box.height * (position?.[1] ?? 0.5);
     const covered = await loc.evaluate((el, [px, py]) => {
@@ -238,6 +241,7 @@ export class Tester {
     };
     const pane = () => this.page.evaluate(() => (document.querySelector("dialog[open] .ui-panel-body") ?? document.querySelector(".fl-scroll, .fs-scroll, .wk-top"))?.scrollTop ?? 0);
     const from = await pane();
+    const helped = this.helped;
     const before = await read();
     const missing = names.filter((n) => !before[n]);
     if (missing.length) throw new Error(`Anchor not on screen: ${missing.join(", ")}`);
@@ -259,7 +263,8 @@ export class Tester {
     probe.now = async (options) => {
       const ok = await now(options);
       const scrolled = r1((await pane()) - from);
-      if (!ok && scrolled) probe.record.note = `The app itself had scrolled the pane by ${scrolled} px, which it does to bring a message into view`;
+      if (!ok && helped !== this.helped) probe.record.note = "The runner itself had to scroll to reach a control in between, so this says nothing about the app";
+      else if (!ok && scrolled) probe.record.note = `The app itself had scrolled the pane by ${scrolled} px, which it does to bring a message into view`;
       return ok;
     };
     probe.prove = () =>
@@ -367,12 +372,13 @@ export const uncovered = (page) => page.waitForFunction(() => !document.querySel
 
 /** The box a finger can use: a label for hidden inputs, else the control. */
 export async function hitBox(loc) {
-  await loc.evaluate((el) => {
+  const scrolled = await loc.evaluate((el) => {
     const zone = el.matches("input[type=radio], input[type=checkbox]") ? (el.closest("label") ?? el) : el;
     const box = zone.getBoundingClientRect();
     const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
     if (box.top < 0 || box.bottom > innerHeight || !hit || !(zone.contains(hit) || hit.contains(zone)))
       zone.scrollIntoView({ block: "center", inline: "nearest" });
+    return Math.abs(zone.getBoundingClientRect().top - box.top) > 0.5;
   });
   const box = await loc.evaluate((el) => {
     const zone = el.matches("input[type=radio], input[type=checkbox]") ? (el.closest("label") ?? el) : el;
@@ -380,7 +386,7 @@ export async function hitBox(loc) {
     return { x, y, width, height };
   });
   if (!(box.width > 0 && box.height > 0)) throw new Error("The control has no size");
-  return box;
+  return { ...box, scrolled };
 }
 
 // -------------------------------------------------------------------- pixels

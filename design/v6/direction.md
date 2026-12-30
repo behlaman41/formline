@@ -377,9 +377,14 @@ Freeze these rows, weights, anchors and tests across rounds. The old 5.0/10 stat
 
 ### Extension · Split builder
 
-Added 2026-12-29, after the rows above were frozen, because they never walked the builder. It is a separate list: these two rows are in neither table, change no mean, total or denominator above, and are not part of **4.86/10**. The dimensions, anchors, caps, procedure and gates of this section apply to them unchanged. Neither is scored yet. A first score needs a run on both engines and both sizes, and is reported beside the frozen result, never averaged into it.
+Added 2026-12-29, after the rows above were frozen, because they never walked the builder. It is a separate list: these two rows are in neither table, change no mean, total or denominator above, and are not part of **4.86/10**. The dimensions, anchors, caps, procedure and gates of this section apply to them unchanged. They follow the last rows of their tables, S26 and I25, as **S27** and **I26**. Neither is scored yet. A first score needs a run on both engines and both sizes, and is reported beside the frozen result, never averaged into it.
 
-**Screen: Split builder.** A blank six-day week at 320 × 568 and 390 × 844, from “Build my own” to Today: name a day, pick, review, finish, copy, skip a day and return to it, look at the week, reload, save.
+| Surface or action | A B C D E | /10 | Required probe and distinguishing result |
+|---|---|---:|---|
+| S27 · Split builder | – – – – – | – | Blank six-day week to Today, skipped day, finished day edited, reload, storage full. The primary names what comes next, no row moves, every pick counts once. |
+| I26 · Assign and rearrange training days | – – – – – | – | Copy a day, move a day and a lift, remove a day, undo each, with weekdays and without, by thumb and by keyboard. One move, one undo, focus stays with the day. |
+
+**S27 · Split builder.** A blank six-day week at 320 × 568 and 390 × 844, from “Build my own” to Today: name a day, pick, review, finish, copy, skip a day and return to it, look at the week, reload, save.
 
 | | Probe |
 |---|---|
@@ -389,7 +394,7 @@ Added 2026-12-29, after the rows above were frozen, because they never walked th
 | D · Response | Pick six lifts at speed, then double tap both kinds of Finish. Every pick counts once. The second tap neither picks a lift nor saves. All response and frame budgets below hold on the longest day. |
 | E · Access and recovery | Reload after a finish, a skip and an edit. With storage full, no view says “Draft saved”, the warning keeps its retry, and the retry stores everything. All targets, 200% text and the keyboard leave the way on in reach. |
 
-**Interaction: Assign and rearrange training days.** A plan with weekdays and one without: copy a day into an empty one, change the copy, move a day in Week, move a lift to another day, remove a day, undo each.
+**I26 · Assign and rearrange training days.** A plan with weekdays and one without: copy a day into an empty one, change the copy, move a day in Week, move a lift to another day, remove a day, undo each.
 
 | | Probe |
 |---|---|

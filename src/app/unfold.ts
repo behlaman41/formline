@@ -34,13 +34,15 @@ export function unfold(event: MouseEvent<HTMLElement>): boolean {
   const rows = still() ? [] : below(fold);
   // Where they are now, also halfway through the last change.
   const from = rows.map((row) => row.getBoundingClientRect().top);
+  // Together with the change, or the rows would lie over this one until the
+  // next frame, on their way to where they were going before. A tap that comes
+  // sooner would be theirs.
+  for (const row of rows) for (const move of row.getAnimations()) move.cancel();
   fold.open = !fold.open;
   // It is open from here on. Where that takes the rows is asked in the frame
   // that shows it, which lays out the screen anyway. Here it would do so in the
   // middle of a frame, and one that falls due with the tap would come late.
   last = atFrame(() => {
-    for (const row of rows)
-      for (const move of row.getAnimations()) move.cancel();
     const to = rows.map((row) => row.getBoundingClientRect().top);
     rows.forEach((row, i) => {
       if (Math.min(from[i], to[i]) > innerHeight) return;

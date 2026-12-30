@@ -73,16 +73,21 @@ function describe(node: HTMLElement, scope: string): Kept {
   };
 }
 
+/** Where each scroller was put, to tell that from where someone took it. */
+const placed = new WeakMap<Element, number>();
+
 /** Sets the exact position, by the row that was at the top if it is there. */
 function place(node: HTMLElement, { top, anchor }: Kept) {
   node.scrollTop = top;
-  if (!anchor) return;
-  const item = node.querySelector(`[data-item="${CSS.escape(anchor.id)}"]`);
-  if (!item) return;
-  const offset =
-    item.getBoundingClientRect().top - node.getBoundingClientRect().top;
-  if (Math.abs(offset - anchor.offset) > 0.5)
-    node.scrollTop += offset - anchor.offset;
+  const item =
+    anchor && node.querySelector(`[data-item="${CSS.escape(anchor.id)}"]`);
+  if (item) {
+    const offset =
+      item.getBoundingClientRect().top - node.getBoundingClientRect().top;
+    if (Math.abs(offset - anchor.offset) > 0.5)
+      node.scrollTop += offset - anchor.offset;
+  }
+  placed.set(node, node.scrollTop);
 }
 
 const keptFor = ({ id, scope }: PaneId) => {
@@ -143,6 +148,12 @@ export function nudge(node: Element, by: number) {
   else node.scrollTop += by;
 }
 
+/**
+ * What someone does with a screen. A screen reader or a voice command only
+ * clicks. From then on it is theirs, and nothing puts it back.
+ */
+const ACTS = ["pointerdown", "wheel", "keydown", "click"];
+
 /** Text and data can take this long to get their size. */
 const SETTLE = 600;
 
@@ -171,8 +182,11 @@ export function holdPlace(
     at = node.scrollTop;
     size = sizeOf();
   };
-  const watch = new ResizeObserver(put);
-  const types = ["pointerdown", "wheel", "keydown", "click"];
+  const watch = new ResizeObserver(() => {
+    // A scroll in the frame that just began is told only in the next one.
+    scrolled();
+    if (!stopped) put();
+  });
   let stopped = false;
   // Its listeners and its timer can each call it; what follows runs once.
   const stop = () => {
@@ -181,12 +195,11 @@ export function holdPlace(
     held.delete(node);
     watch.disconnect();
     clearTimeout(timer);
-    for (const type of types) removeEventListener(type, stop, true);
+    for (const type of ACTS) removeEventListener(type, stop, true);
     node.removeEventListener("scroll", scrolled);
     node.style.removeProperty("overflow-anchor");
     then?.();
   };
-  // Comes before the sizes in every frame, so no scroll is taken back unseen.
   const scrolled = () => {
     if (Math.abs(node.scrollTop - at) <= 1) return;
     // With another size the browser moves it too, to stay within the end. It
@@ -200,7 +213,7 @@ export function holdPlace(
     moved += by;
     put();
   });
-  for (const type of types) addEventListener(type, stop, true);
+  for (const type of ACTS) addEventListener(type, stop, true);
   node.addEventListener("scroll", scrolled, { passive: true });
   if (node.firstElementChild) watch.observe(node.firstElementChild);
   return stop;
@@ -245,11 +258,34 @@ export function usePane(
     const { activeElement } = document;
     let stop: (() => void) | undefined;
     let gone = false;
+    let scrolled = false;
+    // Someone can be quicker than that frame. Then it is put back before what
+    // they do counts, and not over it. Who only scrolls, as a screen reader
+    // does, is seen by the place.
+    const scroll = () => (scrolled = true);
+    const giveWay = () => {
+      first.arrive();
+      stop?.();
+    };
+    const listen = (on: boolean) => {
+      for (const type of ACTS)
+        if (on) addEventListener(type, giveWay, true);
+        else removeEventListener(type, giveWay, true);
+      if (on) node.addEventListener("scroll", scroll, { passive: true });
+      else node.removeEventListener("scroll", scroll);
+    };
+    listen(true);
     first.arrive = atFrame(() => {
+      listen(false);
       if (gone) return;
+      const taken =
+        scrolled &&
+        [0, placed.get(node) ?? 0].every(
+          (top) => Math.abs(node.scrollTop - top) > 1,
+        );
       if (was) {
         unfold(node, was);
-        stop = holdPlace(node, () => place(node, was));
+        if (!taken) stop = holdPlace(node, () => place(node, was));
       }
       settle(node);
       // Something on it has asked for the focus itself. The title has not: that
@@ -272,6 +308,7 @@ export function usePane(
     });
     return () => {
       gone = true;
+      listen(false);
       stop?.();
     };
     // Only another screen is restored. A new scope is new content in place.

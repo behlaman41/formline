@@ -8,7 +8,7 @@ test("restoring from a stale setup window cannot replace a newer workout", async
 }) => {
   const stale = new App(await context.newPage(), server.url);
   await stale.open();
-  await expect(stale.heading("Choose your goal")).toBeVisible();
+  await expect(stale.heading("How do you want to start?")).toBeVisible();
   const [day] = await app.setup.shortPlan(1);
   const backup = await app.exportBackup();
   await app.tab("Today");

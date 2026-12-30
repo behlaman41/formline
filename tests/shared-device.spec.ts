@@ -65,7 +65,7 @@ test("someone else starts with a device of their own, and the first gets hers ba
 
   await shared.passkeys.replace([]);
   await shared.signUp("Bob");
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
   await expect(shared.page.getByRole("dialog")).toHaveCount(0);
 
   // Bob makes a plan and trains. Only that is in his account and on screen.
@@ -144,7 +144,7 @@ test("signing out closes a workout in progress, and only its owner opens it agai
   await page.evaluate(() => (location.hash = "#/workout"));
   await shared.passkeys.replace([]);
   await shared.signUp("Bob");
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
   await expect(shared.workout.screen).toHaveCount(0);
   expect(await site.stored(page)).toEqual([]);
   await signOut(shared, site.url);
@@ -189,10 +189,10 @@ test("someone else signing in closes the workout that another window shows", asy
   await second.getByRole("textbox", { name: "Your name" }).fill("Bob");
   await second.getByRole("button", { name: "Create passkey and join" }).click();
   await expect(
-    second.getByRole("heading", { name: "Choose your goal" }),
+    second.getByRole("heading", { name: "How do you want to start?" }),
   ).toBeVisible();
   await expect(shared.workout.screen).toHaveCount(0);
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
   expect(await site.stored(second)).toEqual([]);
 });
 
@@ -203,6 +203,7 @@ test("half-made choices in Setup are not there for the next person", async ({
   const shared = await device();
   await shared.join(site.firstLink, "Ann");
   await shared.open();
+  await shared.setup.suggest();
   await shared.setup.next("Set muscle priorities");
   await shared.setup.next("Plan your time");
   expect((await drafts(shared))[2]).not.toBeNull();
@@ -212,9 +213,9 @@ test("half-made choices in Setup are not there for the next person", async ({
   expect(await drafts(shared)).toEqual([null, null, null]);
   await shared.passkeys.replace([]);
   await shared.signUp("Bob");
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
   await signOut(shared, site.url);
   await shared.passkeys.replace(keys);
   await shared.signIn();
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
 });

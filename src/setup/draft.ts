@@ -2,7 +2,7 @@ import { accessories, muscles } from "../model";
 import type { Muscle, Plan, Profile } from "../model";
 import { checkProfile } from "../storage";
 import type { Confirmed } from "./equipment";
-import { currentStop, type SetupStop, type SetupTrail } from "./trail";
+import { currentStop, START, type SetupStop, type SetupTrail } from "./trail";
 
 /**
  * What has been chosen in Setup, for as long as Setup is not finished.
@@ -58,7 +58,7 @@ const isStop = (value: unknown): value is SetupStop =>
   plain(value) &&
   (value.kind === "review" ||
     (value.kind === "goals" &&
-      [0, 1, 2, 3].includes(value.step as number) &&
+      [START, 0, 1, 2, 3].includes(value.step as number) &&
       (value.section === undefined || value.section === "volume")));
 
 /** The choices, if they are what this version of the app would have written. */
@@ -98,6 +98,19 @@ function beforeReview({ stops, cursor }: SetupTrail): SetupTrail | null {
   return { stops: steps, cursor: Math.min(cursor, steps.length - 1) };
 }
 
+/**
+ * Versions up to 0.9.0 began a first plan at its goal. Whoever has not gone on
+ * from there gets the question that now comes first, with what they chose.
+ */
+function fromStart(trail: SetupTrail): SetupTrail {
+  const [first] = trail.stops;
+  if (first.kind === "goals" && first.step === START) return trail;
+  return {
+    stops: [{ kind: "goals", step: START }, ...trail.stops],
+    cursor: trail.cursor && trail.cursor + 1,
+  };
+}
+
 function stored(): Record<string, unknown> | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
@@ -130,7 +143,12 @@ export function readDraft(id: DraftId): SetupDraft | null {
     // On review it is the saved plan again. Its unsaved changes are not kept.
     return currentStop(choices.trail).kind === "review" ? null : choices;
   const trail = beforeReview(choices.trail);
-  return trail && { ...choices, trail };
+  return (
+    trail && {
+      ...choices,
+      trail: kind === "new" ? trail : fromStart(trail),
+    }
+  );
 }
 
 export function writeDraft(id: DraftId, draft: SetupDraft) {

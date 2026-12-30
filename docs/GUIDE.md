@@ -6,6 +6,8 @@ How to plan, train and look after your data. Weights are in kilograms. To run yo
 
 ## First session
 
+Formline first asks how you want to start. **Suggest a plan** leads through the four steps below. **Build my own split** is described in the [next section](#build-your-own-split).
+
 1. Pick balanced growth, specialization or maintenance. Edit the muscle priorities and optionally enter recent weekly set counts.
 2. Pick a workout style and set your time budget. **Specialize** starts with **Focused**. Choose **Flexible** to mix muscle groups more freely. Turn on **Choose weekdays** for different limits on different days. Choose experience, equipment and exclusions. Review **Benches, racks and stations**. Machines plus cables start with an editable full-gym assumption.
 3. Open **Plan notes** to review the proposed split. If a priority gets no direct sets, change your inputs or explicitly accept that gap. Tap a day to change exercises, sets, order or weight increments. Accept the plan when it fits.
@@ -16,7 +18,7 @@ How to plan, train and look after your data. Weights are in kilograms. To run yo
 
 ## Build your own split
 
-Choose **Build my own** during setup or under **Plan → New plan**. Start with two to six blank days, use a template for day names and order, or choose **Copy current plan** to edit an independent copy of your workouts and training settings.
+Choose **Build my own split** on the first screen, or **Build my own** under **Plan → New plan**. Start with two to six blank days, use a template for day names and order, or choose **Copy current plan** to edit an independent copy of your workouts and training settings.
 
 Tap lifts in workout order and switch days with the numbers at the bottom. Search by name or describe a movement, such as “face the pad and open my arms”. A name the library doesn’t recognize can stay in the draft until you replace it or remove it. **Copy from…** fills an empty day with its own copy of another. Tap **Review day** to adjust sets or compare workout times before moving a lift. When a day is right, **Finish and go to** leads to the next one that is not finished. A finished day opens again when you change its lifts.
 
@@ -26,7 +28,7 @@ Open **View week** to see time, direct sets and training settings.
 
 Tap a muscle, then **Find room** to see how an extra lift or more sets would fit. Pick a day and a time limit. Choose **Every day** to check that limit across the week. These comparisons leave your settings alone. Review which lifts would move or lose sets before applying an option. **Undo** takes back the whole change.
 
-**Save plan** puts the first day on Today. Replacing a block requires confirmation and keeps History. Until then the draft lives only in this browser profile on this device. Return through **Build my own** to resume it. Backups and account sync omit drafts. If a draft fails to save, keep the tab open and retry before leaving.
+**Save plan** puts the first day on Today. Replacing a block requires confirmation and keeps History. Until then the draft lives only in this browser profile on this device. Return the same way to resume it. Backups and account sync omit drafts. If a draft fails to save, keep the tab open and retry before leaving.
 
 ## Training
 

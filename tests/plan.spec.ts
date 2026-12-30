@@ -5,6 +5,7 @@ import type { App } from "./support/app";
 async function openEditor(app: App) {
   const { setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");

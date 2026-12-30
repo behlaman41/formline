@@ -108,7 +108,7 @@ test("Resume opens the same day, list and place, without a keyboard", async ({
   const before = await place(builder);
   await builder.kept();
   await builder.back.click();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
   await app.saved();
   await app.page.close();
 

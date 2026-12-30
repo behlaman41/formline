@@ -497,7 +497,7 @@ test.describe("training that may be someone else's", () => {
   }) => {
     const { page } = app;
     const { builder, before, draft } = await bobsDraft(app, ANNS);
-    await expect(app.heading("Choose your goal")).toBeVisible();
+    await expect(app.heading("How do you want to start?")).toBeVisible();
     expect(await log(page)).toBeNull();
     expect(await stored(page, `${KEY}bob`)).toBe(draft);
     await builder.resume("2 of 2 days");

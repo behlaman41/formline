@@ -1,5 +1,7 @@
-import { Minus, Plus } from "lucide-react";
+import { ChevronRight, Minus, Plus } from "lucide-react";
+import { useId, type ReactNode } from "react";
 import type { Profile } from "../model";
+import { Whole } from "../ui/Whole";
 
 export { Sheet } from "../ui/Sheet";
 
@@ -36,6 +38,70 @@ export function Stepper({
         <Plus size={17} aria-hidden="true" />
       </button>
     </div>
+  );
+}
+
+/** One of the ways to a first plan: a whole card to tap. */
+export function Way({
+  glyph,
+  title,
+  text,
+  disabled,
+  onClick,
+}: {
+  glyph: ReactNode;
+  title: string;
+  text: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const id = useId();
+  return (
+    <button
+      type="button"
+      className="fs-way"
+      aria-labelledby={`${id}title`}
+      aria-describedby={`${id}text`}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {glyph}
+      <span className="fs-way-text">
+        <b id={`${id}title`}>
+          <Whole>{title}</Whole>
+        </b>{" "}
+        <small id={`${id}text`}>{text}</small>
+      </span>
+      <ChevronRight size={22} aria-hidden="true" />
+    </button>
+  );
+}
+
+/** Days side by side, each with its lifts, and room for the next one. */
+export function SplitGlyph() {
+  const lifts = [3, 2, 3, 1];
+  return (
+    <svg
+      className="fs-goal-glyph"
+      width="44"
+      height="36"
+      viewBox="0 0 44 36"
+      aria-hidden="true"
+    >
+      {lifts.flatMap((count, day) =>
+        Array.from({ length: count }, (_, i) => (
+          <rect
+            key={`${day}${i}`}
+            className={i ? undefined : "is-tall"}
+            x={2 + day * 10.5}
+            y={4 + i * 10}
+            width="8.5"
+            height="7.5"
+            rx="1.8"
+          />
+        )),
+      )}
+    </svg>
   );
 }
 

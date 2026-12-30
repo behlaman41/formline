@@ -32,6 +32,7 @@ for (const [width, height] of [
     }) => {
       const { page, setup } = app;
       await app.open();
+      await setup.suggest();
       await setup.choose("Goal", "Specialize");
       await setup.next("Specialize");
       await setup.focusTile("Side delts").click();

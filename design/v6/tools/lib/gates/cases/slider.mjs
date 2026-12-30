@@ -3,7 +3,7 @@ import { hitBox, r1, uncovered } from "../kit.mjs";
 import { analyzeRafIntervals, BUDGETS, measureIdlePeriod, sampleMachineLoad, summarizeTimings } from "../stats.mjs";
 
 const openTime = async (t) => {
-  await t.seed(null);
+  await t.steps();
   await t.tap("Continue", { settle: 500 });
   await t.tap("Continue", { settle: 600 });
 };
@@ -311,7 +311,8 @@ async function coldRun(t, kind) {
   const values = [];
   const once = async () => {
     if (kind === "today") await t.seed("month");
-    else await t.seed(null);
+    else if (kind === "welcome") await t.seed(null);
+    else await t.steps();
     if (kind === "today" || kind === "welcome") {
       await t.page.goto("about:blank");
       await t.page.goto(`${t.server.url}#/today`, { waitUntil: "commit" });
@@ -323,7 +324,7 @@ async function coldRun(t, kind) {
             try { new PerformanceObserver((l) => { for (const e of l.getEntries()) long.push(e.duration); }).observe({ type: "longtask", buffered: true }); } catch {}
             const look = () => {
               const words = document.querySelector("main")?.innerText ?? "";
-              if (/Start |Choose your goal|Continue/.test(words + (document.querySelector("#root")?.innerText ?? ""))) requestAnimationFrame((n) => done({ ms: Math.round(n), blank, longest: Math.round(Math.max(0, ...long)) }));
+              if (/Start |How do you want to start|Choose your goal|Continue/.test(words + (document.querySelector("#root")?.innerText ?? ""))) requestAnimationFrame((n) => done({ ms: Math.round(n), blank, longest: Math.round(Math.max(0, ...long)) }));
               else { blank++; requestAnimationFrame(look); }
             };
             look();

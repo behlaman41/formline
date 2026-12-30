@@ -219,7 +219,7 @@ add("name-join", "A name on the way in, with a keyboard", async (t) => {
   await named(t, { id: "join", rows: "I16.C I16.E S22.C", field: t.page.getByRole("textbox", { name: "Your name" }), button: t.button("Create passkey and join"), text: "Noor" });
 }, { envs: large });
 add("search", "Searching exercises, with a keyboard", async (t) => {
-  await t.seed(null);
+  await t.steps();
   for (let i = 0; i < 3; i++) await t.tap("Continue", { settle: 450 });
   await t.tap(/avoid/i, { settle: 600 });
   const field = t.page.getByRole("searchbox", { name: "Search exercises" });

@@ -5,6 +5,7 @@ test("session-time slider tracks continuously, supports tap, reversal, vertical 
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
 
@@ -76,6 +77,7 @@ test("setup footer stays fixed across steps and selecting High volume does not a
   await app.open();
   const footBox = async () => (await page.locator(".fs-foot").boundingBox())!;
 
+  await setup.suggest();
   const f0 = await footBox();
   await setup.next("Set muscle priorities");
   const f1 = await footBox();

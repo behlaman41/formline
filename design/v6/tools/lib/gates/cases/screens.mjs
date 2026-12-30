@@ -8,7 +8,7 @@ const envs = (e) => e.kind !== "reduced";
 const S = [];
 /** What must be on screen, so that no other screen is judged by mistake. */
 const IS = {
-  "setup-goal": "Choose your goal", "setup-priorities": "Muscle priorities|Set muscle priorities", "setup-all-muscles": "^All muscles", "setup-time": "Plan your time", "setup-weekdays": "Sunday|Sun\\b",
+  "setup-start": "Build my own split", "setup-goal": "Choose your goal", "setup-priorities": "Muscle priorities|Set muscle priorities", "setup-all-muscles": "^All muscles", "setup-time": "Plan your time", "setup-weekdays": "Sunday|Sun\\b",
   "setup-equipment": "Equipment and effort", "setup-volume-short": "Add \\d+ min|Use Standard", "setup-stations": "Benches, racks", "setup-avoid": "^Exercises to avoid", "setup-review": "Accept plan",
   "today-fresh": "Start Upper", "today-month": "Start Upper", "today-eight-lifts": "Start Full body A", "today-long": "Start", "today-offers": "suggested set changes?|Your call", "today-active": "Resume workout", "today-deload": "Deload|deload", "today-block-end": "Start next block", "today-return": "Start Upper",
   "today-row-open": "in reserve", "today-deload-sheet": "Deload timing", "today-discard": "Discard this workout",
@@ -37,12 +37,13 @@ const screen = (owner, id, row, also, open) =>
     },
   });
 const setupTo = async (t, step) => {
-  await t.seed(null);
+  await t.steps();
   for (let i = 0; i < step; i++) await t.tap("Continue", { settle: 500 });
 };
 const first = (t) => t.page.locator("main .td-lineup summary, details.fl-target > summary").first();
 
 // Setup
+screen("setup", "setup-start", "S01", ["I05"], (t) => t.seed(null));
 screen("setup", "setup-goal", "S01", ["I13", "I15"], (t) => setupTo(t, 0));
 screen("setup", "setup-priorities", "S02", ["I12"], (t) => setupTo(t, 1));
 screen("setup", "setup-all-muscles", "S02", ["I11"], async (t) => {
@@ -203,10 +204,10 @@ const reorder = async (t) => { await builder(t, "moving"); await t.tap("Reorder 
 const openLift = async (t) => { await builder(t, "day"); await t.tap(lift(t, "Cable Curl"), { settle: 600 }); };
 const filter = (t, name) => t.tap(t.page.getByRole("radiogroup", { name: "Find lifts by" }).locator("label").filter({ hasText: name }));
 const B = (id, also, open) => screen("builder", `builder-${id}`, "S27", also, open);
-B("days", ["I05"], async (t) => { await t.seed(null); await t.tap("Build my own"); });
+B("days", ["I05"], async (t) => { await t.seed(null); await t.tap(/^Build my own/); });
 B("setup-resume", [], (t) => t.seed(null, { draft: "states" }));
 B("start-over", ["I06"], async (t) => { await t.seed(null, { draft: "states" }); await t.tap("Start over"); });
-B("template", ["I05"], async (t) => { await t.seed(null); await t.tap("Build my own"); await t.tap(t.sheet().getByRole("button", { name: "Use a template" })); });
+B("template", ["I05"], async (t) => { await t.seed(null); await t.tap(/^Build my own/); await t.tap(t.sheet().getByRole("button", { name: "Use a template" })); });
 B("empty", ["I11", "I12"], (t) => builder(t, "blank"));
 B("picked", ["I12"], async (t) => { await builder(t, "blank"); await t.tap(listed(t, "barbell-bench-press")); await t.tap(listed(t, "seated-cable-row")); });
 B("search", ["I16"], async (t) => { await builder(t, "blank"); await filter(t, /^Search$/); await t.page.getByRole("searchbox", { name: "Search lifts" }).fill("curl"); });

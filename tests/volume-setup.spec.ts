@@ -37,6 +37,7 @@ const volumeRadio = (page: Page, name: string) =>
 /** Opens setup and moves to Step 4 with Specialize on Side delts + Biceps. */
 async function toSpecializeVolume(app: App) {
   await app.open();
+  await app.setup.suggest();
   await app.setup.choose("Goal", "Specialize");
   await app.setup.next("Specialize");
   await app.setup.focusTile("Side delts").click();
@@ -66,6 +67,7 @@ test("default volume follows experience until the user makes a deliberate pick",
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -125,6 +127,7 @@ test("chosen volume persists across review change, save, reload, backup restore 
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await page.getByRole("slider", { name: "Time per session" }).fill("90");
@@ -305,6 +308,7 @@ test("unresolved shortfall carries into Review above Accept and Adjust returns t
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -439,6 +443,7 @@ test("High tells the truth when it adds no sets, shows a visible remedy heading,
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");

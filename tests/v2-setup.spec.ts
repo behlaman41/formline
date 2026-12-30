@@ -20,6 +20,7 @@ const weekdaySwitch = (page: Page) =>
 
 async function toTime(app: App) {
   await app.open();
+  await app.setup.suggest();
   await app.setup.next("Set muscle priorities");
   await app.setup.next("Plan your time");
 }
@@ -150,6 +151,7 @@ test("a focus the equipment cannot train needs an explicit yes", async ({
 }) => {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   await setup.choose("Chest priority", "Focus");
@@ -282,6 +284,7 @@ test("full volume for other muscles shows its cost before it is chosen", async (
 }) => {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   await setup.choose("Biceps priority", "Focus");

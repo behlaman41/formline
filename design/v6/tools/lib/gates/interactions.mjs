@@ -10,7 +10,7 @@ const changes = (read) => ({ read: String(read) });
 const when = (test, arg) => ({ test: String(test), arg });
 const dialogs = (open) => when((open) => Boolean(document.querySelector("dialog[open]:not(.is-leaving)")) === open, open);
 const setup = (step) => async (t) => {
-  await t.seed(null);
+  await t.steps();
   for (let i = 0; i < step; i++) await t.tap("Continue", { settle: 500 });
 };
 const workout = (state, more) => (t) => t.seed(state, { route: "#/workout", ...more });

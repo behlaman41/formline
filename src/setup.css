@@ -293,6 +293,106 @@
   text-underline-offset: 3px;
 }
 
+/* How to start: two ways to a plan, as large as each other */
+.fs-start {
+  /* The title is where the steps have theirs, below their bar. */
+  padding-top: 18px;
+}
+.fs-start > .fs-heading {
+  text-wrap: balance;
+}
+.fs-ways {
+  container-type: inline-size;
+  margin-top: 20px;
+  display: grid;
+  gap: 12px;
+}
+.fs .fs-way {
+  width: 100%;
+  /* A little more of a tall screen. */
+  min-height: clamp(104px, 15vh, 136px);
+  padding: 20px 16px 20px 20px;
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 22px;
+  align-items: center;
+  gap: 16px;
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--ink);
+}
+.fs-way-text > b {
+  display: block;
+  font: var(--type-section);
+  letter-spacing: var(--track-section);
+}
+.fs-way-text > small {
+  display: block;
+  margin-top: 4px;
+  font: var(--type-body);
+  color: var(--ink-secondary);
+  text-wrap: pretty;
+}
+.fs-way > svg:last-child {
+  color: var(--ink-muted);
+}
+/* A draft, with the way to begin again in the same card. */
+.fs-way-more {
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.fs-way-more > .fs-way {
+  background: none;
+  box-shadow: none;
+}
+.fs .fs-way-more > .ui-quiet {
+  --press-inset: 4px;
+  width: 100%;
+  min-height: 52px;
+  /* Below the words above it. */
+  padding-inline: 80px 16px;
+  justify-content: flex-start;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+/* Large text: the words get the whole width, below the glyph. */
+@container (max-width: 17rem) {
+  .fs .fs-way {
+    grid-template-columns: minmax(0, 1fr) 22px;
+    row-gap: 12px;
+  }
+  .fs-way-text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .fs .fs-way-more > .ui-quiet {
+    padding-inline: 20px 16px;
+  }
+}
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 18rem) {
+    .fs .fs-way {
+      grid-template-columns: minmax(0, 1fr) 22px;
+      row-gap: 12px;
+    }
+    .fs-way-text {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+    .fs .fs-way-more > .ui-quiet {
+      padding-inline: 20px 16px;
+    }
+  }
+}
+.fs-way .fs-goal-glyph rect {
+  fill: #87a294;
+}
+.fs-way .fs-goal-glyph rect.is-tall {
+  fill: var(--moss);
+}
+
 /* Goal */
 .fs-goals {
   margin-top: 20px;
@@ -489,7 +589,7 @@
   font-weight: 600;
   color: var(--ink-muted);
 }
-.fs .fs-quiet.fs-restore-in-pane {
+.fs .fs-quiet.fs-restore {
   width: auto;
   margin-top: 12px;
   padding: 8px 12px 8px 0;

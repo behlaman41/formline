@@ -39,6 +39,7 @@ test("the quick grid sets focus and the detail sheet keeps every level", async (
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   await expect(page.getByText("Step 2 of 4")).toBeVisible();
@@ -93,6 +94,7 @@ test("reordering is separate from opening a day and keeps weekday limits", async
 }) => {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.choose("Training days a week", "3");
@@ -151,6 +153,7 @@ test("days close to the limit say so, and the notes match the Plan tab", async (
 }) => {
   const { page, setup, editor } = app;
   await app.open();
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await setup.next("Specialize");
   await setup.focusTile("Side delts").click();
@@ -195,6 +198,7 @@ for (const [width, height] of [
       expect(await sideways(page), name).toEqual([]);
     };
     await app.open();
+    await setup.suggest();
     await setup.choose("Goal", "Specialize");
     await check("goal");
     await setup.next("Specialize");
@@ -245,6 +249,7 @@ test("browser Back and Forward preserve every choice across Setup steps and revi
   await app.open();
 
   // Step 0: Goal & calorie deficit.
+  await setup.suggest();
   await setup.choose("Goal", "Specialize");
   await page.getByRole("switch", { name: /calorie deficit/ }).check();
 
@@ -361,7 +366,7 @@ test("browser Back and Forward preserve every choice across Setup steps and revi
   // Wait for route.ts's async history sync (balance -> history.go(-1)) to finish.
   await expect
     .poll(() => page.evaluate(() => history.state?.formline?.layer))
-    .toBe(2);
+    .toBe(3);
   await page.goForward();
   await expect(app.heading("Equipment and effort")).toBeVisible();
   await expect(
@@ -430,14 +435,14 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   await expect(app.button("New plan")).toBeVisible();
 });
 
-test("Goal Restore link aligns left and Priorities Off tiles center name and Off together", async ({
+test("Restore link aligns left and Priorities Off tiles center name and Off together", async ({
   app,
 }) => {
   const { page, setup } = app;
   await app.open();
 
-  // Goal screen: Restore a backup text aligns left with the page heading.
-  const headingBox = (await app.heading("Choose your goal").boundingBox())!;
+  // First screen: Restore a backup text aligns left with the page heading.
+  const headingBox = (await setup.asks.boundingBox())!;
   const restoreTextLeft = await app
     .button("Restore a backup")
     .evaluate((el) => {
@@ -448,6 +453,7 @@ test("Goal Restore link aligns left and Priorities Off tiles center name and Off
   expect(Math.abs(restoreTextLeft - headingBox.x)).toBeLessThanOrEqual(2);
 
   // Priorities: name and "Off" sit centered as a pair with equal space above and below.
+  await setup.suggest();
   await setup.next("Muscle priorities");
   const offTile = setup.focusTile("Front delts");
   const gaps = await offTile.evaluate((el) => {
@@ -620,13 +626,16 @@ test("choices on a fresh device are there after leaving the app and coming back"
   const { page } = app;
   await app.open();
   const address = page.url();
+  await app.setup.suggest();
   await choose(app);
   await expectChosen(app);
+  await back(page);
+  await expect(app.setup.asks).toBeVisible();
   // Nothing is left to go back to here, so this leaves the app.
   await back(page);
   await expect(page).toHaveURL("about:blank");
   await page.goForward();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await app.setup.suggest();
   await expect(page.getByRole("radio", { name: /^Specialize/ })).toBeChecked();
   for (const title of [
     "Choose your focus",
@@ -646,6 +655,7 @@ test("a reload in the middle of Setup keeps the choices and the step", async ({
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await choose(app);
   await reload(page);
   await expectChosen(app);
@@ -870,6 +880,7 @@ for (const [width, height] of [
     };
 
     await app.open();
+    await setup.suggest();
     await build();
     await check("Review");
     await reorder("Review");
@@ -938,6 +949,7 @@ test("the same choices with and without weekdays give the same plan", async ({
   const places = page.locator(".fs-session-day");
   const facts = page.locator(".fs-meta > span");
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -973,6 +985,7 @@ test("weekdays and their limits are back with the day count they were chosen for
 }) => {
   const { page, setup } = app;
   await app.open();
+  await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   const count = (days: number) =>

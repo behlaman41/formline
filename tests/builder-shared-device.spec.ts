@@ -93,7 +93,7 @@ test("a split that someone else makes and saves leaves the first person's traini
 
   await shared.passkeys.replace([]);
   await shared.signUp("Bob");
-  await expect(shared.heading("Choose your goal")).toBeVisible();
+  await expect(shared.heading("How do you want to start?")).toBeVisible();
   const bob = await accountId(shared.page);
   await expect(shared.button(/^Resume split/)).toHaveCount(0);
   await builder.start.click();

@@ -100,6 +100,9 @@ const ofSetup = (moved: Moved[]) =>
       by === "fs-progress-in",
   );
 
+const progress = (moved: Moved[]) =>
+  moved.filter(({ by }) => by === "fs-progress-in").length;
+
 /**
  * Stops everything that moves at one moment of its time, in the first frame
  * that shows `selector`. A tap then meets a screen that is still arriving,
@@ -141,7 +144,7 @@ const targets = (page: Page, selector: string) =>
 
 /** To the last question of a new setup. */
 async function questions(app: App) {
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await app.setup.suggest();
   await app.setup.next("Set muscle priorities");
   await app.setup.next("Plan your time");
   await app.setup.next("Equipment and effort");
@@ -525,7 +528,7 @@ withoutAccounts(
     await page.setViewportSize({ width: 390, height: 844 });
     await recordMotion(page);
     await app.open();
-    await expect(app.heading("Choose your goal")).toBeVisible();
+    await expect(app.setup.asks).toBeVisible();
 
     // Forward step moves in from positive X; Back moves in from negative X.
     const captureStepFromX = async (trigger: () => Promise<void>) => {
@@ -551,6 +554,20 @@ withoutAccounts(
         () => Reflect.get(window, "__lastFromX") as number | null,
       );
     };
+
+    const firstX = await captureStepFromX(() => app.setup.suggest());
+    expect(firstX).toBeGreaterThan(0);
+    const outX = await captureStepFromX(async () => {
+      await page.locator(".fs-back").click();
+      await expect(app.setup.asks).toBeVisible();
+    });
+    expect(outX).toBeLessThan(0);
+    // The bar fills each time the steps begin, and only then.
+    await motion(page);
+    await app.setup.suggest();
+    await expect
+      .poll(async () => progress(await seen(page)))
+      .toBeGreaterThanOrEqual(1);
 
     const forwardX = await captureStepFromX(async () => {
       await app.button("Continue").click();
@@ -745,8 +762,6 @@ withAccounts(
       await recordMotion(page);
       return { context, page, app: new App(page, site.url) };
     };
-    const progress = (moved: Moved[]) =>
-      moved.filter(({ by }) => by === "fs-progress-in").length;
     const slides = (moved: Moved[]) =>
       moved.filter(({ from }) => from === "translate3d(0, 12px, 0)").length;
     const goals = async ({ page, app }: { page: Page; app: App }) => {
@@ -766,10 +781,10 @@ withAccounts(
       await app.button("Create passkey and join").click();
       // WebKit passes for an iPad here, which is told about the Home Screen.
       const guide = app.button("Continue in the browser");
-      const goal = app.heading("Choose your goal");
-      await expect(guide.or(goal)).toBeVisible({ timeout: 20_000 });
+      const { asks } = app.setup;
+      await expect(guide.or(asks)).toBeVisible({ timeout: 20_000 });
       if (await guide.isVisible()) await guide.click();
-      await expect(goal).toBeVisible();
+      await expect(asks).toBeVisible();
     };
     const bob = person(site).authenticator;
 
@@ -803,17 +818,22 @@ withAccounts(
     moved = await motion(second.page);
     expect([slides(moved), progress(moved)]).toEqual([1, 0]);
     // Straight on to it: every screen that comes washes in, so Setup would show.
-    expect(moved.map(({ screen }) => screen)).not.toContain("Choose your goal");
+    for (const setup of ["How do you want to start?", "Choose your goal"])
+      expect(moved.map(({ screen }) => screen)).not.toContain(setup);
     await goals(second);
     moved = await motion(second.page);
     expect([slides(moved), progress(moved)]).toEqual([0, 0]);
     await second.context.close();
 
-    // A new account goes on to the first question, where both show, once.
+    // A new account goes on to the first question, where it shows, once. The
+    // bar belongs to the steps, and fills as they begin.
     const third = await phone(person(site).authenticator, "no-preference");
     await join(third, "Cleo");
+    await expect.poll(async () => slides(await seen(third.page))).toBe(1);
+    expect(progress(await motion(third.page))).toBe(0);
+    await third.app.setup.suggest();
     await expect.poll(async () => progress(await seen(third.page))).toBe(1);
-    expect(slides(await motion(third.page))).toBe(1);
+    expect(slides(await motion(third.page))).toBe(0);
     await third.context.close();
 
     // No account, no arrival.
@@ -822,7 +842,7 @@ withAccounts(
       url === "/healthz" ? { status: 503 } : undefined;
     await fourth.page.goto(`${site.url}#/signin`);
     await fourth.app.button("Open Formline").click();
-    await expect(fourth.app.heading("Choose your goal")).toBeVisible();
+    await expect(fourth.app.setup.asks).toBeVisible();
     await fourth.page.waitForTimeout(100);
     moved = await motion(fourth.page);
     expect([slides(moved), progress(moved)]).toEqual([0, 0]);
@@ -910,6 +930,7 @@ withoutAccounts(
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await recordMotion(page);
     await app.open();
+    await app.setup.suggest();
     await app.setup.next("Set muscle priorities");
     await motion(page);
     await page.locator(".ui-chip").first().click();

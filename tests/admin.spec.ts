@@ -78,7 +78,7 @@ const setSignUps = async (owner: Person, enabled: boolean) =>
 async function signIn(app: App) {
   await app.page.goto(`${app.url}#/signin`);
   await app.button("Sign in with a passkey").click();
-  await expect(app.heading("Choose your goal")).toBeVisible({
+  await expect(app.heading("How do you want to start?")).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -428,7 +428,7 @@ test("on an iPhone: let in by name, an account, then the Home Screen, then the s
   await page.reload();
   await expect(steps).toHaveCount(3);
   await app.button("Continue in the browser").click();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
 
   // Tapped again in the chat.
   await page.goto(invite);
@@ -446,12 +446,12 @@ test("on an iPhone: let in by name, an account, then the Home Screen, then the s
   await expect(installed.heading("Sign in")).toBeVisible();
   await expect(installed.button("Create account")).toBeVisible();
   await installed.button("Sign in with a passkey").click();
-  await expect(installed.heading("Choose your goal")).toBeVisible({
+  await expect(installed.heading("How do you want to start?")).toBeVisible({
     timeout: 20_000,
   });
   // No guide to where they already are.
   await installed.page.goto(`${site.url}#/install`);
-  await expect(installed.heading("Choose your goal")).toBeVisible();
+  await expect(installed.heading("How do you want to start?")).toBeVisible();
 });
 
 test("with sign-ups closed, an invite and the installed iPhone app still work", async ({
@@ -475,7 +475,7 @@ test("with sign-ups closed, an invite and the installed iPhone app still work", 
   await expect(installed.button("Create account")).toHaveCount(0);
   await expect(installed.page.getByRole("textbox")).toHaveCount(0);
   await installed.button("Sign in with a passkey").click();
-  await expect(installed.heading("Choose your goal")).toBeVisible({
+  await expect(installed.heading("How do you want to start?")).toBeVisible({
     timeout: 20_000,
   });
 });
@@ -541,7 +541,7 @@ test("Back never leads to a code, whichever way someone left its page", async ({
   await start(ashas, invite);
   await ashas.button("Sign in").click();
   await ashas.button("Sign in with a passkey").click();
-  await expect(ashas.heading("Choose your goal")).toBeVisible();
+  await expect(ashas.heading("How do you want to start?")).toBeVisible();
   await forgets(ashas, invite);
 
   // By joining.
@@ -551,7 +551,7 @@ test("Back never leads to a code, whichever way someone left its page", async ({
   await bobs.button("Create passkey and join").click();
   await expect(bobs.heading("Put Formline on your Home Screen")).toBeVisible();
   await bobs.button("Continue in the browser").click();
-  await expect(bobs.heading("Choose your goal")).toBeVisible();
+  await expect(bobs.heading("How do you want to start?")).toBeVisible();
   await forgets(bobs, invite);
 
   const recovery = async () => {
@@ -570,7 +570,7 @@ test("Back never leads to a code, whichever way someone left its page", async ({
   await start(second, spare);
   await second.button("Sign in instead").click();
   await second.button("Sign in with a passkey").click();
-  await expect(second.heading("Choose your goal")).toBeVisible();
+  await expect(second.heading("How do you want to start?")).toBeVisible();
   await forgets(second, spare);
 
   // By recovering.
@@ -645,7 +645,7 @@ test("on Android: one tap where Chrome offers it, else the menu", async ({
   await app.button("Install Formline").click();
   await expect(app.heading("Formline is on your phone")).toBeVisible();
   await app.button("Continue here").click();
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
 });
 
 test("on a computer, joining leads straight into the app", async ({
@@ -657,7 +657,7 @@ test("on a computer, joining leads straight into the app", async ({
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
   });
   await join(app, await inviteFrom(await admin(site)), "Bob");
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
 });
 
 test("inside another app, the link is taken to the real browser", async ({
@@ -698,7 +698,7 @@ test("without the inviter’s name, the invite works as before", async ({
       ? { status: 404, body: { error: "not_found" } }
       : undefined;
   await join(app, invite, "Bob");
-  await expect(app.heading("Choose your goal")).toBeVisible();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
 });
 
 test("every new screen fits 320 with text twice as large", async ({

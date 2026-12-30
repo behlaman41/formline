@@ -134,8 +134,6 @@ const targets = (page: Page, selector: string) =>
     .evaluateAll((nodes) =>
       nodes
         .map((node) => node.getBoundingClientRect())
-        // A sheet that has closed is still there for a moment, without a size.
-        .filter(({ width }) => width > 0)
         .map(({ x, y, width, height }) =>
           [x, y, width, height].map((n) => Math.round(n * 10) / 10),
         ),
@@ -661,7 +659,8 @@ withoutAccounts(
     await page.evaluate(() =>
       document.getAnimations().forEach((animation) => animation.finish()),
     );
-    expect(await targets(page, ".fs-column")).toEqual(before);
+    // The sheet takes a moment to leave.
+    await expect.poll(() => targets(page, ".fs-column")).toEqual(before);
 
     const deload = page.locator(".fl-today button.td-line[data-deload]");
     await holdAt(page, ".fl-today [data-pane]", 30);
@@ -679,7 +678,10 @@ withoutAccounts(
     await page.evaluate(() =>
       document.getAnimations().forEach((animation) => animation.finish()),
     );
-    expect(await targets(page, ".fl-today [data-pane]")).toEqual(arriving);
+    // The sheet takes a moment to leave.
+    await expect
+      .poll(() => targets(page, ".fl-today [data-pane]"))
+      .toEqual(arriving);
   },
 );
 

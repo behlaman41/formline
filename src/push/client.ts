@@ -334,9 +334,15 @@ export class PushClient {
       await current?.unsubscribe().catch(() => {});
       return;
     }
-    // They said no, or closed the question. The switch stays off, and if it
-    // was a no, Settings says how to change it.
-    if (!allowed()) return;
+    // They said no, or closed the question. The switch stays off. After a no
+    // Settings says how to change it, and otherwise asking again is the way.
+    if (!allowed()) {
+      if (Notification.permission === "denied") return;
+      throw new AccountError(
+        "unanswered",
+        "Notifications are still off. Turn this on again and choose Allow.",
+      );
+    }
     let subscription: PushSubscription;
     try {
       subscription = await subscribe(saved.key, saved.endpoint);

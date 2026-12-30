@@ -468,7 +468,7 @@ test.describe("training that may be someone else's", () => {
     const { builder, before, draft } = await bobsDraft(app, UNCLAIMED);
     await app
       .sheet("Is this training yours?")
-      .getByRole("button", { name: "Not now" })
+      .getByRole("button", { name: "Decide later" })
       .click();
 
     // Neither the address nor the button opens it beside that log.

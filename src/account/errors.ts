@@ -15,17 +15,15 @@ const MESSAGES: Record<string, string> = {
   signed_out: "You’ve been signed out. Sign in again to carry on.",
   account_mismatch:
     "Someone else signed in in this browser, so nothing was changed.",
-  admin_only: "Only the person who runs this Formline can do that.",
+  admin_only: "Only the admin can do that.",
   code_invalid:
     "This link doesn’t work. It may have expired, been used or been replaced. Ask for a new one.",
   no_admin_yet:
     "This Formline isn’t set up yet. The person who runs it makes the first account.",
-  sign_up_closed:
-    "New accounts are closed. Ask the person who runs this Formline for an invite link.",
-  sign_up_full:
-    "This Formline is full. Ask the person who runs it for an invite link.",
+  sign_up_closed: "New accounts are closed. Ask the admin for an invite link.",
+  sign_up_full: "This Formline is full. Ask the admin for an invite link.",
   sign_up_limit:
-    "Too many new accounts were made today. Try again tomorrow, or ask the person who runs this Formline for an invite link.",
+    "Too many new accounts were made today. Try again tomorrow, or ask the admin for an invite link.",
   invalid_name:
     "Use a name of 1 to 60 characters, on one line and without hidden characters.",
   name_taken:

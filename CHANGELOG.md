@@ -10,6 +10,9 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 
 - **Swipe between the tabs.** A swipe left or right moves between Today, History, Plan and Settings, and the screen follows your finger. A sheet or a question that is open stays where it is.
 - **Edit a past workout.** Open it in History and tap **Edit** to correct a set, mark it as skipped or delete the workout. It says what that does to your next targets, and each change can be undone.
+- The list of invites says how far each one got: not sent, copied, shared or opened in WhatsApp, used, or withdrawn. It remembers this on the device the invite was made on.
+- **Restore** for a log under **Settings → Kept on this device**, which so far could only be downloaded and read in again.
+- After **Later** in a workout, the update is offered once more when the workout is finished.
 
 ### Changed
 
@@ -21,6 +24,21 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Today shows a workout you did today and leads to its log.
 - **An update is easier to notice.** Its line at the top has the app’s green and a solid **Update now**, and a soft light crosses it once when it arrives.
 - Rows and screens open with fewer late frames in Safari.
+- **The update line says why and that it is safe:** “An update with fixes.”, and in a workout “Fixes ready. Sets kept.”.
+- **Signing out another device asks first.** It names the device and says that its log stays on it and can still be opened there, but is not backed up any more.
+- **An invite has two steps.** You see and change the message first, and **Create link** makes the link. Closing a link that nobody has yet asks whether to withdraw it. A recovery link asks the same way.
+- After signing out, the first screen is **Sign in**, which says that your training is still on this device. After deleting the account it says that the account is deleted.
+- From an invite or a recovery link you can go to **Sign in** and back again.
+- A recovery link says whose account it opens and what it changes if somebody is signed in here, and a used one says so as soon as it is opened.
+- **Sign in** in Settings opens the same screen as everywhere else, and **Not now** and signing in lead back to where you were. **Create account** is not offered there while new accounts are closed.
+- Restoring a backup downloads your current log first, as every other way of replacing it does.
+- Only one line at a time stands at the top: a change to your account comes before an update, and an update before a reminder.
+
+### Fixed
+
+- On a new phone, the first question of the setup no longer shows for a moment while a slow server wakes up, and then makes way for creating an account.
+- **Update now?** says what really happens: your answers in the setup are kept, and unsaved changes to a plan are lost.
+- Closing the phone’s question about notifications without an answer says that they are still off, instead of nothing.
 
 ## [0.9.0] - 2026-12-30
 

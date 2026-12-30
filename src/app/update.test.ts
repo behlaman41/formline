@@ -5,7 +5,9 @@ import {
   decide,
   due,
   safeToReload,
+  putOff,
   type Moment,
+  type Presence,
 } from "./update";
 
 const resting: Moment = {
@@ -49,8 +51,8 @@ describe("safe to reload", () => {
 
 describe("a version that is ready", () => {
   const at = 1_000_000;
-  const back = { returned: at, touched: 0, later: false };
-  const used = { ...back, touched: at + 1 };
+  const back: Presence = { returned: at, touched: 0, later: false };
+  const used: Presence = { ...back, touched: at + 1 };
 
   it("opens when the app comes back into view", () => {
     expect(decide(at, back, false, resting)).toBe("open");
@@ -77,8 +79,28 @@ describe("a version that is ready", () => {
     expect(decide(at + IDLE + 1, used, true, resting)).toBe("ask");
   });
   it("is quiet after Later", () => {
-    const later = { ...used, later: true };
-    expect(decide(at + 9 * IDLE, later, false, resting)).toBe("wait");
-    expect(decide(at + 2, later, true, resting)).toBe("wait");
+    for (const later of ["pause", "return"] as const) {
+      const quiet: Presence = { ...used, later };
+      expect(decide(at + 9 * IDLE, quiet, false, resting)).toBe("wait");
+      expect(decide(at + 2, quiet, true, resting)).toBe("wait");
+    }
+  });
+  it("is offered once more when a workout is finished, and only offered", () => {
+    const summary = { ...resting, page: "summary" };
+    const put: Presence = { ...used, later: putOff(false, "workout") };
+    const long = at + 9 * IDLE;
+    expect(decide(long, put, false, { ...resting, workout: true })).toBe(
+      "wait",
+    );
+    expect(decide(long, put, false, summary)).toBe("ask");
+    // It stays there on the way back to Today, and never opens by itself.
+    const again: Presence = { ...used, later: "again" };
+    expect(decide(long, again, false, summary)).toBe("ask");
+    expect(decide(long, again, false, resting)).toBe("ask");
+    // A second Later is the last word.
+    for (const answer of [putOff("again", "today"), putOff(false, "summary")])
+      expect(decide(long, { ...used, later: answer }, false, summary)).toBe(
+        "wait",
+      );
   });
 });

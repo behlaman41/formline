@@ -11,14 +11,14 @@ import { Section } from "../app/ui";
 import { markAccountArrived } from "../ui/motion";
 import "./account.css";
 import { useAccounts, useNow, useOnline, useTask } from "./context";
-import { Problem, TaskButton } from "./parts";
-import { syncStatus } from "./words";
+import { NOTHING_YET, syncStatus } from "./words";
 
 /** The Account part of Settings. Nothing at all where there are no accounts. */
 export function AccountSection() {
   const { view } = useAccounts();
   if (!view.available) return null;
   const { signedIn, accountId } = view.sync.link;
+  const shut = view.signUp === "closed" || view.signUp === "full";
   if (signedIn)
     return (
       <Section title="Account">
@@ -42,8 +42,11 @@ export function AccountSection() {
                 ? "Your training isn’t being backed up while you’re signed out."
                 : "Sign in to back up your training."}
             </p>
-            <SignInButton />
-            {!accountId && (
+            <button className="ui-secondary" onClick={() => go("signin")}>
+              Sign in
+            </button>
+            {/* Not where it would only lead to a no. The notice says why. */}
+            {!accountId && !shut && (
               <button className="ui-quiet" onClick={() => go("create")}>
                 Create account
               </button>
@@ -134,7 +137,7 @@ export function SyncFact() {
       <span role="status" data-testid="sync-status" data-tone={status.tone}>
         {status.text}
       </span>
-      {signedIn && !paused && (
+      {signedIn && !paused && status.text !== NOTHING_YET && (
         <button
           className="ui-quiet"
           disabled={sync.running || sync.outcome?.kind === "broken"}
@@ -168,25 +171,23 @@ export function SyncHelp() {
 }
 
 /** Signing in, with the words for its button while it lasts. */
-export function useSignIn(onDone?: () => Promise<void>) {
+export function useSignIn(onDone: () => Promise<void>) {
   const { accounts } = useAccounts();
   const [opening, setOpening] = useState(false);
   const { busy, error, code, run } = useTask();
   const start = () =>
     void run(() =>
-      onDone
-        ? // The screens in front of the app stay until this is over.
-          accounts.hold(async () => {
-            try {
-              await accounts.signIn();
-              markAccountArrived();
-              setOpening(true);
-              await onDone();
-            } finally {
-              setOpening(false);
-            }
-          })
-        : accounts.signIn(),
+      // The screens in front of the app stay until this is over.
+      accounts.hold(async () => {
+        try {
+          await accounts.signIn();
+          markAccountArrived();
+          setOpening(true);
+          await onDone();
+        } finally {
+          setOpening(false);
+        }
+      }),
     );
   return {
     busy,
@@ -195,7 +196,7 @@ export function useSignIn(onDone?: () => Promise<void>) {
     start,
     doing: opening ? "Opening your log…" : "Signing in…",
     /** It may have failed because this device has no passkey for the site. */
-    noPasskey: !!error && code !== "unreachable",
+    noPasskey: !!error && !["unreachable", "not_begun"].includes(code),
   };
 }
 
@@ -204,7 +205,10 @@ export const CreateInstead = ({ link }: { link: boolean }) => (
   <p className="ac-hint">
     No passkey for Formline on this device?{" "}
     {link ? (
-      <button className="ac-inline" onClick={() => go("create")}>
+      <button
+        className="ac-inline"
+        onClick={() => go("create", undefined, true)}
+      >
         Create an account instead.
       </button>
     ) : (
@@ -212,21 +216,3 @@ export const CreateInstead = ({ link }: { link: boolean }) => (
     )}
   </p>
 );
-
-function SignInButton() {
-  const { busy, doing, error, noPasskey, start } = useSignIn();
-  return (
-    <>
-      <TaskButton
-        className="ui-secondary"
-        busy={busy}
-        doing={doing}
-        onClick={start}
-      >
-        Sign in with a passkey
-      </TaskButton>
-      <Problem text={error} />
-      {noPasskey && <CreateInstead link />}
-    </>
-  );
-}

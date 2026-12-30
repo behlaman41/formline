@@ -1,41 +1,16 @@
 // The admin's panel, sending an invite, and what whoever gets it meets.
-import type { BrowserContextOptions, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { codeIn, type Device as Person } from "../server/testing/device.ts";
 import { App } from "./support/app";
-import { type AccountServer, expect, test as base } from "./support/accounts";
-import {
-  admin,
-  inviteFrom,
-  person,
-  softPasskeys,
-} from "./support/soft-passkeys";
+import type { AccountServer } from "./support/accounts";
+import { expect, test } from "./support/phone";
+import { admin, inviteFrom, person } from "./support/soft-passkeys";
 
 const IPHONE =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
 const WHATSAPP = `${IPHONE.split(" Version")[0]} Mobile/15E148 WhatsApp/25.1`;
 const ANDROID =
   "Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36";
-
-interface Fixtures {
-  /** A browser of this person's, with their passkeys. */
-  phone: (whose: Person, options?: BrowserContextOptions) => Promise<App>;
-}
-const test = base.extend<Fixtures>({
-  phone: async ({ browser, contextOptions, site }, use) => {
-    const opened: Awaited<ReturnType<typeof browser.newContext>>[] = [];
-    await use(async (whose, options) => {
-      const context = await browser.newContext({
-        ...contextOptions,
-        ...options,
-      });
-      opened.push(context);
-      const page = await context.newPage();
-      await softPasskeys(page, whose.authenticator);
-      return new App(page, site.url);
-    });
-    for (const context of opened) await context.close();
-  },
-});
 
 const link = (page: Page) => page.getByTestId("secret-link");
 const list = (page: Page, name: string) => page.getByRole("list", { name });
@@ -81,6 +56,20 @@ async function signIn(app: App) {
   await expect(app.heading("How do you want to start?")).toBeVisible({
     timeout: 20_000,
   });
+}
+/** Makes an invite, as far as its link. */
+async function create(app: App) {
+  await app.button("Create invite").click();
+  await app.button("Create link").click();
+  return link(app.page).innerText();
+}
+/** Closes a link that nobody was given, and stands by it. */
+async function leave(app: App) {
+  await app.page.keyboard.press("Escape");
+  await app
+    .sheet("Close without sending?")
+    .getByRole("button", { name: "Close", exact: true })
+    .click();
 }
 /** Takes the only open invite back, and says yes to that. */
 async function withdraw(app: App) {
@@ -130,11 +119,10 @@ test("the admin sees who is here, how they came, and every invite", async ({
   ).toContainText(["Used by Bob"]);
   await expect(app.page.getByText("No invites waiting.")).toBeVisible();
 
-  await app.button("Create invite").click();
-  const made = await link(app.page).innerText();
-  await app.sheet("Send invite").getByRole("button", { name: "Close" }).click();
+  const made = await create(app);
+  await leave(app);
   const waiting = list(app.page, "Open invites").getByRole("listitem");
-  await expect(waiting).toContainText(["Waiting"]);
+  await expect(waiting).toContainText(["Not sent"]);
   await withdraw(app);
   await expect(app.page.getByText("No invites waiting.")).toBeVisible();
   await expect(
@@ -169,11 +157,10 @@ test("an invite goes to WhatsApp, the share sheet or the clipboard, in the admin
     return route.fulfill({ body: "WhatsApp" });
   });
   await panel(app);
-  await app.button("Create invite").click();
+  const first = await create(app);
   const words = page.getByRole("textbox", { name: "Message" });
   await expect(words).toHaveValue(/iPhone: .*Safari.*“Add to Home Screen”/);
   await expect(words).toHaveValue(/Android: .*Chrome.*“Install”/);
-  const first = await link(page).innerText();
 
   const own = "Hé & welcome?\n100% yours #1 💪";
   await words.fill(own);
@@ -199,9 +186,8 @@ test("an invite goes to WhatsApp, the share sheet or the clipboard, in the admin
   expect(await kept()).toContain("welcome");
   expect(await kept()).not.toContain(codeIn(first));
   await page.reload();
-  await app.button("Create invite").click();
+  expect(await create(app)).not.toBe(first);
   await expect(words).toHaveValue(own);
-  expect(await link(page).innerText()).not.toBe(first);
   await app.button("Use Formline’s wording").click();
   await expect(words).toHaveValue(/^I’d like you to have Formline/);
   expect(await kept()).not.toContain("welcome");
@@ -216,7 +202,7 @@ test("closing the share sheet is no fault, and without one there are two ways", 
     Reflect.deleteProperty(Navigator.prototype, "share");
   });
   await panel(app);
-  await app.button("Create invite").click();
+  await create(app);
   await expect(app.button("Copy")).toBeVisible();
   await expect(app.button("Share")).toHaveCount(0);
   await app.page.evaluate(() =>
@@ -224,10 +210,12 @@ test("closing the share sheet is no fault, and without one there are two ways", 
       share: () => Promise.reject(new DOMException("closed", "AbortError")),
     }),
   );
-  await app.page.keyboard.press("Escape");
-  await app.button("Create invite").click();
+  await leave(app);
+  await create(app);
   await app.button("Share").click();
   await expect(app.sheet("Send invite").getByRole("alert")).toHaveCount(0);
+  // Nor is it said to be shared.
+  await expect(app.sheet("Send invite")).toContainText("Nobody has it yet");
 });
 
 test("nobody but the admin finds the panel, whatever the device says", async ({
@@ -319,9 +307,8 @@ test("an invite that was used in the meantime brings the new person along", asyn
   // The same when it only comes to light with the next invite.
   const forMax = await inviteFrom(asha);
   await person(site).join(codeIn(forMax), "Max");
-  await app.button("Create invite").click();
-  await expect(link(app.page)).toBeVisible();
-  await app.page.keyboard.press("Escape");
+  await create(app);
+  await leave(app);
   await expect(list(app.page, "Past invites")).toContainText("Used by Max");
   await expect(people).toHaveCount(3);
   await expect(places).toContainText("3 of 50 places used");
@@ -739,7 +726,7 @@ test("every new screen fits 320 with text twice as large", async ({
     list(app.page, "Past invites").getByRole("listitem"),
   ).toContainText(["Withdrawn", "Used by Maximiliana’s laptop"]);
   expect(await fits(app.page)).toBe(true);
-  await app.button("Create invite").click();
+  await create(app);
   const whatsApp = app.page.getByRole("link", { name: "Send on WhatsApp" });
   await expect(whatsApp).toBeInViewport({ ratio: 1 });
   expect(await fits(app.page)).toBe(true);

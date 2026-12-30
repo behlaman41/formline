@@ -25,14 +25,17 @@ export function downloadJson(json: string, prefix = "formline") {
 export const Replacing = ({
   current,
   backup,
+  name,
 }: {
   /** Null when it could not be opened. */
   current: State | null;
   backup: State;
+  /** What the other one is, such as "Backup file". */
+  name: string;
 }) => (
   <dl className="ac-logs">
     <LogLine label="Current log" log={current} />
-    <LogLine label="Backup file" log={backup} />
+    <LogLine label={name} log={backup} />
   </dl>
 );
 

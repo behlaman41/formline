@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   Check,
+  Clock,
   Copy,
   RefreshCw,
   ShieldAlert,
@@ -19,6 +20,7 @@ import {
 } from "../ui/motion";
 import { fit } from "../ui/pane";
 import { useTask } from "./context";
+import type { Sent } from "./sent";
 
 /** A notice that stays until it is dealt with, in the shell's own row. */
 export function NoticeBar({
@@ -296,6 +298,7 @@ export function CopyButton({
   text,
   shown,
   run,
+  onCopied,
   children,
 }: {
   className: string;
@@ -304,6 +307,7 @@ export function CopyButton({
   shown?: RefObject<HTMLElement | null>;
   /** Shows what went wrong beside its other actions. */
   run: ReturnType<typeof useTask>["run"];
+  onCopied?: () => void;
   children: string;
 }) {
   const [copied, setCopied] = useState("");
@@ -327,6 +331,7 @@ export function CopyButton({
             );
           }
           setCopied(text);
+          onCopied?.();
         })
       }
     >
@@ -339,6 +344,24 @@ export function CopyButton({
     </button>
   );
 }
+
+const STATES: Record<Sent, string> = {
+  no: "Link created. Nobody has it yet.",
+  copy: "Copied. Now paste it in a message to them.",
+  share: "Shared.",
+  whatsapp: "Opened in WhatsApp. Check there that it was sent.",
+};
+/** Where a link that is shown once has got to, as far as this device knows. */
+export const LinkState = ({ sent }: { sent: Sent }) => (
+  <p className="ad-state" role="status" data-tone={sent === "no" ? "" : "good"}>
+    {sent === "no" ? (
+      <Clock size={16} strokeWidth={1.8} aria-hidden />
+    ) : (
+      <Check size={16} strokeWidth={2.25} aria-hidden />
+    )}
+    <span>{STATES[sent]}</span>
+  </p>
+);
 
 /** One thing in a list, with what can be done about it beside it. */
 export const Item = ({

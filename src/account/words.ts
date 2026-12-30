@@ -34,6 +34,9 @@ export interface Status {
   text: string;
 }
 
+/** Then there is nothing to do about it either. */
+export const NOTHING_YET = "Nothing to back up yet";
+
 export function syncStatus(
   { link, dirty, empty, running, outcome }: SyncView,
   online: boolean,
@@ -77,7 +80,7 @@ export function syncStatus(
   }
   if (link.lastSyncAt !== null && !dirty)
     return { tone: "good", text: `Backed up ${ago(link.lastSyncAt, now)}` };
-  return waiting("Nothing to back up yet");
+  return waiting(NOTHING_YET);
 }
 
 /** One side of a choice: "12 workouts, the latest on 3 Jan". */

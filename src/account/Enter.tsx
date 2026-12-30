@@ -5,9 +5,17 @@ import "./account.css";
 import { goodBrowser, hostApp, phone } from "./browser";
 import { useAccounts, useOnline, useTask } from "./context";
 import { AccountError } from "./errors";
+import { holdLink, type HeldLink } from "./held";
 import { InstallGuide } from "./InstallGuide";
 import { Alone, CopyButton, Opening, Problem, TaskButton } from "./parts";
-import { CreateForm, DeviceLogs, NotNow, SignIn, Welcome } from "./Welcome";
+import {
+  CreateForm,
+  DeviceLogs,
+  NotNow,
+  SignIn,
+  Welcome,
+  type OwnLog,
+} from "./Welcome";
 
 /** The routes that `Enter` shows, whether or not there is a log. */
 export const ENTER_PAGES = [
@@ -19,15 +27,22 @@ export const ENTER_PAGES = [
 ] as const;
 export type EnterPage = (typeof ENTER_PAGES)[number];
 
+/** How long to say nothing but "One moment" to someone who cannot go on. */
+const PATIENCE = 10_000;
+
 /** The screens for whoever is not signed in, and those that links lead to. */
 export function Enter({
   page,
+  chosen,
   code,
   onDone,
   onSkip,
   onBackup,
+  own,
 }: {
   page: EnterPage;
+  /** They asked for this page, instead of finding it in front of the app. */
+  chosen: boolean;
   code: string;
   /** Leaves for the training log. The link's code goes out of the address. */
   onDone: () => void;
@@ -35,18 +50,22 @@ export function Enter({
   onSkip?: () => void;
   /** Saves this device's log as a file. Absent if there is none. */
   onBackup?: () => void;
+  own?: OwnLog;
 }) {
   const { accounts, view } = useAccounts();
   const [asked, setAsked] = useState(false);
   const [staying, setStaying] = useState(false);
   useEffect(() => {
-    void accounts.find(true).finally(() => setAsked(true));
+    const enough = () => setAsked(true);
+    const timer = setTimeout(enough, PATIENCE);
+    void accounts.find(true).finally(enough);
+    return () => clearTimeout(timer);
   }, [accounts]);
 
   const arrive = async () => {
     // A new device gets its log now, instead of showing Setup for a moment.
     await accounts.settled();
-    if (page === "recover") go("account", undefined, true);
+    if (page === "recover") go("account", "recovered", true);
     // It takes the place of the link, whose code is used up.
     else if (page === "join" && phone() && !isStandalone())
       go("install", undefined, true);
@@ -95,9 +114,9 @@ export function Enter({
         )}
       </Alone>
     );
-  const screen = { onDone: arrive, onSkip, onBackup };
+  const screen = { onDone: arrive, onSkip, onBackup, own };
   if (page === "signin") return <SignIn {...screen} />;
-  if (page === "create") return <Welcome {...screen} />;
+  if (page === "create") return <Welcome {...screen} chosen={chosen} />;
   if (page === "recover")
     return <Recover code={code} onDone={arrive} onSkip={onSkip} />;
   return <Join code={code} onDone={arrive} onSkip={onSkip} />;
@@ -174,7 +193,7 @@ function NoAnswer({ onOpen }: { onOpen: () => void }) {
 }
 
 interface Link {
-  code: string;
+  code: HeldLink["code"];
   onDone: () => Promise<void>;
   onSkip?: () => void;
 }
@@ -186,32 +205,43 @@ function useLink() {
     try {
       await work;
     } catch (error) {
-      if (error instanceof AccountError && error.code === "code_invalid")
+      if (error instanceof AccountError && error.code === "code_invalid") {
+        holdLink(null);
         setDead(true);
+      }
       throw error;
     }
   };
   return { dead, use };
 }
 
-/** How long the name of whoever sent the invite may keep someone waiting. */
+/** How long the name that belongs to a link may keep someone waiting. */
 const INTRODUCTION = 3_000;
+
+/** Undefined until it is known, null if nobody can say. */
+function useName(
+  ask: () => Promise<string | null>,
+  use: (work: Promise<void>) => Promise<void>,
+  code: string,
+) {
+  const [name, setName] = useState<string | null>();
+  useEffect(() => {
+    // A name that comes later would move the form under someone's thumb.
+    const settle = (found: string | null) =>
+      setName((now) => (now === undefined ? found : now));
+    const timer = setTimeout(settle, INTRODUCTION, null);
+    // Only a link that is no good matters. Without a name it works as well.
+    void use(ask().then(settle)).catch(() => settle(null));
+    return () => clearTimeout(timer);
+  }, [code]);
+  return name;
+}
 
 function Join({ code, onDone, onSkip }: Link) {
   const { accounts, view } = useAccounts();
   const { dead, use } = useLink();
   const { signedIn } = view.sync.link;
-  /** Undefined until it is known, null if nobody can say. */
-  const [from, setFrom] = useState<string | null>();
-  useEffect(() => {
-    // A name that comes later would move the form under someone's thumb.
-    const settle = (name: string | null) =>
-      setFrom((now) => (now === undefined ? name : now));
-    const timer = setTimeout(settle, INTRODUCTION, null);
-    // Only a link that is no good matters. Without a name it works as well.
-    void use(accounts.invitedBy(code).then(settle)).catch(() => settle(null));
-    return () => clearTimeout(timer);
-  }, [accounts, code]);
+  const from = useName(() => accounts.invitedBy(code), use, code);
   // The same link again, from the chat it came in.
   if (dead && signedIn && onSkip)
     return (
@@ -259,7 +289,11 @@ function Join({ code, onDone, onSkip }: Link) {
       <CreateForm
         action="Create passkey and join"
         doing="Joining…"
-        linked
+        linked={{ page: "join", code }}
+        warning={
+          signedIn &&
+          `You’re already signed in as ${signedIn.displayName}. This makes a separate account and signs you out of that one here.`
+        }
         create={(name) => use(accounts.join(code, name))}
         onDone={onDone}
         onSkip={onSkip}
@@ -269,14 +303,17 @@ function Join({ code, onDone, onSkip }: Link) {
 }
 
 function Recover({ code, onDone, onSkip }: Link) {
-  const { accounts } = useAccounts();
+  const { accounts, view } = useAccounts();
   const { dead, use } = useLink();
+  const { signedIn } = view.sync.link;
+  const whose = useName(() => accounts.recovers(code), use, code);
   if (dead)
     return <DeadLink title="This recovery link doesn’t work" onSkip={onSkip} />;
+  if (whose === undefined) return <Opening />;
   return (
     <Alone
       opening
-      title="Recover account"
+      title={whose ? `Recover ${whose}’s account` : "Recover account"}
       text="Create a new passkey on this device."
       detail="Existing passkeys and devices still work. Review them after recovery."
     >
@@ -287,7 +324,13 @@ function Recover({ code, onDone, onSkip }: Link) {
         signInText="Sign in instead"
         named={false}
         hold={false}
-        linked
+        linked={{ page: "recover", code }}
+        warning={
+          signedIn &&
+          (signedIn.displayName === whose
+            ? "You’re already signed in to this account here. This adds another passkey to it."
+            : `You’re signed in as ${signedIn.displayName}. This signs you out of that account here.`)
+        }
         create={() => use(accounts.recover(code))}
         onDone={onDone}
         onSkip={onSkip}

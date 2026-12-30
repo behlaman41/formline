@@ -54,8 +54,19 @@ export interface Presence {
   /** The last touch, key or scroll. */
   touched: number;
   /** The person chose Later since coming back. */
-  later: boolean;
+  later: Later;
 }
+
+/**
+ * What Later has come to, until the app comes back into view.
+ * - `pause`: quiet until a workout is finished.
+ * - `again`: offered once more at that summary, and from there on.
+ * - `return`: Later was the answer to that as well, or was said there.
+ */
+export type Later = false | "pause" | "again" | "return";
+
+export const putOff = (later: Later, page: string): Later =>
+  later === "again" || page === "summary" ? "return" : "pause";
 
 /** What to do about a version that is ready, on a screen that is in view. */
 export function decide(
@@ -64,6 +75,9 @@ export function decide(
   tried: boolean,
   moment: Moment,
 ): "open" | "ask" | "wait" {
+  // Whoever put it off decides, so it does not open by itself after that.
+  if (later === "again" || (later === "pause" && moment.page === "summary"))
+    return "ask";
   if (later) return "wait";
   if (tried) return "ask";
   const arriving = touched <= returned && now - returned < ARRIVAL;

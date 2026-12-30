@@ -295,7 +295,7 @@ withAccounts(
     );
     expect(afterWait.cls).toBe(0);
 
-    // Navigating to Sign in and returning to Welcome must NOT replay the opening.
+    // Going on to Sign in and from there to Create account must NOT replay the opening.
     await app.button("Sign in").click();
     await expect(app.heading("Sign in")).toBeVisible();
     await page.evaluate(() => {
@@ -304,7 +304,7 @@ withAccounts(
       ).sawOpening = false;
     });
     await app.button("Create account").click();
-    await expect(app.heading("Plan and log your workouts")).toBeVisible();
+    await expect(app.heading("Create account")).toBeVisible();
     await page.waitForTimeout(200);
     expect(
       await page.evaluate(
@@ -454,7 +454,7 @@ withAccounts(
 
     // The server does not answer, and then it does.
     for (const [address, title] of [
-      ["#/create", "Plan and log your workouts"],
+      ["#/create", "Create account"],
       ["#/signin", "Sign in"],
     ]) {
       const { context, page, app } = await fresh();

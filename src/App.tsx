@@ -445,7 +445,13 @@ export default function App() {
     accounts.subscribe,
     () => accounts.view.ready,
   );
+  const left = useSyncExternalStore(
+    accounts.subscribe,
+    () => accounts.view.left,
+  );
   const locked = load.kind === "ready" && gate === "locked";
+  /** Someone new went on although the server had not answered. */
+  const [unanswered, setUnanswered] = useState(false);
   useEffect(() => {
     if (!locked) return;
     // By now the screens that write these are gone.
@@ -472,12 +478,18 @@ export default function App() {
     load.kind === "ready" &&
     (locked ||
       (gate === "shut" && !training) ||
-      ((gate === "unreached" || gate === "barred") && !state));
+      ((gate === "unreached" || gate === "barred") && !state) ||
+      // Setup would only be there until the answer comes.
+      (gate === "unknown" && !state && !unanswered));
   // An iPhone gives an installed app storage of its own, so whoever put it on
   // the Home Screen made their account in Safari, and signs in here.
   const entering = isEnterPage(route.page)
     ? route.page
-    : gated && (isIOS() && isStandalone() ? "signin" : "create");
+    : gated &&
+      // Signed out, or a log that waits for the account it belongs to.
+      ((locked && left !== "deleted") || (isIOS() && isStandalone())
+        ? "signin"
+        : "create");
   useEffect(() => {
     // An address that someone typed is not enough. A workout stays held once
     // it is finished, until its summary opens.
@@ -559,7 +571,11 @@ export default function App() {
 
   const backup = useCallback(
     () =>
-      attempt(() => latest.current && downloadJson(exportData(latest.current))),
+      attempt(() => {
+        // What went wrong with another file is over.
+        setNotice(null);
+        if (latest.current) downloadJson(exportData(latest.current));
+      }),
     [attempt],
   );
   const restore = useCallback(() => file.current?.click(), []);
@@ -569,40 +585,48 @@ export default function App() {
     const chosen = input.files?.[0];
     if (!chosen) return;
     try {
-      const backup = importData(await chosen.text());
-      const current = latest.current;
-      const { link } = accounts.engine.view;
-      // While a question about the logs is open, nothing is uploaded.
-      const uploads =
-        !!current && link.baseRevision !== null && link.paused === null;
-      const replace = () => {
-        // Asked for before the save, so it is written before it.
-        if (uploads) void accounts.engine.replacing().catch(() => {});
-        // A temporary read failure doesn't tell us whether the log is damaged.
-        commit(backup, load.kind === "failed" && isCorrupt(load.error));
-        setLoad({ kind: "ready" });
-        setStartingOver(false);
-        go(backup.active ? "workout" : "today", undefined, true);
-        setNotice({ text: "Backup restored", afterSave: true });
-      };
-      if (!current && load.kind === "ready") replace();
-      else
-        setQuestion({
-          title: "Replace this device’s log?",
-          detail: <Replacing current={current} backup={backup} />,
-          body: current
-            ? `${current.active ? "The workout in progress is replaced too. " : ""}Export a backup first if you might want your current log back.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
-            : "The backup replaces the data that couldn’t be opened.",
-          action: "Replace log",
-          danger: true,
-          onConfirm: replace,
-        });
+      replaceLog(importData(await chosen.text()), "Backup file");
     } catch (error) {
       setNotice({ text: `${message(error)} Nothing was changed.` });
     } finally {
       input.value = "";
     }
   };
+
+  /** The one way to put another log in place of the one that is here. */
+  const replaceLog = (backup: State, name: string) => {
+    const current = latest.current;
+    const { link } = accounts.engine.view;
+    // While a question about the logs is open, nothing is uploaded.
+    const uploads =
+      !!current && link.baseRevision !== null && link.paused === null;
+    const replace = () => {
+      if (current)
+        downloadJson(exportData(current), "formline-before-replacing");
+      // Asked for before the save, so it is written before it.
+      if (uploads) void accounts.engine.replacing().catch(() => {});
+      // A temporary read failure doesn't tell us whether the log is damaged.
+      commit(backup, load.kind === "failed" && isCorrupt(load.error));
+      setLoad({ kind: "ready" });
+      setStartingOver(false);
+      go(backup.active ? "workout" : "today", undefined, true);
+      setNotice({ text: "Backup restored", afterSave: true });
+    };
+    if (!current && load.kind === "ready") replace();
+    else
+      setQuestion({
+        title: "Replace this device’s log?",
+        detail: <Replacing current={current} backup={backup} name={name} />,
+        body: current
+          ? `${current.active ? "The workout in progress is replaced too. " : ""}We download a backup of your current log first.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
+          : "The backup replaces the data that couldn’t be opened.",
+        action: "Replace log",
+        danger: true,
+        onConfirm: replace,
+      });
+  };
+  const replacer = useRef(replaceLog);
+  replacer.current = replaceLog;
 
   const updateWorkout = (session: Session) => {
     const current = latest.current;
@@ -666,6 +690,7 @@ export default function App() {
           ),
         backup,
         restore,
+        replaceLog: (log, name) => replacer.current(log, name),
       },
     [state, act, attempt, backup, restore, commit, withSession],
   );
@@ -793,7 +818,9 @@ export default function App() {
     if (planning || draftsAtRisk())
       setQuestion({
         title: "Update now?",
-        body: "What you’ve entered here isn’t saved yet, and updating clears it. You can finish first and update later.",
+        body: draftsAtRisk()
+          ? "Your split couldn’t be saved, and updating clears its latest changes. You can finish first and update later."
+          : "Your answers are kept. Changes to a plan that you haven’t saved are lost. You can finish first and update later.",
         action: "Update now",
         danger: true,
         onConfirm: () => void once(),
@@ -848,14 +875,33 @@ export default function App() {
     const linked = accounts.engine.view.link.accountId !== null;
     const leave = () =>
       go(latest.current?.active ? "workout" : "today", undefined, true);
+    /** To the screen that led here. A link leaves its code behind instead. */
+    const back = () => {
+      const { from } = here();
+      if (!from || route.id || isEnterPage(from)) leave();
+      else goBack("today");
+    };
     view = (
       <Enter
         key={`${entering}/${route.id}`}
         page={entering}
+        chosen={route.page === "create"}
         code={route.id}
-        onDone={leave}
-        onSkip={gated || undecided ? undefined : leave}
+        onDone={() => {
+          if (gate === "unknown") setUnanswered(true);
+          // Settings says what came of it.
+          if (!gated && here().from === "settings") back();
+          else leave();
+        }}
+        onSkip={gated || undecided ? undefined : back}
         onBackup={state && !linked ? backup : undefined}
+        own={
+          state && !linked
+            ? state.active || state.history.length
+              ? "training"
+              : "plan"
+            : undefined
+        }
       />
     );
   } else if (undecided) view = <Loading />;

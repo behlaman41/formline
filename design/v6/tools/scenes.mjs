@@ -637,7 +637,7 @@ export function buildStillScenes(meta) {
       fixture: "new",
       accountMode: "open",
       route: "#/create",
-      setup: [{ waitVisible: { role: "heading", name: /Plan and log your workouts/i } }],
+      setup: [{ waitVisible: { role: "heading", name: /Plan and log your workouts|Create account/i } }],
     },
     {
       id: "still-account-signup",
@@ -677,7 +677,7 @@ export function buildStillScenes(meta) {
       fixture: "new",
       accountMode: "open",
       route: "#/recover/demo-recovery-code",
-      setup: [{ waitVisible: { role: "heading", name: /Recover account/i } }],
+      setup: [{ waitVisible: { role: "heading", name: /Recover .*account/i } }],
     },
     {
       id: "still-account-closed",
@@ -2025,7 +2025,7 @@ export function buildMotionScenes(meta) {
       accountMode: "open",
       route: "#/create",
       setup: [
-        { waitVisible: { role: "heading", name: /Plan and log your workouts/i } },
+        { waitVisible: { role: "heading", name: /Plan and log your workouts|Create account/i } },
       ],
       action: {
         kind: "reload",
@@ -2053,7 +2053,7 @@ export function buildMotionScenes(meta) {
       accountMode: "closed",
       route: "#/create",
       setup: [
-        { waitVisible: { role: "heading", name: /Plan and log your workouts/i } },
+        { waitVisible: { role: "heading", name: /Plan and log your workouts|Create account/i } },
       ],
       action: {
         kind: "reload",

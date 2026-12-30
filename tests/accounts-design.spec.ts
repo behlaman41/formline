@@ -79,7 +79,12 @@ withAccounts(
           ? { status: 200, body: { status: "ok", degraded: [], signUp } }
           : url === "/api/join/invite"
             ? { status: 200, body: { invitedBy: null } }
-            : undefined;
+            : url === "/api/recover/options"
+              ? {
+                  status: 200,
+                  body: { options: { user: { displayName: "Zoë" } } },
+                }
+              : undefined;
     };
 
     // Clean device first: welcome empty, filled, sign-in, sign-in failed hint, closed, full.
@@ -91,7 +96,7 @@ withAccounts(
       await page.setViewportSize({ width, height });
       answer("open");
       await page.goto(`${site.url}#/create`);
-      await expect(app.welcome).toBeVisible();
+      await expect(app.heading("Create account")).toBeVisible();
       await expect(app.button("Create account")).toBeEnabled();
       await checkGeometry(page, `welcome-empty@${width}`);
       await expect(app.button("Create account")).toBeInViewport({ ratio: 1 });
@@ -192,9 +197,9 @@ withAccounts(
 
       for (const [hash, title] of [
         ["join/abc", "Join Formline"],
-        ["recover/abc", "Recover account"],
+        ["recover/abc", "Recover Zoë’s account"],
         ["signin", "Sign in"],
-        ["create", "Plan and log your workouts"],
+        ["create", "Create account"],
       ]) {
         await page.goto(`${site.url}#/${hash}`);
         await expect(app.heading(title)).toBeVisible();
@@ -356,9 +361,18 @@ withAccounts(
     await ann.button("Admin").click();
     const createInvite = ann.button("Create invite");
     await createInvite.click();
+    await expect(ann.sheet("Create invite")).toBeVisible();
+    await checkGeometry(ann.page, "sheet-invite-words");
+    await ann.page.keyboard.press("Escape");
+    await expect(createInvite).toBeFocused();
+    await createInvite.click();
+    await ann.button("Create link").click();
     await expect(ann.sheet("Send invite")).toBeVisible();
     await checkGeometry(ann.page, "sheet-invite-link");
     await ann.page.keyboard.press("Escape");
+    await expect(ann.sheet("Close without sending?")).toBeVisible();
+    await checkGeometry(ann.page, "sheet-invite-unsent");
+    await ann.button("Withdraw invite").click();
     await expect(createInvite).toBeFocused();
 
     const createRecovery = ann.button("Recovery link for Owner");
@@ -471,7 +485,7 @@ withAccounts(
       answer("open");
       await fresh.page.goto(`${site.url}#/create`);
       await fresh.page.reload();
-      await expect(fresh.welcome).toBeVisible();
+      await expect(fresh.heading("Create account")).toBeVisible();
       await fresh.page.screenshot({
         path: `${dir}/welcome-empty-${width}.png`,
       });

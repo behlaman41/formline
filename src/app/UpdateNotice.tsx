@@ -9,8 +9,8 @@ import { NoticeBar } from "../account/parts";
 import { openNewest, readyVersion } from "../register";
 import { play } from "../ui/motion";
 import { overlayOpen, watchOverlays } from "./route";
-import { decide } from "./update";
-import type { Moment } from "./update";
+import { decide, putOff } from "./update";
+import type { Moment, Presence } from "./update";
 
 const TRIED = "formline-update-tried";
 
@@ -98,7 +98,7 @@ function useArrival(version: string | null, shown: boolean, offer: boolean) {
 /**
  * Opens a version that is ready as soon as that interrupts nothing, once per
  * version. Otherwise it offers it until the person takes it or says Later,
- * which lasts until the app comes back into view.
+ * which lasts until a workout is finished or the app comes back into view.
  */
 export function UpdateNotice({
   look,
@@ -115,9 +115,15 @@ export function UpdateNotice({
   const [asking, setAsking] = useState(false);
   /** Another window was open when this one last tried. */
   const [busy, setBusy] = useState(false);
+  /** A workout is open, and whoever is in it wants to know what becomes of it. */
+  const [training, setTraining] = useState(false);
   const latest = useRef(look);
   latest.current = look;
-  const presence = useRef({ returned: Date.now(), touched: 0, later: false });
+  const presence = useRef<Presence>({
+    returned: Date.now(),
+    touched: 0,
+    later: false,
+  });
   /** Could not open it by itself since coming back. */
   const refused = useRef(false);
 
@@ -147,12 +153,16 @@ export function UpdateNotice({
     const consider = () => {
       if (leaving || document.visibilityState !== "visible") return;
       const last = tried();
+      const moment = latest.current();
       const next = decide(
         Date.now(),
         presence.current,
         refused.current || last === undefined || last === version,
-        latest.current(),
+        moment,
       );
+      setTraining(moment.workout);
+      if (next === "ask" && presence.current.later === "pause")
+        presence.current.later = "again";
       if (next !== "open") return setAsking(next === "ask");
       leaving = true;
       void openNewest().then((answer) => {
@@ -199,12 +209,17 @@ export function UpdateNotice({
           ? "Formline is open in another window or tab. Close it to update."
           : before === version
             ? "To update, close all Formline windows and open it again."
-            : "An update is ready."
+            : training
+              ? "Fixes ready. Sets kept."
+              : "An update with fixes."
       }
     >
       <button
         onClick={() => {
-          presence.current.later = true;
+          presence.current.later = putOff(
+            presence.current.later,
+            latest.current().page,
+          );
           greeted.current = null;
           setAsking(false);
         }}
@@ -223,7 +238,7 @@ export function UpdateNotice({
           })
         }
       >
-        Update now
+        {offer ? "Update now" : "Try again"}
       </button>
     </NoticeBar>
   );

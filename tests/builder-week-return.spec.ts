@@ -22,7 +22,10 @@ const placesOf = (app: App) =>
     return [...seen];
   });
 
-/** Scrolls Week, leaves it with the browser's Back and comes Forward to it. */
+/**
+ * Scrolls Week, leaves it for another address and comes Back to it. Back inside
+ * the builder leads from Week to a day, so that alone does not leave the visit.
+ */
 async function returnToWeek(app: App, builder: BuilderScreen) {
   await app.open();
   await builder.open(2);
@@ -39,9 +42,9 @@ async function returnToWeek(app: App, builder: BuilderScreen) {
     node.scrollTop = Math.round(end * 0.6);
     return node.scrollTop;
   });
-  await app.page.goBack();
+  await app.page.evaluate(() => (location.hash = "#/today"));
   await expect(builder.save).toBeHidden();
-  await app.page.goForward();
+  await app.page.goBack();
   await expect(builder.save).toBeVisible();
   // A deliberate return is still to the place it was left at.
   await expect
@@ -83,7 +86,7 @@ for (const viewport of [
   test.describe(`at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport });
 
-    test("the last finish opens Week at its top, also after Back and Forward", async ({
+    test("the last finish opens Week at its top, also after leaving and Back", async ({
       app,
     }) => {
       const builder = new BuilderScreen(app);
@@ -114,7 +117,7 @@ for (const viewport of [
       expect(top).toBeGreaterThanOrEqual(left - 1);
     });
 
-    test("Week that was left at its top opens there, also after Back and Forward", async ({
+    test("Week that was left at its top opens there, also after leaving and Back", async ({
       app,
     }) => {
       const builder = new BuilderScreen(app);

@@ -12,7 +12,8 @@ import { allowAgain } from "../plan-swap";
 import { Notes, Rows } from "../notes";
 import { CHOSEN_REASON } from "../planning/dose";
 import { isGeneratedName } from "../planning/explain";
-import { EDITED_REASON } from "../setup/edit";
+import { WaitingDraft } from "../builder/Start";
+import { EDITED_REASON, goalNames } from "../setup/edit";
 import {
   DayTime,
   placeOf,
@@ -33,16 +34,10 @@ import { SwapSheet } from "./SwapSheet";
 import { Section } from "./ui";
 import "./plan.css";
 
-const goals = {
-  balanced: "Balanced growth",
-  specialize: "Priority muscles",
-  maintain: "Maintenance",
-};
-
 /** The goal, unless the name of the plan already says it. */
 function goalLine({ name, profile }: State["plan"]): string | null {
   if (isGeneratedName(profile, name)) return null;
-  const goal = goals[profile.goal];
+  const goal = goalNames[profile.goal];
   const said = name.toLowerCase().includes(goal.toLowerCase());
   if (profile.cutting) return said ? "While cutting" : `${goal}, while cutting`;
   return said ? null : goal;
@@ -192,7 +187,10 @@ function BlockWeeks({ state }: { state: State }) {
           )}
         </h2>
         {state.blockComplete ? (
-          <span>Complete</span>
+          <button className="ui-quiet" onClick={() => go("today")}>
+            Block complete
+            <ChevronRight size={16} strokeWidth={1.8} aria-hidden />
+          </button>
         ) : (
           <button
             className="ui-quiet"
@@ -330,7 +328,7 @@ export function PlanView() {
         {plan.reasons.length > 0 && (
           <details className="fl-target pl-fold">
             <summary>
-              <strong>Why this split?</strong>
+              <strong>Why this plan?</strong>
               <Turn />
             </summary>
             <div className="nt-body">
@@ -377,6 +375,7 @@ export function PlanView() {
           Finish this workout to edit or replace your plan.
         </p>
       )}
+      <WaitingDraft />
 
       <BlockWeeks state={state} />
 

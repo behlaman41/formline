@@ -50,8 +50,11 @@ test("a split of one's own can replace a damaged log, and Back changes nothing",
   await builder.open(2);
   await builder.pick(UPPER.slice(0, 1));
   await builder.kept();
-  // The system's Back and a reload both lead to what is said about the data.
+  // The system's Back leads to the question, and from there, as a reload does,
+  // to what is said about the data.
   await page.goBack();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
+  await app.button("Cancel").click();
   await expect(failed).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await startOver(app);
@@ -61,6 +64,8 @@ test("a split of one's own can replace a damaged log, and Back changes nothing",
   await startOver(app);
   await builder.resume("1 of 2 days");
   await builder.back.click();
+  await expect(app.heading("How do you want to start?")).toBeVisible();
+  await app.button("Cancel").click();
   await expect(failed).toBeVisible();
 
   await startOver(app);

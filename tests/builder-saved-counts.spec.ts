@@ -189,7 +189,7 @@ test("a new focus is only asked about when no lift trains it directly", async ({
   const { setup } = app;
   await app.tab("Plan");
   await app.button("Edit plan and goals").click();
-  await app.button("Goals").click();
+  await app.button(/^Edit goal/).click();
   await setup.next("Set muscle priorities");
   await setup.choose("Biceps priority", "Focus");
   await setup.choose("Back priority", "Focus");

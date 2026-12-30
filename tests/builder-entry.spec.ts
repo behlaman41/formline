@@ -158,7 +158,8 @@ async function watchFocus(page: Page) {
       "focusin",
       ({ target }) => {
         const node = target as HTMLElement;
-        seen.push(`${node.tagName} ${node.textContent}`);
+        const where = node.closest("dialog") ? "" : "page: ";
+        seen.push(`${where}${node.tagName} ${node.textContent}`);
       },
       true,
     );
@@ -247,7 +248,7 @@ for (const { viewport, text } of sizes)
       await restart(app, text);
       const ways = [
         app.button("Resume split · 1 of 4 days"),
-        app.button("Start the draft over"),
+        app.button("Delete draft"),
         app.button("Restore a backup"),
       ];
       for (const way of ways) await expectReachable(way);
@@ -260,7 +261,7 @@ for (const { viewport, text } of sizes)
       await choosing;
       await expectReachable(ways[1]);
       await ways[1].tap();
-      await expect(app.sheet("Start the draft over?")).toBeVisible();
+      await expect(app.sheet("Delete this draft?")).toBeVisible();
     });
 
     test("keys bring every way on from the Resume screen into view", async ({
@@ -273,7 +274,7 @@ for (const { viewport, text } of sizes)
       await app.button("Suggest a plan").focus();
       for (const way of [
         resume,
-        app.button("Start the draft over"),
+        app.button("Delete draft"),
         app.button("Restore a backup"),
       ]) {
         await page.keyboard.press("Tab");
@@ -282,7 +283,7 @@ for (const { viewport, text } of sizes)
       }
     });
 
-    test("Starting the draft over asks from its heading, and leaving it keeps the draft", async ({
+    test("Deleting the draft asks from its heading, and leaving it keeps the draft", async ({
       app,
     }) => {
       const { page } = app;
@@ -290,8 +291,8 @@ for (const { viewport, text } of sizes)
       await restart(app, text);
       const before = await stored(page);
       expect(before).toContain("barbell-bench-press");
-      const start = app.button("Start the draft over");
-      const question = app.sheet("Start the draft over?");
+      const start = app.button("Delete draft");
+      const question = app.sheet("Delete this draft?");
       const focused = await watchFocus(page);
       const ways: [() => Promise<void>, () => Promise<void>][] = [
         [
@@ -314,12 +315,12 @@ for (const { viewport, text } of sizes)
         await expect(question).toBeVisible();
         // A tap or a key first focuses the control itself.
         const seen = (await focused()).filter(
-          (s) => s !== "BUTTON Start the draft over",
+          (s) => s !== "page: BUTTON Delete draft",
         );
-        expect(seen).toEqual(["H2 Start the draft over?"]);
-        await expectAsks(question, "Start the draft over?", async () => seen);
-        await expectAnswers(question, ["Start over", "Keep draft"]);
-        await expect(danger(question)).toHaveText("Start over");
+        expect(seen).toEqual(["H2 Delete this draft?"]);
+        await expectAsks(question, "Delete this draft?", async () => seen);
+        await expectAnswers(question, ["Delete draft", "Keep draft"]);
+        await expect(danger(question)).toHaveText("Delete draft");
         // There is no plan yet, so none is spoken of.
         await expect(question).not.toContainText("plan");
         await leave();
@@ -328,26 +329,21 @@ for (const { viewport, text } of sizes)
         expect(await stored(page)).toBe(before);
       }
 
-      // Agreeing to replace it is not yet replacing it.
+      // Once it is gone, the same place offers a split from scratch.
       await start.tap();
-      await question.getByRole("button", { name: "Start over" }).tap();
+      await question.getByRole("button", { name: "Delete draft" }).tap();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      expect(await stored(page)).toBeNull();
+      await expect(builder.start).toBeVisible();
+      await builder.start.tap();
       const count = app.sheet("How many days?");
       await expect(
         count.getByRole("heading", { name: "How many days?" }),
       ).toBeFocused();
-      await expect(count).toContainText(
-        "Choosing a number replaces your draft.",
-      );
       for (const n of [2, 3, 4, 5, 6])
         await expectReachable(
           count.getByRole("button", { name: `${n} days`, exact: true }),
         );
-      await count.getByRole("button", { name: "Close" }).tap();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(start).toBeFocused();
-      expect(await stored(page)).toBe(before);
-      await builder.resume("1 of 4 days");
-      await expect(builder.row(UPPER[0])).toBeVisible();
     });
 
     test("Replace your plan asks from its heading, and Cancel keeps both", async ({
@@ -390,7 +386,9 @@ for (const { viewport, text } of sizes)
         await focused();
         await open();
         await expect(question).toBeVisible();
-        const seen = (await focused()).filter((s) => s !== "BUTTON Save plan");
+        const seen = (await focused()).filter(
+          (s) => s !== "page: BUTTON Save plan",
+        );
         await expectAsks(question, "Replace your plan?", async () => seen);
         await expectAnswers(question, ["Replace plan", "Cancel"]);
         await expect(danger(question)).toHaveText("Replace plan");
@@ -440,6 +438,7 @@ for (const { viewport, text } of sizes)
       const { one, builder } = await planned(app);
       await app.button(/^(Back to )?Day \d$/).click();
       await builder.back.click();
+      await app.button("Cancel").click();
       await restart(app, text);
       const before = await stored(page);
       const again = app.button("New plan");
@@ -447,7 +446,7 @@ for (const { viewport, text } of sizes)
       await again.tap();
       await expect(app.setup.asksAgain).toBeFocused();
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      const startOver = app.button("Start the draft over");
+      const startOver = app.button("Delete draft");
       for (const way of [
         app.button("Suggest a plan"),
         app.button("Resume split · 2 of 2 days"),
@@ -457,13 +456,15 @@ for (const { viewport, text } of sizes)
         await expectReachable(way);
       const focused = await watchFocus(page);
       await startOver.tap();
-      const over = app.sheet("Start the draft over?");
+      const over = app.sheet("Delete this draft?");
       await expect(
-        over.getByRole("heading", { name: "Start the draft over?" }),
+        over.getByRole("heading", { name: "Delete this draft?" }),
       ).toBeFocused();
       // Which of the two goes is said right there.
       await expect(over).toContainText("Your plan and History stay");
-      expect((await focused()).filter((s) => / draft$/.test(s))).toEqual([]);
+      expect(
+        (await focused()).filter((s) => /^BUTTON .* draft$/.test(s)),
+      ).toEqual([]);
       await over.getByRole("button", { name: "Keep draft" }).tap();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(startOver).toBeFocused();
@@ -479,7 +480,7 @@ for (const { viewport, text } of sizes)
       const { page } = app;
       const { one, builder } = await planned(app);
       await app.button(/^(Back to )?Day \d$/).click();
-      await builder.back.click();
+      await builder.leave();
       const before = await stored(page);
       await app.tab("Today");
       await app.start(one.name);

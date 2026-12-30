@@ -75,6 +75,15 @@ ol.wk-log-list {
   font-variant-numeric: tabular-nums;
 }
 
+.wk-log-load > span {
+  white-space: nowrap;
+}
+
+/* Two counts go below the weight, as one piece, before they leave the row. */
+.wk-log-load[data-sides] {
+  white-space: normal;
+}
+
 .wk-log-load small {
   font: var(--type-unit);
   line-height: 1;
@@ -119,17 +128,8 @@ ol.wk-log-list {
   color: var(--moss-ink);
 }
 
-/* Large text: the effort drops below the figures when they need the width. So
-   do two counts, as one piece. */
+/* Large text: the effort drops below the figures when they need the width. */
 @container (max-width: 15rem) {
-  .wk-log-load {
-    white-space: normal;
-  }
-
-  .wk-log-load > span {
-    white-space: nowrap;
-  }
-
   .workout .wk-log-row {
     position: relative;
     padding: 3px 34px 3px 36px;
@@ -145,6 +145,28 @@ ol.wk-log-list {
   .wk-log-row .wk-log-mark {
     position: absolute;
     right: 10px;
+  }
+}
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 17.5rem) {
+    .workout .wk-log-row {
+      position: relative;
+      padding: 3px 34px 3px 36px;
+      flex-wrap: wrap;
+      gap: 0 6px;
+    }
+
+    .wk-log-idx {
+      position: absolute;
+      left: 12px;
+    }
+
+    .wk-log-row .wk-log-mark {
+      position: absolute;
+      right: 10px;
+    }
   }
 }
 

@@ -33,17 +33,20 @@ export async function finger(page, cdp, stops, y) {
         }),
       [stops, y],
     );
-  const send = (type, x) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y, id: 1 }] });
-  await send("touchStart", stops[0][0]);
-  const began = performance.now();
+  // Told when it happened, and never waiting for the page, as with a real one.
+  // An answer that is awaited would hold the finger still while a frame is late.
+  const sent = [];
+  const origin = Date.now();
+  const send = (type, ms, x) => sent.push(cdp.send("Input.dispatchTouchEvent", { type, timestamp: (origin + ms) / 1000, touchPoints: x === undefined ? [] : [{ x, y, id: 1 }] }));
+  send("touchStart", 0, stops[0][0]);
   const total = stops.at(-1)[1];
-  for (;;) {
-    const now = Math.min(total, performance.now() - began);
-    const i = Math.max(1, stops.findIndex(([, ms]) => ms >= now));
+  for (let ms = 8; ; ms = Math.min(total, ms + 8)) {
+    await new Promise((r) => setTimeout(r, Math.max(0, origin + ms - Date.now())));
+    const i = Math.max(1, stops.findIndex(([, at]) => at >= ms));
     const [[x0, a], [x1, b]] = [stops[i - 1], stops[i]];
-    await send("touchMove", x0 + ((x1 - x0) * (now - a)) / (b - a));
-    if (now >= total) break;
-    await new Promise((r) => setTimeout(r, 8));
+    send("touchMove", ms, x0 + ((x1 - x0) * (ms - a)) / (b - a));
+    if (ms >= total) break;
   }
-  await send("touchEnd");
+  send("touchEnd", total);
+  await Promise.all(sent);
 }

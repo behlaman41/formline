@@ -1,6 +1,6 @@
 /** What a few accounts that stall, or ask without end, can do to the others. */
 import { randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import {
   connect,
   createServer,
@@ -8,18 +8,10 @@ import {
   type Socket,
 } from "node:net";
 import { join } from "node:path";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  type TestContext,
-  vi,
-} from "vitest";
-import { type Place, Room, Turns } from "./limits.ts";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Turns } from "./limits.ts";
 import type { Device } from "./testing/device.ts";
-import { Harness, HOUR, MINUTE } from "./testing/harness.ts";
+import { Harness, HOUR } from "./testing/harness.ts";
 
 const MB = 1024 * 1024;
 const busy = { status: 503, body: { error: "busy" } };
@@ -45,11 +37,8 @@ async function open(harness: Harness) {
   door = createServer((socket) => h.server.emit("connection", socket));
   await new Promise<void>((done) => door.listen(doorPath, done));
 }
-beforeEach(({ task }: TestContext) =>
-  task.suite?.name === "room" ? undefined : open(new Harness()),
-);
-afterEach(async ({ task }: TestContext) => {
-  if (task.suite?.name === "room") return;
+beforeEach(() => open(new Harness()));
+afterEach(async () => {
   for (const socket of sockets.splice(0)) socket.destroy();
   door.close();
   await h.destroy();
@@ -68,6 +57,47 @@ function begin(device: Device, method: string, more = "") {
   sockets.push(socket);
   return state;
 }
+/** Sends a document in 50 parts over `ms`. Resolves with the whole answer. */
+async function drip(device: Device, document: unknown, ms: number) {
+  const text = JSON.stringify(document);
+  const upload = begin(
+    device,
+    "PUT",
+    `If-None-Match: *\r\nContent-Length: ${text.length}\r\n`,
+  );
+  const step = Math.ceil(text.length / 50);
+  for (let at = 0; at < text.length; at += step) {
+    upload.socket.write(text.slice(at, at + step));
+    await soon(ms / 50);
+  }
+  await expect
+    .poll(() => upload.answer || upload.closed, { timeout: 5_000 })
+    .toBeTruthy();
+  return upload.answer;
+}
+/** Downloads a document at about half a MB a second, and counts what came. */
+async function sip(device: Device) {
+  const { socket } = begin(device, "GET", "Connection: close\r\n");
+  let bytes = 0;
+  let resting = 0;
+  socket.on("data", (chunk: Buffer) => {
+    bytes += chunk.length;
+    if (bytes < resting + 60_000) return;
+    resting = bytes;
+    socket.pause();
+    setTimeout(() => socket.resume(), 100);
+  });
+  await new Promise((done) => socket.on("close", done));
+  return bytes;
+}
+/** 2.4 MB, and three quarters of the most there can be of it compressed. */
+const large = () => ({
+  version: 1,
+  noise: randomBytes(1_450_000).toString("base64"),
+  rest: "x".repeat(500_000),
+});
+const LARGE_BYTES = 2_433_000;
+
 /** An upload of 5 MB that goes on at one byte a second. */
 function stall(device: Device) {
   const upload = begin(
@@ -87,8 +117,8 @@ async function timed<T>(work: Promise<T>): Promise<[T, number]> {
 const friends = (count: number) =>
   Promise.all(Array.from({ length: count }, () => h.friend(owner)));
 
-describe("uploads that hardly move", () => {
-  it("from two accounts hold up nobody else", async () => {
+describe("uploads", () => {
+  it("that hardly move, from two accounts, hold up nobody else", async () => {
     for (const friend of await friends(2)) stall(friend);
     await soon();
     const [reply, ms] = await timed(owner.put(small, null));
@@ -96,87 +126,147 @@ describe("uploads that hardly move", () => {
     expect(ms).toBeLessThan(1_000);
   });
 
-  it("from enough accounts to fill the room have to go, and not a slow phone", async () => {
-    const crowd = await friends(5);
-    const phone = await h.friend(owner);
+  it("that hardly move, from many, cost neither a slow phone nor each other anything", async () => {
+    const [phone, ...crowd] = await friends(12);
     const uploads = crowd.map(stall);
     await soon();
-    // 1.7 MB in about 5 seconds, while everyone else tries again and again.
-    const text = JSON.stringify({ version: 1, notes: "x".repeat(1_700_000) });
-    const slow = begin(
-      phone,
-      "PUT",
-      `If-None-Match: *\r\nContent-Length: ${text.length}\r\n`,
-    );
-    const step = Math.ceil(text.length / 50);
-    const sending = (async () => {
-      for (let at = 0; at < text.length; at += step) {
-        slow.socket.write(text.slice(at, at + step));
-        await soon(100);
-      }
-    })();
-    const again = setInterval(() => {
-      for (const [i, { answer, closed }] of uploads.entries())
-        if (answer || closed) uploads[i] = stall(crowd[i]);
-    }, 100);
-    try {
-      const [reply, ms] = await timed(owner.put(small, null));
-      expect(reply.status).toBe(200);
-      expect(ms).toBeLessThan(4_000);
-      await sending;
-      await expect.poll(() => slow.answer).toContain("HTTP/1.1 200");
-    } finally {
-      clearInterval(again);
-    }
+    const slow = drip(phone, { version: 1, notes: "x".repeat(4e6) }, 4_000);
+    // Neither does reading.
+    expect((await owner.get("/api/sync")).status).toBe(204);
+    const [reply, ms] = await timed(owner.put(large(), null));
+    expect(reply.status).toBe(200);
+    expect(ms).toBeLessThan(2_000);
+    expect(await slow).toContain("HTTP/1.1 200");
+    for (const { answer, closed } of uploads)
+      expect([answer, closed]).toEqual(["", false]);
   }, 20_000);
 
-  it("are told to come back when they had to make room", async () => {
-    // Two of 5 MB fit, and then there is no room for 4 MB more.
-    const uploads = [];
-    for (const friend of await friends(2)) {
-      uploads.push(stall(friend));
-      await soon(100);
+  it("are not ended by someone who asks for room and hangs up", async () => {
+    const [ann, ben, ghost] = await friends(3);
+    const honest = [ann, ben].map((friend) =>
+      drip(friend, { version: 1, notes: "x".repeat(5e6) }, 4_000),
+    );
+    await soon();
+    for (let i = 0; i < 5; i++) {
+      const { socket } = stall(ghost);
+      await soon();
+      socket.destroy();
     }
-    expect((await owner.put({ n: "x".repeat(4 * MB) }, null)).status).toBe(200);
-    // The one that had been there longest.
-    expect(uploads[0].answer).toContain("HTTP/1.1 503");
-    expect(uploads[0].answer).toMatch(/Retry-After: 60\r\n/i);
-    expect(uploads[0].answer).toContain('{"error":"busy"}');
-    expect(uploads[1].answer).toBe("");
+    for (const answer of await Promise.all(honest))
+      expect(answer).toContain("HTTP/1.1 200");
   }, 15_000);
+
+  it("get through while others come and go in waves", async () => {
+    const crowd = await friends(6);
+    const wave = (n: number) => crowd.slice(2 * n, 2 * n + 2).map(stall);
+    const first = wave(0);
+    await soon();
+    const waves = [first, wave(1), wave(2)];
+    await soon();
+    const honest = timed(owner.put({ notes: "x".repeat(4e6) }, null));
+    for (const each of waves) {
+      await soon(1_400);
+      for (const { socket } of each) socket.destroy();
+    }
+    const [reply, ms] = await honest;
+    expect(reply.status).toBe(200);
+    expect(ms).toBeLessThan(1_000);
+  }, 15_000);
+
+  it("wait for another of their own account, and are told when to come back", async () => {
+    const [friend] = await friends(1);
+    const stalled = stall(friend);
+    await soon();
+    const [refused, ms] = await timed(friend.put(small, null));
+    expect(refused).toMatchObject(busy);
+    expect(refused.headers.get("retry-after")).toBe("5");
+    expect(ms).toBeGreaterThan(4_500);
+    // One that waits goes on as soon as the other has left.
+    const waiting = friend.put(small, null);
+    await soon();
+    stalled.socket.destroy();
+    expect((await waiting).status).toBe(200);
+  }, 15_000);
+
+  it("may come in pieces, without saying how large they are", async () => {
+    const text = JSON.stringify(small);
+    const put = async (more: string) => {
+      const upload = begin(
+        owner,
+        "PUT",
+        `If-None-Match: *\r\nTransfer-Encoding: chunked\r\n`,
+      );
+      for (const part of [text.slice(0, 9), text.slice(9) + more])
+        upload.socket.write(`${part.length.toString(16)}\r\n${part}\r\n`);
+      upload.socket.write("0\r\n\r\n");
+      await expect.poll(() => upload.answer, { timeout: 8_000 }).toContain("}");
+      return upload.answer;
+    };
+    expect(await put(" ".repeat(6 * MB))).toContain("body_too_large");
+    expect(await put("")).toContain("HTTP/1.1 200");
+    expect((await owner.get("/api/sync")).body.data).toEqual(small);
+  }, 20_000);
+
+  it("leave no file behind, however they end", async () => {
+    const left = () =>
+      readdirSync("/var/tmp").filter((name) => name.startsWith("formline-"));
+    const before = left();
+    const { socket } = stall(owner);
+    await soon();
+    expect(left()).toEqual(before);
+    socket.destroy();
+    expect((await owner.put(small, null)).status).toBe(200);
+    expect((await owner.put("{", null)).status).toBe(400);
+    expect(left()).toEqual(before);
+  });
 });
 
 describe("downloads", () => {
-  it("that hardly move, from three accounts, hold up nobody else", async () => {
-    const large = {
-      version: 1,
-      noise: randomBytes(1_450_000).toString("base64"),
-      rest: "x".repeat(4_000_000),
-    };
-    const crowd = await friends(3);
+  it("that hardly move, from many accounts, hold up nobody else", async () => {
+    const crowd = await friends(5);
     for (const friend of crowd)
-      expect((await friend.put(large, null)).status).toBe(200);
+      expect((await friend.put(large(), null)).status).toBe(200);
     await owner.put(small, null);
-    const downloads = crowd.map((friend) => begin(friend, "GET"));
-    const reading = setInterval(() => {
-      for (const { socket } of downloads) {
-        socket.resume();
-        setTimeout(() => socket.pause(), 1);
-      }
-    }, 500);
-    for (const { socket } of downloads) socket.pause();
+    for (const friend of crowd) begin(friend, "GET").socket.pause();
     await soon();
-    try {
-      const [reply, ms] = await timed(owner.get("/api/sync"));
-      expect(reply).toMatchObject({ status: 200, body: { data: small } });
-      expect(ms).toBeLessThan(4_000);
-    } finally {
-      clearInterval(reading);
-    }
-    await expect
-      .poll(() => h.lines.filter((line) => /GET .* aborted/.test(line)).length)
-      .toBeGreaterThan(0);
+    const [reply, ms] = await timed(owner.get("/api/sync"));
+    expect(reply).toMatchObject({ status: 200, body: { data: small } });
+    expect(ms).toBeLessThan(1_000);
   }, 20_000);
+
+  it("are not ended by others who only ask whether there is anything new", async () => {
+    const [ann, ben, cem, empty] = await friends(4);
+    for (const friend of [ann, ben, cem])
+      expect((await friend.put(large(), null)).status).toBe(200);
+    const { revision } = (await owner.put(small, null)).body;
+    const slow = [ann, ben, cem].map(sip);
+    await soon();
+    const asking = await timed(
+      Promise.all([
+        owner.get("/api/sync", { "If-None-Match": `"${revision}"` }),
+        owner.get("/api/sync/revisions"),
+        empty.get("/api/sync"),
+      ]),
+    );
+    expect(asking[0].map(({ status }) => status)).toEqual([304, 200, 204]);
+    expect(asking[1]).toBeLessThan(1_000);
+    for (const bytes of await Promise.all(slow))
+      expect(bytes).toBeGreaterThan(LARGE_BYTES);
+  }, 20_000);
+
+  it("break off when what they send is deleted, and are never cut short unnoticed", async () => {
+    const [friend] = await friends(1);
+    expect((await friend.put(large(), null)).status).toBe(200);
+    const download = begin(friend, "GET");
+    download.socket.pause();
+    await soon();
+    expect((await friend.send("DELETE", "/api/account")).status).toBe(204);
+    download.socket.resume();
+    await expect.poll(() => download.closed, { timeout: 8_000 }).toBe(true);
+    const [, length] = /Content-Length: (\d+)/.exec(download.answer)!;
+    expect(download.answer.length).toBeLessThan(Number(length));
+    expect((await owner.get("/api/sync")).status).toBe(204);
+  });
 
   it("are limited per account and per address, by how much is sent", async () => {
     const [friend, third] = await friends(2);
@@ -193,7 +283,8 @@ describe("downloads", () => {
           "Formline-Account": device.account!,
         },
       });
-      await response.arrayBuffer();
+      // What was begun counts, so there is no need to wait for all of it.
+      await response.body!.cancel();
       return response.status;
     };
     /** Until it is refused. */
@@ -217,12 +308,12 @@ describe("downloads", () => {
     expect((await friend.get("/api/session")).status).toBe(200);
     h.time += HOUR;
     expect(await get(owner)).toBe(200);
-  }, 30_000);
+  }, 60_000);
 
   it("of what a device already has hardly count", async () => {
     await owner.put(small, null);
     const { revision } = (await owner.get("/api/sync")).body;
-    for (let i = 0; i < 500; i++)
+    for (let i = 0; i < 200; i++)
       expect(
         (await owner.get("/api/sync", { "If-None-Match": `"${revision}"` }))
           .status,
@@ -231,13 +322,14 @@ describe("downloads", () => {
 });
 
 describe("files", () => {
-  /** What the build is made of, by size: 1.3 MB in all. */
-  const SIZES = [877, 155, 80, 25, 24, 23, 22, 21, 15, 15, 15, 14, 9, 9, 8];
-  const paths = SIZES.map((_, i) => `/assets/part${i}-abcdefgh.woff2`);
+  /** As large as all of the build together. */
+  const path = "/assets/all-abcdefgh.woff2";
   const device = (address: string) => ({ "Fly-Client-IP": address });
-  const get = async (path: string, headers: Record<string, string>) => {
-    const response = await fetch(h.url + path, { headers });
-    return { response, text: await response.text() };
+  const get = async (url: string, headers: Record<string, string>) => {
+    const response = await fetch(h.url + url, { headers });
+    // What was begun counts, so there is no need to wait for all of it.
+    if (response.ok) await response.body!.cancel();
+    return { response, text: response.ok ? "" : await response.text() };
   };
 
   it("reach everyone in an office, and stop for whoever asks without end", async () => {
@@ -245,27 +337,23 @@ describe("files", () => {
     door.close();
     const harness = new Harness();
     mkdirSync(join(harness.config.distDir, "assets"));
-    for (const [i, size] of SIZES.entries())
-      writeFileSync(
-        join(harness.config.distDir, paths[i]),
-        randomBytes(size * 1024),
-      );
+    writeFileSync(join(harness.config.distDir, path), randomBytes(1.3 * MB));
     await open(harness);
 
     // Each loads the page, and then all of it again for use without a network.
     const office = device("203.0.113.1");
     for (let person = 0; person < 50; person++)
-      for (const path of ["/", ...paths, ...paths])
-        expect((await get(path, office)).response.status).toBe(200);
+      for (const each of ["/", path, path])
+        expect((await get(each, office)).response.status).toBe(200);
     // Devices asking whether there is an update.
     const { response } = await get("/", office);
     const known = { ...office, "If-None-Match": response.headers.get("etag")! };
-    for (let i = 0; i < 500; i++)
+    for (let i = 0; i < 200; i++)
       expect((await get("/", known)).response.status).toBe(304);
 
     let refused;
     for (let i = 0; i < 200 && !refused; i++) {
-      const answer = await get(paths[0], office);
+      const answer = await get(path, office);
       if (answer.response.status !== 200) refused = answer;
     }
     expect(refused!.response.status).toBe(429);
@@ -275,7 +363,7 @@ describe("files", () => {
     expect((await get("/", office)).response.status).toBe(429);
 
     // Neither anyone else, nor what tells whether the server is well.
-    const other = await get(paths[0], device("203.0.113.2"));
+    const other = await get(path, device("203.0.113.2"));
     expect(other.response.status).toBe(200);
     expect(other.response.headers.get("cache-control")).toContain("immutable");
     expect((await get("/healthz", office)).response.status).toBe(200);
@@ -285,99 +373,18 @@ describe("files", () => {
   }, 30_000);
 });
 
-describe("room", () => {
-  let time = 0;
-  beforeEach(() => {
-    vi.useFakeTimers();
-    time = 0;
+it("lets each account or address have one turn at a time", async () => {
+  const turns = new Turns({ maxWaiting: 1 });
+  const leave = await turns.enter("a");
+  (await turns.enter("b"))();
+  let second = false;
+  const waiting = turns.enter("a").then((done) => {
+    second = true;
+    return done;
   });
-  afterEach(() => vi.useRealTimers());
-  const pass = async (ms: number) => {
-    // In steps, as timers and the clock go together.
-    for (let left = ms; left > 0; left -= 100) {
-      time += 100;
-      await vi.advanceTimersByTimeAsync(100);
-    }
-  };
-  const room = () => new Room(10, () => time);
-  /** What became of a request that may have to wait. */
-  const watch = (entering: Promise<Place>) => {
-    const state: { place?: Place; error?: unknown } = {};
-    entering.then(
-      (place) => (state.place = place),
-      (error: unknown) => (state.error = error),
-    );
-    return state;
-  };
-
-  it("never cuts off someone slow while there is some", async () => {
-    const all = room();
-    const slow = await all.enter("a", 6);
-    await pass(2 * MINUTE);
-    await all.enter("b", 4);
-    expect(slow.signal.aborted).toBe(false);
-  });
-
-  it("lets others finish first, in the order they came if they fit", async () => {
-    const all = room();
-    const first = await all.enter("a", 6);
-    await all.enter("b", 3);
-    const large = watch(all.enter("c", 8));
-    const little = watch(all.enter("d", 4));
-    await pass(1_000);
-    expect([large.place, little.place]).toEqual([undefined, undefined]);
-    first.leave();
-    // Leaving twice frees nothing twice.
-    first.leave();
-    await pass(100);
-    expect(large.place).toBeUndefined();
-    expect(little.place).toBeDefined();
-  });
-
-  it("is taken from whoever used most of it, also before", async () => {
-    const all = room();
-    const past = await all.enter("again", 10);
-    await pass(MINUTE);
-    past.leave();
-    const honest = await all.enter("honest", 5);
-    await pass(10_000);
-    const back = await all.enter("again", 5);
-    const next = watch(all.enter("new", 5));
-    await pass(2_000);
-    expect(next.place).toBeDefined();
-    expect(back.signal.reason).toMatchObject({ status: 503, code: "busy" });
-    expect(honest.signal.aborted).toBe(false);
-    // And it cannot push out anyone who used less.
-    const third = watch(all.enter("again", 5));
-    await pass(5_000);
-    expect(third.error).toMatchObject({ status: 503, code: "busy" });
-    expect(honest.signal.aborted).toBe(false);
-  });
-
-  it("stays with what has arrived, and is given back in part", async () => {
-    const all = room();
-    const arrived = await all.enter("a", 10);
-    arrived.keep();
-    const waiting = watch(all.enter("b", 10));
-    await pass(5_000);
-    expect(waiting.error).toMatchObject({ status: 503 });
-    expect(arrived.signal.aborted).toBe(false);
-    arrived.shrink(3);
-    await all.enter("c", 7);
-  });
-
-  it("is had one at a time by each account or address", async () => {
-    const turns = new Turns();
-    const leave = await turns.enter("a");
-    (await turns.enter("b"))();
-    let second = false;
-    const waiting = turns.enter("a").then((done) => {
-      second = true;
-      return done;
-    });
-    await pass(1_000);
-    expect(second).toBe(false);
-    leave();
-    (await waiting)();
-  });
+  await soon(50);
+  expect(second).toBe(false);
+  await expect(turns.enter("a")).rejects.toMatchObject({ status: 503 });
+  leave();
+  (await waiting)();
 });

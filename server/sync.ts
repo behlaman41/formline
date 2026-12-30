@@ -50,6 +50,9 @@ export const MIN_FREE_BYTES = 64 * 1024 * 1024;
 /** What of that has to be on the volume: the log is written there first. */
 export const MIN_DISK_BYTES = 16 * 1024 * 1024;
 
+/** Of a compressed document, read at once. Real ones have 1 to 4 of these. */
+const PIECE_BYTES = 128 * 1024;
+
 /** Names the version that this upload replaces without carrying on from it. */
 export const REPLACES_HEADER = "Formline-Replaces";
 
@@ -110,6 +113,30 @@ function origin(db: Db, accountId: string) {
   return { accountId, storeId: storeId(db) };
 }
 
+/**
+ * What is stored of one revision, piece by piece. Each is only read once the
+ * one before is on its way, and nothing is kept open in the database meanwhile.
+ * If the revision goes before the end, the download breaks off, and the device
+ * asks again.
+ */
+function* stored(
+  db: Db,
+  accountId: string,
+  revision: string,
+  bytes: number,
+): Generator<Uint8Array> {
+  const read = db.prepare(
+    `SELECT substr(data, ?, ?) AS piece FROM sync_revisions
+     WHERE account_id = ? AND revision = ?`,
+  );
+  for (let at = 0; at < bytes; at += PIECE_BYTES) {
+    // SQLite counts from 1.
+    const row = read.get(at + 1, PIECE_BYTES, accountId, revision);
+    if (!row) throw new Error("The revision went while it was being sent.");
+    yield row.piece as Uint8Array;
+  }
+}
+
 function readDocument(
   db: Db,
   accountId: string,
@@ -118,7 +145,9 @@ function readDocument(
 ): Reply {
   const row = db
     .prepare(
-      "SELECT * FROM sync_revisions WHERE account_id = ? AND revision = ?",
+      `SELECT revision, created_at, device_label, format_version, size,
+         length(data) AS bytes
+       FROM sync_revisions WHERE account_id = ? AND revision = ?`,
     )
     .get(accountId, revision);
   if (!row) throw new ApiError(404, "not_found");
@@ -134,7 +163,7 @@ function readDocument(
     // Spliced in as text, so the server never rewrites what a device sent.
     document: {
       before: `${head.slice(0, -1)},"data":`,
-      gzip: row.data as Uint8Array,
+      gzip: stored(db, accountId, revision, row.bytes as number),
       size: row.size as number,
       after: "}",
     },

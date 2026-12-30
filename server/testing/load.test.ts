@@ -160,6 +160,21 @@ it("holds large uploads and downloads, a few at a time", async () => {
     },
   );
   expect(stalling).toBeLessThan(MAX_MB);
+
+  const reading = await measure("12 downloads that nobody reads", async () => {
+    const sockets = people.map((person) => {
+      const socket = connect(port, "127.0.0.1");
+      socket.on("error", () => {});
+      socket.pause();
+      socket.write(
+        `GET /api/sync HTTP/1.1\r\nHost: x\r\nCookie: ${person.cookie}\r\nFormline-Account: ${person.account}\r\n\r\n`,
+      );
+      return socket;
+    });
+    await new Promise((done) => setTimeout(done, 1_000));
+    for (const socket of sockets) socket.destroy();
+  });
+  expect(reading).toBeLessThan(MAX_MB);
 }, 90_000);
 
 it("does not hold what thousands of strangers send", async () => {

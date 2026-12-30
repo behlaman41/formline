@@ -1,9 +1,12 @@
+import { randomUUID } from "node:crypto";
+import { open, unlink } from "node:fs/promises";
 import type {
   IncomingMessage,
   OutgoingHttpHeaders,
   ServerResponse,
 } from "node:http";
 import { isIP } from "node:net";
+import { join } from "node:path";
 import { pieceRead } from "./memory.ts";
 
 export type Handler = (
@@ -73,83 +76,104 @@ export function clientAddress(
     .join(":");
 }
 
-/** How large the body says it is. One sent in pieces may be up to `max`. */
-export function bodySize({ headers }: IncomingMessage, max: number): number {
-  if (headers["transfer-encoding"]) return max;
-  return Number(headers["content-length"] ?? 0);
-}
-
 /**
- * Closing the connection instead would often reach a browser that is still
- * sending as a network error, and the app would never learn that its document
- * is too large. Not part of `readBody`, as what is made in there keeps what
- * has been read of the body in memory.
+ * The pieces of a body as they arrive. It gives up as soon as they pass
+ * `maxBytes`, and after `maxMs` the connection is closed.
  */
-function throwAway(rest: IncomingMessage): void {
-  rest.on("data", (chunk: Buffer) => pieceRead(chunk.length)).resume();
-}
-
-/**
- * Reads a body, giving up as soon as it passes `maxBytes`. After `maxMs` the
- * connection is closed. When `stop` is aborted, its reason is thrown.
- */
-export function readBody(
+async function* pieces(
   request: IncomingMessage,
   maxBytes: number,
   maxMs: number,
-  stop?: AbortSignal,
-): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const declared = bodySize(request, maxBytes);
-    const tooLarge = () =>
-      new ApiError(413, "body_too_large", { details: { maxBytes } });
+): AsyncGenerator<Buffer> {
+  const tooLarge = () =>
+    new ApiError(413, "body_too_large", { details: { maxBytes } });
+  if (Number(request.headers["content-length"]) > maxBytes) throw tooLarge();
+  let size = 0;
+  const deadline = setTimeout(() => request.destroy(), maxMs);
+  try {
+    // Leaving the loop early must not close the socket before the answer.
+    for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+      size += chunk.length;
+      if (size > maxBytes) throw tooLarge();
+      yield chunk;
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     // The client went away. Nobody will read this answer.
-    const incomplete = () => new ApiError(400, "body_incomplete");
+    throw new ApiError(400, "body_incomplete");
+  } finally {
+    clearTimeout(deadline);
+  }
+}
 
-    const finish = () => {
-      clearTimeout(deadline);
-      stop?.removeEventListener("abort", onStop);
-      request
-        .off("data", onData)
-        .off("end", onEnd)
-        .off("error", onGone)
-        .off("close", onGone);
-    };
-    const refuse = (error: unknown) => {
-      finish();
-      throwAway(request);
-      reject(error);
-    };
-    const onData = (chunk: Buffer) => {
-      if (size + chunk.length > maxBytes) return refuse(tooLarge());
-      chunk.copy(whole, size);
+/** Reads a small body. See `pieces`. */
+export async function readBody(
+  request: IncomingMessage,
+  maxBytes: number,
+  maxMs: number,
+): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of pieces(request, maxBytes, maxMs))
+    chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+/** A large body on disk, until it can be dealt with. */
+export interface Spooled {
+  size: number;
+  read: () => Promise<Buffer>;
+  /** Removes it. */
+  close: () => Promise<void>;
+}
+
+/**
+ * Never in memory, as /tmp can be, and not on the volume. 200 connections can
+ * have at most 1.2 GB here, of the 8 GB that a machine has besides its volume.
+ */
+const SPOOL_DIR = "/var/tmp";
+
+/**
+ * Reads a large body into a file. How long it takes to arrive is up to the
+ * sender, and with this it takes no memory meanwhile. So any number of people
+ * can be slow at once, and nobody ever has to make room for anyone else.
+ */
+export async function spool(
+  request: IncomingMessage,
+  maxBytes: number,
+  maxMs: number,
+): Promise<Spooled> {
+  const path = join(SPOOL_DIR, `formline-${randomUUID()}`);
+  const file = await open(path, "wx+", 0o600);
+  try {
+    // It has no name from here on, and is gone once it is closed, whatever
+    // happens to this process.
+    await unlink(path);
+    let size = 0;
+    for await (const chunk of pieces(request, maxBytes, maxMs)) {
+      await file.writeFile(chunk);
       size += chunk.length;
       pieceRead(chunk.length);
+    }
+    return {
+      size,
+      read: async () => {
+        const body = Buffer.allocUnsafeSlow(size);
+        let at = 0;
+        while (at < size) {
+          const { bytesRead } = await file.read(body, at, size - at, at);
+          if (!bytesRead) throw new Error("A spooled body became shorter.");
+          at += bytesRead;
+        }
+        return body;
+      },
+      close: () => file.close(),
     };
-    const onEnd = () => {
-      finish();
-      resolve(whole.subarray(0, size));
-    };
-    const onGone = () => {
-      finish();
-      reject(incomplete());
-    };
-    const onStop = () => refuse(stop!.reason);
-    const deadline = setTimeout(() => request.destroy(), maxMs);
-
-    if (request.destroyed) return onGone();
-    if (stop?.aborted) return onStop();
-    if (declared > maxBytes) return refuse(tooLarge());
-    // The bytes go straight to their place, so a body is never held twice.
-    const whole = Buffer.allocUnsafeSlow(declared);
-    let size = 0;
-    stop?.addEventListener("abort", onStop);
-    request
-      .on("data", onData)
-      .on("end", onEnd)
-      .on("error", onGone)
-      .on("close", onGone);
-  });
+  } catch (error) {
+    await file.close();
+    if ((error as { code?: string }).code === "ENOSPC")
+      throw new ApiError(507, "storage_full");
+    throw error;
+  }
 }
 
 /** The value of a small JSON body, which must be an object. */

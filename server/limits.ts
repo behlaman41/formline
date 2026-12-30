@@ -182,12 +182,17 @@ export class Gate {
 /** One at a time for each key. Whoever opens many only holds up themselves. */
 export class Turns {
   #gates = new Map<string, Gate>();
+  #options: { maxWaiting: number; waitMs?: number };
+
+  constructor(options: { maxWaiting: number; waitMs?: number }) {
+    this.#options = options;
+  }
 
   /** Resolves with a function to call once when done, or throws a 503. */
   async enter(key: string): Promise<() => void> {
     let gate = this.#gates.get(key);
     if (!gate) {
-      gate = new Gate(1, { maxWaiting: 8 });
+      gate = new Gate(1, this.#options);
       this.#gates.set(key, gate);
     }
     const leave = await gate.enter();
@@ -195,181 +200,5 @@ export class Turns {
       leave();
       if (gate.idle) this.#gates.delete(key);
     };
-  }
-}
-
-/** Someone's share of a `Room`. */
-export interface Place {
-  /** Aborted when the place is taken away for someone else. */
-  signal: AbortSignal;
-  /** Gives back what turned out not to be needed. */
-  shrink(bytes: number): void;
-  /** From now on it is up to the server how long it takes, so it stays. */
-  keep(): void;
-  /** Call it when done. Again, or after the place was taken away, is fine. */
-  leave(): void;
-}
-
-interface Held {
-  account: string;
-  bytes: number;
-  entered: number;
-  /** Up to when its cost has been added to the account. */
-  since: number;
-  kept: boolean;
-  taken: AbortController;
-}
-
-/**
- * Time for others to finish by themselves before anyone has to go, and that
- * everyone has at least. Without the second, many who wait would push each
- * other out in the same moment.
- */
-const PATIENCE_MS = 2_000;
-const INSIST_EVERY_MS = 250;
-const GIVE_UP_MS = 5_000;
-/** What an account has used counts half as much after this long. */
-const FORGET_MS = 10 * MINUTE;
-/** For whoever had to go. At once would be into the same crowd. */
-const COME_BACK_SECONDS = 60;
-
-/**
- * Memory for training data on its way in or out. How long someone needs it is
- * up to their connection, and a phone in a basement is as slow as someone who
- * stalls on purpose. So nobody is cut off for being slow, as long as there is
- * room. When there is none, the one who has used the most of it, in bytes times
- * milliseconds, has to go. That counts what the account used before, too:
- * whoever keeps coming back to fill the room loses it to people who do not.
- */
-export class Room {
-  #size: number;
-  #free: number;
-  #now: () => number;
-  #held = new Set<Held>();
-  #waiting = new Set<() => void>();
-  /** Per account, as of `at`. Entries that no longer matter are dropped. */
-  #used = new Map<string, { cost: number; at: number }>();
-
-  constructor(size: number, now = () => performance.now()) {
-    this.#size = size;
-    this.#free = size;
-    this.#now = now;
-  }
-
-  /** Waits if there is no room, and throws a 503 if none can be made. */
-  enter(account: string, bytes: number): Promise<Place> {
-    const wanted = Math.min(bytes, this.#size);
-    if (wanted <= this.#free)
-      return Promise.resolve(this.#take(account, wanted));
-    return new Promise((resolve, reject) => {
-      const enter = () => {
-        if (wanted > this.#free) return;
-        done();
-        resolve(this.#take(account, wanted));
-      };
-      const done = () => {
-        clearInterval(insisting);
-        clearTimeout(giveUp);
-        this.#waiting.delete(enter);
-      };
-      const since = this.#now();
-      const insisting = setInterval(() => {
-        if (this.#now() - since < PATIENCE_MS) return;
-        this.#makeRoom(account, wanted);
-        enter();
-      }, INSIST_EVERY_MS);
-      const giveUp = setTimeout(() => {
-        done();
-        reject(new ApiError(503, "busy", { headers: { "Retry-After": "5" } }));
-      }, GIVE_UP_MS);
-      this.#waiting.add(enter);
-    });
-  }
-
-  #take(account: string, bytes: number): Place {
-    const held: Held = {
-      account,
-      bytes,
-      entered: this.#now(),
-      since: this.#now(),
-      kept: false,
-      taken: new AbortController(),
-    };
-    this.#free -= bytes;
-    this.#held.add(held);
-    return {
-      signal: held.taken.signal,
-      shrink: (smaller) => {
-        if (!this.#held.has(held) || smaller >= held.bytes) return;
-        this.#settle(held);
-        this.#free += held.bytes - smaller;
-        held.bytes = smaller;
-        this.#next();
-      },
-      keep: () => {
-        held.kept = true;
-      },
-      leave: () => {
-        this.#release(held);
-        this.#next();
-      },
-    };
-  }
-
-  #release(held: Held): void {
-    if (!this.#held.delete(held)) return;
-    this.#settle(held);
-    this.#free += held.bytes;
-  }
-
-  /** Whoever has waited longest first, but nobody holds up smaller ones. */
-  #next(): void {
-    for (const enter of [...this.#waiting]) enter();
-  }
-
-  /** Adds what this place has cost so far to its account. */
-  #settle(held: Held): void {
-    const now = this.#now();
-    const cost = this.#cost(held.account) + held.bytes * (now - held.since);
-    held.since = now;
-    this.#used.set(held.account, { cost, at: now });
-    for (const account of this.#used.keys())
-      if (this.#cost(account) < 1) this.#used.delete(account);
-  }
-
-  #cost(account: string): number {
-    const used = this.#used.get(account);
-    if (!used) return 0;
-    return used.cost * 0.5 ** ((this.#now() - used.at) / FORGET_MS);
-  }
-
-  /** Sends away those who have used more than this account, or nobody. */
-  #makeRoom(account: string, wanted: number): void {
-    const now = this.#now();
-    const own = this.#cost(account);
-    const costly = [...this.#held]
-      .filter(({ kept, entered }) => !kept && now - entered >= PATIENCE_MS)
-      .map((held) => ({
-        held,
-        cost: this.#cost(held.account) + held.bytes * (now - held.since),
-      }))
-      .filter(({ cost }) => cost > own)
-      .sort((a, b) => b.cost - a.cost);
-    let free = this.#free;
-    const leaving: Held[] = [];
-    for (const { held } of costly) {
-      if (free >= wanted) break;
-      free += held.bytes;
-      leaving.push(held);
-    }
-    if (free < wanted) return;
-    for (const held of leaving) {
-      this.#release(held);
-      held.taken.abort(
-        new ApiError(503, "busy", {
-          headers: { "Retry-After": String(COME_BACK_SECONDS) },
-        }),
-      );
-    }
   }
 }

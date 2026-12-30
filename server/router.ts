@@ -10,27 +10,18 @@ import type { Config } from "./config.ts";
 import { type Db, storageProblem, storeId } from "./db.ts";
 import {
   ApiError,
-  bodySize,
   clientAddress,
   type Handler,
   parseObject,
   pathOf,
   readBody,
   send,
+  spool,
 } from "./http.ts";
-import {
-  ANSWER_BYTES,
-  Gate,
-  type Limits,
-  type Place,
-  Room,
-  type Rule,
-  Turns,
-} from "./limits.ts";
-import { tidyUp } from "./memory.ts";
+import { ANSWER_BYTES, Gate, type Limits, type Rule, Turns } from "./limits.ts";
+import { pieceRead, tidyUp } from "./memory.ts";
 import type { Push } from "./push.ts";
 import { authenticate, requireFresh, type Session } from "./sessions.ts";
-import { MAX_DOCUMENT_BYTES } from "./sync.ts";
 
 /** What every API module needs. */
 export interface Services {
@@ -51,10 +42,16 @@ export interface Reply {
   /** Sent as JSON. */
   body?: unknown;
   /**
-   * Sent instead of `body`: JSON text with a large, compressed piece in the
-   * middle. It is unpacked while it is sent, so it never fills the memory.
+   * Sent instead of `body`: JSON text with a large, compressed part in the
+   * middle. It is read in pieces and unpacked while it is sent, so someone who
+   * reads slowly takes next to no memory. `size` is without compression.
    */
-  document?: { before: string; gzip: Uint8Array; size: number; after: string };
+  document?: {
+    before: string;
+    gzip: Iterable<Uint8Array>;
+    size: number;
+    after: string;
+  };
   headers?: OutgoingHttpHeaders;
 }
 
@@ -102,18 +99,12 @@ const SMALL_BODY = 16 * 1024;
 /** Strangers who send slowly would otherwise use up the connections. */
 const SMALL_BODY_MS = 15_000;
 /**
- * Memory for uploads that are arriving: 2 of the largest there can be, or 7
- * typical logs after two years. Nobody has to be fast. See `Room`.
+ * Uploads that are read back into memory, checked and stored at once. All of it
+ * has arrived by then, so how long that takes is up to the server alone, and
+ * each one's turn comes: the rest wait on the disk.
  */
-const UPLOAD_ROOM = 12 * 1024 * 1024;
-/** Uploads checked and stored at once, which takes the server a moment. */
 const MAX_STORING = 2;
-/**
- * The same for compressed documents that are being sent: 3 of the largest, or
- * 48 of what people really have, each with what sending takes besides.
- */
-const DOWNLOAD_ROOM = 3 * MAX_DOCUMENT_BYTES;
-const SENDING_BYTES = 128 * 1024;
+const STORING_WAIT = { maxWaiting: 200, waitMs: 30_000 };
 /** Names the account a request is meant for, and in answers the one it was. */
 export const ACCOUNT_HEADER = "Formline-Account";
 export const STORE_HEADER = "Formline-Store";
@@ -209,21 +200,18 @@ async function sendDocument(
   status: number,
   { before, gzip, size, after }: NonNullable<Reply["document"]>,
   maxMs: number,
-  stop?: AbortSignal,
 ): Promise<void> {
   response.writeHead(status, {
     "Content-Type": "application/json",
     "Content-Length": Buffer.byteLength(before) + size + after.length,
   });
   response.write(before);
-  // Someone who reads a little at a time would otherwise keep their place.
-  const cut = () => response.destroy();
-  const deadline = setTimeout(cut, maxMs);
-  stop?.addEventListener("abort", cut);
+  // Someone who reads a little at a time would otherwise never be done.
+  const deadline = setTimeout(() => response.destroy(), maxMs);
+  const unpacked = createGunzip();
+  unpacked.on("data", (piece: Buffer) => pieceRead(piece.length));
   try {
-    await pipeline(Readable.from([gzip]), createGunzip(), response, {
-      end: false,
-    });
+    await pipeline(Readable.from(gzip), unpacked, response, { end: false });
   } catch (error) {
     // The client left, which is not an error of the server.
     if ((error as { code?: string }).code === "ERR_STREAM_PREMATURE_CLOSE")
@@ -231,7 +219,6 @@ async function sendDocument(
     throw error;
   } finally {
     clearTimeout(deadline);
-    stop?.removeEventListener("abort", cut);
   }
   response.end(after);
 }
@@ -244,11 +231,10 @@ export function serveApi(
 ): Handler {
   const { config, db, limits, transferMs } = services;
   // One at a time for each account, so stalling only holds up its own devices.
-  const own = { read: new Turns(), write: new Turns() };
-  const uploads = new Room(Math.max(UPLOAD_ROOM, config.maxSyncBytes));
-  const downloads = new Room(DOWNLOAD_ROOM);
-  const storing = new Gate(MAX_STORING);
-  const storingFrom = new Turns();
+  const turns = () => new Turns({ maxWaiting: 8 });
+  const own = { read: turns(), write: turns() };
+  const storing = new Gate(MAX_STORING, STORING_WAIT);
+  const storingFrom = new Turns(STORING_WAIT);
 
   function find(request: IncomingMessage) {
     const path = pathOf(request).split("/");
@@ -290,12 +276,10 @@ export function serveApi(
   async function reply(
     response: ServerResponse,
     { status, headers, body, document }: Reply,
-    stop?: AbortSignal,
   ): Promise<void> {
     for (const [name, value] of Object.entries(headers ?? {}))
       if (value !== undefined) response.setHeader(name, value);
-    if (document)
-      await sendDocument(response, status, document, transferMs, stop);
+    if (document) await sendDocument(response, status, document, transferMs);
     else if (body === undefined) response.writeHead(status).end();
     else send(response, status, "application/json", JSON.stringify(body));
   }
@@ -315,37 +299,24 @@ export function serveApi(
     if (route.limit) limits.use(route.limit, address);
     const accountId = session?.accountId ?? "";
     /** What to call at the end, whatever happens. */
-    const leaving: (() => void)[] = [];
-    let place: Place | undefined;
+    const leaving: (() => unknown)[] = [];
     let moved = 0;
     try {
       let body: Buffer = Buffer.alloc(0);
       if (route.sync === "write") {
         leaving.push(await own.write.enter(accountId));
         limits.use("sync", accountId);
-        const size = bodySize(request, route.maxBytes);
-        // One that is too large is refused without being held.
-        if (size <= route.maxBytes) {
-          place = await uploads.enter(accountId, size);
-          leaving.push(place.leave);
-          moved = size;
-        }
-        body = await readBody(
-          request,
-          route.maxBytes,
-          transferMs,
-          place?.signal,
-        );
+        const upload = await spool(request, route.maxBytes, transferMs);
+        leaving.push(upload.close);
         // Only now that nothing depends on the sender any more.
-        place?.keep();
         leaving.push(await storingFrom.enter(address));
         leaving.push(await storing.enter());
+        body = await upload.read();
+        moved = body.length;
       } else if (route.sync === "read") {
         limits.check("downloadByAccount", accountId);
         limits.check("downloadByAddress", address);
         leaving.push(await own.read.enter(accountId));
-        place = await downloads.enter(accountId, MAX_DOCUMENT_BYTES);
-        leaving.push(place.leave);
       } else if (route.method !== "GET")
         body = await readBody(request, route.maxBytes, SMALL_BODY_MS);
       if (session && (route.sync || body.length))
@@ -367,12 +338,11 @@ export function serveApi(
         const bytes = ANSWER_BYTES + (document?.size ?? 0);
         limits.count("downloadByAccount", accountId, bytes);
         limits.count("downloadByAddress", address, bytes);
-        place!.shrink(SENDING_BYTES + (document?.gzip.length ?? 0));
       }
-      await reply(response, answer, place?.signal);
+      await reply(response, answer);
     } finally {
       tidyUp(moved);
-      for (const leave of leaving.reverse()) leave();
+      for (const leave of leaving.reverse()) await leave();
     }
   }
 

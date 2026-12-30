@@ -332,7 +332,7 @@ add("review-edit", "Review: edit, back and accept without losing anything", asyn
 add("returning", "Returning user: starting weights", async (t) => {
   await t.seed("month", { route: "#/plan" });
   await t.tap("New plan");
-  await t.tap(t.sheet().getByRole("button", { name: "Build a new plan" }), { settle: 800 });
+  await t.tap("Suggest a plan", { settle: 800 });
   const group = t.page.getByRole("radiogroup", { name: "Starting weights" });
   await t.visible(group);
   await group.evaluate((el) => el.scrollIntoView({ block: "center" }));
@@ -352,7 +352,8 @@ add("returning", "Returning user: starting weights", async (t) => {
   await t.visible(t.button("Accept plan"), 20000);
   const saved = t.probe("weights", "S05.E S06.E", "The new plan opens with past weights on lifts that were trained, and the history stays", async () => { const s = (await t.db())?.state; return { history: s.history.length, block: s.plan.id ?? s.plan.createdAt ?? "", kg: (await t.region("Targets").innerText({ timeout: 500 }).catch(() => "")).match(/\d+(\.\d+)? kg/g)?.length ?? 0 }; }, (v) => v.history > 0 && v.kg > 0);
   await saved.wrong("on review, before accepting");
-  await t.tap("Accept plan", { settle: 1200 });
+  await t.tap("Accept plan", { settle: 600 });
+  await t.tap(t.sheet().getByRole("button", { name: "Replace plan" }), { settle: 1200 });
   await saved.now({ within: 3000 });
 });
 

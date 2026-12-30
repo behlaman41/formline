@@ -183,11 +183,7 @@ test("a swap from Today keeps the exercise out of new plans until it is allowed"
 
   const build = async () => {
     await app.tab("Plan");
-    await app.button("New plan").click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Build a new plan" })
-      .click();
+    await app.setup.another();
     await setup.choose("Goal", "Specialize");
     await setup.next("Specialize");
     await setup.focusTile("Glutes").click();
@@ -204,7 +200,7 @@ test("a swap from Today keeps the exercise out of new plans until it is allowed"
   const without = (await app.editor.read()).flatMap((d) => d.lifts);
   expect(without.map((l) => l.name)).not.toContain(HIP);
   await app.button("Cancel").click();
-  await page.getByRole("button", { name: "Discard changes" }).click();
+  await page.getByRole("button", { name: "Discard new plan" }).click();
 
   await page.getByText("Exercises you avoid", { exact: false }).first().click();
   await app.button(`Allow ${HIP} again`).click();

@@ -20,11 +20,7 @@ test("starting a new plan is confirmed and keeps history", async ({ app }) => {
   await app.workout.logAll(day.lifts[0], { kg: "60", rir: "2" });
   await app.workout.finish();
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await expect(
     app.page.getByRole("radio", { name: "Choose myself" }),
   ).toBeChecked();
@@ -34,7 +30,7 @@ test("starting a new plan is confirmed and keeps history", async ({ app }) => {
   await app.setup.next("Plan your time");
   await app.setup.next("Equipment and effort");
   await app.setup.build();
-  await app.button("Accept plan").click();
+  await app.setup.replace();
   await app.expectNotice(
     "New plan started. Your history is still here.",
     app.button(/^Start /),

@@ -828,7 +828,7 @@ export default function App() {
           setQuestion({
             title: "Start with a new plan?",
             body: "Saving the plan replaces the data that couldn’t be opened. If you have a backup, restore it instead.",
-            action: "Build a new plan",
+            action: "Start a new plan",
             onConfirm: () => {
               setStartingOver(true);
               go("new");

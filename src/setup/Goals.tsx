@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { loadable } from "../app/loadable";
+import { here } from "../app/route";
 import {
   equipment,
   exercises,
@@ -634,7 +635,7 @@ export default function Goals({
   onLeave,
   leaveLabel,
   onRestore,
-  asksHow = false,
+  question,
   own,
 }: {
   step: number;
@@ -663,9 +664,9 @@ export default function Goals({
   onLeave?: () => void;
   leaveLabel: string;
   onRestore?: () => void;
-  /** Whether the question how to get a plan comes before the first step. */
-  asksHow?: boolean;
-  /** The way to a split of one's own: an answer there, or below the goals. */
+  /** Asked before the first step: how to get a plan. */
+  question?: { title: string; text?: string };
+  /** The answer to it that leads to a split of one's own. */
   own?: ReactNode;
 }) {
   const [tuning, setTuning] = useState(false);
@@ -703,7 +704,9 @@ export default function Goals({
     };
   }, [freshProgress]);
   useEffect(() => {
-    if (first.current !== step) heading.current?.focus({ preventScroll: true });
+    // The question follows the button on Plan, so it is read first there.
+    if (first.current !== step || (step === START && here().from === "plan"))
+      heading.current?.focus({ preventScroll: true });
     first.current = null;
     // Warm-preload later setup chunks and idle worker thread once past the
     // opening screen so Step 4 and Build my plan open without main-thread stalls.
@@ -916,7 +919,7 @@ export default function Goals({
 
   const starting = step === START;
   const { title, text } = starting
-    ? { title: "How do you want to start?", text: undefined }
+    ? question!
     : step === 1 && profile.goal === "specialize"
       ? {
           title: "Choose your focus",
@@ -938,7 +941,7 @@ export default function Goals({
       }}
     >
       <header className="fs-nav">
-        {step > (asksHow ? START : 0) ? (
+        {step > (question ? START : 0) ? (
           <button
             type="button"
             className="fs-back"
@@ -1053,7 +1056,6 @@ export default function Goals({
                   </div>
                 )}
               </div>
-              {!asksHow && own && <div className="fs-other-ways">{own}</div>}
             </>
           )}
 

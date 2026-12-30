@@ -484,8 +484,7 @@ test.describe("training that may be someone else's", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // Nor does a new one start from it.
-    await app.button("New plan").click();
-    await app.button("Start over").click();
+    await app.button("Start the draft over").click();
     await expect(why).toBeVisible();
     await expect(app.button("Copy current plan")).toHaveCount(0);
     expect(await log(page)).toEqual(before);
@@ -561,7 +560,7 @@ test.describe("training that may be someone else's", () => {
       await app.button("Start with a new plan").click();
       await app
         .sheet("Start with a new plan?")
-        .getByRole("button", { name: "Build a new plan" })
+        .getByRole("button", { name: "Start a new plan" })
         .click();
       await shortWeek(builder);
       const before = await stored(page, KEY + owner);

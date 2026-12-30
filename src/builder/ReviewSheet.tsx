@@ -24,6 +24,7 @@ import {
   type Finding,
 } from "./review";
 import { changeOf, undoChange, type Change } from "./slot-edits";
+import { useWholeLines } from "./top-edge";
 import "./review-sheet.css";
 
 const TITLE = "Review my week";
@@ -152,6 +153,8 @@ export default function ReviewSheet({
     setTold(({ turn }) => ({ text, turn: turn + 1 }));
 
   const root = useRef<HTMLDivElement>(null);
+  const cover = useRef<HTMLElement>(null);
+  const showWholeLines = useWholeLines(root, cover);
   const latest = useRef({ draft, update, saving });
   latest.current = { draft, update, saving };
   /** What gets the focus if it goes away with its row. */
@@ -226,6 +229,7 @@ export default function ReviewSheet({
     // Last, because a row that has more to offer keeps the focus, and that can
     // have moved the list just now. From here on only a person does.
     if (made.current) made.current.top ??= paneOf(root.current)!.scrollTop;
+    showWholeLines();
   }, [found, pages, error]);
 
   const apply = (item: Finding, group: Spot["group"], index: number) => {
@@ -508,7 +512,9 @@ export default function ReviewSheet({
         <First run={place} />
         <LongTitle>{TITLE}</LongTitle>
         {/* InlineStatus brings an Undo back that ends up above this. */}
-        <i className="rv-edge" data-cover aria-hidden="true" />
+        <i className="rv-edge" data-cover aria-hidden="true">
+          <i ref={cover} />
+        </i>
         <p className="fl-sr" role="status">
           <span key={told.turn}>{told.text}</span>
         </p>

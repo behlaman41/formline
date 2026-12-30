@@ -42,6 +42,9 @@ export const SIGNED_UP = "account_signed_up";
 /** How far back, and how many, of the events in `security`. */
 const EVENT_DAYS = 90;
 const MAX_EVENTS = 50;
+const DAY = 24 * 60 * 60_000;
+/** Added to one account in any 24 hours: as many as it can have. */
+const PASSKEYS_PER_DAY = 20;
 
 /** What shows nothing, breaks the line or turns the text around. */
 const UNSEEN =
@@ -258,7 +261,7 @@ function securityEvents(db: Db, accountId: string, now: number) {
            'passkey_removed')))
        ORDER BY a.id DESC LIMIT ${MAX_EVENTS}`,
     )
-    .all({ id: accountId, since: now - EVENT_DAYS * 24 * 60 * 60_000 })
+    .all({ id: accountId, since: now - EVENT_DAYS * DAY })
     .map((row) => ({
       type: EVENTS[row.action as string],
       at: isoTime(row.at as number),
@@ -418,6 +421,7 @@ export async function newPasskeyOptions(
   context: SignedInContext,
 ): Promise<Reply> {
   const { db, session } = context;
+  requirePasskeysLeft(context);
   const { user_handle } = db
     .prepare("SELECT user_handle FROM accounts WHERE id = ?")
     .get(session.accountId)!;
@@ -448,6 +452,7 @@ export async function newPasskey(context: SignedInContext): Promise<Reply> {
     // Signing out everywhere must also stop a passkey that is being added.
     if (!db.prepare("SELECT 1 FROM sessions WHERE id = ?").get(session.id))
       throw new ApiError(401, "signed_out");
+    requirePasskeysLeft(context);
     const id = addPasskey(context, session.accountId, passkey, label);
     audit(db, now(), session.accountId, "passkey_added", id);
     return {
@@ -455,6 +460,29 @@ export async function newPasskey(context: SignedInContext): Promise<Reply> {
       body: { passkey: readPasskey(db, session.accountId, id) },
     };
   });
+}
+
+/**
+ * Counted in the audit log, so that a restart does not reset it. Without this,
+ * adding and removing one over and over could soon push everything else out of
+ * what the log keeps.
+ */
+function requirePasskeysLeft({ db, now, session }: SignedInContext): void {
+  const row = db
+    .prepare(
+      `SELECT at FROM audit
+       WHERE actor_id = ? AND action = 'passkey_added' AND at > ?
+       ORDER BY at DESC LIMIT 1 OFFSET ?`,
+    )
+    .get(session.accountId, now() - DAY, PASSKEYS_PER_DAY - 1);
+  if (row)
+    throw new ApiError(429, "rate_limited", {
+      headers: {
+        "Retry-After": String(
+          Math.ceil(((row.at as number) + DAY - now()) / 1000),
+        ),
+      },
+    });
 }
 
 export function renamePasskey(context: SignedInContext): Reply {

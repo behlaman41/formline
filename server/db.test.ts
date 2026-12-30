@@ -586,6 +586,27 @@ describe("the operator's commands, next to a running server", () => {
     expect(files()).toEqual([]);
   });
 
+  it("clears away what has expired, and old swaps of passkeys", async () => {
+    const owner = await h.owner();
+    await h.another(owner);
+    const add = h.db.prepare("INSERT INTO audit (at, action) VALUES (?, ?)");
+    const long = h.time - 366 * 24 * 60 * MINUTE;
+    for (const action of ["passkey_added", "passkey_removed", "recovery_used"])
+      for (const at of [long, h.time]) add.run(at, action);
+    const left = () =>
+      h.db
+        .prepare("SELECT action FROM audit WHERE at = ?")
+        .all(long)
+        .map(({ action }) => action);
+    const events = h.count("audit");
+    housekeep(h.db, h.time);
+    expect(left()).toEqual(["recovery_used"]);
+    expect(h.count("audit")).toBe(events - 2);
+    expect(h.count("sessions")).toBe(2);
+    housekeep(h.db, h.time + 365 * 24 * 60 * MINUTE);
+    expect(h.count("sessions")).toBe(0);
+  });
+
   it("refuse mistakes", async () => {
     const owner = await h.owner();
     await owner.put({ version: 1 }, null);

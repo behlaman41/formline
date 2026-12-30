@@ -70,7 +70,9 @@ export async function startServer(appDir, outDir) {
     const secMod = await import(
       pathToFileURL(join(absApp, "server/security.ts")).href
     );
-    staticHandler = staticMod.serveStatic(outDir);
+    // Filming loads the app far more often than a person does.
+    const unlimited = { use() {}, count() {} };
+    staticHandler = staticMod.serveStatic(outDir, unlimited, false);
     securityHeaders = secMod.SECURITY_HEADERS ?? [];
   } catch {
     // Fallback if server/static.ts cannot be loaded

@@ -31,7 +31,7 @@ import { eligibleExercises } from "../planning/dose";
 import { planWarnings } from "../planning/explain";
 import { guardBack } from "../app/route";
 import { Dialog } from "../ui/Dialog";
-import { play, still, watchQuietChange } from "../ui/motion";
+import { play } from "../ui/motion";
 import { fit } from "../ui/pane";
 import { Whole } from "../ui/Whole";
 import { Notes } from "../notes";
@@ -322,7 +322,7 @@ export default function PlanEditor({
   /** Whether the system's Back would leave, not only go a step back. */
   asksOnBack: boolean;
   saveLabel: string;
-  /** How Review entered: fresh build cascade, forward step, or direct edit. */
+  /** How Review came up: with a new plan, as the next step, or at once. */
   entrance?: "built" | "forward" | "none";
   /** Optional unresolved-shortfall notice carried from Setup above Accept. */
   footerNotice?: ReactNode;
@@ -349,53 +349,36 @@ export default function PlanEditor({
   const [message, setMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [builtReveal, setBuiltReveal] = useState(
-    () => entrance === "built" && !still(),
-  );
   const { list: lifts, mark: markLifts } = useReorder<HTMLDivElement>();
   const { list: sessions, mark: markDays } = useReorder<HTMLElement>();
 
   useLayoutEffect(coverTap, []);
   useLayoutEffect(() => {
-    if (entrance !== "forward" || still()) return;
-    const body = bodyRef.current;
-    if (!body) return;
+    const body = bodyRef.current!;
     const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
-    const anim = play(
-      body,
-      [
-        { transform: `translate3d(${16 * ahead}px, 0, 0)`, opacity: 0.2 },
-        { transform: "translate3d(0, 0, 0)", opacity: 1 },
-      ],
-      "--t-move",
-      "--e-move",
-    );
+    const anim =
+      entrance === "built"
+        ? // The whole week at once and in its place, so a tap always lands on
+          // what is under the finger.
+          play(body, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out")
+        : entrance === "forward"
+          ? play(
+              body,
+              [
+                {
+                  transform: `translate3d(${16 * ahead}px, 0, 0)`,
+                  opacity: 0.2,
+                },
+                { transform: "translate3d(0, 0, 0)", opacity: 1 },
+              ],
+              "--t-move",
+              "--e-move",
+            )
+          : undefined;
     return () => anim?.cancel();
-    // Only on mount from Goals.
+    // Only as it comes up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    if (!builtReveal) return;
-    const finish = () => {
-      bodyRef.current?.classList.remove("is-built-enter");
-      setBuiltReveal(false);
-    };
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") finish();
-    };
-    const timer = setTimeout(finish, 480);
-    const stopQuiet = watchQuietChange(finish);
-    addEventListener("pointerdown", finish, { capture: true, passive: true });
-    addEventListener("keydown", finish, { capture: true, passive: true });
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      clearTimeout(timer);
-      stopQuiet();
-      removeEventListener("pointerdown", finish, true);
-      removeEventListener("keydown", finish, true);
-      document.removeEventListener("visibilitychange", onHidden);
-    };
-  }, [builtReveal]);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     // The control that opened a sheet can be gone, for example after removing its day.
@@ -598,10 +581,7 @@ export default function PlanEditor({
       </header>
 
       <div className="fs-scroll" ref={fit}>
-        <div
-          className={`fs-column ${builtReveal ? "is-built-enter" : ""}`}
-          ref={bodyRef}
-        >
+        <div className="fs-column" ref={bodyRef}>
           <div className="fs-intro">
             <div className="fs-title-row">
               <h1 className="fs-heading" ref={heading} tabIndex={-1}>

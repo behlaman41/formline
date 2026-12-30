@@ -200,15 +200,18 @@
   stroke: #a9c9b8;
 }
 
-/* ── Opening choreography (once per fresh launch, compositor-only) ── */
+/* ── Opening, once per fresh launch ──
+   The logo draws itself, and everything to read and to use is there by 400 ms.
+   Drawing it changes stroke-dashoffset, which repaints two small drawings in
+   every frame. The rest is transform and opacity. */
 
 .ac-enter.is-opening .ac-brand-icon {
   transform-origin: center;
-  animation: ac-tile-in 180ms var(--e-enter) 0ms backwards;
+  animation: ac-tile-in 180ms var(--e-enter) backwards;
 }
 .ac-enter.is-opening .ac-brand-stem {
   stroke-dasharray: 400;
-  animation: ac-draw-stem 380ms var(--e-move) 50ms backwards;
+  animation: ac-draw-stem 380ms var(--e-move) 40ms backwards;
 }
 .ac-enter.is-opening .ac-brand-bar {
   stroke-dasharray: 72;
@@ -220,41 +223,18 @@
 }
 .ac-enter.is-opening .ac-enter-mark-bar {
   stroke-dasharray: 72;
-  animation: ac-draw-bar 180ms var(--e-out) 270ms backwards;
+  animation: ac-draw-bar 180ms var(--e-out) 300ms backwards;
 }
 .ac-enter.is-opening .ac-brand-name {
-  animation: ac-name-in 220ms var(--e-enter) 230ms backwards;
+  animation: ac-name-in 200ms var(--e-enter) 160ms backwards;
 }
-.ac-enter.is-opening .ac-enter-title {
-  animation: ac-copy-in 210ms var(--e-enter) 320ms backwards;
+.ac-enter.is-opening :is(.ac-enter-title, .ac-enter-text, .ac-enter-detail) {
+  animation: ac-copy-in 200ms var(--e-enter) 180ms backwards;
 }
-.ac-enter.is-opening .ac-enter-text,
-.ac-enter.is-opening .ac-enter-detail {
-  animation: ac-copy-in 200ms var(--e-enter) 390ms backwards;
-}
-/* Panel and buttons reveal strictly in place (opacity only) so every control
-   sits in its final hit box and answers a tap from the first visible frame. */
+/* As one, and only in opacity: every control has its place from the first
+   frame and answers a tap there. */
 .ac-enter.is-opening .ac-enter-panel {
-  animation: ac-reveal 200ms var(--e-out) 440ms backwards;
-}
-.ac-enter.is-opening
-  .ac-enter-panel
-  :is(.ac-field, .ac-note, .ac-warning, .ac-steps),
-.ac-enter.is-opening .ac-enter-panel .ac-actions > .ac-closed {
-  animation: ac-reveal 190ms var(--e-out) 490ms backwards;
-}
-.ac-enter.is-opening .ac-enter-panel .ac-actions > :not(.ac-closed) {
-  animation: ac-reveal 190ms var(--e-out) 560ms backwards;
-}
-.ac-enter.is-opening
-  .ac-enter-panel
-  .ac-actions
-  > :not(.ac-closed)
-  ~ :not(.ac-closed) {
-  animation-delay: 620ms;
-}
-.ac-enter.is-opening .ac-device-logs {
-  animation: ac-reveal 190ms var(--e-out) 640ms backwards;
+  animation: ac-reveal 180ms var(--e-out) 200ms backwards;
 }
 
 @keyframes ac-tile-in {
@@ -307,31 +287,10 @@
   }
 }
 
-/* Moment of arrival once the passkey succeeds and the account exists. */
-.ac-enter.is-arriving .ac-brand-icon {
-  transform-origin: center;
-  animation: ac-brand-confirm 260ms var(--e-enter);
-}
+/* The passkey worked and the account is there. */
 .ac-arrived-mark {
   flex: none;
-  animation: ac-arrived-mark 160ms var(--e-enter) backwards;
-}
-@keyframes ac-brand-confirm {
-  0% {
-    transform: scale(1);
-  }
-  45% {
-    transform: scale(1.07);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-@keyframes ac-arrived-mark {
-  from {
-    opacity: 0;
-    transform: scale(0.76);
-  }
+  animation: ac-reveal 160ms var(--e-out) backwards;
 }
 .ac-enter-title {
   margin: 0;

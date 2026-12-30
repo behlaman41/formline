@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -24,7 +25,7 @@ import {
   weekdayName,
 } from "./data";
 import { StatusAt } from "../ui/InlineStatus";
-import { consumeFirstPlanArrival, still, watchQuietChange } from "../ui/motion";
+import { consumeFirstPlanArrival, play, still } from "../ui/motion";
 import { Whole } from "../ui/Whole";
 import { loadable } from "./loadable";
 import { OfferList, useReview } from "./Offers";
@@ -428,35 +429,16 @@ function SaveState() {
 function NextWorkout() {
   const { state, act, ask, begin } = useApp();
   const [layer, show] = useState<Layer | null>(null);
-  const [firstArrival, setFirstArrival] = useState(
-    () => consumeFirstPlanArrival() && !still(),
-  );
+  const [firstArrival] = useState(consumeFirstPlanArrival);
   const review = useReview();
   const offers = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => {
+  // The first plan arrives as one, with every row in its place from the start.
+  useLayoutEffect(() => {
     if (!firstArrival) return;
-    const finish = () => {
-      document
-        .querySelector(".fl-today.is-first-arrival")
-        ?.classList.remove("is-first-arrival");
-      setFirstArrival(false);
-    };
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") finish();
-    };
-    const timer = setTimeout(finish, 560);
-    const stopQuiet = watchQuietChange(finish);
-    addEventListener("pointerdown", finish, { capture: true, passive: true });
-    addEventListener("keydown", finish, { capture: true, passive: true });
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      clearTimeout(timer);
-      stopQuiet();
-      removeEventListener("pointerdown", finish, true);
-      removeEventListener("keydown", finish, true);
-      document.removeEventListener("visibilitychange", onHidden);
-    };
+    const column = document.querySelector(".fl-today [data-pane] > .fl-column");
+    const anim = play(column, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out");
+    return () => anim?.cancel();
   }, [firstArrival]);
   const { active } = state;
   const day = nextDay(state);
@@ -486,7 +468,7 @@ function NextWorkout() {
 
   return (
     <Screen
-      className={`fl-today ${firstArrival ? "is-first-arrival" : ""}`}
+      className="fl-today"
       eyebrow={
         active
           ? "In progress"

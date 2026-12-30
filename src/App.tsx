@@ -186,7 +186,7 @@ export default function App() {
             !saver.idle() ||
             activating.current ||
             (latest.current !== null && EDITING.includes(here().page)),
-          refresh: () => void refresh.current(),
+          refresh: () => refresh.current(),
         },
         import.meta.url,
       ),

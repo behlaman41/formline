@@ -144,11 +144,19 @@ export class Accounts {
   /** This device's sync record did not open, so nobody knows who is here. */
   #unreadable = false;
 
+  /** The app is reading the log that sync stored last. */
+  #showing: void | Promise<void> = undefined;
+
   constructor(host: SyncHost, build: string) {
     this.engine = new SyncEngine({
       store: idbStore,
       api: syncApi,
-      host,
+      host: {
+        busy: () => host.busy(),
+        refresh: () => {
+          this.#showing = host.refresh();
+        },
+      },
       build,
       changed: () => this.#set({ sync: this.engine.view }),
     });
@@ -464,8 +472,16 @@ export class Accounts {
     await this.refresh().catch(() => {});
   }
 
-  /** Waits for the first run after signing in, but not for ever. */
+  /**
+   * Waits for the first run after signing in, but not for ever, and then until
+   * its log is on screen. Without that, someone who has a plan would see Setup
+   * for a moment on the way to it.
+   */
   async settled(timeout = 15_000): Promise<void> {
+    await this.#ran(timeout);
+    await this.#showing;
+  }
+  async #ran(timeout: number): Promise<void> {
     const done = () => {
       const { running, outcome } = this.view.sync;
       return !running && outcome !== null;

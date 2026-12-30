@@ -1,57 +1,6 @@
 /* Today: one line of context, the queue, the lineup, one action. Its sheets and
    the offers, which the summary shows as well. */
 
-/* First arrival right after accepting the initial plan: the workout and its
-   numbered lineup settle into place while Start and Tabs stay steady. */
-.fl-today.is-first-arrival :is(.fl-eyebrow, .fl-title, .td-facts) {
-  animation: td-arrive-rise 230ms var(--e-enter) 0ms backwards;
-}
-.fl-today.is-first-arrival .fl-column > .td-line {
-  animation: td-arrive-rise 200ms var(--e-enter) 70ms backwards;
-}
-.fl-today.is-first-arrival .td-week > li {
-  animation: td-arrive-rise 210ms var(--e-enter) backwards;
-}
-.fl-today.is-first-arrival .td-week > li:nth-child(1) {
-  animation-delay: 100ms;
-}
-.fl-today.is-first-arrival .td-week > li:nth-child(2) {
-  animation-delay: 130ms;
-}
-.fl-today.is-first-arrival .td-week > li:nth-child(3) {
-  animation-delay: 160ms;
-}
-.fl-today.is-first-arrival .td-week > li:nth-child(n + 4) {
-  animation-delay: 190ms;
-}
-.fl-today.is-first-arrival .td-lineup > li {
-  animation: td-arrive-rise 200ms var(--e-enter) backwards;
-}
-.fl-today.is-first-arrival .td-lineup > li:nth-child(1) {
-  animation-delay: 150ms;
-}
-.fl-today.is-first-arrival .td-lineup > li:nth-child(2) {
-  animation-delay: 185ms;
-}
-.fl-today.is-first-arrival .td-lineup > li:nth-child(3) {
-  animation-delay: 220ms;
-}
-.fl-today.is-first-arrival .td-lineup > li:nth-child(4) {
-  animation-delay: 255ms;
-}
-.fl-today.is-first-arrival .td-lineup > li:nth-child(5) {
-  animation-delay: 290ms;
-}
-.fl-today.is-first-arrival .td-lineup > li:nth-child(n + 6) {
-  animation-delay: 320ms;
-}
-@keyframes td-arrive-rise {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 10px, 0);
-  }
-}
-
 .fl-today .fl-eyebrow {
   margin-top: 14px;
   font: var(--type-support);

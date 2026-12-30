@@ -167,10 +167,11 @@ export default function Setup({
   );
   const [choosing, setChoosing] = useState(false);
   const [building, setBuilding] = useState(false);
-  const [reviewEntrance, setReviewEntrance] = useState<
-    "built" | "forward" | "none"
-  >("none");
-  const [goalsFromReview, setGoalsFromReview] = useState(false);
+  /** How this stop was reached, which its entrance shows. It is said anew for
+      every change, so going through the browser's history shows it at once. */
+  const [arrival, setArrival] = useState<
+    "history" | "step" | "built" | "forward" | "review"
+  >("history");
   const [error, setError] = useState<string | null>(null);
   const buildReqRef = useRef(0);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
@@ -227,11 +228,12 @@ export default function Setup({
     setError(null);
   };
 
-  const commitTrail = (next: SetupTrail) => {
+  const commitTrail = (next: SetupTrail, how: typeof arrival = "history") => {
     // The editor's guard goes as the first step from there comes.
     const instead = asksAt(trailRef.current);
     trailRef.current = next;
     syncGuards(next.cursor, instead);
+    setArrival(how);
     setTrail(next);
   };
 
@@ -368,9 +370,8 @@ export default function Setup({
     clearForward: boolean,
     entrance: "built" | "forward" = "forward",
   ) => {
-    setReviewEntrance(entrance);
     const next = reviewTrail(trailRef.current, clearForward);
-    commitTrail(asksAt(next) ? dropForward(next) : next);
+    commitTrail(asksAt(next) ? dropForward(next) : next, entrance);
   };
 
   const change = (next: Plan, _exact = false) => {
@@ -530,7 +531,9 @@ export default function Setup({
           dirty={unsaved}
           asksOnBack={trail.cursor === 0}
           saveLabel={initial ? "Save changes" : "Accept plan"}
-          entrance={reviewEntrance}
+          entrance={
+            arrival === "built" || arrival === "forward" ? arrival : "none"
+          }
           footerNotice={
             reviewShortfall ? (
               <div className="fs-review-gap" role="status">
@@ -546,13 +549,13 @@ export default function Setup({
                   type="button"
                   className="fs-review-gap-fix"
                   onClick={() => {
-                    setGoalsFromReview(true);
                     commitTrail(
                       pushStop(trailRef.current, {
                         kind: "goals",
                         step: 3,
                         section: "volume",
                       }),
+                      "review",
                     );
                   }}
                 >
@@ -564,7 +567,6 @@ export default function Setup({
           onChange={change}
           onSave={save}
           onGoals={(nextStep = 0, nextSection) => {
-            setGoalsFromReview(true);
             commitTrail(
               pushStop(
                 trailRef.current,
@@ -572,6 +574,7 @@ export default function Setup({
                   ? { kind: "goals", step: nextStep, section: nextSection }
                   : { kind: "goals", step: nextStep },
               ),
+              "review",
             );
           }}
           onCancel={finishCancel}
@@ -579,10 +582,11 @@ export default function Setup({
       ) : (
         <Goals
           step={step}
-          fromReview={goalsFromReview}
+          fromReview={arrival === "review"}
+          animateStep={arrival !== "history"}
           onStep={(nextStep) => {
             stopBuilding();
-            commitTrail(stepTrail(trailRef.current, nextStep));
+            commitTrail(stepTrail(trailRef.current, nextStep), "step");
           }}
           startSection={section}
           profile={profile}

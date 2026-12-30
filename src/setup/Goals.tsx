@@ -41,9 +41,9 @@ import {
 } from "./equipment";
 import { useFit } from "../ui/pane";
 import {
-  consumeAccountArrived,
+  accountJustArrived,
+  canMove,
   play,
-  still,
   watchQuietChange,
 } from "../ui/motion";
 import { coverTap } from "../ui/tap";
@@ -222,25 +222,12 @@ function MuscleStep({
         : "emphasize",
     );
   const chosen = focused(profile);
-  const countRef = useRef<HTMLSpanElement>(null);
-  const prevCount = useRef(chosen.length);
-  useEffect(() => {
-    if (prevCount.current !== chosen.length) {
-      prevCount.current = chosen.length;
-      play(
-        countRef.current,
-        [{ transform: "scale(1.08)" }, { transform: "none" }],
-        140,
-        "--e-out",
-      );
-    }
-  }, [chosen.length]);
   return (
     <>
       <section className="fs-field fs-muscles-field">
         <div className="fs-grid-meta">
           <p className="fs-lead">Tap a muscle to give it more work.</p>
-          <span className="fs-count" ref={countRef} aria-hidden="true">
+          <span className="fs-count" aria-hidden="true">
             {chosen.length} selected
           </span>
           <p className="fs-sr" role="status" aria-live="polite">
@@ -629,6 +616,7 @@ const STEP_EASE = "cubic-bezier(0.22, 0.7, 0.2, 1)";
 export default function Goals({
   step,
   fromReview = false,
+  animateStep = true,
   onStep,
   startSection,
   profile,
@@ -654,6 +642,8 @@ export default function Goals({
   step: number;
   /** True when returning to Goals from PlanEditor Review. */
   fromReview?: boolean;
+  /** Off when the browser went back or forward: that shows a step at once. */
+  animateStep?: boolean;
   onStep: (step: number) => void;
   startSection?: "volume";
   profile: Profile;
@@ -695,16 +685,21 @@ export default function Goals({
   const stepAnimGenRef = useRef(0);
   const first = useRef(step);
   const [freshProgress, setFreshProgress] = useState(
-    () => step === 0 && !still() && consumeAccountArrived(),
+    () => step === 0 && accountJustArrived() && canMove(),
   );
   useEffect(() => {
     if (!freshProgress) return;
     const stop = () => setFreshProgress(false);
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") stop();
+    };
     const timer = setTimeout(stop, 260);
     const unwatch = watchQuietChange(stop);
+    document.addEventListener("visibilitychange", onHidden);
     return () => {
       clearTimeout(timer);
       unwatch();
+      document.removeEventListener("visibilitychange", onHidden);
     };
   }, [freshProgress]);
   useEffect(() => {
@@ -722,7 +717,7 @@ export default function Goals({
   }, [step]);
   // Returning from Review glides in from the back edge.
   useLayoutEffect(() => {
-    if (!fromReview || still()) return;
+    if (!fromReview) return;
     const body = bodyRef.current;
     if (!body) return;
     const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
@@ -752,11 +747,6 @@ export default function Goals({
     }
     if (!body || typeof body.animate !== "function") return;
 
-    const reduced =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
     let currentX = 0;
     const running = stepAnimRef.current;
     if (running && running.playState === "running") {
@@ -775,7 +765,7 @@ export default function Goals({
     stepAnimGenRef.current += 1;
     const gen = stepAnimGenRef.current;
 
-    if (reduced) {
+    if (!animateStep || !canMove()) {
       body.style.willChange = "";
       return;
     }

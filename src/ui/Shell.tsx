@@ -64,7 +64,10 @@ export function Shell({
     let height = row.current!.offsetHeight;
     const watch = new ResizeObserver(() => {
       const next = row.current!.offsetHeight;
-      const pane = stage.current!.querySelector(SCROLLERS);
+      // Not the one beside it that a swipe is bringing in or taking away.
+      const pane = [...stage.current!.querySelectorAll(SCROLLERS)].find(
+        (node) => !node.closest("[data-aside]"),
+      );
       if (pane && pane.scrollTop > 0) pane.scrollTop += next - height;
       height = next;
     });

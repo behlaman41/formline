@@ -771,6 +771,32 @@ test.describe("with motion", () => {
     await expect(view).toHaveText("Workouts");
   });
 
+  test("a notice that comes during a slide moves what is read, not what leaves", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    const scroller = page.locator("main:not([data-aside] *) .fl-scroll");
+    await scroller.evaluate((node) => (node.scrollTop = 260));
+    await app.tab("Plan");
+    await ready(page);
+    await slowly(page);
+    await flick(new Finger(page), "before");
+    await expect(current(page)).toHaveText("History");
+    await expect
+      .poll(() => scroller.evaluate((node) => node.scrollTop))
+      .toBe(260);
+    await page.evaluate(() => {
+      const notice = document.createElement("div");
+      notice.style.height = "40px";
+      document.querySelector(".ui-notices")!.append(notice);
+    });
+    await expect
+      .poll(() => scroller.evaluate((node) => node.scrollTop))
+      .toBe(300);
+    await expect(page.locator(".fl-deck")).toHaveAttribute("data-moving");
+  });
 });
 
 test("without motion a swipe changes the screen and nothing slides", async ({

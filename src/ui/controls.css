@@ -11,8 +11,9 @@
   padding: 0 var(--pad);
   container-type: inline-size;
   display: grid;
-  /* All in one row, unless the longest word would have to break for that. */
-  --need: calc(var(--word) * 0.862rem);
+  /* All in one row, unless the longest word would have to break for that, or
+     touch the plate around it. */
+  --need: calc(var(--word) * 0.862rem + 4px);
   grid-template-columns: repeat(
     auto-fit,
     minmax(min(100%, max(var(--need), (100% - 0.5px) / var(--cells))), 1fr)

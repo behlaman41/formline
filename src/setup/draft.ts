@@ -99,7 +99,7 @@ function beforeReview({ stops, cursor }: SetupTrail): SetupTrail | null {
 }
 
 /**
- * Versions up to 0.9.0 began a first plan at its goal. Whoever has not gone on
+ * Versions up to 0.9.0 began a new plan at its goal. Whoever has not gone on
  * from there gets the question that now comes first, with what they chose.
  */
 function fromStart(trail: SetupTrail): SetupTrail {
@@ -143,12 +143,7 @@ export function readDraft(id: DraftId): SetupDraft | null {
     // On review it is the saved plan again. Its unsaved changes are not kept.
     return currentStop(choices.trail).kind === "review" ? null : choices;
   const trail = beforeReview(choices.trail);
-  return (
-    trail && {
-      ...choices,
-      trail: kind === "new" ? trail : fromStart(trail),
-    }
-  );
+  return trail && { ...choices, trail: fromStart(trail) };
 }
 
 export function writeDraft(id: DraftId, draft: SetupDraft) {

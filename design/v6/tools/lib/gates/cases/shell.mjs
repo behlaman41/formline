@@ -309,13 +309,13 @@ add("press", "Press: tint, pan away, held key, focus ring", async (t) => {
   await hold("move", 14);
   await hold("move", 60);
   await t.page.waitForTimeout(80);
-  const away = t.probe("pan-away", "I01.D I01.E", "Moving away takes the tint back, and letting go there does nothing", async () => ({ pressed: await pressed(button), sheets: await t.sheet().count() }), (v) => !v.pressed && !v.sheets, { proxy: how });
+  const away = t.probe("pan-away", "I01.D I01.E", "Moving away takes the tint back, and letting go there does nothing", async () => ({ pressed: (await button.count()) > 0 && (await pressed(button)), hash: await t.page.evaluate(() => location.hash) }), (v) => !v.pressed && v.hash === "#/plan", { proxy: how });
   await hold("up");
   await t.settle(300);
   await away.now();
   await t.tap(button);
   await away.wrong("after a real tap");
-  await t.page.keyboard.press("Escape");
+  await t.tap("Cancel");
   await t.settle(500);
   // A held key.
   await t.page.evaluate(() => {

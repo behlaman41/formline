@@ -160,7 +160,7 @@ test("training that nobody has claimed is neither copied nor replaced until some
   await expect(shared.sheet("How many days?")).toHaveCount(0);
   await why.getByRole("button", { name: "Cancel" }).click();
   await shared.sheetsClosed();
-  await expect(shared.button("New plan")).toBeVisible();
+  await expect(shared.setup.asksAgain).toBeVisible();
 
   await page.evaluate(() => (location.hash = "#/build"));
   await expect(page).toHaveURL(/#\/plan$/);
@@ -169,7 +169,7 @@ test("training that nobody has claimed is neither copied nor replaced until some
   expect(await draftOf(shared, "device")).toBeNull();
   expect(await log(shared)).toEqual(before);
 
-  // Saying whose it is starts from there, and then all of it works.
+  // Saying whose it is starts from there, over Plan, and then all of it works.
   await builder.askForPlan();
   await builder.start.click();
   await why.getByRole("button", { name: "Answer now" }).click();

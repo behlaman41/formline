@@ -217,9 +217,12 @@ test("an idle resting screen opens the update, a sheet does not", async ({
   await app.tab("Plan");
   await download(app, server);
   await expect(notice(app)).toBeVisible();
-  await app.button("New plan").click();
+  await app
+    .button(/^Swap /)
+    .first()
+    .click();
   await expectNoReload(app, () => app.page.clock.fastForward(5 * 60_000));
-  await app.button("Cancel").click();
+  await app.button("Close").click();
   await app.page.clock.fastForward(30_000);
   await expectRelease(app, "first");
   await app.page.clock.fastForward(31_000);

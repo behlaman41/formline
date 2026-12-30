@@ -114,6 +114,29 @@ test("a finished block shows its weeks and totals", async ({ app }) => {
   await expect(app.page.getByText(/^\d+ sets$/)).toBeVisible();
 });
 
+test("changing the plan before the next block leads back to that block", async ({
+  app,
+}) => {
+  const { page, editor } = app;
+  await open(app, trained(15, steady));
+  await app.button("Change the plan first").click();
+  const [first] = await editor.dayNames();
+  const day = await editor.openDay(first);
+  await day.rename("Heavy day");
+  await app.sheet("Heavy day").getByRole("button", { name: "Done" }).click();
+  await app.button("Save changes").click();
+  await expect(app.heading("Block complete")).toBeVisible();
+  await expect(page).toHaveURL(/#\/today$/);
+  await app.button("Start next block").click();
+  await expect(app.button("Start Heavy day")).toBeVisible();
+
+  // From Plan, the same edit ends on Plan as ever.
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  await app.button("Save changes").click();
+  await expect(app.region("Workouts")).toBeVisible();
+});
+
 test("the week keeps its numbers, and a done day leads to its log and back", async ({
   app,
 }) => {

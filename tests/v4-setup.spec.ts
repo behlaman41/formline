@@ -144,7 +144,7 @@ test("reordering is separate from opening a day and keeps weekday limits", async
   await expect(app.button(/^6-week block, 5 building/)).toBeVisible();
   await app.button(/^Edit time/).click();
   await expect(app.heading("Plan your time")).toBeVisible();
-  await app.button("Back to plan").click();
+  await app.button("Back to review").click();
   expect(await editor.dayNames()).toEqual([two, three, one]);
 });
 
@@ -390,11 +390,7 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   const { page, setup } = app;
   await app.setup.shortPlan(1);
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await expect(app.heading("Choose your goal")).toBeVisible();
 
   await setup.choose("Goal", "Specialize");
@@ -411,8 +407,12 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   await back(page);
   await expect(app.heading("Choose your goal")).toBeVisible();
   await back(page);
+  await expect(setup.asksAgain).toBeVisible();
+  await back(page);
   await expect(app.button("New plan")).toBeVisible();
 
+  await page.goForward();
+  await expect(setup.asksAgain).toBeVisible();
   await page.goForward();
   await expect(app.heading("Choose your goal")).toBeVisible();
   await expect(
@@ -480,11 +480,7 @@ test("Back leaves the review of a new plan, one step at a time", async ({
   const { page, setup, editor } = app;
   await setup.shortPlan(1);
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -511,6 +507,8 @@ test("Back leaves the review of a new plan, one step at a time", async ({
     await expect(app.heading(title)).toBeVisible();
   }
   await back(page);
+  await expect(setup.asksAgain).toBeVisible();
+  await back(page);
   await expect(app.button("New plan")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -519,11 +517,7 @@ test("Back leaves the review of a new plan, one step at a time", async ({
 async function anotherPlan(app: App) {
   const { setup } = app;
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -673,11 +667,7 @@ test("a reload in the middle of Setup keeps the choices and the step", async ({
   expect(await kept(page)).toBeNull();
 
   const another = async () => {
-    await app.button("New plan").click();
-    await app
-      .sheet("Build a new plan?")
-      .getByRole("button", { name: "Build a new plan" })
-      .click();
+    await app.setup.another();
     await expect(app.heading("Choose your goal")).toBeVisible();
   };
   const balanced = page.getByRole("radio", { name: /^Balanced/ });
@@ -891,11 +881,7 @@ for (const [width, height] of [
     await check("Edit plan");
     await reorder("Edit plan");
     await app.button("Cancel").click();
-    await app.button("New plan").click();
-    await app
-      .sheet("Build a new plan?")
-      .getByRole("button", { name: "Build a new plan" })
-      .click();
+    await app.setup.another();
     await build();
     await check("New plan");
   });

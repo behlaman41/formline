@@ -101,7 +101,7 @@ export const interactions = [
     id: "deload-sheet", rows: "S07 I05", open: (t) => t.seed("month"), rest: 480,
     step: (t, i) => (i % 2 ? { target: role(t, "button", "Close", t.sheet()), accept: dialogs(false) } : { target: t.page.getByRole("button", { name: /Deload/ }).first(), accept: dialogs(true) }),
   },
-  { id: "new-plan-dialog", rows: "S16 I06", open: (t) => t.seed("month", { route: "#/plan" }), rest: 480, step: (t, i) => (i % 2 ? { target: role(t, "button", "Cancel", t.sheet()), accept: dialogs(false) } : { target: role(t, "button", "New plan"), accept: dialogs(true) }) },
+  { id: "discard-dialog", rows: "S07 I06", open: (t) => t.today("workoutLogging"), rest: 480, step: (t, i) => (i % 2 ? { target: role(t, "button", "Cancel", t.sheet()), accept: dialogs(false) } : { target: role(t, "button", "Discard workout"), accept: dialogs(true) }) },
   { id: "today-row", rows: "S06 I21", open: (t) => t.seed("month"), rest: 420, step: (t) => ({ target: t.page.locator("main .td-lineup summary, details.fl-target > summary").first(), accept: changes(() => document.querySelector("main .td-lineup details, details.fl-target")?.open) }) },
   { id: "plan-day", rows: "S16 I21", open: (t) => t.seed("month", { route: "#/plan" }), rest: 420, step: (t) => ({ target: t.page.getByRole("region", { name: "Workouts" }).locator("button[aria-expanded]").nth(1), accept: changes(() => [...document.querySelectorAll("main button[aria-expanded]")].map((b) => b.getAttribute("aria-expanded")).join()) }) },
   { id: "reps-stepper", rows: "S08 I09", open: workout("workoutLogging"), rest: 220, step: (t, i) => ({ target: role(t, "button", i % 2 ? /^Decrease reps/ : /^Increase reps/), accept: field("reps") }) },

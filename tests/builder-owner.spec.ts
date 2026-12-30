@@ -31,7 +31,7 @@ async function startOver(app: App) {
   await app.button("Start with a new plan").click();
   await app
     .sheet("Start with a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
+    .getByRole("button", { name: "Start a new plan" })
     .click();
   await expect(app.heading("How do you want to start?")).toBeVisible();
 }

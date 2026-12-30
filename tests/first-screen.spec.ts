@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import type { State } from "../src/model";
 import { test as withAccounts } from "./support/accounts";
 import { App } from "./support/app";
 import { BuilderScreen, UPPER } from "./support/builder";
@@ -12,9 +13,9 @@ import {
 import { test } from "./support/test";
 
 /**
- * The first thing a person without a plan is asked: whether Formline suggests
+ * The first thing anyone is asked about a new plan: whether Formline suggests
  * one or they build their own. Both are there to see at once, on any phone and
- * however they came in.
+ * however they came in, for a first plan and under Plan → New plan.
  */
 const PHONE = { width: 390, height: 844 };
 const SMALL = { width: 320, height: 568 };
@@ -80,7 +81,7 @@ for (const viewport of phones)
     }) => {
       await app.open();
       await expectAtOnce(app);
-      await expectAccess(app.page);
+      await expectAccess(app.page, "the question");
     });
 
     test("so does the installed app, between the notch and the home bar", async ({
@@ -115,7 +116,7 @@ for (const viewport of phones)
         await expect(app.setup.asks).toBeVisible();
         for (const way of [
           resume,
-          app.button("Start over"),
+          app.button("Start the draft over"),
           ways(app).suggest,
           ways(app).restore,
         ])
@@ -123,7 +124,7 @@ for (const viewport of phones)
         await expect(ways(app).own).toHaveCount(0);
         expect((await resume.boundingBox())!.x).toBe(before.x);
       }
-      await expectAccess(app.page);
+      await expectAccess(app.page, "the question with a draft");
       await resume.tap();
       await expect(builder.day(1)).toHaveAccessibleName(/, 1 exercise/);
     });
@@ -137,16 +138,16 @@ for (const viewport of phones)
         const builder = new BuilderScreen(app);
         await app.open();
         await large(page);
-        await expectAccess(page);
+        await expectAccess(page, "the question at 200%");
         await builder.open(4);
         await builder.pick(UPPER.slice(0, 1));
         await builder.kept();
         await builder.back.click();
         await expect(app.button(/^Resume split/)).toBeVisible();
-        await expectAccess(page);
+        await expectAccess(page, "the draft at 200%");
         // The first step, with its way back beside how far along it is.
         await app.setup.suggest();
-        await expectAccess(page);
+        await expectAccess(page, "the first step at 200%");
       });
   });
 
@@ -158,7 +159,7 @@ test("each way is a button with a name and what it does", async ({ app }) => {
     "Formline picks lifts for your goal.",
   );
   await expect(own).toHaveAccessibleDescription(
-    "Choose your days and lifts yourself.",
+    "From scratch: your days, your lifts.",
   );
   // In the order they are read, each with a ring.
   await page.locator("body").press("Tab");
@@ -292,19 +293,170 @@ test("someone who was choosing a goal when the app was updated is asked too", as
   await expect(page.getByRole("radio", { name: /^Maintain/ })).toBeChecked();
 });
 
-test("another plan goes straight to its goal, as New plan has asked", async ({
-  app,
-}) => {
-  await app.setup.shortPlan(1);
+/** The plan and the log as they are stored, read without leaving the screen. */
+const log = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<State>((resolve, reject) => {
+        const open = indexedDB.open("formline");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const get = db
+            .transaction("snapshots")
+            .objectStore("snapshots")
+            .get("current");
+          get.onsuccess = () => resolve(get.result.state);
+          get.onerror = () => reject(get.error);
+          db.close();
+        };
+      }),
+  );
+/** A plan that was trained once, and what is stored of it. */
+async function trained(app: App) {
+  const [day] = await app.setup.shortPlan(1);
+  await app.start(day.name);
+  await app.workout.logAll(day.lifts[0], { kg: "60", rir: "2" });
+  await app.workout.finish();
+  await app.button("Done").click();
+  await app.saved();
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
-  await expect(app.heading("Choose your goal")).toBeVisible();
-  await expect(app.button("Back")).toHaveCount(0);
-  await expect(app.button("Build my own")).toBeVisible();
+  return { builder: new BuilderScreen(app), before: await log(app.page) };
+}
+const replacing = (app: App) => app.sheet("Replace your plan?");
+
+test.describe("with a plan in use", () => {
+  for (const viewport of phones)
+    test.describe(`${viewport.width} × ${viewport.height}`, () => {
+      test.use({ viewport });
+
+      test("New plan asks the same question, and says what stays", async ({
+        app,
+      }) => {
+        const { page, setup } = app;
+        const { before } = await trained(app);
+        for (const leave of [
+          () => app.button("Cancel").tap(),
+          () => page.goBack(),
+        ]) {
+          await app.button("New plan").tap();
+          await expect(setup.asksAgain).toBeFocused();
+          await expect(page.getByRole("dialog")).toHaveCount(0);
+          await expect(
+            page.getByText(
+              "Your current plan stays until you confirm the new one. Logged workouts stay in History.",
+            ),
+          ).toBeInViewport({ ratio: 1 });
+          const { suggest, own, restore } = ways(app);
+          for (const way of [suggest, own, app.button("Cancel")])
+            await expect(way).toBeInViewport({ ratio: 1 });
+          await expect(restore).toHaveCount(0);
+          const [one, other] = await sizes(app);
+          expect(other).toEqual(one);
+          await expectAccess(page, "the question about a new plan");
+          await leave();
+          await expect(app.button("New plan")).toBeVisible();
+          await expect(page).toHaveURL(/#\/plan$/);
+          expect(await log(page)).toEqual(before);
+        }
+      });
+
+      test("the question can be read at 200% text, with a draft as well", async ({
+        app,
+      }) => {
+        const { page, setup } = app;
+        const { builder } = await trained(app);
+        await large(page);
+        await app.button("New plan").tap();
+        await expectAccess(page, "the question at 200%");
+        await builder.open(4);
+        await builder.pick(UPPER.slice(0, 1));
+        await builder.kept();
+        await builder.back.click();
+        await app.button("New plan").tap();
+        await expect(setup.asksAgain).toBeVisible();
+        await expect(app.button("Resume split · 1 of 4 days")).toBeVisible();
+        await expectAccess(page, "the draft at 200%");
+        await app.button("Start the draft over").tap();
+        await expectAccess(page, "starting the draft over at 200%");
+      });
+    });
+
+  test("a suggested plan takes over only once that is confirmed", async ({
+    app,
+  }) => {
+    const { page, setup } = app;
+    const { before } = await trained(app);
+    await setup.another();
+    await expect(page.getByText("Step 1 of 4")).toBeVisible();
+    // Nothing here offers the other way a second time.
+    await expect(app.button(/^Build my own/)).toHaveCount(0);
+    await setup.next("Set muscle priorities");
+    await setup.next("Plan your time");
+    await setup.next("Equipment and effort");
+    await setup.build();
+
+    // The way back to the review does not sound like the way to Plan.
+    await app.button("Goals").click();
+    await app.button("Back to review").first().click();
+    await app.button("Accept plan").click();
+    await expect(replacing(app)).toContainText("This ends the current block.");
+    await expect(replacing(app)).toContainText(
+      "Past workouts stay in History.",
+    );
+    await replacing(app).getByRole("button", { name: "Cancel" }).click();
+    expect(await log(page)).toEqual(before);
+
+    await app.button("Cancel").click();
+    const discard = app.sheet("Discard this new plan?");
+    await expect(discard).toContainText("Your current plan stays as it is.");
+    await discard.getByRole("button", { name: "Keep reviewing" }).click();
+    await setup.replace();
+    await expect(app.button(/^Start /)).toBeVisible();
+    await app.saved();
+    const after = await log(page);
+    expect(after.blockId).not.toBe(before.blockId);
+    expect(after.history).toEqual(before.history);
+    // Back does not lead into the questions again.
+    await page.goBack();
+    await expect(app.button("New plan")).toBeVisible();
+  });
+
+  test("a split from scratch takes over only once that is confirmed", async ({
+    app,
+  }) => {
+    const { page } = app;
+    const { builder, before } = await trained(app);
+    await app.button("New plan").click();
+    await ways(app).own.click();
+    await expect(app.sheet("How many days?")).toContainText(
+      "Your current plan stays until you save this one.",
+    );
+    await app
+      .sheet("How many days?")
+      .getByRole("button", { name: "2 days", exact: true })
+      .click();
+    await builder.pick(UPPER.slice(0, 1));
+    await builder.kept();
+    // Out of the builder is back on Plan, and New plan has the draft.
+    await builder.back.click();
+    await expect(app.button("New plan")).toBeVisible();
+    expect(await log(page)).toEqual(before);
+    await builder.askForPlan();
+    await builder.resume("1 of 2 days");
+    await builder.tap(builder.day(2));
+    await builder.pick(UPPER.slice(1, 2));
+    await builder.tap(builder.week);
+    await builder.save.click();
+    await replacing(app).getByRole("button", { name: "Cancel" }).click();
+    expect(await log(page)).toEqual(before);
+    await builder.save.click();
+    await replacing(app).getByRole("button", { name: "Replace plan" }).click();
+    await expect(app.button("Start Day 1")).toBeVisible();
+    const after = await log(page);
+    expect(after.blockId).not.toBe(before.blockId);
+    expect(after.history).toEqual(before.history);
+  });
 });
 
 withAccounts.describe("with accounts", () => {

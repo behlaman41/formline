@@ -454,6 +454,18 @@
   }
 }
 
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 15.5rem) {
+    .fs .fs-session:not(.is-reordering) {
+      grid-template-columns: minmax(0, 1fr) auto 18px;
+    }
+    .fs-session:not(.is-reordering) > .fs-session-info {
+      grid-area: 2 / 1 / auto / -1;
+    }
+  }
+}
+
 @media (max-width: 340px) {
   .fs .fs-session {
     grid-template-columns: 2.375rem minmax(0, 1fr) auto 18px;

@@ -43,7 +43,7 @@ function LoadReps({
   sides: string | undefined;
 }) {
   return (
-    <span className="wk-log-load">
+    <span className="wk-log-load" data-sides={sides ? "" : undefined}>
       <span>
         {kg === null ? (
           <span className="wk-log-ask">Add weight</span>

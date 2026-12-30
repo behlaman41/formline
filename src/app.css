@@ -1083,6 +1083,24 @@ details[open] > summary > .fl-disclosure-chevron {
   }
 }
 
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 17.5rem) {
+    .fl-entry :is(th, td) {
+      padding-inline: 3px;
+    }
+
+    .fl-entry th:first-child {
+      width: auto;
+      padding-left: 10px;
+    }
+
+    .fl-entry :is(td, thead th):last-child {
+      padding-right: 10px;
+    }
+  }
+}
+
 .fl-entry thead th,
 .fl-entry tbody th,
 .fl-entry .is-skipped td {
@@ -1153,6 +1171,20 @@ details[open] > summary > .fl-disclosure-chevron {
 
   .fl-facts dd {
     text-align: left;
+  }
+}
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 17.5rem) {
+    .fl-facts > div {
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .fl-facts dd {
+      text-align: left;
+    }
   }
 }
 

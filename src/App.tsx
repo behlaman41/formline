@@ -926,7 +926,10 @@ export default function App() {
                   const revised = revise(current, plan);
                   const ended = revised.blockComplete && !current.blockComplete;
                   commit(revised);
-                  leave(ended ? "today" : "plan");
+                  // “Change the plan first” leads back to the next block.
+                  const between =
+                    revised.blockComplete && here().from === "today";
+                  leave(ended || between ? "today" : "plan");
                   setNotice({
                     text: ended ? "Plan saved. Block complete." : "Plan saved",
                     afterSave: true,

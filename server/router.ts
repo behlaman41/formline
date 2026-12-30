@@ -16,9 +16,10 @@ import {
   pathOf,
   readBody,
   send,
+  spool,
 } from "./http.ts";
-import { type Limits, type Rule, Transfers } from "./limits.ts";
-import { tidyUp } from "./memory.ts";
+import { ANSWER_BYTES, Gate, type Limits, type Rule, Turns } from "./limits.ts";
+import { pieceRead, tidyUp } from "./memory.ts";
 import type { Push } from "./push.ts";
 import { authenticate, requireFresh, type Session } from "./sessions.ts";
 
@@ -41,10 +42,16 @@ export interface Reply {
   /** Sent as JSON. */
   body?: unknown;
   /**
-   * Sent instead of `body`: JSON text with a large, compressed piece in the
-   * middle. It is unpacked while it is sent, so it never fills the memory.
+   * Sent instead of `body`: JSON text with a large, compressed part in the
+   * middle. It is read in pieces and unpacked while it is sent, so someone who
+   * reads slowly takes next to no memory. `size` is without compression.
    */
-  document?: { before: string; gzip: Uint8Array; size: number; after: string };
+  document?: {
+    before: string;
+    gzip: Iterable<Uint8Array>;
+    size: number;
+    after: string;
+  };
   headers?: OutgoingHttpHeaders;
 }
 
@@ -91,9 +98,13 @@ interface Route extends RouteOptions {
 const SMALL_BODY = 16 * 1024;
 /** Strangers who send slowly would otherwise use up the connections. */
 const SMALL_BODY_MS = 15_000;
-/** Large documents held in memory at once, in each direction. */
-const MAX_UPLOADS = 2;
-const MAX_DOWNLOADS = 3;
+/**
+ * Uploads that are read back into memory, checked and stored at once. All of it
+ * has arrived by then, so how long that takes is up to the server alone, and
+ * each one's turn comes: the rest wait on the disk.
+ */
+const MAX_STORING = 2;
+const STORING_WAIT = { maxWaiting: 200, waitMs: 30_000 };
 /** Names the account a request is meant for, and in answers the one it was. */
 export const ACCOUNT_HEADER = "Formline-Account";
 export const STORE_HEADER = "Formline-Store";
@@ -195,12 +206,12 @@ async function sendDocument(
     "Content-Length": Buffer.byteLength(before) + size + after.length,
   });
   response.write(before);
-  // Someone who reads a little at a time would otherwise keep their place.
+  // Someone who reads a little at a time would otherwise never be done.
   const deadline = setTimeout(() => response.destroy(), maxMs);
+  const unpacked = createGunzip();
+  unpacked.on("data", (piece: Buffer) => pieceRead(piece.length));
   try {
-    await pipeline(Readable.from([gzip]), createGunzip(), response, {
-      end: false,
-    });
+    await pipeline(Readable.from(gzip), unpacked, response, { end: false });
   } catch (error) {
     // The client left, which is not an error of the server.
     if ((error as { code?: string }).code === "ERR_STREAM_PREMATURE_CLOSE")
@@ -219,10 +230,11 @@ export function serveApi(
   log: (line: string) => void,
 ): Handler {
   const { config, db, limits, transferMs } = services;
-  const gates = {
-    read: new Transfers(MAX_DOWNLOADS),
-    write: new Transfers(MAX_UPLOADS),
-  };
+  // One at a time for each account, so stalling only holds up its own devices.
+  const turns = () => new Turns({ maxWaiting: 8 });
+  const own = { read: turns(), write: turns() };
+  const storing = new Gate(MAX_STORING, STORING_WAIT);
+  const storingFrom = new Turns(STORING_WAIT);
 
   function find(request: IncomingMessage) {
     const path = pathOf(request).split("/");
@@ -285,20 +297,32 @@ export function serveApi(
     let session =
       route.access === "anyone" ? undefined : signIn(route, request, response);
     if (route.limit) limits.use(route.limit, address);
-    const leave =
-      route.sync && (await gates[route.sync].enter(session!.accountId));
+    const accountId = session?.accountId ?? "";
+    /** What to call at the end, whatever happens. */
+    const leaving: (() => void)[] = [];
     let moved = 0;
     try {
-      if (route.sync === "write") limits.use("sync", session!.accountId);
       let body: Buffer = Buffer.alloc(0);
-      if (route.method !== "GET")
-        body = await readBody(
-          request,
-          route.maxBytes,
-          route.sync ? transferMs : SMALL_BODY_MS,
-        );
-      moved = body.length;
-      if (session && (leave || body.length))
+      if (route.sync === "write") {
+        leaving.push(await own.write.enter(accountId));
+        limits.use("sync", accountId);
+        const upload = await spool(request, route.maxBytes, transferMs);
+        try {
+          // Only now that nothing depends on the sender any more.
+          leaving.push(await storingFrom.enter(address));
+          leaving.push(await storing.enter());
+          body = await upload.read();
+        } finally {
+          await upload.close();
+        }
+        moved = body.length;
+      } else if (route.sync === "read") {
+        limits.check("downloadByAccount", accountId);
+        limits.check("downloadByAddress", address);
+        leaving.push(await own.read.enter(accountId));
+      } else if (route.method !== "GET")
+        body = await readBody(request, route.maxBytes, SMALL_BODY_MS);
+      if (session && (route.sync || body.length))
         session = signIn(route, request, response);
       const answer = await route.handle({
         ...services,
@@ -311,11 +335,25 @@ export function serveApi(
         // session.
         session: session as Session,
       });
-      moved += answer.document?.size ?? 0;
+      const { document } = answer;
+      moved += document?.size ?? 0;
+      if (route.sync === "read") {
+        const bytes = ANSWER_BYTES + (document?.size ?? 0);
+        limits.count("downloadByAccount", accountId, bytes);
+        limits.count("downloadByAddress", address, bytes);
+      }
       await reply(response, answer);
     } finally {
       tidyUp(moved);
-      leave?.();
+      for (const leave of leaving.reverse())
+        try {
+          leave();
+        } catch (error) {
+          // The others must still go, or an account could never sync again.
+          log(
+            `Error after ${request.method} ${pathOf(request)}: ${(error as Error).stack}`,
+          );
+        }
     }
   }
 

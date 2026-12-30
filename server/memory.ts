@@ -17,3 +17,19 @@ const LARGE = 1024 * 1024;
 export function tidyUp(bytes: number): void {
   if (bytes >= LARGE) collect();
 }
+
+/** What may pile up in between. */
+const PILE = 8 * LARGE;
+let piled = 0;
+
+/**
+ * Call it with every piece of a large body that only passes through: to disk, to
+ * a device, or nowhere. Each is a buffer that is dead right after, and a few
+ * transfers at once would otherwise fill those 64 MB before the first is done.
+ */
+export function pieceRead(bytes: number): void {
+  piled += bytes;
+  if (piled < PILE) return;
+  piled = 0;
+  collect();
+}

@@ -72,6 +72,13 @@ const HOLD_EVERY = 20 * SECOND;
 const HOLD_FOR = 25 * SECOND;
 const HOLD_PATH = "/api/push/awake";
 const HOLD_HEADER = "Formline-Awake";
+/**
+ * For how long the rests of one account keep the machine up in any one day.
+ * Only the time that one is running counts. The longest workouts take two
+ * hours, of which most is rest, so this is more than two of them. Past it a
+ * rest is still taken, and still sent if the machine is up.
+ */
+export const HOLD_A_DAY = 4 * HOUR;
 
 interface Item {
   id: string;
@@ -83,6 +90,11 @@ interface Item {
   body: string;
   open: string;
 }
+
+type Pending = Pick<
+  Item,
+  "id" | "account_id" | "kind" | "due_at" | "session_id"
+>;
 
 /** Devices that an item goes to. */
 const TARGETS = `d.account_id = i.account_id AND CASE i.kind
@@ -120,6 +132,11 @@ export class Push {
       session: string | null;
     }
   >();
+  /** Accounts that had a rest running at the last look, and when that was. */
+  #restingFor = new Set<string>();
+  #countedAt = 0;
+  /** How long each account's rests ran, in the day that began at `since`. */
+  #rested = new Map<string, { since: number; ms: number }>();
   /** Requests under way, and with those that wait for room. */
   #running = 0;
   #claimed = 0;
@@ -151,17 +168,15 @@ export class Push {
   }
 
   /** What still has someone to go to. Rests first: they are over in a minute. */
-  #waiting(): Pick<Item, "id" | "kind" | "due_at" | "session_id">[] {
+  #waiting(): Pending[] {
     return this.#db
       .prepare(
-        `SELECT i.id, i.kind, i.due_at, i.session_id FROM push_items i
+        `SELECT i.id, i.account_id, i.kind, i.due_at, i.session_id
+         FROM push_items i
          WHERE EXISTS (SELECT 1 FROM push_devices d WHERE ${TARGETS})
          ORDER BY i.kind <> 'rest', i.due_at`,
       )
-      .all() as unknown as Pick<
-      Item,
-      "id" | "kind" | "due_at" | "session_id"
-    >[];
+      .all() as unknown as Pending[];
   }
 
   /**
@@ -203,13 +218,37 @@ export class Push {
     );
   }
 
+  /** Whether a rest runs that the machine has to stay up for. */
   #resting(now: number): boolean {
-    return this.#waiting().some(
-      ({ id, kind, due_at }) =>
-        kind === "rest" &&
-        due_at >= now - KINDS.rest.lasts &&
-        this.#tried.get(id)?.at !== Infinity,
+    this.#countRests(now);
+    this.#restingFor = new Set(
+      this.#waiting()
+        .filter(
+          ({ id, kind, due_at }) =>
+            kind === "rest" &&
+            due_at >= now - KINDS.rest.lasts &&
+            this.#tried.get(id)?.at !== Infinity,
+        )
+        .map(({ account_id }) => account_id),
     );
+    return [...this.#restingFor].some(
+      (account) => (this.#rested.get(account)?.ms ?? 0) < HOLD_A_DAY,
+    );
+  }
+
+  /**
+   * Adds the time since the last look to the accounts that had a rest running
+   * then. In memory, as a machine that stops has done what this is for.
+   */
+  #countRests(now: number): void {
+    for (const [account, { since }] of this.#rested)
+      if (now - since >= DAY) this.#rested.delete(account);
+    for (const account of this.#restingFor) {
+      const rested = this.#rested.get(account) ?? { since: now, ms: 0 };
+      rested.ms += Math.max(0, now - this.#countedAt);
+      this.#rested.set(account, rested);
+    }
+    this.#countedAt = now;
   }
 
   /**
@@ -408,7 +447,7 @@ export class Push {
    * so while a rest is running there always is one: from here, out to the
    * site's own address and back in through the proxy. docs/NOTIFICATIONS.md
    * says what this relies on. That ends a minute after the rest at the latest,
-   * and a rest is 15 minutes at most.
+   * a rest is 15 minutes at most, and HOLD_A_DAY limits all of them together.
    */
   #holdToken = randomToken(32);
   #holding: NodeJS.Timeout | undefined;

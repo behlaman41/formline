@@ -105,13 +105,17 @@ server.on("close", () => db?.close());
 
 if (db) {
   const open = db;
-  setInterval(() => {
+  const tidy = () => {
     try {
       housekeep(open, Date.now());
     } catch (error) {
       console.error(`Housekeeping failed: ${(error as Error).message}`);
     }
-  }, HOUSEKEEPING_MS).unref();
+  };
+  // Right away too, as the machine often stops before the first ten minutes
+  // are over. It takes a few milliseconds.
+  setImmediate(tidy);
+  setInterval(tidy, HOUSEKEEPING_MS).unref();
 
   const check = async () => {
     try {

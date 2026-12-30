@@ -90,26 +90,26 @@ const keptFor = ({ id, scope }: PaneId) => {
   return stored?.scope === scope ? stored : undefined;
 };
 
-/** Puts folds and position back. */
-function restore(node: HTMLElement, was: Kept) {
+function unfold(node: HTMLElement, was: Kept) {
   partsOf(node, "details").forEach((el, i) => {
     const fold = was.folds[i];
     if (fold?.text === textOf(el.firstElementChild ?? el))
       (el as HTMLDetailsElement).open = fold.open;
   });
-  place(node, was);
 }
 
 /**
- * A screen arrives whole. What is open on it does not open again. The screen
- * itself can be on its way in by now, and goes on.
+ * A screen arrives whole. What is open on it does not open again. All of it as
+ * one, the scroller or the column in it, can be on its way in by now, and that
+ * goes on.
  */
 function settle(node: HTMLElement) {
+  const whole: unknown[] = [node, node.firstElementChild];
   for (const animation of node.getAnimations({ subtree: true })) {
     const { effect } = animation;
     if (
       effect?.getComputedTiming().endTime !== Infinity &&
-      (effect as KeyframeEffect | null)?.target !== node
+      !whole.includes((effect as KeyframeEffect | null)?.target)
     )
       animation.finish();
   }
@@ -123,22 +123,65 @@ export function rehearse(main: Element, pane: PaneId) {
   const node = main.querySelector<HTMLElement>("[data-pane]");
   if (!node) return;
   const was = keptFor(pane);
-  if (was) restore(node, was);
+  if (was) {
+    unfold(node, was);
+    place(node, was);
+  }
   settle(node);
 }
 
-/** Text and data can take a moment longer. The place is held until someone moves it. */
-function reconcile(node: HTMLElement, was: Kept) {
-  const touched = () => stop();
-  const watch = new ResizeObserver(() => place(node, was));
-  const types = ["pointerdown", "wheel", "keydown"];
+/** Text and data can take this long to get their size. */
+const SETTLE = 600;
+
+/**
+ * Puts a scroller in its place, and again whenever that moment changes a size.
+ * It ends as soon as anyone moves it. Most start with a touch, the wheel or a
+ * key. A screen reader or a voice command just scrolls, or clicks, so a place
+ * that is not the one it was put in ends it too.
+ *
+ * Until then the browser may not move it as well. Chrome keeps the letters at the
+ * top where they are, and a late font can sit a few pixels lower in a line that
+ * stays as high. That looks just like someone who scrolls.
+ */
+export function holdPlace(
+  node: HTMLElement,
+  place: () => void,
+  then?: () => void,
+) {
+  const sizeOf = () => `${node.scrollHeight} ${node.clientHeight}`;
+  let at = 0;
+  let size = "";
+  const put = () => {
+    place();
+    at = node.scrollTop;
+    size = sizeOf();
+  };
+  const watch = new ResizeObserver(put);
+  const types = ["pointerdown", "wheel", "keydown", "click"];
+  let stopped = false;
+  // Its listeners and its timer can each call it; what follows runs once.
   const stop = () => {
+    if (stopped) return;
+    stopped = true;
     watch.disconnect();
     clearTimeout(timer);
-    for (const type of types) removeEventListener(type, touched, true);
+    for (const type of types) removeEventListener(type, stop, true);
+    node.removeEventListener("scroll", scrolled);
+    node.style.removeProperty("overflow-anchor");
+    then?.();
   };
-  const timer = setTimeout(stop, 600);
-  for (const type of types) addEventListener(type, touched, true);
+  // Comes before the sizes in every frame, so no scroll is taken back unseen.
+  const scrolled = () => {
+    if (Math.abs(node.scrollTop - at) <= 1) return;
+    // With another size the browser moves it too, to stay within the end. It
+    // never does that at the top.
+    if (!at || sizeOf() === size) stop();
+  };
+  const timer = setTimeout(stop, SETTLE);
+  node.style.setProperty("overflow-anchor", "none");
+  put();
+  for (const type of types) addEventListener(type, stop, true);
+  node.addEventListener("scroll", scrolled, { passive: true });
   if (node.firstElementChild) watch.observe(node.firstElementChild);
   return stop;
 }
@@ -185,8 +228,8 @@ export function usePane(
     first.arrive = atFrame(() => {
       if (gone) return;
       if (was) {
-        restore(node, was);
-        stop = reconcile(node, was);
+        unfold(node, was);
+        stop = holdPlace(node, () => place(node, was));
       }
       settle(node);
       // Something on it has asked for the focus itself. The title has not: that

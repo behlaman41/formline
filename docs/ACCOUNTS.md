@@ -117,19 +117,21 @@ interface Account {
 }
 ```
 
-| Request                     | Body                    | Success           |
-| --------------------------- | ----------------------- | ----------------- |
-| `POST /api/sign-up/options` | `{ displayName }`       | `200 { options }` |
-| `POST /api/sign-up`         | `{ response }`          | `201 { account }` |
-| `POST /api/join/options`    | `{ code, displayName }` | `200 { options }` |
-| `POST /api/join`            | `{ response }`          | `201 { account }` |
-| `POST /api/sign-in/options` | `{}`                    | `200 { options }` |
-| `POST /api/sign-in`         | `{ response }`          | `200 { account }` |
-| `POST /api/recover/options` | `{ code }`              | `200 { options }` |
-| `POST /api/recover`         | `{ response }`          | `200 { account }` |
+| Request                     | Body                    | Success             |
+| --------------------------- | ----------------------- | ------------------- |
+| `POST /api/sign-up/options` | `{ displayName }`       | `200 { options }`   |
+| `POST /api/sign-up`         | `{ response }`          | `201 { account }`   |
+| `POST /api/join/invite`     | `{ code }`              | `200 { invitedBy }` |
+| `POST /api/join/options`    | `{ code, displayName }` | `200 { options }`   |
+| `POST /api/join`            | `{ response }`          | `201 { account }`   |
+| `POST /api/sign-in/options` | `{}`                    | `200 { options }`   |
+| `POST /api/sign-in`         | `{ response }`          | `200 { account }`   |
+| `POST /api/recover/options` | `{ code }`              | `200 { options }`   |
+| `POST /api/recover`         | `{ response }`          | `200 { account }`   |
 
 The app must handle two routes, whose codes come from links: `#/join/<code>` and `#/recover/<code>`. The part after `#` never reaches the server or its logs. Remove the code from the address bar once it is used.
 
+- `/api/join/invite` says who sent an invite, by the name they have now, before anyone types theirs. It is null for the bootstrap token. It uses nothing up, sets no cookie, and counts against the same limits as `/api/join/options`. If it gives anything but `code_invalid`, go on without a name.
 - `404 code_invalid`: the code is wrong, expired, used, revoked or replaced. It can come from the second request too, when someone else was faster. The passkey just made on the device is then useless, and the person can delete it.
 - `400 invalid_name`: names have 1 to 60 characters, on one line, with something to see in them. Characters that show nothing are refused, because `Owner` and `Owner` with a zero-width space look the same to an admin who makes a recovery link. That is everything in Unicode's `Cc`, `Cf` and default-ignorable sets and the blank braille pattern, except where they hold an emoji together. Spaces at the ends are cut off, every other run of spaces becomes one, and the name is brought into Unicode's NFC form before it is measured. Names that differ in something visible, such as `Owner (admin)`, are allowed.
 - `409 name_taken`: someone here has this name. Signing up, joining and `PATCH /api/account` refuse it, because an admin who makes a recovery link goes by the name. Names are the same if they only differ in spaces, capitals, Unicode form (NFKC) or how an emoji is drawn. Look-alikes from another alphabet are not. It is checked before the passkey is made and again when the account is. Accounts that shared a name before this rule keep it. An account can change its name 20 times an hour.
@@ -291,7 +293,7 @@ On a `403`, run `/api/session/verify` and repeat the request. The `403` does not
 | `POST /api/session/verify/options` | `200 { options }`                                                         |
 | `POST /api/session/verify`         | Body `{ response }`. `200 { verifiedUntil }`                              |
 
-`lastUsedAt` is accurate to a day. Signing out does not touch local data. Whether to keep it is a question for the app to ask.
+`lastUsedAt` is accurate to a day. An account can have 50 sessions. The next sign-in ends the one that was used longest ago, and that device then gets `401 signed_out` like any other that was signed out: it keeps its log and asks to sign in. Signing out does not touch local data. Whether to keep it is a question for the app to ask.
 
 ## The account and its passkeys
 
@@ -320,9 +322,13 @@ interface Passkey {
 
 Adding and removing passkeys and deleting the account need a [fresh passkey check](#asking-for-a-passkey-again).
 
+An account can add 20 passkeys in any 24 hours, counted in the database. After that both requests get `429 rate_limited`.
+
 Removing a passkey does not sign out devices. For a lost phone, also end its session.
 
 ## Admins
+
+The app has one screen for this, **Settings → Admin**. It is there for whoever `GET /api/session` calls an admin in this visit. What the device remembers does not count, so it is also missing without a connection. Every request below answers `403 admin_only` to anyone else.
 
 | Request                           | Body                 | Success                                                                               |
 | --------------------------------- | -------------------- | ------------------------------------------------------------------------------------- |
@@ -339,6 +345,8 @@ Removing a passkey does not sign out devices. For a lost phone, also end its ses
 `status` is `open`, `used`, `expired` or `revoked`. `usedBy` is `{ id, displayName }` or null. Links are shown **once**, because only a hash is stored. A recovery link works once and for 24 hours, and a new one replaces the last.
 
 Making an invite or a recovery link and changing the sign-up setting need a [fresh passkey check](#asking-for-a-passkey-again). A recovery link shows up in the `security` list of the account it is for.
+
+The app puts the link at the end of a message, which the admin can change and send on through WhatsApp's own address (`https://wa.me/?text=…`), the system's share sheet or the clipboard. The words are kept on the device for the next invite, in `localStorage`, without the link. The server sends nothing.
 
 No admin endpoint returns training data.
 
@@ -391,23 +399,31 @@ The body is the document itself. One of these headers is required:
 
 With `If-Match`, add `Formline-Replaces: "<the same revision>"` if a person decided that this document takes the place of that one, although it was not made from it. The server then keeps the replaced revision longer, and tells the other devices with `baseReplaced`.
 
-| Status | Body                                                                                   | Meaning                                                                                           |
-| ------ | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| 200    | `{ accountId, storeId, revision, updatedAt }`                                          | Stored and on disk                                                                                |
-| 400    | `invalid_precondition`                                                                 | `If-Match: *`, a weak or unquoted tag, both headers, or `Formline-Replaces` with another revision |
-| 409    | `{ error: "account_mismatch", accountId }`                                             | See above                                                                                         |
-| 412    | `{ error: "revision_mismatch", accountId, storeId, revision, updatedAt, deviceLabel }` | Another version is stored. **Nothing was changed**. The last three fields are null if nothing is  |
-| 413    | `{ error: "body_too_large", maxBytes }`                                                | More than 6 MB, or more than 2 MB once compressed. Then `maxBytes` is just below what was sent    |
-| 428    | `precondition_required`                                                                | Neither header                                                                                    |
-| 429    | `rate_limited`                                                                         | More than 60 uploads of this account in an hour. Wait for `Retry-After`                           |
-| 503    | `busy`                                                                                 | Another transfer has not ended, or the operator is restoring. Wait for `Retry-After`              |
-| 507    | `storage_full`                                                                         | The server has no room. Reading still works                                                       |
+| Status | Body                                                                                   | Meaning                                                                                              |
+| ------ | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 200    | `{ accountId, storeId, revision, updatedAt }`                                          | Stored and on disk                                                                                   |
+| 400    | `invalid_precondition`                                                                 | `If-Match: *`, a weak or unquoted tag, both headers, or `Formline-Replaces` with another revision    |
+| 409    | `{ error: "account_mismatch", accountId }`                                             | See above                                                                                            |
+| 412    | `{ error: "revision_mismatch", accountId, storeId, revision, updatedAt, deviceLabel }` | Another version is stored. **Nothing was changed**. The last three fields are null if nothing is     |
+| 413    | `{ error: "body_too_large", maxBytes }`                                                | More than 6 MB, or more than 2 MB once compressed. Then `maxBytes` is just below what was sent       |
+| 428    | `precondition_required`                                                                | Neither header                                                                                       |
+| 429    | `rate_limited`                                                                         | More than 60 uploads of this account in an hour. Wait for `Retry-After`                              |
+| 503    | `busy`                                                                                 | Another transfer of this account has not ended, or the operator is restoring. Wait for `Retry-After` |
+| 507    | `storage_full`                                                                         | The server has no room. Reading still works                                                          |
 
 `malformed_json` is also the answer to nesting deeper than 1000 levels.
 
 ### Taking turns
 
-Requests under `/api/sync` take turns, so that memory stays bounded. Two uploads and three downloads run at once, and **one of each per account**. Whoever has to wait longer than five seconds gets `503 busy`. An upload or a download is cut off after two minutes. So a device that stalls holds up its own account, not the others.
+Each account has **one upload and one download at a time**. Whoever has to wait for another device of the same account longer than five seconds gets `503 busy`. Accounts never wait for each other's connections, because a slow transfer takes next to no memory, however many there are:
+
+- **An upload** goes into a temporary file while it arrives (`spool` in `server/http.ts`). Only once all of it is there does it take one of two places, one per address, to be read back, checked and stored. That takes the server a moment and does not depend on the sender, so everyone's turn comes.
+- **A download** is read from the database in pieces of 128 kB, each when the one before is on its way.
+- **Being slow is allowed.** A transfer has two minutes, and there is no minimum speed, because a phone in a basement is as slow as someone who stalls on purpose. Nobody is ever cut off to make room for someone else.
+
+A request that is refused before all of it was sent, for example with a `413`, is answered at once. Its connection is closed five seconds later unless the rest has come by then, and no more than 8 MB of it is read meanwhile.
+
+**How much can be fetched:** 300 MB an hour for one account and 600 MB for one address, counted as sent, then `429 rate_limited`. That is 54 times the heaviest log after five years. A `304` counts as 1 kB. The files of the app have a limit of their own, 200 MB an hour for one address, which is about 75 first visits with the copy for offline use. Then they too answer `429` with `{ "error": "rate_limited" }` and `Retry-After`. An installed app does not notice, as it opens from its own copy. `/healthz` has no limit.
 
 ### `GET /api/sync/revisions` and `GET /api/sync/revisions/:revision`
 
@@ -485,6 +501,15 @@ Signing out and deleting the account lead to the welcome screen at once. The log
 After creating an account the usual questions follow: [whose training this is](#first-sign-in-with-existing-local-data). [Another account's log](#events) is put away without a question.
 
 A failed sign-in points to creating an account, because a phone without a passkey for the site offers a QR code for "another device", which reads like the way in. `#/create` and `#/signin` lead straight to the two screens.
+
+### From an invite to the Home Screen
+
+1. `#/join/<code>` says who sent the invite and asks for a name and a passkey. A code that does not work says so at once. For someone who is signed in already, such as after a second tap in the chat, it leads into the app.
+2. Inside another app's own browser, as far as its name gives that away, the screen first offers to copy the link for Safari or Chrome. A sheet of Safari or Chrome inside an app cannot be told from the browser itself.
+3. On a phone, `#/install` takes the place of the link. Android gets one tap where the browser offers it, and otherwise the way through its menu. Its installed app shares the browser's storage, so the person is signed in there.
+4. An iPhone cannot be asked to install anything, so it gets the steps. **An installed iPhone app has storage of its own and opens at the manifest's start address.** The invite therefore has to be used in the browser, and the installed app starts with **Sign in** instead of creating an account, for the passkey that was just made.
+
+An installed app never shows the guide, and neither does a computer.
 
 ### Safety copies
 
@@ -714,7 +739,8 @@ What this is meant to withstand:
 | Finding out who has an account             | Signing in asks for no name, and failures look alike. Signing up does say that a name is taken, at most 20 times an hour from one address                                                                                                             |
 | One person reaching another's data         | Every query is limited to the session's account. Tests try with other people's IDs                                                                                                                                                                    |
 | An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                                                                                          |
-| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. Two uploads at a time and one per account, checked without building the document in memory. 200 connections, with time limits                                                                         |
+| Large or slow requests                     | Strangers can send 16 KB, after the rate limit. One upload and one download per account, which wait on the disk and not in memory. Documents are checked without building them in memory. 200 connections, with time limits                           |
+| Filling the disk without uploads           | 50 sessions, 20 passkeys and 500 entries about passkeys per account. [DEPLOY.md](DEPLOY.md#what-bounds-the-volume) has the sum                                                                                                                        |
 | Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                                                                                           |
 | Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                                                                                   |
 | A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                                                                                   |
@@ -726,11 +752,11 @@ Not covered:
 - **The operator.** Data is not end-to-end encrypted. Whoever controls the Fly account can read it, and anyone with a recovery link can enter an account. The person sees that a link was made and used, but only afterwards and only in the app.
 - **Other people on a shared device who look into the browser itself.** The app shows nobody else's log, but logs that were put away stay in its storage, readable with developer tools. A session that the server ended leaves the log open until someone signs in or out.
 - **An unlocked device, or malware on it.** Someone who can also pass the device's own check can do everything its owner can.
-- **A flood of requests from many addresses.** Limits are kept in memory per machine and start again when it restarts.
+- **A flood of requests from many addresses.** Each address can still fetch 200 MB of files an hour. Limits are kept in memory per machine and start again when it restarts.
 - **Strangers who use up the places.** 50 full accounts fit on the volume, so they cannot stop uploads for everyone. But they can take all 50 places within five days, or a day's 10 sign-ups every day. Invites still work, also past the cap. [DEPLOY.md](DEPLOY.md#when-strangers-sign-up) says what to do.
-- **Several accounts that stall together.** One account can only hold up itself, but two that upload slowly at the same time take both places, for up to two minutes each time. Devices try again by themselves.
 - **Faulty apps.** One can push out copies from within the last hour, but not older ones while there is room for them.
 - **Someone who takes a name that looks like another person's.** Equal names are refused, look-alike letters are not. The list of people shows who signed up without an invite, when, and when they were last seen.
+- **Uploads on their way.** They are in a file on the machine's own disk, not on the volume. It has no name and goes when it is closed, but what it held is not overwritten there.
 - **Deleted data in copies.** Deleting overwrites it in the database and its write-ahead log at once, or within ten minutes if the file is in use. Volume snapshots, backups and the file a restore sets aside still have it.
 - **Being always available.** There is one machine and one volume.
 

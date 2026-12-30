@@ -12,6 +12,7 @@ import { exercise } from "../model";
 import type { LoggedSet } from "../model";
 import { Segments } from "../ui/Segmented";
 import { useKept } from "../ui/pane";
+import { Whole } from "../ui/Whole";
 import { useApp } from "./context";
 import {
   at,
@@ -211,7 +212,11 @@ export function ExerciseTrend({ id }: { id: string }) {
     <Page
       title={item.name}
       back={{ page: "exercises", label: "Exercises" }}
-      meta={`${muscleName(item.muscleGroup)} · ${item.repLow}–${item.repHigh} reps${item.isUnilateral ? " each side" : ""}`}
+      meta={
+        <Whole>
+          {`${muscleName(item.muscleGroup)} · ${item.repLow}–${item.repHigh} reps${item.isUnilateral ? " each side" : ""}`}
+        </Whole>
+      }
     >
       {points.length === 0 && (
         <div className="fl-empty">

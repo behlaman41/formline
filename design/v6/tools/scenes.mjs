@@ -20,6 +20,67 @@ const ONE_ARM = [
   { tap: [{ role: "button", name: "Unequal" }, { role: "radio", name: "Unequal" }], afterMs: 220 },
 ];
 
+// The split builder. Its drafts are made in lib/drafts.mjs.
+const LIFTS_BY = { role: "radiogroup", name: "Find lifts by" };
+const pickLift = (id) => ({ tap: { fallbackCss: `[data-pane] button[data-item="${id}"]` }, afterMs: 260 });
+const weekDay = (n, inside) => ({ fallbackCss: `.bw-day[data-item="day-${n}"] ${inside}` });
+const REVIEW = { tap: { role: "button", name: "Review my week" }, afterMs: 700 };
+const APPLY = { fallbackCss: "dialog[open] .rv-do" };
+const REORDER = { tap: { role: "button", name: "Reorder or remove" }, afterMs: 400 };
+const CURL = { tap: { role: "button", name: /^Cable Curl/ }, afterMs: 500 };
+
+function builderStills() {
+  const still = (id, title, draft, setup = [], more = {}) => ({ id: `still-builder-${id}`, title: `Split builder: ${title}`, fixture: "new", draft, route: "#/build", setup, ...more });
+  const scenes = [
+    still("setup", "The way in from Setup", null, [{ waitVisible: { role: "button", name: "Build my own" } }], { route: "#/today" }),
+    still("days", "How many days", null, [{ tap: { role: "button", name: "Build my own" }, afterMs: 500 }, { waitVisible: DIALOG }], { route: "#/today" }),
+    still("plan", "The way in from Plan", null, [{ tap: { role: "button", name: "New plan" }, afterMs: 500 }, { waitVisible: { role: "button", name: "Build my own", within: DIALOG } }], { fixture: "month", route: "#/plan" }),
+    still("resume", "A draft waits on the first screen", "states", [{ waitVisible: { role: "button", name: /^Resume split/ } }], { route: "#/today" }),
+    still("empty", "First day, empty", "blank"),
+    still("picking", "Picking lifts", "blank", [pickLift("barbell-bench-press"), pickLift("seated-cable-row"), pickLift("lat-pulldown")]),
+    still("shape", "A named day with its shortlist", "blank", [{ tap: { role: "button", name: "Upper" }, afterMs: 400 }, pickLift("barbell-bench-press")]),
+    still("search", "Searching for a lift", "blank", [{ tap: { role: "radio", name: "Search", within: LIFTS_BY }, afterMs: 300 }, { fill: { target: { role: "searchbox", name: "Search lifts" }, value: "curl" }, afterMs: 300 }]),
+    still("day", "A day with lifts", "day"),
+    still("day-long", "A day with twelve lifts", "long"),
+    still("lift", "One lift", "day", [CURL]),
+    still("lift-move", "Moving a lift to another day", "day", [CURL, { tap: { role: "button", name: "Move to day", within: DIALOG }, afterMs: 400 }]),
+    still("copy", "Copy a day", "copying", [{ tap: { role: "button", name: /^Copy from/ }, afterMs: 500 }]),
+    still("next-day", "The day after a finished one", "day", [{ tap: { role: "button", name: "Finish and go to Day 2" }, afterMs: 700 }]),
+    still("last-day", "The last day", "lastDay"),
+    still("resumed", "A draft that was resumed", "longLifts", [{ tap: { role: "button", name: /^Resume split/ }, afterMs: 900 }], { route: "#/today" }),
+    still("week", "Week with every state of a day", "states"),
+    still("week-done", "Week, all finished", "week"),
+    still("week-dated", "Week on weekdays", "movingDated"),
+    still("week-bottom", "Week, the end of the page", "week", [{ scrollContainer: { css: "[data-pane]", y: 9999 }, afterMs: 200 }]),
+    still("reorder", "Order of the days, one picked", "moving", [REORDER, { tap: weekDay(1, ".bw-pick"), afterMs: 300 }]),
+    still("moved", "A day moved, with Undo", "moving", [REORDER, { tap: weekDay(1, ".bw-pick"), afterMs: 300 }, { tap: weekDay(3, ".bw-pick"), afterMs: 800 }]),
+    still("removed", "A day removed, with Undo", "moving", [REORDER, { tap: { role: "button", name: "Remove Lower A" }, afterMs: 800 }]),
+    still("save-stopped", "Save with an empty day", "states", [{ tap: { role: "button", name: "Save plan" }, afterMs: 400 }]),
+    still("review", "Review with suggestions", "uneven", [REVIEW]),
+    still("review-applied", "A suggestion applied, with Undo", "uneven", [REVIEW, { tap: APPLY, afterMs: 700 }]),
+    still("review-kept", "A suggestion kept as it is", "uneven", [REVIEW, { tap: { role: "button", name: /^Keep it as it is/, within: DIALOG }, afterMs: 600 }]),
+    still("review-undone", "After Undo", "uneven", [REVIEW, { tap: APPLY, afterMs: 700 }, { tap: { role: "button", name: "Undo", within: DIALOG }, afterMs: 700 }]),
+    still("review-quiet", "Nothing left to suggest", "quiet", [REVIEW]),
+    still("replace", "Saving beside a plan", "undone", [{ tap: { role: "button", name: "Save plan" }, afterMs: 500 }], { fixture: "month" }),
+    still("saved", "Today after Save plan", "undone", [{ tap: { role: "button", name: "Save plan" }, afterMs: 1500 }, { waitVisible: { role: "button", name: /^Start Upper A/ } }]),
+  ];
+  const large = ["empty", "picking", "day", "last-day", "week", "reorder", "moved", "review", "review-applied", "copy"];
+  return [...scenes, ...scenes.filter(({ id }) => large.some((x) => id === `still-builder-${x}`)).map((scene) => ({ ...scene, id: `${scene.id}-text200`, title: `${scene.title}, at 200 % text`, textScale: 2 }))];
+}
+
+function builderMotions() {
+  const film = (id, title, draft, setup, target, settleWaitMs = 600) => ({ id: `motion-builder-${id}`, title: `Split builder: ${title}`, fixture: "new", draft, route: "#/build", setup, action: { kind: "tap", target }, settleWaitMs });
+  return [
+    film("pick", "Pick a lift", "blank", [], { fallbackCss: '[data-pane] button[data-item="barbell-bench-press"]' }),
+    film("finish-day", "Finish a day", "day", [], { role: "button", name: "Finish and go to Day 2" }, 800),
+    film("week", "Open Week", "day", [], { fallbackCss: ".sb-week" }),
+    film("move-day", "Move a day", "moving", [REORDER, { tap: weekDay(1, ".bw-pick"), afterMs: 300 }], weekDay(3, ".bw-pick"), 900),
+    film("review-sheet", "Open the review", "uneven", [], { role: "button", name: "Review my week" }, 700),
+    film("apply", "Apply a suggestion", "uneven", [REVIEW], APPLY, 800),
+    film("save", "Save plan", "undone", [], { role: "button", name: "Save plan" }, 1100),
+  ];
+}
+
 /**
  * Every still screen & state to capture at each viewport size, browser, and theme.
  */
@@ -595,7 +656,7 @@ export function buildStillScenes(meta) {
       fixture: "new",
       accountMode: "open",
       route: "#/join/demo-invite-code",
-      setup: [{ waitVisible: { role: "heading", name: /Join Formline/i } }],
+      setup: [{ waitVisible: { role: "heading", name: /Join Formline|invited you to Formline/i } }],
     },
     {
       id: "still-account-recover",
@@ -634,12 +695,12 @@ export function buildStillScenes(meta) {
     },
     {
       id: "still-account-people",
-      title: "Account: Invites and people",
+      title: "Account: Admin, invites and people",
       fixture: "month",
       accountMode: "signed-in",
       route: "#/people",
       setup: [
-        { waitVisible: { role: "heading", name: /Invites and people/i } },
+        { waitVisible: { role: "heading", name: /^(Invites and people|Admin)$/i } },
         { waitVisible: { text: /Maya Lin/i } },
       ],
     },
@@ -699,10 +760,14 @@ export function buildStillScenes(meta) {
       accountMode: "invalid-code",
       route: "#/join/dead-code",
       setup: [
-        { fill: { target: { role: "textbox", name: "Your name" }, value: "Alex Rivera" } },
-        { tap: { role: "button", name: "Create passkey and join" }, afterMs: 700 },
+        // Newer versions say so as soon as the link is opened, without a form.
+        { waitVisible: { role: "heading", name: /Join Formline|doesn’t work/i } },
+        { fill: { target: { role: "textbox", name: "Your name" }, value: "Alex Rivera" }, ifThere: true },
+        { tap: { role: "button", name: "Create passkey and join" }, afterMs: 700, ifThere: true },
+        { waitVisible: { role: "heading", name: /doesn’t work/i } },
       ],
     },
+    ...(meta.hasBuilder ? builderStills() : []),
   ];
 }
 
@@ -1937,5 +2002,127 @@ export function buildMotionScenes(meta) {
       },
       settleWaitMs: 420,
     },
+    // ==================== 14. WELCOME OPENING & ONBOARDING MOTION ====================
+    {
+      id: "motion-welcome-opening",
+      title: "Opening: Fresh open logo draw and entry arrival",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/create",
+      setup: [
+        { waitVisible: { role: "heading", name: /Plan and log your workouts/i } },
+      ],
+      action: {
+        kind: "reload",
+      },
+      settleWaitMs: 1100,
+    },
+    {
+      id: "motion-join-opening",
+      title: "Opening: Invited person logo draw and join arrival",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/join/demo-invite-code",
+      setup: [
+        { waitVisible: { role: "heading", name: /invited you to Formline/i } },
+      ],
+      action: {
+        kind: "reload",
+      },
+      settleWaitMs: 1100,
+    },
+    {
+      id: "motion-welcome-closed-opening",
+      title: "Opening: Invite-only Welcome logo draw and Sign in arrival",
+      fixture: "new",
+      accountMode: "closed",
+      route: "#/create",
+      setup: [
+        { waitVisible: { role: "heading", name: /Plan and log your workouts/i } },
+      ],
+      action: {
+        kind: "reload",
+      },
+      settleWaitMs: 1100,
+    },
+    {
+      id: "motion-welcome-to-signin",
+      title: "Entry: Welcome -> Sign in",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/create",
+      setup: [
+        { waitVisible: { role: "button", name: "Sign in" } },
+        { waitMs: 950 },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Sign in" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-signin-to-welcome",
+      title: "Entry: Sign in -> Welcome (no opening replay)",
+      fixture: "new",
+      accountMode: "open",
+      route: "#/signin",
+      setup: [
+        { waitVisible: { role: "button", name: "Create account" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Create account" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-setup-goal-to-priorities",
+      title: "Setup: Step 1 -> Step 2 (Goal -> Priorities)",
+      fixture: "new",
+      route: "#/today",
+      setup: [{ waitVisible: { role: "heading", name: /Choose your goal/i } }],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Continue" },
+      },
+      settleWaitMs: 420,
+    },
+    {
+      id: "motion-setup-build-plan",
+      title: "Setup: Build my plan -> Review arrival",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" }, afterMs: 900 },
+        { waitVisible: { role: "button", name: "Build my plan" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Build my plan" },
+      },
+      settleWaitMs: 800,
+    },
+    {
+      id: "motion-setup-accept-to-today",
+      title: "Onboarding: Accept plan -> First arrival on Today",
+      fixture: "new",
+      route: "#/today",
+      setup: [
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" } },
+        { tap: { role: "button", name: "Continue" }, afterMs: 900 },
+        { tap: { role: "button", name: "Build my plan" }, afterMs: 650 },
+        { waitVisible: { role: "button", name: "Accept plan" } },
+      ],
+      action: {
+        kind: "tap",
+        target: { role: "button", name: "Accept plan" },
+      },
+      settleWaitMs: 750,
+    },
+    ...(meta.hasBuilder ? builderMotions() : []),
   ];
 }

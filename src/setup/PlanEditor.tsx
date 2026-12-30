@@ -8,6 +8,7 @@ import {
   Plus,
   Repeat2,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   Fragment,
@@ -30,6 +31,7 @@ import { eligibleExercises } from "../planning/dose";
 import { planWarnings } from "../planning/explain";
 import { guardBack } from "../app/route";
 import { Dialog } from "../ui/Dialog";
+import { play } from "../ui/motion";
 import { fit } from "../ui/pane";
 import { Whole } from "../ui/Whole";
 import { Notes } from "../notes";
@@ -308,6 +310,7 @@ export default function PlanEditor({
   dirty,
   asksOnBack,
   saveLabel,
+  entrance = "none",
   footerNotice,
   onChange,
   onSave,
@@ -319,6 +322,8 @@ export default function PlanEditor({
   /** Whether the system's Back would leave, not only go a step back. */
   asksOnBack: boolean;
   saveLabel: string;
+  /** How Review came up: with a new plan, as the next step, or at once. */
+  entrance?: "built" | "forward" | "none";
   /** Optional unresolved-shortfall notice carried from Setup above Accept. */
   footerNotice?: ReactNode;
   /** exact restores an earlier plan as it was, without marking a new edit. */
@@ -343,10 +348,37 @@ export default function PlanEditor({
   const [gone, setGone] = useState<Gone | null>(null);
   const [message, setMessage] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const { list: lifts, mark: markLifts } = useReorder<HTMLDivElement>();
   const { list: sessions, mark: markDays } = useReorder<HTMLElement>();
 
   useLayoutEffect(coverTap, []);
+  useLayoutEffect(() => {
+    const body = bodyRef.current!;
+    const ahead = getComputedStyle(body).direction === "rtl" ? -1 : 1;
+    const anim =
+      entrance === "built"
+        ? // The whole week at once and in its place, so a tap always lands on
+          // what is under the finger.
+          play(body, [{ opacity: 0 }, { opacity: 1 }], 240, "--e-out")
+        : entrance === "forward"
+          ? play(
+              body,
+              [
+                {
+                  transform: `translate3d(${16 * ahead}px, 0, 0)`,
+                  opacity: 0.2,
+                },
+                { transform: "translate3d(0, 0, 0)", opacity: 1 },
+              ],
+              "--t-move",
+              "--e-move",
+            )
+          : undefined;
+    return () => anim?.cancel();
+    // Only as it comes up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
     // The control that opened a sheet can be gone, for example after removing its day.
@@ -539,15 +571,17 @@ export default function PlanEditor({
           <button
             type="button"
             className="fs-action"
+            aria-description="Leaves without saving"
             onClick={() => (dirty ? setView({ kind: "discard" }) : onCancel())}
           >
+            <X size={18} strokeWidth={1.8} aria-hidden="true" />
             Cancel
           </button>
         )}
       </header>
 
       <div className="fs-scroll" ref={fit}>
-        <div className="fs-column">
+        <div className="fs-column" ref={bodyRef}>
           <div className="fs-intro">
             <div className="fs-title-row">
               <h1 className="fs-heading" ref={heading} tabIndex={-1}>

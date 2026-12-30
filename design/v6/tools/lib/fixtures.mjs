@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "./build.mjs";
+import { buildDrafts } from "./drafts.mjs";
 
 const DAY = 24 * 3_600_000;
 const HOUR = 3_600_000;
@@ -359,6 +360,7 @@ export function buildFixtures(app) {
 
   return {
     how,
+    ...buildDrafts(app),
     states: {
       new: null,
       eightLifts,
@@ -398,6 +400,7 @@ export function buildFixtures(app) {
       monthWorkouts: monthState.history.length,
       longWorkouts: longState.history.length,
       offerCount: app.reviewVolume(offersState).offers.length,
+      hasBuilder: Boolean(app.builder_model),
       hasRound0Fixtures: Object.keys(round0).length === 7,
       round0FixtureKeys: Object.keys(round0),
     },
@@ -420,8 +423,13 @@ export async function seedPage(
     insets = null,
     reducedMotion = null,
     textScale = null,
+    draft = null,
   },
 ) {
+  // The builder writes its draft once more when it is left. On a picture of the
+  // same address no app is running that could put an old draft back.
+  if (draft || /#\/build/.test(page.url()))
+    await page.goto(`${server.url}/icons/icon-192.png`, { waitUntil: "load" });
   server.setAccountMode(accountMode);
   if (accountMode === "conflict" && state) {
     // Provide a distinct valid backup document so Formline opens the real SyncPrompt
@@ -494,10 +502,11 @@ export async function seedPage(
   }
 
   await page.evaluate(
-    async ({ st, link, mode, sid }) => {
+    async ({ st, link, mode, sid, draft }) => {
       try {
         localStorage.clear();
         sessionStorage.clear();
+        if (draft) localStorage.setItem("formline-builder:device", draft);
         if (mode === "off") {
           localStorage.setItem(
             "formline-accounts",
@@ -547,7 +556,7 @@ export async function seedPage(
       });
       db.close();
     },
-    { st: payloadState, link: syncLink, mode: accountMode, sid: saveId },
+    { st: payloadState, link: syncLink, mode: accountMode, sid: saveId, draft },
   );
 
   // Navigate cleanly via a full load to the target hash route so React mounts fresh

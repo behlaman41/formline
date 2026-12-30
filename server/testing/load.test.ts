@@ -141,7 +141,63 @@ it("holds large uploads and downloads, a few at a time", async () => {
     for (const status of replies) expect([200, 503]).toContain(status);
   });
   expect(downloads).toBeLessThan(MAX_MB);
+
+  // Nearly all of it, so that it is really held, and then nothing more.
+  const stalling = await measure(
+    "11 uploads that stop at the end",
+    async () => {
+      const sockets = people.slice(1).map((person) => {
+        const socket = connect(port, "127.0.0.1");
+        socket.on("error", () => {});
+        socket.write(
+          `PUT /api/sync HTTP/1.1\r\nHost: x\r\nFly-Client-IP: ${person.headers["Fly-Client-IP"]}\r\nCookie: ${person.cookie}\r\nFormline-Account: ${person.account}\r\nOrigin: ${ORIGIN}\r\nContent-Type: application/json\r\nIf-None-Match: *\r\nContent-Length: ${big.length}\r\n\r\n${big.slice(0, -100)}`,
+        );
+        return socket;
+      });
+      await new Promise((done) => setTimeout(done, 1_000));
+      expect((await owner.put(big, "none")).status).toBe(412);
+      for (const socket of sockets) socket.destroy();
+    },
+  );
+  expect(stalling).toBeLessThan(MAX_MB);
+
+  const reading = await measure("12 downloads that nobody reads", async () => {
+    const sockets = people.map((person) => {
+      const socket = connect(port, "127.0.0.1");
+      socket.on("error", () => {});
+      socket.pause();
+      socket.write(
+        `GET /api/sync HTTP/1.1\r\nHost: x\r\nCookie: ${person.cookie}\r\nFormline-Account: ${person.account}\r\n\r\n`,
+      );
+      return socket;
+    });
+    await new Promise((done) => setTimeout(done, 1_000));
+    for (const socket of sockets) socket.destroy();
+  });
+  expect(reading).toBeLessThan(MAX_MB);
 }, 90_000);
+
+it("does not hold what is sent after a refusal", async () => {
+  const pouring = await measure("20 strangers who go on for 6 s", async () => {
+    let closed = 0;
+    const piece = Buffer.alloc(64 * 1024, "x");
+    for (let i = 0; i < 20; i++) {
+      const socket = connect(port, "127.0.0.1");
+      socket.on("error", () => {});
+      socket.on("close", () => closed++);
+      socket.write(
+        `POST /api/sign-in HTTP/1.1\r\nHost: x\r\nFly-Client-IP: 10.9.0.${i}\r\nOrigin: ${ORIGIN}\r\nContent-Type: application/json\r\nContent-Length: 100000000000\r\n\r\n`,
+      );
+      const pour = () => {
+        while (!socket.destroyed && socket.write(piece));
+      };
+      socket.on("drain", pour);
+      pour();
+    }
+    await expect.poll(() => closed, { timeout: 10_000 }).toBe(20);
+  });
+  expect(pouring).toBeLessThan(MAX_MB);
+}, 20_000);
 
 it("does not hold what thousands of strangers send", async () => {
   const open: Socket[] = [];

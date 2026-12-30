@@ -34,26 +34,33 @@ function LoadReps({
   bodyweight,
   kg,
   reps,
+  sides,
 }: {
   bodyweight: boolean;
   kg: number | null;
   reps: number | null;
+  /** Both counts, in place of the one that is counted. */
+  sides: string | undefined;
 }) {
   return (
-    <span className="wk-log-load">
-      {kg === null ? (
-        <span className="wk-log-ask">Add weight</span>
-      ) : bodyweight && kg === 0 ? (
-        "BW"
-      ) : (
-        <>
-          {bodyweight && "BW+"}
-          {formatNumber(kg)}
-          <small> kg</small>
-        </>
-      )}
-      <i> × </i>
-      {reps ?? "–"}
+    <span className="wk-log-load" data-sides={sides ? "" : undefined}>
+      <span>
+        {kg === null ? (
+          <span className="wk-log-ask">Add weight</span>
+        ) : bodyweight && kg === 0 ? (
+          "BW"
+        ) : (
+          <>
+            {bodyweight && "BW+"}
+            {formatNumber(kg)}
+            <small> kg</small>
+          </>
+        )}
+      </span>{" "}
+      <span>
+        <i>× </i>
+        {sides || (reps ?? "–")}
+      </span>
     </span>
   );
 }
@@ -83,19 +90,16 @@ export default function SetLog({
           // A weight nobody has chosen yet is only missing where it is asked.
           const bare = !active && value?.kg === null;
 
+          const sides = logged
+            ? formatSides(set)
+            : draft?.side === "unequal"
+              ? `L ${draft.left.trim() || "–"}, R ${draft.right.trim() || "–"}`
+              : "";
           const detail = (
             logged
-              ? [
-                  formatSides(set),
-                  set.partial && "One side",
-                  set.stop && STOP_SHORT[set.stop],
-                ]
+              ? [set.partial && "One side", set.stop && STOP_SHORT[set.stop]]
               : draft
-                ? [
-                    draft.side === "unequal" &&
-                      `L ${draft.left.trim() || "–"}, R ${draft.right.trim() || "–"}`,
-                    draft.side === "one" && "One side",
-                  ]
+                ? [draft.side === "one" && "One side"]
                 : []
           )
             .filter(Boolean)
@@ -104,7 +108,9 @@ export default function SetLog({
           const rir = logged ? set.rir : draft?.rir;
           // Not beside left and right, which need the room.
           const bonus =
-            i === 0 && draft && rir === undefined && !detail ? extra : null;
+            i === 0 && draft && rir === undefined && !detail && !sides
+              ? extra
+              : null;
           const text = !value
             ? "Skipped"
             : bare
@@ -132,7 +138,7 @@ export default function SetLog({
                 className="wk-log-row"
                 data-state={logged ? "logged" : (set ?? "open")}
                 aria-current={active || undefined}
-                aria-label={`Set ${i + 1}, ${status}. ${text}${typeof rir === "number" ? `, ${formatRir(rir)} in reserve` : ""}${detail ? `, ${detail}` : ""}${bonus ? `, ${bonus} reps optional` : ""}. Last time ${last}`}
+                aria-label={`Set ${i + 1}, ${status}. ${text}${typeof rir === "number" ? `, ${formatRir(rir)} in reserve` : ""}${sides ? `, ${sides}` : ""}${detail ? `, ${detail}` : ""}${bonus ? `, ${bonus} reps optional` : ""}. Last time ${last}`}
                 onClick={() => !active && select(i)}
               >
                 <span className="wk-log-idx" aria-hidden>
@@ -140,7 +146,11 @@ export default function SetLog({
                 </span>
                 <span className="wk-log-main">
                   {value && !bare ? (
-                    <LoadReps bodyweight={bodyweight} {...value} />
+                    <LoadReps
+                      bodyweight={bodyweight}
+                      sides={sides}
+                      {...value}
+                    />
                   ) : (
                     <span className="wk-log-text">{text}</span>
                   )}

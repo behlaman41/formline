@@ -29,6 +29,60 @@ const quiet =
     ? matchMedia("(prefers-reduced-motion: reduce)")
     : null;
 export const still = () => quiet?.matches ?? true;
+/** Whether something may start to move: not behind another tab either, where
+    timers are slow and could leave a button unseen when the tab comes forward. */
+export const canMove = () => !still() && document.visibilityState !== "hidden";
+
+/** Runs once when reduced motion is switched on while an animation is running. */
+export function watchQuietChange(onQuiet: () => void): () => void {
+  if (!quiet) return () => {};
+  const handler = () => {
+    if (quiet.matches) onQuiet();
+  };
+  quiet.addEventListener("change", handler);
+  return () => quiet.removeEventListener("change", handler);
+}
+
+/** One-shot motion handoffs across screen mounts within a single launch. */
+let openingClaimed = false;
+let accountArrived = false;
+let firstPlanArrived = false;
+
+/** Claims the cold-open entry choreography once per fresh launch. */
+export function claimOpening(): boolean {
+  if (openingClaimed) return false;
+  openingClaimed = true;
+  return true;
+}
+
+/** Marks the launch past its initial open so later returns stay quiet. */
+export function skipOpening(): void {
+  openingClaimed = true;
+}
+
+/**
+ * Notes that an account was just made or signed in to. The first screen after
+ * the entry screens may show it, and Shell forgets it in the same commit, so it
+ * cannot turn up later.
+ */
+export function markAccountArrived(): void {
+  accountArrived = true;
+}
+export const accountJustArrived = () => accountArrived;
+export function forgetAccountArrived(): void {
+  accountArrived = false;
+}
+
+/** Notes that a new person's first plan was just accepted, for Today's arrival. */
+export function markFirstPlanArrival(): void {
+  firstPlanArrived = true;
+}
+
+export function consumeFirstPlanArrival(): boolean {
+  if (!firstPlanArrived) return false;
+  firstPlanArrived = false;
+  return true;
+}
 
 const tokens = new Map<string, string>();
 /** Read once. The tokens never change while the app is open. */
@@ -67,7 +121,7 @@ export function play(
   curve: Curve,
   { hold = false, then }: { hold?: boolean; then?: () => void } = {},
 ): Animation | undefined {
-  if (!node || still() || document.visibilityState === "hidden") {
+  if (!node || !canMove()) {
     then?.();
     return;
   }

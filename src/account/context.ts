@@ -88,7 +88,14 @@ export function useFetched<T>(load: () => Promise<T>, key: string) {
     [key],
   );
   useEffect(() => void reload(), [reload]);
-  return { data, busy, ...failure, reload };
+  /** For an answer that came with a change, instead of asking for it again. */
+  const set = useCallback((found: T) => {
+    newest.current++;
+    setData(found);
+    setFailure({ error: "", code: "" });
+    setBusy(false);
+  }, []);
+  return { data, busy, ...failure, reload, set };
 }
 
 export function useOnline() {

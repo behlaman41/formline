@@ -1,6 +1,9 @@
 import { ApiError } from "./http.ts";
 
 const MINUTE = 60_000;
+const MB = 1024 * 1024;
+/** Counted for every answer, as the headers of a small one are most of it. */
+export const ANSWER_BYTES = 1024;
 
 /** At most `max` hits per key in a window that starts at the first hit. */
 const RULES = {
@@ -36,6 +39,20 @@ const RULES = {
    * three, so an hour of quick sets on two devices stays below this.
    */
   push: { max: 400, windowMs: 60 * MINUTE },
+  /**
+   * Bytes of the app itself, per address. A first visit takes 1.3 MB with the
+   * offline copy, 2.6 MB at the very worst, and an update half of that. So 75
+   * new people an hour can share an address, as in an office or behind a mobile
+   * network. The next question about an update is a "304" of ANSWER_BYTES.
+   */
+  files: { max: 200 * MB, windowMs: 60 * MINUTE },
+  /**
+   * Bytes of training data sent back, per account and per address. A device
+   * only gets the log when another one has changed it. 300 MB are 54 times the
+   * heaviest log after five years, or 176 times a typical one after two.
+   */
+  downloadByAccount: { max: 300 * MB, windowMs: 60 * MINUTE },
+  downloadByAddress: { max: 600 * MB, windowMs: 60 * MINUTE },
 } as const satisfies Record<
   string,
   { max: number; windowMs: number; error?: string }
@@ -77,25 +94,26 @@ export class Limits {
       });
   }
 
-  count(rule: Rule, key: string): void {
+  /** `amount` is for the rules that count bytes. */
+  count(rule: Rule, key: string, amount = 1): void {
     const id = `${rule} ${key}`;
     const window = this.#current(id);
     if (window) {
-      window.count++;
+      window.count += amount;
       return;
     }
     if (this.#windows.size >= MAX_KEYS) this.#makeRoom();
     this.#windows.delete(id);
     this.#windows.set(id, {
-      count: 1,
+      count: amount,
       endsAt: this.#now() + RULES[rule].windowMs,
     });
   }
 
   /** Counts this use, or throws a 429 if there are none left. */
-  use(rule: Rule, key: string): void {
+  use(rule: Rule, key: string, amount = 1): void {
     this.check(rule, key);
-    this.count(rule, key);
+    this.count(rule, key, amount);
   }
 
   #makeRoom(): void {
@@ -161,40 +179,26 @@ export class Gate {
   }
 }
 
-/**
- * At most `max` transfers at once, and only one of them for each account.
- * Someone who stalls, or opens many, then only holds up themselves.
- */
-export class Transfers {
-  #all: Gate;
-  #own = new Map<string, Gate>();
+/** One at a time for each key. Whoever opens many only holds up themselves. */
+export class Turns {
+  #gates = new Map<string, Gate>();
+  #options: { maxWaiting: number; waitMs?: number };
 
-  constructor(max: number) {
-    this.#all = new Gate(max);
+  constructor(options: { maxWaiting: number; waitMs?: number }) {
+    this.#options = options;
   }
 
   /** Resolves with a function to call once when done, or throws a 503. */
-  async enter(accountId: string): Promise<() => void> {
-    // Their own turn comes first, so waiting for it takes nobody's place.
-    let own = this.#own.get(accountId);
-    if (!own) {
-      own = new Gate(1, { maxWaiting: 8 });
-      this.#own.set(accountId, own);
+  async enter(key: string): Promise<() => void> {
+    let gate = this.#gates.get(key);
+    if (!gate) {
+      gate = new Gate(1, this.#options);
+      this.#gates.set(key, gate);
     }
-    const leaveOwn = await own.enter();
-    const leave = () => {
-      leaveOwn();
-      if (own.idle) this.#own.delete(accountId);
-    };
-    try {
-      const leaveAll = await this.#all.enter();
-      return () => {
-        leaveAll();
-        leave();
-      };
-    } catch (error) {
+    const leave = await gate.enter();
+    return () => {
       leave();
-      throw error;
-    }
+      if (gate.idle) this.#gates.delete(key);
+    };
   }
 }

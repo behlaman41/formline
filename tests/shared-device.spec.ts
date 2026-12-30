@@ -167,7 +167,7 @@ test("someone else signing in closes the workout that another window shows", asy
   await shared.join(site.firstLink, "Ann");
   const [day] = await shared.setup.shortPlan(1);
   await shared.tab("Settings");
-  await shared.button("Invites and people").click();
+  await shared.button("Admin").click();
   await shared.button("Create invite").click();
   const link = await shared.page.getByTestId("secret-link").innerText();
   await shared.open();

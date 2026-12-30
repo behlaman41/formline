@@ -43,6 +43,8 @@ export default function Day(props: BuilderProps) {
   const { list, mark, markFront } = useReorderInFront<HTMLDivElement>();
   const change = useLastChange();
   const toggle = useRef<HTMLButtonElement>(null);
+  /** Where the list was when a lift was last changed. */
+  const before = useRef<number>(null);
 
   useLayoutEffect(dropOldChange, [day.id]);
   // Another day, or a lift that went meanwhile, leaves nothing to place.
@@ -113,6 +115,7 @@ export default function Day(props: BuilderProps) {
       at={at}
       vacated={vacated}
       returnTo={returnTo}
+      before={before}
       // The line where a lift was goes at once, and the lift takes its place.
       onUndo={() => markFront(at, vacated ? () => focusRow(at) : undefined)}
       onExpire={vacated ? closeUp : undefined}
@@ -287,7 +290,11 @@ export default function Day(props: BuilderProps) {
           {...props}
           slotId={editing}
           onClose={() => setEditing(null)}
-          onChanged={() => mark()}
+          onChanged={() => {
+            before.current =
+              list.current?.closest("[data-pane]")?.scrollTop ?? null;
+            mark();
+          }}
         />
       )}
       {ordering && better && (

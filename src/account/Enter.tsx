@@ -1,13 +1,22 @@
 import { useEffect, useState } from "react";
+import { isStandalone } from "../app/install";
 import { go } from "../app/route";
 import "./account.css";
+import { goodBrowser, hostApp, phone } from "./browser";
 import { useAccounts, useOnline, useTask } from "./context";
-import { Alone, Opening, TaskButton } from "./parts";
 import { AccountError } from "./errors";
+import { InstallGuide } from "./InstallGuide";
+import { Alone, CopyButton, Opening, Problem, TaskButton } from "./parts";
 import { CreateForm, DeviceLogs, NotNow, SignIn, Welcome } from "./Welcome";
 
 /** The routes that `Enter` shows, whether or not there is a log. */
-export const ENTER_PAGES = ["create", "signin", "join", "recover"] as const;
+export const ENTER_PAGES = [
+  "create",
+  "signin",
+  "join",
+  "recover",
+  "install",
+] as const;
 export type EnterPage = (typeof ENTER_PAGES)[number];
 
 /** The screens for whoever is not signed in, and those that links lead to. */
@@ -29,6 +38,7 @@ export function Enter({
 }) {
   const { accounts, view } = useAccounts();
   const [asked, setAsked] = useState(false);
+  const [staying, setStaying] = useState(false);
   useEffect(() => {
     void accounts.find(true).finally(() => setAsked(true));
   }, [accounts]);
@@ -37,8 +47,13 @@ export function Enter({
     // A new device gets its log now, instead of showing Setup for a moment.
     await accounts.settled();
     if (page === "recover") go("account", undefined, true);
+    // It takes the place of the link, whose code is used up.
+    else if (page === "join" && phone() && !isStandalone())
+      go("install", undefined, true);
     else onDone();
   };
+
+  if (page === "install") return <InstallGuide onDone={onDone} />;
 
   if (view.available !== true) {
     if (!asked) return <Opening />;
@@ -56,12 +71,21 @@ export function Enter({
       </Alone>
     );
   }
+  const app = hostApp();
+  if (code && app && !staying)
+    return (
+      <Elsewhere
+        app={app}
+        onStay={view.passkeys ? () => setStaying(true) : undefined}
+      />
+    );
   if (!view.passkeys)
     return (
       <Alone
         title="This browser can’t use passkeys"
         text="Accounts need one. Open this page in Safari or Chrome, not inside another app."
       >
+        {code && <CopyLink className="ui-primary" />}
         {onSkip ? (
           <div className="ac-actions">
             <NotNow onSkip={onSkip} />
@@ -77,6 +101,45 @@ export function Enter({
   if (page === "recover")
     return <Recover code={code} onDone={arrive} onSkip={onSkip} />;
   return <Join code={code} onDone={arrive} onSkip={onSkip} />;
+}
+
+/** The address with the code in it, for a browser that can use it. */
+function CopyLink({ className }: { className: string }) {
+  const { error, run } = useTask();
+  return (
+    <div className="ac-actions">
+      <CopyButton className={className} text={location.href} run={run}>
+        Copy link
+      </CopyButton>
+      <Problem text={error} />
+    </div>
+  );
+}
+
+/**
+ * A link that was tapped in a chat can open inside that app, where a passkey
+ * may not work and nothing can go on the Home Screen. Better to find out now
+ * than after making an account there.
+ */
+function Elsewhere({ app, onStay }: { app: string; onStay?: () => void }) {
+  const browser = goodBrowser();
+  return (
+    <Alone
+      title={`Open this in ${browser}`}
+      text={`You’re inside ${app} now. ${browser} can keep your passkey and put Formline on your Home Screen.`}
+    >
+      <ol className="ac-steps">
+        <li>Copy the link.</li>
+        <li>Open {browser} and paste it into the address bar.</li>
+      </ol>
+      <CopyLink className="ui-primary" />
+      {onStay && (
+        <button className="ui-quiet ac-stay" onClick={onStay}>
+          Continue here
+        </button>
+      )}
+    </Alone>
+  );
 }
 
 /** Whether this site has accounts is not known, so the link has to wait. */
@@ -131,9 +194,48 @@ function useLink() {
   return { dead, use };
 }
 
+/** How long the name of whoever sent the invite may keep someone waiting. */
+const INTRODUCTION = 3_000;
+
 function Join({ code, onDone, onSkip }: Link) {
   const { accounts, view } = useAccounts();
   const { dead, use } = useLink();
+  const { signedIn } = view.sync.link;
+  /** Undefined until it is known, null if nobody can say. */
+  const [from, setFrom] = useState<string | null>();
+  useEffect(() => {
+    // A name that comes later would move the form under someone's thumb.
+    const settle = (name: string | null) =>
+      setFrom((now) => (now === undefined ? name : now));
+    const timer = setTimeout(settle, INTRODUCTION, null);
+    // Only a link that is no good matters. Without a name it works as well.
+    void use(accounts.invitedBy(code).then(settle)).catch(() => settle(null));
+    return () => clearTimeout(timer);
+  }, [accounts, code]);
+  // The same link again, from the chat it came in.
+  if (dead && signedIn && onSkip)
+    return (
+      <Alone
+        key="inside"
+        announce
+        title="You’re already in"
+        text={`This invite can’t be used any more, and you’re signed in as ${signedIn.displayName}.`}
+      >
+        <div className="ac-actions">
+          <button className="ui-primary" onClick={onSkip}>
+            Open Formline
+          </button>
+          {phone() && !isStandalone() && (
+            <button
+              className="ui-secondary"
+              onClick={() => go("install", undefined, true)}
+            >
+              Add to Home Screen
+            </button>
+          )}
+        </div>
+      </Alone>
+    );
   if (dead)
     return (
       <DeadLink
@@ -142,15 +244,22 @@ function Join({ code, onDone, onSkip }: Link) {
         onSkip={onSkip}
       />
     );
+  if (from === undefined) return <Opening />;
   return (
     <Alone
+      opening
       form
-      title="Join Formline"
-      text="Use this invite to create your account."
+      title={from ? `${from} invited you to Formline` : "Join Formline"}
+      text={
+        from
+          ? "Plan your training and log your workouts. All it takes is your name and a passkey."
+          : "Use this invite to create your account."
+      }
     >
       <CreateForm
         action="Create passkey and join"
         doing="Joining…"
+        linked
         create={(name) => use(accounts.join(code, name))}
         onDone={onDone}
         onSkip={onSkip}
@@ -166,6 +275,7 @@ function Recover({ code, onDone, onSkip }: Link) {
     return <DeadLink title="This recovery link doesn’t work" onSkip={onSkip} />;
   return (
     <Alone
+      opening
       title="Recover account"
       text="Create a new passkey on this device."
       detail="Existing passkeys and devices still work. Review them after recovery."
@@ -177,6 +287,7 @@ function Recover({ code, onDone, onSkip }: Link) {
         signInText="Sign in instead"
         named={false}
         hold={false}
+        linked
         create={() => use(accounts.recover(code))}
         onDone={onDone}
         onSkip={onSkip}

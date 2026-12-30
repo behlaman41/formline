@@ -560,3 +560,18 @@ p.be-cue {
     white-space: normal;
   }
 }
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 17.75rem) {
+    .bd-lift {
+      grid-template:
+        "node name name turn" auto
+        "node dose dose turn" auto
+        "node muscle muscle turn" auto / 1.75rem auto minmax(0, 1fr) 18px;
+    }
+    .bd-dose {
+      white-space: normal;
+    }
+  }
+}

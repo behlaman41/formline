@@ -320,6 +320,81 @@ for (const viewport of SIZES)
     console.log(`${viewport.width} px, empty Search: ${moves.join(", ")} px`);
   });
 
+/**
+ * While a place is held after a reload, moves the words down by 3 px in a list
+ * that stays as long, as a late font can. Then all text gets larger, which is
+ * when the place has to be put back.
+ */
+const lateFont = (page: Page) =>
+  page.addInitScript(() => {
+    const frames = async (n: number) => {
+      while (n--) await new Promise(requestAnimationFrame);
+    };
+    const run = async () => {
+      let pane: Element | null;
+      while (!(pane = document.querySelector("[data-pane]"))?.scrollTop)
+        await frames(1);
+      const seen = [pane.scrollTop];
+      const size = () => `${pane.scrollHeight} ${pane.clientHeight}`;
+      const was = size();
+      await frames(2);
+      // Chrome follows this. It would not follow another padding or margin of
+      // what holds the words.
+      const rows = [...pane.querySelectorAll<HTMLElement>("[data-item]")];
+      const more = document.createElement("div");
+      more.style.height = "3px";
+      rows[0]!.before(more);
+      rows.at(-1)!.style.marginBottom = "-3px";
+      const same = size() === was;
+      for (let i = 0; i < 4; i++) {
+        await frames(1);
+        seen.push(pane.scrollTop);
+      }
+      document.documentElement.style.fontSize = "103%";
+      await frames(3);
+      seen.push(pane.scrollTop);
+      return { same, seen };
+    };
+    if (sessionStorage.getItem("late")) Object.assign(window, { late: run() });
+  });
+
+for (const viewport of SIZES)
+  test(`${viewport.width} px: a late font that moves no line does not end the hold of a place`, async ({
+    app,
+  }) => {
+    const { page } = app;
+    await page.setViewportSize(viewport);
+    await lateFont(page);
+    await app.open();
+    const builder = await twoKinds(app);
+    await scrollTo(page, 0.4);
+    const top = await scrolled(page);
+    expect(top).toBeGreaterThan(200);
+    await builder.kept();
+    await page.evaluate(() => sessionStorage.setItem("late", "1"));
+    await app.reload();
+    const { same, seen } = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            late: Promise<{ same: boolean; seen: number[] }>;
+          }
+        ).late,
+    );
+    // The browser is not told of another size, so nothing else explains a move.
+    expect(same).toBe(true);
+    for (const place of seen)
+      expect(Math.abs(place - top)).toBeLessThanOrEqual(1);
+    // Afterwards the browser keeps the row in sight again by itself.
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-pane]")
+          .evaluate((pane) => (pane as HTMLElement).style.overflowAnchor),
+      )
+      .toBe("");
+  });
+
 test("no place or shortlist goes into the plan or a backup", async ({
   app,
 }) => {

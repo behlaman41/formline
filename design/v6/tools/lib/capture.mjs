@@ -185,6 +185,8 @@ async function resolveHitBox(locator) {
 /** Execute declarative setup steps (before taking a still or starting motion capture). */
 export async function runSetupSteps(page, steps = []) {
   for (const step of steps) {
+    // For a control that only some versions of the app have.
+    if (step.ifThere && !(await resolveLocator(page, step.tap ?? step.fill.target).count())) continue;
     if (step.tap) {
       const loc = resolveLocator(page, step.tap);
       await loc.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
@@ -527,6 +529,16 @@ async function dispatchAction(page, cdp, action, browserName) {
     const t0 = await markInput();
     await page.waitForTimeout(action.waitMs ?? 700);
     return { tInput: t0, dragLag: null };
+  }
+
+  if (action.kind === "reload") {
+    const t0 = await markInput();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.evaluate(() => {
+      performance.mark("look-input");
+      window.__lookStart?.();
+    });
+    return { tInput: { epochSec: t0.epochSec, perfNow: 0 }, dragLag: null };
   }
 
   const loc = resolveLocator(page, action.target);
@@ -1287,12 +1299,18 @@ async function filmMotion({
     await page.waitForTimeout(16);
     while ((!actionDone || performance.now() < deadline) && frames.length < 20) {
       const now = performance.now();
-      const b = await page.screenshot({ type: "jpeg", quality: 75 });
-      frames.push({
-        base64: b.toString("base64"),
-        format: "jpeg",
-        relMs: round(now - actionStart, 1),
-      });
+      const b = await page
+        .screenshot({ type: "jpeg", quality: 75 })
+        .catch(() => null);
+      if (b) {
+        frames.push({
+          base64: b.toString("base64"),
+          format: "jpeg",
+          relMs: round(now - actionStart, 1),
+        });
+      } else {
+        await page.waitForTimeout(20);
+      }
     }
     await actionPromise;
     if (actionError) throw actionError;

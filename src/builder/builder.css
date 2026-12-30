@@ -473,6 +473,17 @@
 .sb[data-keyboard] .sb-foot {
   padding-bottom: 0;
 }
+/* Large text and a keyboard leave room for the field, the days and one result.
+   The day it is for is marked in the bar. The rest is back with Enter. */
+.sb[data-room] :is(.sb-target, .sb-facts) {
+  display: none;
+}
+.sb[data-room] .sb-pane {
+  min-height: 6rem;
+}
+.sb[data-room="shortest"] :is(.sb-cue, .sb-figures) {
+  display: none;
+}
 .sb-days {
   position: relative;
   display: grid;
@@ -668,6 +679,35 @@
   }
   .sb-acts > .sb-add > span {
     display: none;
+  }
+}
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 19.5rem) {
+    .sb-facts {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .sb-time {
+      min-height: 1.625rem;
+      white-space: nowrap;
+    }
+    .sb-acts > button {
+      font-size: min(1rem, 8.6vw);
+    }
+    .sb-acts > .sb-add {
+      width: 48px;
+      padding: 0;
+    }
+    .sb-acts > .sb-add > svg {
+      display: block;
+      width: 26px;
+      height: 26px;
+    }
+    .sb-acts > .sb-add > span {
+      display: none;
+    }
   }
 }
 

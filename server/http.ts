@@ -1,9 +1,13 @@
+import { randomUUID } from "node:crypto";
+import { open, unlink } from "node:fs/promises";
 import type {
   IncomingMessage,
   OutgoingHttpHeaders,
   ServerResponse,
 } from "node:http";
 import { isIP } from "node:net";
+import { join } from "node:path";
+import { pieceRead } from "./memory.ts";
 
 export type Handler = (
   request: IncomingMessage,
@@ -72,37 +76,34 @@ export function clientAddress(
     .join(":");
 }
 
+const tooLarge = (maxBytes: number) =>
+  new ApiError(413, "body_too_large", { details: { maxBytes } });
+
+/** Refuses a body that says itself that it is too large. */
+function checkLength(request: IncomingMessage, maxBytes: number): void {
+  if (Number(request.headers["content-length"]) > maxBytes)
+    throw tooLarge(maxBytes);
+}
+
 /**
- * Reads a body, giving up as soon as it passes `maxBytes`. After `maxMs` the
- * connection is closed.
+ * The pieces of a body as they arrive. It gives up as soon as they pass
+ * `maxBytes`, and after `maxMs` the connection is closed. The rest of a body
+ * that is refused is thrown away: see `letGo`.
  */
-export async function readBody(
+async function* pieces(
   request: IncomingMessage,
   maxBytes: number,
   maxMs: number,
-): Promise<Buffer> {
-  const tooLarge = () => {
-    // The rest is read and thrown away. Closing the connection instead would
-    // often reach a browser that is still sending as a network error, and the
-    // app would never learn that its document is too large.
-    request.resume();
-    return new ApiError(413, "body_too_large", { details: { maxBytes } });
-  };
-  const declared = Number(request.headers["content-length"]);
-  if (declared > maxBytes) throw tooLarge();
-  // With a known length the bytes go straight to their place, so a body is
-  // never held twice.
-  const whole = declared ? Buffer.allocUnsafeSlow(declared) : undefined;
-  const chunks: Buffer[] = [];
+): AsyncGenerator<Buffer> {
+  checkLength(request, maxBytes);
   let size = 0;
   const deadline = setTimeout(() => request.destroy(), maxMs);
   try {
     // Leaving the loop early must not close the socket before the answer.
     for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-      if (size + chunk.length > maxBytes) throw tooLarge();
-      if (whole) chunk.copy(whole, size);
-      else chunks.push(chunk);
       size += chunk.length;
+      if (size > maxBytes) throw tooLarge(maxBytes);
+      yield chunk;
     }
   } catch (error) {
     if (error instanceof ApiError) throw error;
@@ -111,7 +112,127 @@ export async function readBody(
   } finally {
     clearTimeout(deadline);
   }
-  return whole ?? Buffer.concat(chunks);
+}
+
+/** Reads a small body. See `pieces`. */
+export async function readBody(
+  request: IncomingMessage,
+  maxBytes: number,
+  maxMs: number,
+): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of pieces(request, maxBytes, maxMs))
+    chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
+
+/** A large body on disk, until it can be dealt with. */
+export interface Spooled {
+  size: number;
+  read: () => Promise<Buffer>;
+  /** Removes it. Never fails, as nothing in it is needed any more. */
+  close: () => Promise<void>;
+}
+
+/**
+ * Never in memory, as /tmp can be, and not on the volume. 200 connections can
+ * have at most 1.2 GB here, of the 8 GB that a machine has besides its volume.
+ */
+const SPOOL_DIR = "/var/tmp";
+
+/** What to answer when that disk fails. */
+function spoolError(error: unknown): unknown {
+  return (error as { code?: string }).code === "ENOSPC"
+    ? new ApiError(507, "storage_full")
+    : error;
+}
+
+/**
+ * Reads a large body into a file. How long it takes to arrive is up to the
+ * sender, and with this it takes no memory meanwhile. So any number of people
+ * can be slow at once, and nobody ever has to make room for anyone else.
+ */
+export async function spool(
+  request: IncomingMessage,
+  maxBytes: number,
+  maxMs: number,
+): Promise<Spooled> {
+  checkLength(request, maxBytes);
+  const path = join(SPOOL_DIR, `formline-${randomUUID()}`);
+  const file = await open(path, "wx+", 0o600).catch((error) => {
+    throw spoolError(error);
+  });
+  const close = () => file.close().catch(() => {});
+  try {
+    // It has no name from here on, and is gone once it is closed, whatever
+    // happens to this process.
+    await unlink(path);
+    let size = 0;
+    for await (const chunk of pieces(request, maxBytes, maxMs)) {
+      await file.writeFile(chunk);
+      size += chunk.length;
+      pieceRead(chunk.length);
+    }
+    return {
+      size,
+      read: async () => {
+        const body = Buffer.allocUnsafeSlow(size);
+        let at = 0;
+        while (at < size) {
+          const { bytesRead } = await file.read(body, at, size - at, at);
+          if (!bytesRead) throw new Error("A spooled body became shorter.");
+          at += bytesRead;
+        }
+        return body;
+      },
+      close,
+    };
+  } catch (error) {
+    await close();
+    throw spoolError(error);
+  }
+}
+
+/** Long enough for a browser to read an answer it did not expect yet. */
+export const LET_GO_MS = 5_000;
+/** More than the whole of a document that is a little too large. */
+const LET_GO_BYTES = 8 * 1024 * 1024;
+
+/**
+ * Closes the connection of someone who was answered before they had sent all
+ * of their request, unless they finish soon. What they send meanwhile is thrown
+ * away, and after LET_GO_BYTES it is not even read.
+ *
+ * Closing at once, which "Connection: close" makes Node do, would often reach a
+ * browser that is still sending as a network error. The app would then never
+ * learn that its document is too large.
+ */
+export function letGo(request: IncomingMessage): void {
+  const { socket } = request;
+  if (request.complete || !socket || socket.destroyed) return;
+  // Node reads and drops the rest itself, without end, unless someone else has
+  // begun to read by the time the answer is finished.
+  request.read(0);
+  let bytes = 0;
+  request.on("data", (chunk: Buffer) => {
+    pieceRead(chunk.length);
+    bytes += chunk.length;
+    if (bytes > LET_GO_BYTES) request.pause();
+  });
+  request.resume();
+  // One connection can carry any number of requests, so nothing of this one may
+  // stay on it.
+  const done = () => {
+    clearTimeout(timer);
+    request.off("end", done);
+    socket.off("close", done);
+  };
+  const timer = setTimeout(() => {
+    done();
+    if (!request.complete || request.isPaused()) socket.destroy();
+  }, LET_GO_MS);
+  request.once("end", done);
+  socket.once("close", done);
 }
 
 /** The value of a small JSON body, which must be an object. */

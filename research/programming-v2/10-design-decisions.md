@@ -43,7 +43,7 @@ Open each generated day with a suitable main compound when available. Prefer a m
 | G | Fit each of 60/35/60/45/40 minutes individually. An intentional accessory day is explained. A user-selected isolation opener survives save, reload and revision. |
 | H | Two cable-only 20-minute sessions cannot satisfy the quad goal with this library. State that before acceptance. Never advertise a fulfilled quad focus. Never assume two pulleys. Put the main pull first if included. |
 
-Also run [report 08's adversarial checks](08-baseline-simulations.md#Adversarial-acceptance-checks), unchanged-dose controls, held-out exclusions, single-muscle goals, a compressed week crossing Sunday, late feedback, conflicting offers in both orders, historical backups, interrupted workouts and offline reload. Verify active and completed snapshots remain byte-identical across planning changes. Keep separate the phone trial for measured duration, ease of use, performance, comfort and adherence. Simulations cannot verify long-term training effects.
+Also run [report 08's adversarial checks](08-baseline-simulations.md#adversarial-acceptance-checks), unchanged-dose controls, held-out exclusions, single-muscle goals, a compressed week crossing Sunday, late feedback, conflicting offers in both orders, historical backups, interrupted workouts and offline reload. Verify active and completed snapshots remain byte-identical across planning changes. Keep separate the phone trial for measured duration, ease of use, performance, comfort and adherence. Simulations cannot verify long-term training effects.
 
 
 ## Implementation agreement after review

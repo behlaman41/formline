@@ -8,6 +8,7 @@ import {
 import { useId, useState } from "react";
 import { go } from "../app/route";
 import { Section } from "../app/ui";
+import { markAccountArrived } from "../ui/motion";
 import "./account.css";
 import { useAccounts, useNow, useOnline, useTask } from "./context";
 import { Problem, TaskButton } from "./parts";
@@ -28,7 +29,6 @@ export function AccountSection() {
             detail="Manage account"
             named="detail"
           />
-          {signedIn.isAdmin && <Way to="people" title="Invites and people" />}
         </div>
       </Section>
     );
@@ -60,6 +60,20 @@ export function AccountSection() {
         )}
       </div>
     </Section>
+  );
+}
+
+/**
+ * The way to the admin's own screen. It goes by what the server says in this
+ * visit, never by what this device remembers, and the server checks again.
+ */
+export function AdminEntry() {
+  const { me } = useAccounts().view;
+  if (!me?.account.isAdmin) return null;
+  return (
+    <div className="fl-card ad-entry">
+      <Way to="people" title="Admin" detail="Invite people, see who is here" />
+    </div>
   );
 }
 
@@ -165,6 +179,7 @@ export function useSignIn(onDone?: () => Promise<void>) {
           accounts.hold(async () => {
             try {
               await accounts.signIn();
+              markAccountArrived();
               setOpening(true);
               await onDone();
             } finally {
@@ -175,6 +190,7 @@ export function useSignIn(onDone?: () => Promise<void>) {
     );
   return {
     busy,
+    opening,
     error,
     start,
     doing: opening ? "Opening your log…" : "Signing in…",

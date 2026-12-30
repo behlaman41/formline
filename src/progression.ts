@@ -5,6 +5,7 @@ import {
   type Day,
   type Entry,
   type Exercise,
+  type Feedback,
   type LoggedSet,
   type Muscle,
   type Offer,
@@ -15,9 +16,15 @@ import {
   type State,
   type Target,
 } from "./model";
-import { overlaps, pattern } from "./movements";
+import { overlaps, pattern, type usedMuscles } from "./movements";
 import { dayMinutes } from "./planner";
-import { MAX_SLOT_SETS, ceilingOf, countFor, loadOn } from "./planning/dose";
+import {
+  MAX_SLOT_SETS,
+  ceilingOf,
+  countFor,
+  loadOn,
+  usesOf,
+} from "./planning/dose";
 import { dayCap } from "./planning/levels";
 import {
   comparablePlaces,
@@ -977,7 +984,32 @@ interface BlockCache {
   byPass: Map<number, Session[]>;
   workByMuscle: Map<Muscle, Work[]>;
   indexOf: Map<Session, number>;
+  /** The muscles that the plan of today has a lift for. */
+  uses: Uses;
 }
+
+type Uses = typeof usedMuscles;
+
+/** Whether the plan has the lift for this muscle. */
+const serves = (uses: Uses, slot: Slot, muscle: Muscle) =>
+  uses(slot.exerciseId).includes(muscle);
+
+/**
+ * What was said about a muscle after a workout. A workout asks about the muscle
+ * in the library, so a lift that a plan has for another one has its answers
+ * there. `entries` are the ones for the muscle. An answer about the muscle
+ * itself comes first.
+ */
+const saidOf = (
+  session: Session,
+  entries: Entry[],
+  muscle: Muscle,
+): Feedback | undefined =>
+  session.feedback[
+    entries.some((e) => muscleOf(e.slot) === muscle)
+      ? muscle
+      : muscleOf(entries[0]!.slot)
+  ];
 
 function buildBlockCache(state: State): BlockCache {
   const sessions: Session[] = [];
@@ -985,6 +1017,7 @@ function buildBlockCache(state: State): BlockCache {
   const byPass = new Map<number, Session[]>();
   const workByMuscle = new Map<Muscle, Work[]>();
   const indexOf = new Map<Session, number>();
+  const uses = usesOf(state.plan);
   const { history, blockId } = state;
   for (let i = 0; i < history.length; i++) {
     const s = history[i]!;
@@ -999,11 +1032,12 @@ function buildBlockCache(state: State): BlockCache {
     let grouped: Map<Muscle, Entry[]> | null = null;
     for (let j = 0; j < s.entries.length; j++) {
       const e = s.entries[j]!;
-      const m = muscleOf(e.slot);
-      grouped ??= new Map();
-      let list = grouped.get(m);
-      if (!list) grouped.set(m, (list = []));
-      list.push(e);
+      for (const m of uses(e.slot.exerciseId)) {
+        grouped ??= new Map();
+        let list = grouped.get(m);
+        if (!list) grouped.set(m, (list = []));
+        list.push(e);
+      }
     }
     if (grouped) {
       for (const [m, entries] of grouped) {
@@ -1013,7 +1047,7 @@ function buildBlockCache(state: State): BlockCache {
       }
     }
   }
-  return { sessions, nonDeload, byPass, workByMuscle, indexOf };
+  return { sessions, nonDeload, byPass, workByMuscle, indexOf, uses };
 }
 
 /** The pass must match today's plan, or its recovery describes other work. */
@@ -1033,7 +1067,9 @@ function matchesPlan(
     JSON.stringify([dayId, s.id, s.exerciseId, s.sets]);
   const now = state.plan.days
     .flatMap((d) =>
-      d.slots.filter((s) => muscleOf(s) === muscle).map((s) => key(d.id, s)),
+      d.slots
+        .filter((s) => serves(cache.uses, s, muscle))
+        .map((s) => key(d.id, s)),
     )
     .sort();
   const then = work
@@ -1067,16 +1103,15 @@ function assess(
   const final = work.at(-1)!;
   const finalPos = all.indexOf(final);
   const later = all[finalPos + 1];
-  const missing = final.session.feedback[muscle]?.recovery === undefined;
+  const said = (x: Work) => saidOf(x.session, x.entries, muscle);
+  const missing = said(final)?.recovery === undefined;
   if (missing && assumed === undefined) return { ...hold, pending: !later };
   const recoveryOf = (x: Work) =>
-    x.session.feedback[muscle]?.recovery ?? (x === final ? assumed : undefined);
+    said(x)?.recovery ?? (x === final ? assumed : undefined);
 
   if (
     work.some(
-      (x) =>
-        recoveryOf(x) === undefined ||
-        x.session.feedback[muscle]?.workload === undefined,
+      (x) => recoveryOf(x) === undefined || said(x)?.workload === undefined,
     )
   )
     return hold;
@@ -1084,12 +1119,10 @@ function assess(
   const next = finalPos + 1;
   const wantsGrow =
     work.every(
-      (x) =>
-        recoveryOf(x) === "early" &&
-        x.session.feedback[muscle]!.workload === "easy",
+      (x) => recoveryOf(x) === "early" && said(x)!.workload === "easy",
     ) &&
-    !all.slice(next).some(({ session }) => {
-      const feedback = session.feedback[muscle];
+    !all.slice(next).some((x) => {
+      const feedback = said(x);
       return feedback?.workload === "hard" || feedback?.recovery === "sore";
     });
   const lastTwo = all.slice(0, next).slice(-2);
@@ -1111,7 +1144,9 @@ function assess(
     const s = state.history[i]!;
     if (
       s.finishedAt !== null &&
-      s.entries.some((e) => muscleOf(e.slot) === muscle && hadDiscomfort(s, e))
+      s.entries.some(
+        (e) => serves(cache.uses, e.slot, muscle) && hadDiscomfort(s, e),
+      )
     ) {
       reported = i;
       break;
@@ -1170,8 +1205,7 @@ function assess(
   // Soreness from before a set was removed says nothing about what is left.
   if (
     wantsShrink &&
-    (declined.size > 0 ||
-      work.some((x) => x.session.feedback[muscle]!.workload === "hard"))
+    (declined.size > 0 || work.some((x) => said(x)!.workload === "hard"))
   )
     return { delta: -1, pending: false, declined };
   return hold;
@@ -1213,7 +1247,7 @@ function reservedPlan(state: State, cache: BlockCache): Plan {
     days: state.plan.days.map((day) => ({
       ...day,
       slots: day.slots.map((slot) =>
-        decided.has(muscleOf(slot))
+        cache.uses(slot.exerciseId).some((m) => decided.has(m))
           ? { ...slot, sets: Math.max(slot.sets, trained.get(slot.id) ?? 0) }
           : slot,
       ),
@@ -1245,8 +1279,14 @@ const listed = (names: string[]) =>
   names.length < 2
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-const contributes = (slot: Slot, muscle: Muscle) =>
-  overlaps(slot.exerciseId).includes(muscle);
+/** Every muscle that a lift works, the one in the library first. */
+const worked = (slot: Slot): Muscle[] => [
+  muscleOf(slot),
+  ...overlaps(slot.exerciseId),
+];
+/** It works the muscle, and the plan has it for another one. */
+const contributes = (uses: Uses, slot: Slot, muscle: Muscle) =>
+  worked(slot).includes(muscle) && !serves(uses, slot, muscle);
 
 const inPass = (cache: BlockCache, pass: number): Session[] =>
   cache.byPass.get(pass) ?? [];
@@ -1266,7 +1306,7 @@ function contributorHold(
     JSON.stringify([dayId, pattern(s.exerciseId), s.sets]);
   const done = inPass(cache, pass).flatMap((session) =>
     session.entries
-      .filter((e) => contributes(e.slot, muscle))
+      .filter((e) => contributes(cache.uses, e.slot, muscle))
       .map((entry) => ({ session, entry })),
   );
   const unfinished = done.find(({ entry }) => {
@@ -1281,7 +1321,9 @@ function contributorHold(
 
   const now = state.plan.days
     .flatMap((d) =>
-      d.slots.filter((s) => contributes(s, muscle)).map((s) => key(d.id, s)),
+      d.slots
+        .filter((s) => contributes(cache.uses, s, muscle))
+        .map((s) => key(d.id, s)),
     )
     .sort();
   const then = done.map((x) => key(x.session.dayId, x.entry.slot)).sort();
@@ -1298,23 +1340,28 @@ function contributorHold(
     if (session.finishedAt === null) continue;
     for (let j = 0; j < session.entries.length; j++) {
       const e = session.entries[j]!;
-      if (contributes(e.slot, muscle) && hadDiscomfort(session, e))
+      if (contributes(cache.uses, e.slot, muscle) && hadDiscomfort(session, e))
         return `You reported discomfort around ${exercise(e.slot.exerciseId).name}, which also works your ${nameOf(muscle)}.`;
     }
   }
   return null;
 }
 
-/** Whether another set here would load a muscle that is not ready for more. */
+/** Whether a set here for one muscle loads another that is not ready for more. */
 function burdens(
   state: State,
   slot: Slot,
+  target: Muscle,
   pass: number,
   cache: BlockCache,
 ): boolean {
-  return overlaps(slot.exerciseId).some((muscle) => {
+  const others = worked(slot).filter((m) => m !== target);
+  return others.some((muscle) => {
     const total = (slots: Slot[]) =>
-      slots.reduce((n, s) => n + (muscleOf(s) === muscle ? s.sets : 0), 0);
+      slots.reduce(
+        (n, s) => n + (serves(cache.uses, s, muscle) ? s.sets : 0),
+        0,
+      );
     const evidence = inPass(cache, pass);
     // Its own direct work already grew on the same evidence.
     if (
@@ -1324,8 +1371,8 @@ function burdens(
       return true;
 
     const direct = state.history.flatMap((session, index) => {
-      const entries = session.entries.filter(
-        (e) => muscleOf(e.slot) === muscle,
+      const entries = session.entries.filter((e) =>
+        serves(cache.uses, e.slot, muscle),
       );
       return session.finishedAt !== null && entries.length
         ? [{ session, index, entries }]
@@ -1350,20 +1397,27 @@ function burdens(
       .filter(
         ({ session }) => session.blockId === state.blockId && !session.deload,
       )
-      .map(({ session }) => session.feedback[muscle]?.recovery)
+      .map((x) => saidOf(x.session, x.entries, muscle)?.recovery)
       .filter((x) => x !== undefined)
       .slice(-2);
     return answers.length === 2 && answers.every((x) => x === "sore");
   });
 }
 
-function fits(state: State, day: Day, slot: Slot, delta: 1 | -1): boolean {
+function fits(
+  state: State,
+  day: Day,
+  slot: Slot,
+  delta: 1 | -1,
+  uses: Uses,
+): boolean {
   if (!hasFuture(state, day)) return false;
   if (delta === -1) return slot.sets > 1;
-  const daily = loadOn(state.plan, [day], muscleOf(slot));
   return (
     slot.sets < MAX_SLOT_SETS &&
-    daily < dayCap(state.plan.profile) &&
+    uses(slot.exerciseId).every(
+      (m) => loadOn(state.plan, [day], m) < dayCap(state.plan.profile),
+    ) &&
     dayMinutes(withSets(day, slot.id, 1)) <= dayLimit(state.plan, day)
   );
 }
@@ -1393,6 +1447,17 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
   let reserved = reservedPlan(state, cache);
   const offers: Offer[] = [];
   const holds: Hold[] = [];
+  // A lift can be there for two muscles. One set more or less is one offer.
+  const taken = new Set<string>();
+  /** At or above the top of the weekly range. */
+  const full = (days: Day[], muscle: Muscle) => {
+    const { profile } = state.plan;
+    // Plans from before volume levels never had a weekly ceiling.
+    if (!profile.volume) return false;
+    const today = days.map((day) => loadOn(state.plan, [day], muscle));
+    const weekly = today.reduce((a, b) => a + b, 0);
+    return weekly >= ceilingOf(profile, muscle, today.filter(Boolean).length);
+  };
 
   for (const muscle of ranked) {
     let pass = state.pass - 1;
@@ -1435,27 +1500,37 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
     }
 
     const source = delta === 1 ? reserved : state.plan;
-    if (delta === 1 && state.plan.profile.volume) {
-      // Plans from before volume levels never had a weekly ceiling.
-      const today = source.days.map((day) => loadOn(state.plan, [day], muscle));
-      const weekly = today.reduce((a, b) => a + b, 0);
-      const { profile } = state.plan;
-      if (weekly >= ceilingOf(profile, muscle, today.filter(Boolean).length)) {
-        const shown = countFor(state.plan)(source.days)[muscle] ?? 0;
-        explain(
-          `No extra ${label} set for now. You already have ${plural(shown, "direct set")} a week, at or above the top of the range Formline plans for this muscle. You can still add sets yourself.`,
-        );
-        continue;
-      }
+    if (delta === 1 && full(source.days, muscle)) {
+      const shown = countFor(state.plan)(source.days)[muscle] ?? 0;
+      explain(
+        `No extra ${label} set for now. You already have ${plural(shown, "direct set")} a week, at or above the top of the range Formline plans for this muscle. You can still add sets yourself.`,
+      );
+      continue;
     }
+    /** The other muscle that the lift is for is one to grow, and has its most. */
+    const spills = (slot: Slot) =>
+      cache
+        .uses(slot.exerciseId)
+        .some(
+          (m) =>
+            m !== muscle &&
+            (priorities[m] === "grow" || priorities[m] === "emphasize") &&
+            full(source.days, m),
+        );
     const room = source.days
       .flatMap((day) => day.slots.map((slot) => ({ day, slot })))
       .filter(
         ({ day, slot }) =>
-          muscleOf(slot) === muscle && fits(state, day, slot, delta),
+          serves(cache.uses, slot, muscle) &&
+          !taken.has(slot.id) &&
+          fits(state, day, slot, delta, cache.uses) &&
+          (delta === -1 || !spills(slot)),
       );
     const [choice] = room
-      .filter(({ slot }) => delta === -1 || !burdens(state, slot, pass, cache))
+      .filter(
+        ({ slot }) =>
+          delta === -1 || !burdens(state, slot, muscle, pass, cache),
+      )
       .sort((a, b) =>
         delta === 1
           ? a.slot.sets - b.slot.sets
@@ -1470,6 +1545,7 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
       continue;
     }
     const { slot } = choice;
+    taken.add(slot.id);
     if (delta === 1)
       reserved = {
         ...reserved,
@@ -1484,7 +1560,11 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
 
     const day = state.plan.days.find((d) => d.id === choice.day.id)!;
     const now = day.slots.find((s) => s.id === slot.id)!.sets;
-    const also = listed(overlaps(slot.exerciseId).map(nameOf));
+    const also = listed(
+      worked(slot)
+        .filter((m) => m !== muscle)
+        .map(nameOf),
+    );
     const effect = also
       ? delta === 1
         ? ` It also adds work for your ${also}.`
@@ -1511,8 +1591,8 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
     a !== b &&
     a.delta === 1 &&
     b.delta === 1 &&
-    (contributes(slots.get(a.slotId)!, b.muscle) ||
-      contributes(slots.get(b.slotId)!, a.muscle));
+    (worked(slots.get(a.slotId)!).includes(b.muscle) ||
+      worked(slots.get(b.slotId)!).includes(a.muscle));
   return {
     holds,
     offers: offers.map((offer) => {

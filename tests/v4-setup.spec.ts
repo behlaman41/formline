@@ -967,3 +967,50 @@ test("the same choices with and without weekdays give the same plan", async ({
   await expect(places).toHaveText(["Mon", "Tue", "Thu", "Fri"]);
   expect(await editor.read()).toEqual(plan);
 });
+
+test("weekdays and their limits are back with the day count they were chosen for", async ({
+  app,
+}) => {
+  const { page, setup } = app;
+  await app.open();
+  await setup.next("Set muscle priorities");
+  await setup.next("Plan your time");
+  const count = (days: number) =>
+    page
+      .getByRole("radiogroup", { name: "Days per week" })
+      .locator("label")
+      .filter({ hasText: String(days) })
+      .tap();
+  const week = page.getByRole("switch", { name: /Choose weekdays/ });
+  const cleared = page.getByText(/^Weekdays cleared/);
+  await count(4);
+  await week.check();
+  await page.getByLabel("Monday time limit").selectOption("45");
+
+  // It says so until the weekdays are there again.
+  await count(5);
+  await expect(cleared).toHaveText(/Choose them again for 5 days\.$/);
+  await expect(week).not.toBeChecked();
+  await count(6);
+  await expect(cleared).toHaveText(/Choose them again for 6 days\.$/);
+  await count(4);
+  await expect(cleared).toBeHidden();
+  await expect(week).toBeChecked();
+  await expect(page.getByLabel("Monday time limit")).toHaveValue("45");
+  await expect(page.locator(".ui-day input:checked")).toHaveCount(4);
+
+  // Each count keeps its own.
+  await count(3);
+  await week.check();
+  await page.getByLabel("Monday time limit").selectOption("30");
+  await count(4);
+  await expect(page.getByLabel("Monday time limit")).toHaveValue("45");
+  await count(3);
+  await expect(page.getByLabel("Monday time limit")).toHaveValue("30");
+
+  // Turned off is an answer too, and nothing brings them back.
+  await week.uncheck();
+  await count(4);
+  await expect(week).not.toBeChecked();
+  await expect(cleared).toBeHidden();
+});

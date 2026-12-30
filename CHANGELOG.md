@@ -1,0 +1,156 @@
+# Changelog
+
+What changed for people using Formline, newest first, in the manner of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). [Releasing](docs/RELEASING.md) explains the numbers.
+
+Every push to `main` goes live once its checks pass, so a release here is a name for a state people could recognise, not the moment it reached them. Releases up to 0.8.0 were named afterwards, from the commit history. The first three are older than this repository and come from the [validation record](.specs/mvp/validation.md).
+
+## [Unreleased]
+
+## [0.9.0] - 2026-12-30
+
+Invite people from the app, and a first open that feels made.
+
+### Added
+
+- **Admin** in Settings, for the person who runs a Formline: everyone with an account, and invites as links with your own words. A link can be copied or shared straight to WhatsApp or any other app, and its message says how to put Formline on the home screen.
+- An invited person sees who invited them before making an account, and a link opened inside another app's browser says how to open it in Safari or Chrome, where a passkey works.
+- The logo draws itself when Formline opens for someone new, the setup steps move in the direction you go, and a built plan and the first Today fade in as a whole.
+- The MIT licence, and documents for people who find the project: a new README, a guide, an architecture overview, a design gallery and how to contribute.
+
+### Changed
+
+- In a split you built yourself, offers of extra sets follow the plan's own count of sets.
+- Signing in to an account that has a plan goes straight to Today.
+- Finished lifts keep their mark through a swap, and the review of a week puts leg isolation before calves.
+
+### Fixed
+
+- Coming back to the week in the builder, and to any screen, leaves the list where it was.
+- On phones without container queries (iOS 15), the chosen answer of a switch shows again, and large text keeps its room in a workout, in Plan and on Block complete.
+- A weight and its reps stay on one line in large text, Log stays above the keyboard, and Cancel in the plan editor reads as the way out.
+
+### Security
+
+- Requests that are refused no longer hold a connection open, uploads are written to disk as they arrive, and each address and account has a limit on what it can send and fetch in an hour.
+- An account keeps its 50 most recently used sessions and a bounded record of passkey use.
+
+## [0.8.0] - 2026-12-30
+
+The builder leads you through your week and reviews it.
+
+### Added
+
+- **Review my week** in the split builder: what does not fit together, why, and how sure the evidence is, with a change to apply in one tap, Undo, or Keep it as it is.
+- A way through a split day by day: review a day, finish it, go on to the next one that is open. A finished day opens again when its lifts change.
+- Undo for a day moved in the week.
+
+### Changed
+
+- A saved split counts sets the way the builder did, also in the plan's notes and when extra sets are offered.
+- The builder says what its shortcuts, a copy and a draft do before they do it.
+
+### Fixed
+
+- A finished workout is stored before its summary shows.
+- Large text stays inside its row, and numbers stay with their units.
+- A swap appears in one step instead of two.
+
+## [0.7.0] - 2026-12-29
+
+Build your own split.
+
+### Added
+
+- **Build my own**: two to six empty days, named templates, or a copy of the current plan. Lifts are found by name or by what they look like.
+- Time and direct sets while you pick, a comparison of every other day before a lift moves, and a hint when three lifts do the same job.
+- **Find room** for a muscle, which shows what an extra lift or more sets would cost before anything changes.
+- A draft that survives closing the app and stays with its owner on a shared device.
+
+### Changed
+
+- Every screen again, after a second design review: clearer choices in Swap, the current week marked in Plan, a proper end to a block.
+
+### Fixed
+
+- The next person to sign in on a shared device could reach the previous person's log. A log is now put away under its owner and opens only for them.
+- Names that differ only in case, spacing or Unicode form are refused, so two people cannot appear to be the same.
+- Typing over a number replaces it in Safari as well.
+
+## [0.6.0] - 2026-12-28
+
+Faster, calmer screens, and notifications.
+
+### Added
+
+- Notifications, off until you turn them on: when a rest is over, and a reminder of the next workout.
+- The app finds updates by itself, and opens one when nothing can be lost.
+
+### Changed
+
+- Every screen, control and movement between screens, following a new [design direction](design/v6/direction.md).
+- Text of every kind follows the phone's text size.
+- Long logs open and save faster. Reopening the app with five years of training went from 712 ms to 203 ms in Chrome slowed four times ([measurements](research/performance/results.md)).
+
+### Fixed
+
+- Twelve faults with Back and the browser's history around new plans, questions and reloads.
+- An update could wait for days in an installed app, and Safari kept the old version after a reload.
+
+## [0.5.0] - 2026-12-27
+
+Accounts, on a site that has them.
+
+### Added
+
+- Accounts with a passkey: no password, no e-mail. A welcome screen, open sign-up with limits, invite links and recovery links.
+- Backup and sync between your devices. When two devices changed apart from each other, Formline asks which log to keep and never merges them.
+- Swapping an exercise for today only or from now on, and a list of exercises you avoid.
+
+## [0.4.0] - 2026-12-27
+
+The first commit of this repository, and the first version made to be hosted.
+
+### Added
+
+- Lean, standard and high weekly volume, with what fits your time at each level.
+- A production server, a container image and automatic deploys to Fly.io.
+- Swapping an exercise during a workout.
+
+### Changed
+
+- Workout screens for reading at arm's length: saved, current and coming sets look different, and numbers are typed directly.
+
+## [0.3.0] - 2026-12-27
+
+### Added
+
+- **Focused** plans for specialization, built around push, pull and legs.
+- A new plan can start from past lifts or from scratch.
+
+## [0.2.0] - 2026-12-26
+
+### Added
+
+- Weekdays with a time limit each, and the benches, racks and stations of your gym.
+- What else trained a muscle, shown beside its direct sets.
+
+### Changed
+
+- Workouts open with a compound lift where there is one, instead of with the priority muscle's isolation work.
+
+## [0.1.0] - 2026-12-26
+
+### Added
+
+- A plan from your goal, time, equipment and priorities, with reasons, and every part of it editable.
+- Logging offline: sets with weight, reps and reps in reserve, a rest timer, and workouts that resume after a reload.
+- Targets that change with what you logged and say why, set changes that ask first, and a lighter week at the end of a block.
+- History, backup to a file and restore.
+
+[unreleased]: https://github.com/behlaman41/formline/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/behlaman41/formline/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/behlaman41/formline/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/behlaman41/formline/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/behlaman41/formline/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/behlaman41/formline/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/behlaman41/formline/tree/v0.4.0

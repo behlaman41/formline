@@ -22,9 +22,9 @@ Date: 2026-12-24. Scope: what the code does. Nothing here shows that a rule is g
 
 | Prefix | Path |
 |---|---|
-| `F/` | `/Users/AB/Projects/Repos/Personal/formline/` |
-| `M/` | `research/mezo/` clone at `731d88f` |
-| `W/` | `research/workout-app/` clone at `4b9e6f5` |
+| `F/` | This repository, as it was on that date |
+| `M/` | Mezo at `731d88f`, an earlier private project of the same owner |
+| `W/` | workout-app at `4b9e6f5`, another one |
 
 Suites run on temporary copies: Formline 348 passed, Mezo progression package 538 passed, workout-app engine 617 passed. Mezo's API, database and app suites were **not** run, so its service findings are Static unless marked.
 

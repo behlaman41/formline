@@ -5,13 +5,7 @@ import { go } from "../app/route";
 import { Page, Section, Sheet } from "../app/ui";
 import { SwitchRow } from "../ui/marks";
 import "./account.css";
-import type {
-  Invite,
-  NewInvite,
-  Person,
-  SecretLink,
-  SignUpSettings,
-} from "./client";
+import type { Invite, Person, SecretLink, SignUpSettings } from "./client";
 import { useAccounts, useFetched, useOnline, useTask } from "./context";
 import { AccountError } from "./errors";
 import { InviteSheet } from "./InviteSheet";
@@ -20,11 +14,13 @@ import {
   inOrder,
   isSettled,
   Item,
+  LinkState,
   Loaded,
   Problem,
   ShortList,
   TaskButton,
 } from "./parts";
+import { SENT, sentOf, type Sent } from "./sent";
 import { moment } from "./words";
 
 /** Never broken over two lines. */
@@ -46,7 +42,8 @@ const seen = ({ lastSeenAt }: Person) => `last seen ${day(lastSeenAt)}`;
 const OUTDATED = ["invite_used", "not_found", "admin_only"];
 
 interface Shared extends SecretLink {
-  title: string;
+  /** The person it lets back in. */
+  whose: string;
 }
 
 /**
@@ -101,26 +98,24 @@ function People() {
     if (refused) void accounts.refresh().catch(() => {});
   }, [accounts, refused]);
   const switching = useTask();
-  const inviting = useTask();
+  const [inviting, setInviting] = useState(false);
   const withdrawing = useTask();
   const recovering = useTask();
   /** The invite that is being withdrawn. */
   const [leaving, setLeaving] = useState("");
   /** The person that a recovery link is for. */
   const [about, setAbout] = useState("");
-  const [link, setLink] = useState<Shared | NewInvite | null>(null);
-  const [pendingLink, setPendingLink] = useState<Shared | NewInvite | null>(
-    null,
-  );
+  const [link, setLink] = useState<Shared | null>(null);
+  const [pendingLink, setPendingLink] = useState<Shared | null>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!pendingLink || inviting.busy || recovering.busy) return;
+    if (!pendingLink || recovering.busy) return;
     // Focus the trigger once re-enabled so Sheet returns focus here on close.
     openerRef.current?.focus({ preventScroll: true });
     setPendingLink(null);
     setLink(pendingLink);
-  }, [pendingLink, inviting.busy, recovering.busy]);
+  }, [pendingLink, recovering.busy]);
 
   /** An invite that was used means one more person, and one place less. */
   const reload = () =>
@@ -140,23 +135,11 @@ function People() {
   return (
     <Page title="Admin" back={{ page: "settings", label: "Settings" }}>
       <div className="ad-invite">
-        <TaskButton
-          className="ui-primary"
-          busy={inviting.busy}
-          doing="Creating invite…"
-          onClick={(trigger) => {
-            openerRef.current = trigger;
-            void inviting.run(async () => {
-              setPendingLink(await accounts.invite());
-              await reload();
-            });
-          }}
-        >
+        <button className="ui-primary" onClick={() => setInviting(true)}>
           <UserPlus size={18} strokeWidth={1.8} aria-hidden />
           Create invite
-        </TaskButton>
+        </button>
         <p>Each link lets in one person, for 14 days.</p>
-        <Problem text={inviting.error} />
       </div>
       <Section title="New accounts">
         <div className="fl-card">
@@ -199,11 +182,12 @@ function People() {
                     <ul className="fl-list" aria-label="Open invites">
                       {open.map((invite) => {
                         const made = `Made ${moment(Date.parse(invite.createdAt))}`;
+                        const sent = sentOf(invite.id);
                         return (
                           <Item
                             key={invite.id}
                             icon={<Clock {...ICON} />}
-                            title="Waiting"
+                            title={sent ? SENT[sent] : "Not used yet"}
                             detail={
                               <>
                                 {made},{" "}
@@ -216,7 +200,7 @@ function People() {
                               label={`Withdraw the invite. ${made}`}
                               busy={withdrawing.busy && leaving === invite.id}
                               doing="Withdrawing…"
-                              disabled={inviting.busy || withdrawing.busy}
+                              disabled={withdrawing.busy}
                               onClick={() =>
                                 ask({
                                   title: "Withdraw this invite?",
@@ -298,7 +282,7 @@ function People() {
                               void recovering.run(async () =>
                                 setPendingLink({
                                   ...(await accounts.recoveryLink(person.id)),
-                                  title: `Recovery link for ${person.displayName}`,
+                                  whose: person.displayName,
                                 }),
                               ),
                           });
@@ -315,12 +299,24 @@ function People() {
           </div>
         </Section>
       )}
-      {link &&
-        ("title" in link ? (
-          <LinkSheet {...link} onClose={() => setLink(null)} />
-        ) : (
-          <InviteSheet invite={link} onClose={() => setLink(null)} />
-        ))}
+      {link && <LinkSheet {...link} onClose={() => setLink(null)} />}
+      {inviting && (
+        <InviteSheet
+          create={async () => {
+            try {
+              return await accounts.invite();
+            } finally {
+              // Also without an answer: the link can have been made.
+              void reload();
+            }
+          }}
+          withdraw={withdraw}
+          onClose={() => {
+            setInviting(false);
+            void invites.reload();
+          }}
+        />
+      )}
     </Page>
   );
 }
@@ -405,22 +401,58 @@ const SwitchToCome = () => (
 
 /** Links are shown once: the server only keeps a hash. */
 function LinkSheet({
-  title,
+  whose,
   link,
   expiresAt,
   onClose,
 }: Shared & { onClose: () => void }) {
   const text = useRef<HTMLParagraphElement>(null);
   const { error, run } = useTask();
+  const [sent, setSent] = useState<Sent>("no");
+  const [leaving, setLeaving] = useState(false);
   const canShare = "share" in navigator;
+  if (leaving)
+    return (
+      <Sheet
+        view="leave"
+        title="Close without sending?"
+        onClose={onClose}
+        onBack={() => setLeaving(false)}
+        footer={
+          <div className="ad-send">
+            <button className="ui-primary" onClick={() => setLeaving(false)}>
+              Back to the link
+            </button>
+            <button className="ui-secondary" onClick={onClose}>
+              Close without sending
+            </button>
+          </div>
+        }
+      >
+        <p className="ui-panel-text">
+          Nobody has this link yet, and it can’t be shown again after this. A
+          new one takes its place whenever you create it.
+        </p>
+      </Sheet>
+    );
   return (
-    <Sheet title={title} onClose={onClose}>
-      <p className="ui-panel-text">
-        Works once, until {moment(Date.parse(expiresAt))}. Copy it now. You
-        won’t see it again.
+    <Sheet
+      view="send"
+      title="Recovery link"
+      onClose={() => (sent === "no" ? setLeaving(true) : onClose())}
+    >
+      <LinkState sent={sent} />
+      <p className="ad-note">
+        For {whose}. Works once, until {moment(Date.parse(expiresAt))}. It can’t
+        be shown again later.
       </p>
       <div className="ac-link-stack">
-        <p className="ac-link" ref={text} data-testid="secret-link">
+        <p
+          className="ac-link"
+          ref={text}
+          data-testid="secret-link"
+          onCopy={() => setSent("copy")}
+        >
           {link}
         </p>
         {canShare && (
@@ -432,9 +464,10 @@ function LinkSheet({
                   await navigator.share({ title: "Formline", url: link });
                 } catch (cause) {
                   // Closing the share sheet is not a failure.
-                  if ((cause as Error).name !== "AbortError")
-                    throw new Error("Sharing didn’t work. Copy the link.");
+                  if ((cause as Error).name === "AbortError") return;
+                  throw new Error("Sharing didn’t work. Copy the link.");
                 }
+                setSent("share");
               })
             }
           >
@@ -447,6 +480,7 @@ function LinkSheet({
           text={link}
           shown={text}
           run={run}
+          onCopied={() => setSent("copy")}
         >
           Copy link
         </CopyButton>

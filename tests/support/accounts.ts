@@ -363,6 +363,18 @@ export class Device extends App {
       .poll(() => this.page.evaluate(() => history.state?.formline?.layer))
       .toBe(0);
   }
+  /** Opens the sheet for an invite and makes its link, which it returns. */
+  async invite() {
+    await this.button("Create invite").click();
+    await this.button("Create link").click();
+    return this.page.getByTestId("secret-link").innerText();
+  }
+  /** Copies the link that is open, so nobody asks what becomes of it. */
+  async handOver() {
+    // The clipboard is not what these tests are about.
+    await this.page.getByTestId("secret-link").dispatchEvent("copy");
+    await this.button("Close").click();
+  }
   /** Presses the button of the confirmation that is open. */
   async confirm(title: string | RegExp, action: string) {
     await this.sheet(title).getByRole("button", { name: action }).click();

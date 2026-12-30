@@ -786,7 +786,9 @@ export default function App() {
     if (planning || draftsAtRisk())
       setQuestion({
         title: "Update now?",
-        body: "What you’ve entered here isn’t saved yet, and updating clears it. You can finish first and update later.",
+        body: draftsAtRisk()
+          ? "Your split couldn’t be saved, and updating clears its latest changes. You can finish first and update later."
+          : "Your answers are kept. Changes to a plan that you haven’t saved are lost. You can finish first and update later.",
         action: "Update now",
         danger: true,
         onConfirm: () => void once(),

@@ -107,7 +107,7 @@ test("an updated app reopens an active workout offline", async ({
   await app.workout.log(1, { kg: "62.5", reps: "10", rir: "2" });
   await app.saved();
   await download(app, server);
-  await expect(app.toast("An update is ready.")).toBeVisible();
+  await expect(app.toast("Fixes ready. Sets kept.")).toBeVisible();
   await expectRelease(app, "first");
   await server.stop();
   await app.page.close();
@@ -142,6 +142,17 @@ test("a workout is never reloaded, and resumes after Update now", async ({
   await expectNoReload(app, () => comeBack(app.page));
   await app.button("Resume workout").click();
 
+  // It says that this is safe, on one line.
+  await expect(notice(app)).toContainText("Fixes ready. Sets kept.");
+  const text = notice(app).getByRole("status");
+  expect(
+    await text.evaluate(
+      (node) =>
+        node.getBoundingClientRect().height /
+        parseFloat(getComputedStyle(node).lineHeight),
+    ),
+  ).toBeLessThan(1.5);
+
   // Later lasts until the next return.
   await press(app, "Later");
   await expect(notice(app)).toBeHidden();
@@ -157,6 +168,32 @@ test("a workout is never reloaded, and resumes after Update now", async ({
   await expect(app.workout.set(1)).toHaveAccessibleName(/62\.5 kg × 10/);
   await expect(app.workout.weight).toHaveValue("65");
   await expect(app.workout.reps).toHaveValue("9");
+  await expect(notice(app)).toBeHidden();
+});
+
+test("put off in a workout, the update is offered again when that is done", async ({
+  app,
+  server,
+}) => {
+  const [day] = await app.setup.shortPlan(1);
+  await app.readyOffline();
+  await app.start(day.name);
+  await download(app, server);
+  await press(app, "Later");
+  for (const lift of day.lifts)
+    for (let n = 1; n <= lift.sets; n++)
+      await app.workout.log(n, { kg: "60", reps: "10", rir: "2" });
+  await expect(notice(app)).toBeHidden();
+  await app.workout.finish();
+  await expect(app.workout.summary(day.name)).toBeVisible();
+  // Nothing is at stake here, so it comes back, and still only as an offer.
+  await expect(notice(app)).toContainText("An update with fixes.");
+  await expectNoReload(app, async () => {});
+  // Later here is the last word until the next return.
+  await press(app, "Later");
+  await app.button("Done").click();
+  await expect(app.button(/^Start /)).toBeVisible();
+  await expectNoReload(app, async () => {});
   await expect(notice(app)).toBeHidden();
 });
 
@@ -277,12 +314,12 @@ test("a second window keeps both on their version, and is named", async ({
   await expect(notice(app)).toContainText(reason);
   // Closing the other window is the way, so no button stands out.
   await expect(notice(app).locator(".ac-notice-go")).toHaveCount(0);
-  await press(app, "Update now");
+  await press(app, "Try again");
   await expect(notice(app)).toContainText(reason);
   expect(loads).toBe(0);
   await expectRelease(app, "first");
   await other.page.close();
-  await press(app, "Update now");
+  await press(app, "Try again");
   await expectRelease(app, "second");
 });
 

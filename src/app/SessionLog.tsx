@@ -212,17 +212,23 @@ const EntryLog = memo(function EntryLog({
   );
 });
 
-function sessionMeta(session: Session) {
+/** When it was, then what was done. The two never share a broken line. */
+function SessionMeta({ session }: { session: Session }) {
   const { logged, planned, minutes } = sessionStats(session);
+  const when = `${session.deload ? "Deload" : `Week ${session.pass}`} · ${dateText(at(session), true)}`;
   const parts = [
-    session.deload ? "Deload" : `Week ${session.pass}`,
-    dateText(at(session), true),
     logged >= planned && planned > 0
       ? plural(logged, "set")
       : `${logged} of ${plural(planned, "set")} logged`,
   ];
   if (minutes !== null) parts.push(`${minutes} min`);
-  return parts.join(" · ");
+  return (
+    <>
+      <Whole>{when}</Whole>
+      <br />
+      <Whole>{parts.join(" · ")}</Whole>
+    </>
+  );
 }
 
 export function SessionLog({ session }: { session: Session }) {
@@ -251,7 +257,7 @@ export function SessionLog({ session }: { session: Session }) {
     <Page
       title={session.name}
       back={{ page: "history", label: "History" }}
-      meta={<Whole>{sessionMeta(session)}</Whole>}
+      meta={<SessionMeta session={session} />}
     >
       <div className="fl-stack fl-session-entries">
         {session.entries.map((entry) => (

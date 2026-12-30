@@ -154,7 +154,7 @@ add("entry-setup", "From the first screen of Setup into an empty week, out and b
   await tapRow(t, "barbell-bench-press");
   await t.tap("Back", { settle: 800 });
   const resume = t.page.getByRole("button", { name: /^Resume split/ });
-  const told = t.probe("resume-offered", "S27.E S27.C", "Leaving keeps the draft. The first screen offers it with how far it is, and to start over", async () => ({ resume: flat((await resume.allInnerTexts()).join(" ")), over: await t.page.getByRole("button", { name: "Start over" }).count() }), (v) => v.resume === "Resume split · 1 of 6 days" && v.over === 1);
+  const told = t.probe("resume-offered", "S27.E S27.C", "Leaving keeps the draft. The first screen offers it with how far it is, and to start over", async () => ({ resume: flat((await resume.locator("b").allInnerTexts()).join(" ")), kept: flat((await resume.locator("small").allInnerTexts()).join(" ")), over: await t.page.getByRole("button", { name: "Start over" }).count() }), (v) => v.resume === "Resume split · 1 of 6 days" && v.kept === "Your draft is saved on this device." && v.over === 1);
   await told.now({ within: 1500 });
   await t.tap(resume, { settle: 900 });
   await told.wrong("in the builder");

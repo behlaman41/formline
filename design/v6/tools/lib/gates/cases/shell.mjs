@@ -101,7 +101,7 @@ add("tap-flash", "The browser’s own blue tap colour", async (t) => {
   await look("workout");
   await t.tap("Set options");
   await look("workout options");
-  const none = t.probe("no-flash", "I01.D I02.D I11.D I12.D I13.D I14.D I15.D", "No control asks the browser for its blue tap flash", async () => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.flash ? `${v.flash} of ${v.controls}: ${v.such.join(", ")}` : `0 of ${v.controls}`])), (v) => Object.values(v).length === 9 && Object.values(v).every((x) => /^0 of [1-9]/.test(x)), { proxy: "The tap colour each control asks for. A desktop browser does not draw it" });
+  const none = t.probe("no-flash", "I01.D I02.D I11.D I12.D I13.D I14.D I15.D", "No control asks the browser for its blue tap flash", async () => Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.flash ? `${v.flash} of ${v.controls}: ${v.such.join(", ")}` : `0 of ${v.controls}`])), (v) => Object.values(v).length === 10 && Object.values(v).every((x) => /^0 of [1-9]/.test(x)), { proxy: "The tap colour each control asks for. A desktop browser does not draw it" });
   const kept = seen.workout;
   await none.sabotage("the browser’s own colour given back", async () => {
     await t.page.addStyleTag({ content: "*{-webkit-tap-highlight-color:rgba(51,181,229,.4)!important}" }).catch(() => t.page.evaluate(() => document.querySelectorAll("*").forEach((el) => el.style.setProperty("-webkit-tap-highlight-color", "rgba(51,181,229,.4)", "important"))));

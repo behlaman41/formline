@@ -1,13 +1,30 @@
-import { Check, Copy, Share2 } from "lucide-react";
+import { Check, Clock, Share2, UserPlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { dateText } from "../app/data";
 import { go } from "../app/route";
 import { Page, Section, Sheet } from "../app/ui";
 import { SwitchRow } from "../ui/marks";
 import "./account.css";
-import type { Person, SecretLink } from "./client";
-import { useAccounts, useFetched, useTask } from "./context";
-import { isSettled, Item, Loaded, Problem, TaskButton, inOrder } from "./parts";
+import type {
+  Invite,
+  NewInvite,
+  Person,
+  SecretLink,
+  SignUpSettings,
+} from "./client";
+import { useAccounts, useFetched, useOnline, useTask } from "./context";
+import { AccountError } from "./errors";
+import { InviteSheet } from "./InviteSheet";
+import {
+  CopyButton,
+  inOrder,
+  isSettled,
+  Item,
+  Loaded,
+  Problem,
+  ShortList,
+  TaskButton,
+} from "./parts";
 import { moment } from "./words";
 
 /** Never broken over two lines. */
@@ -25,18 +42,49 @@ const joined = ({ joinedBy, createdAt }: Person) =>
   } ${day(createdAt)}`;
 const seen = ({ lastSeenAt }: Person) => `last seen ${day(lastSeenAt)}`;
 
+/** Refusals of a withdrawal that say more than this screen knew. */
+const OUTDATED = ["invite_used", "not_found", "admin_only"];
+
 interface Shared extends SecretLink {
   title: string;
 }
 
-/** For the admin: letting people in, and back in. Never their training. */
+/**
+ * For the admin: letting people in, and back in. Never their training. Whether
+ * this is one is for the server to say, in this visit. Anyone else who types
+ * the address ends up in Settings, without having seen a thing.
+ */
 export function PeoplePage() {
-  const { view } = useAccounts();
-  const isAdmin = view.sync.link.signedIn?.isAdmin ?? false;
+  const { accounts, view } = useAccounts();
+  const { signedIn } = view.sync.link;
+  const { me } = view;
+  const isAdmin = me ? me.account.isAdmin : null;
+  const nobody = view.ready && !signedIn;
+  const asking = useFetched(() => accounts.refresh(), signedIn?.id ?? "");
+  const online = useOnline();
   useEffect(() => {
-    if (view.ready && !isAdmin) go("settings", undefined, true);
-  }, [isAdmin, view.ready]);
-  return isAdmin ? <People /> : null;
+    if (nobody || isAdmin === false) go("settings", undefined, true);
+  }, [nobody, isAdmin]);
+  if (isAdmin) return <People />;
+  if (nobody || isAdmin === false) return null;
+  return (
+    <Page
+      title={
+        !asking.error
+          ? "One moment"
+          : online
+            ? "Formline didn’t answer"
+            : "You’re offline"
+      }
+      back={{ page: "settings", label: "Settings" }}
+    >
+      <Problem
+        quiet
+        text={asking.error && "Couldn’t load. Check your connection."}
+        onRetry={() => void asking.reload()}
+      />
+    </Page>
+  );
 }
 
 function People() {
@@ -45,14 +93,25 @@ function People() {
   const invites = useFetched(() => accounts.invites(), "invites");
   const people = useFetched(() => accounts.people(), "people");
   const shown = inOrder([signUps, invites, people].map(isSettled));
+  // Not an admin any more, since this screen opened.
+  const refused = [signUps, invites, people].some(
+    ({ code }) => code === "admin_only",
+  );
+  useEffect(() => {
+    if (refused) void accounts.refresh().catch(() => {});
+  }, [accounts, refused]);
   const switching = useTask();
   const inviting = useTask();
   const withdrawing = useTask();
   const recovering = useTask();
-  /** The invite or the person that a request is about. */
+  /** The invite that is being withdrawn. */
+  const [leaving, setLeaving] = useState("");
+  /** The person that a recovery link is for. */
   const [about, setAbout] = useState("");
-  const [link, setLink] = useState<Shared | null>(null);
-  const [pendingLink, setPendingLink] = useState<Shared | null>(null);
+  const [link, setLink] = useState<Shared | NewInvite | null>(null);
+  const [pendingLink, setPendingLink] = useState<Shared | NewInvite | null>(
+    null,
+  );
   const openerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
@@ -63,33 +122,66 @@ function People() {
     setLink(pendingLink);
   }, [pendingLink, inviting.busy, recovering.busy]);
 
+  /** An invite that was used means one more person, and one place less. */
+  const reload = () =>
+    Promise.all([signUps, invites, people].map((from) => from.reload()));
+  const withdraw = async (id: string) => {
+    try {
+      await accounts.revokeInvite(id);
+    } catch (cause) {
+      // What is on screen is out of date. Without an answer nobody knows.
+      if (cause instanceof AccountError && OUTDATED.includes(cause.code))
+        await reload();
+      throw cause;
+    }
+    await reload();
+  };
+
   return (
-    <Page
-      title="Invites and people"
-      back={{ page: "settings", label: "Settings" }}
-    >
+    <Page title="Admin" back={{ page: "settings", label: "Settings" }}>
+      <div className="ad-invite">
+        <TaskButton
+          className="ui-primary"
+          busy={inviting.busy}
+          doing="Creating invite…"
+          onClick={(trigger) => {
+            openerRef.current = trigger;
+            void inviting.run(async () => {
+              setPendingLink(await accounts.invite());
+              await reload();
+            });
+          }}
+        >
+          <UserPlus size={18} strokeWidth={1.8} aria-hidden />
+          Create invite
+        </TaskButton>
+        <p>Each link lets in one person, for 14 days.</p>
+        <Problem text={inviting.error} />
+      </div>
       <Section title="New accounts">
         <div className="fl-card">
           <Loaded from={signUps} show={shown > 0} meanwhile={<SwitchToCome />}>
-            {({ enabled, accounts: count, maxAccounts }) => (
-              <SwitchRow
-                title="Anyone can create an account"
-                note={`${count} of ${maxAccounts} ${maxAccounts === 1 ? "account" : "accounts"}. ${
-                  !enabled
-                    ? "Invite only."
-                    : count >= maxAccounts
-                      ? "Full, so invite only."
-                      : "No invite needed."
-                }`}
-                checked={enabled}
-                busy={switching.busy}
-                onChange={(on) =>
-                  void switching.run(async () => {
-                    await accounts.allowSignUps(on);
-                    await signUps.reload();
-                  })
-                }
-              />
+            {(settings) => (
+              <>
+                <Places {...settings} />
+                <SwitchRow
+                  title="Anyone can create an account"
+                  note={
+                    !settings.enabled
+                      ? "Invite only."
+                      : settings.accounts >= settings.maxAccounts
+                        ? "Full, so invite only."
+                        : "No invite needed."
+                  }
+                  checked={settings.enabled}
+                  busy={switching.busy}
+                  onChange={(on) =>
+                    void switching.run(async () =>
+                      signUps.set(await accounts.allowSignUps(on)),
+                    )
+                  }
+                />
+              </>
             )}
           </Loaded>
           <Problem text={switching.error} />
@@ -97,71 +189,65 @@ function People() {
       </Section>
       {shown > 0 && (
         <Section title="Invites">
-          <p className="ac-over">
-            Each link works once, until its date or until you withdraw it.
-            Invites also work when sign-ups are off or Formline is full.
-          </p>
           <div className="fl-card">
-            <TaskButton
-              className="ac-row is-action"
-              busy={inviting.busy}
-              doing="Creating invite…"
-              onClick={(trigger) => {
-                openerRef.current = trigger;
-                void inviting.run(async () => {
-                  setPendingLink({
-                    ...(await accounts.invite()),
-                    title: "Invite link",
-                  });
-                  await invites.reload();
-                });
-              }}
-            >
-              Create invite
-            </TaskButton>
-            <Problem text={inviting.error || withdrawing.error} />
             <Loaded from={invites} show={shown > 1}>
               {(all) => {
                 const open = all.filter(({ status }) => status === "open");
+                const past = all.filter(({ status }) => status !== "open");
                 return (
-                  <ul className="fl-list ac-ruled" aria-label="Open invites">
-                    {open.map((invite) => {
-                      const made = `Made ${moment(Date.parse(invite.createdAt))}`;
-                      return (
-                        <Item
-                          key={invite.id}
-                          title={made}
-                          detail={`Not used yet. Works until ${day(invite.expiresAt)}`}
-                        >
-                          <TaskButton
-                            className="ui-quiet ac-danger"
-                            label={`Withdraw the invite. ${made}`}
-                            busy={withdrawing.busy && about === invite.id}
-                            doing="Withdrawing…"
-                            disabled={inviting.busy || withdrawing.busy}
-                            onClick={() => {
-                              setAbout(invite.id);
-                              void withdrawing.run(async () => {
-                                try {
-                                  await accounts.revokeInvite(invite.id);
-                                } finally {
-                                  await invites.reload();
-                                }
-                              });
-                            }}
+                  <>
+                    <ul className="fl-list" aria-label="Open invites">
+                      {open.map((invite) => {
+                        const made = `Made ${moment(Date.parse(invite.createdAt))}`;
+                        return (
+                          <Item
+                            key={invite.id}
+                            icon={<Clock {...ICON} />}
+                            title="Waiting"
+                            detail={
+                              <>
+                                {made},{" "}
+                                <span>until {day(invite.expiresAt)}</span>
+                              </>
+                            }
                           >
-                            Withdraw
-                          </TaskButton>
-                        </Item>
-                      );
-                    })}
-                    {!open.length && (
-                      <li className="ac-empty">No open invites.</li>
+                            <TaskButton
+                              className="ui-quiet ac-danger"
+                              label={`Withdraw the invite. ${made}`}
+                              busy={withdrawing.busy && leaving === invite.id}
+                              doing="Withdrawing…"
+                              disabled={inviting.busy || withdrawing.busy}
+                              onClick={() => {
+                                setLeaving(invite.id);
+                                void withdrawing.run(() => withdraw(invite.id));
+                              }}
+                            >
+                              Withdraw
+                            </TaskButton>
+                          </Item>
+                        );
+                      })}
+                      {!open.length && (
+                        <li className="ac-empty">No invites waiting.</li>
+                      )}
+                    </ul>
+                    {past.length > 0 && (
+                      <div className="ac-ruled">
+                        <ShortList
+                          label="Past invites"
+                          many="past invites"
+                          all={past}
+                          empty=""
+                        >
+                          {(invite) => <Past key={invite.id} {...invite} />}
+                        </ShortList>
+                      </div>
                     )}
-                  </ul>
+                  </>
                 );
               }}
             </Loaded>
+            <Problem text={withdrawing.error} />
           </div>
         </Section>
       )}
@@ -219,26 +305,92 @@ function People() {
           </div>
         </Section>
       )}
-      {link && <LinkSheet {...link} onClose={() => setLink(null)} />}
+      {link &&
+        ("title" in link ? (
+          <LinkSheet {...link} onClose={() => setLink(null)} />
+        ) : (
+          <InviteSheet invite={link} onClose={() => setLink(null)} />
+        ))}
     </Page>
   );
 }
 
-/** As high as the switch with its note, so nothing below it moves later. */
-const SwitchToCome = () => (
-  <div className="ui-switch-row" data-busy>
-    <span className="ui-row-text">
-      <b>Anyone can create an account</b>
-      <small>
-        <span className="ui-switch-note" aria-hidden>
-          10 of 50 accounts. No invite needed.
-        </span>
-        <span className="ui-switch-busy ac-late" role="status">
-          Loading…
-        </span>
-      </small>
-    </span>
+const ICON = {
+  className: "ad-icon",
+  size: 16,
+  strokeWidth: 1.8,
+  "aria-hidden": true,
+};
+
+/** An invite that nobody can use any more, and why. */
+function Past({ status, usedBy, createdAt, expiresAt }: Invite) {
+  const made = `Made ${day(createdAt)}`;
+  if (status === "used")
+    return (
+      <Item
+        icon={<Check {...ICON} data-tone="good" />}
+        title={
+          usedBy ? `Used by ${usedBy.displayName}` : "Used, account deleted"
+        }
+        detail={made}
+      />
+    );
+  return (
+    <Item
+      icon={<X {...ICON} />}
+      title={status === "expired" ? "Expired" : "Withdrawn"}
+      detail={
+        status === "expired" ? (
+          <>
+            {made}, <span>ended {day(expiresAt)}</span>
+          </>
+        ) : (
+          made
+        )
+      }
+    />
+  );
+}
+
+/** How full Formline is. Invited people count too, and can go past the end. */
+const Places = ({
+  accounts,
+  maxAccounts,
+}: Pick<SignUpSettings, "accounts" | "maxAccounts">) => (
+  <div className="ad-places">
+    <p>
+      <b>{accounts}</b> of {maxAccounts} places used
+    </p>
+    <svg width="100%" height="4" aria-hidden>
+      <rect width="100%" height="4" rx="2" />
+      <rect
+        width={`${Math.min(100, (accounts / maxAccounts) * 100)}%`}
+        height="4"
+        rx="2"
+      />
+    </svg>
   </div>
+);
+
+/** As high as what is to come, so nothing below it moves later. */
+const SwitchToCome = () => (
+  <>
+    <div className="ad-places">
+      <p role="status">
+        <b aria-hidden>{"\u00a0"}</b>
+        <span className="ac-late">Loading…</span>
+      </p>
+      <svg width="100%" height="4" aria-hidden>
+        <rect width="100%" height="4" rx="2" />
+      </svg>
+    </div>
+    <div className="ui-switch-row" data-busy>
+      <span className="ui-row-text">
+        <b>Anyone can create an account</b>
+        <small>{"\u00a0"}</small>
+      </span>
+    </div>
+  </>
 );
 
 /** Links are shown once: the server only keeps a hash. */
@@ -248,7 +400,6 @@ function LinkSheet({
   expiresAt,
   onClose,
 }: Shared & { onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
   const text = useRef<HTMLParagraphElement>(null);
   const { error, run } = useTask();
   const canShare = "share" in navigator;
@@ -281,30 +432,14 @@ function LinkSheet({
             Share link
           </button>
         )}
-        <button
+        <CopyButton
           className={canShare ? "ui-secondary" : "ui-primary"}
-          onClick={() =>
-            run(async () => {
-              try {
-                await navigator.clipboard.writeText(link);
-              } catch {
-                // Ready for the system's own Copy.
-                getSelection()?.selectAllChildren(text.current!);
-                throw new Error(
-                  "Copying didn’t work. The link is selected, so copy it from there.",
-                );
-              }
-              setCopied(true);
-            })
-          }
+          text={link}
+          shown={text}
+          run={run}
         >
-          {copied ? (
-            <Check size={18} strokeWidth={2.25} aria-hidden />
-          ) : (
-            <Copy size={18} strokeWidth={1.8} aria-hidden />
-          )}
-          {copied ? "Copied" : "Copy link"}
-        </button>
+          Copy link
+        </CopyButton>
         <Problem text={error} />
       </div>
     </Sheet>

@@ -28,7 +28,11 @@ function open(site: AccountServer, more: (url: string) => Fault | undefined) {
 }
 const asksForPasskeys = (site: AccountServer) =>
   open(site, (url) =>
-    url.endsWith("/options") ? { status: 200, body: OPTIONS } : undefined,
+    url.endsWith("/options")
+      ? { status: 200, body: OPTIONS }
+      : url === "/api/join/invite"
+        ? { status: 200, body: { invitedBy: null } }
+        : undefined,
   );
 
 /** The passkey prompt: waits until `answer("refuse")`, in every browser. */
@@ -112,7 +116,9 @@ for (const [route, action, title] of [
     // Looking at signing in and coming back keeps them too.
     await app.button("Sign in").click();
     await expect(app.heading("Sign in")).toBeVisible();
-    await page.goBack();
+    if (route === "create") await page.goBack();
+    // Back does not lead to a code (tests/admin.spec.ts), but its link does.
+    else await page.evaluate((to) => (location.hash = to), `#/${route}`);
     await expect(app.heading(title)).toBeVisible();
     await expect(nameIn(page)).toHaveValue("Zoë");
     expect(page.url()).toBe(`${site.url}#/${route}`);
@@ -275,7 +281,7 @@ test.describe("signed in", () => {
     await ann.join(site.firstLink, "Owner");
     await ann.setup.shortPlan(1);
     await ann.tab("Settings");
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     const section = ann.region("New accounts");
     const toggle = section.getByRole("switch");
     await expect(toggle).toBeChecked();
@@ -305,18 +311,18 @@ test.describe("signed in", () => {
     await ann.join(site.firstLink, "Owner");
     await ann.setup.shortPlan(1);
     await ann.tab("Settings");
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     await ann.button("Create invite").click();
     const link = ann.page.getByTestId("secret-link");
     const text = await link.innerText();
-    const share = ann.button("Share link");
+    const share = ann.button("Share");
     if (await share.count()) {
       // Closing the share sheet is not a fault.
       await share.click();
-      await expect(ann.sheet("Invite link").getByRole("alert")).toHaveCount(0);
+      await expect(ann.sheet("Send invite").getByRole("alert")).toHaveCount(0);
     }
-    await ann.button("Copy link").click();
-    await expect(ann.sheet("Invite link").getByRole("alert")).toContainText(
+    await ann.button("Copy").click();
+    await expect(ann.sheet("Send invite").getByRole("alert")).toContainText(
       "copy it from there",
     );
     expect(await ann.page.evaluate(() => getSelection()!.toString())).toBe(
@@ -332,7 +338,7 @@ test.describe("signed in", () => {
     await ann.join(site.firstLink, "Owner");
     await ann.setup.shortPlan(1);
     await ann.tab("Settings");
-    await ann.button("Invites and people").click();
+    await ann.button("Admin").click();
     await ann.button("Recovery link for Owner").click();
     // It destroys nothing, so it does not look as if it did.
     const question = ann.sheet("Let Owner back in?");

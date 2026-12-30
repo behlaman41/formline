@@ -29,7 +29,6 @@ export function AccountSection() {
             detail="Manage account"
             named="detail"
           />
-          {signedIn.isAdmin && <Way to="people" title="Invites and people" />}
         </div>
       </Section>
     );
@@ -61,6 +60,20 @@ export function AccountSection() {
         )}
       </div>
     </Section>
+  );
+}
+
+/**
+ * The way to the admin's own screen. It goes by what the server says in this
+ * visit, never by what this device remembers, and the server checks again.
+ */
+export function AdminEntry() {
+  const { me } = useAccounts().view;
+  if (!me?.account.isAdmin) return null;
+  return (
+    <div className="fl-card ad-entry">
+      <Way to="people" title="Admin" detail="Invite people, see who is here" />
+    </div>
   );
 }
 

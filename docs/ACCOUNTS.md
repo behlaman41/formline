@@ -117,19 +117,21 @@ interface Account {
 }
 ```
 
-| Request                     | Body                    | Success           |
-| --------------------------- | ----------------------- | ----------------- |
-| `POST /api/sign-up/options` | `{ displayName }`       | `200 { options }` |
-| `POST /api/sign-up`         | `{ response }`          | `201 { account }` |
-| `POST /api/join/options`    | `{ code, displayName }` | `200 { options }` |
-| `POST /api/join`            | `{ response }`          | `201 { account }` |
-| `POST /api/sign-in/options` | `{}`                    | `200 { options }` |
-| `POST /api/sign-in`         | `{ response }`          | `200 { account }` |
-| `POST /api/recover/options` | `{ code }`              | `200 { options }` |
-| `POST /api/recover`         | `{ response }`          | `200 { account }` |
+| Request                     | Body                    | Success             |
+| --------------------------- | ----------------------- | ------------------- |
+| `POST /api/sign-up/options` | `{ displayName }`       | `200 { options }`   |
+| `POST /api/sign-up`         | `{ response }`          | `201 { account }`   |
+| `POST /api/join/invite`     | `{ code }`              | `200 { invitedBy }` |
+| `POST /api/join/options`    | `{ code, displayName }` | `200 { options }`   |
+| `POST /api/join`            | `{ response }`          | `201 { account }`   |
+| `POST /api/sign-in/options` | `{}`                    | `200 { options }`   |
+| `POST /api/sign-in`         | `{ response }`          | `200 { account }`   |
+| `POST /api/recover/options` | `{ code }`              | `200 { options }`   |
+| `POST /api/recover`         | `{ response }`          | `200 { account }`   |
 
 The app must handle two routes, whose codes come from links: `#/join/<code>` and `#/recover/<code>`. The part after `#` never reaches the server or its logs. Remove the code from the address bar once it is used.
 
+- `/api/join/invite` says who sent an invite, by the name they have now, before anyone types theirs. It is null for the bootstrap token. It uses nothing up, sets no cookie, and counts against the same limits as `/api/join/options`. If it gives anything but `code_invalid`, go on without a name.
 - `404 code_invalid`: the code is wrong, expired, used, revoked or replaced. It can come from the second request too, when someone else was faster. The passkey just made on the device is then useless, and the person can delete it.
 - `400 invalid_name`: names have 1 to 60 characters, on one line, with something to see in them. Characters that show nothing are refused, because `Owner` and `Owner` with a zero-width space look the same to an admin who makes a recovery link. That is everything in Unicode's `Cc`, `Cf` and default-ignorable sets and the blank braille pattern, except where they hold an emoji together. Spaces at the ends are cut off, every other run of spaces becomes one, and the name is brought into Unicode's NFC form before it is measured. Names that differ in something visible, such as `Owner (admin)`, are allowed.
 - `409 name_taken`: someone here has this name. Signing up, joining and `PATCH /api/account` refuse it, because an admin who makes a recovery link goes by the name. Names are the same if they only differ in spaces, capitals, Unicode form (NFKC) or how an emoji is drawn. Look-alikes from another alphabet are not. It is checked before the passkey is made and again when the account is. Accounts that shared a name before this rule keep it. An account can change its name 20 times an hour.
@@ -326,6 +328,8 @@ Removing a passkey does not sign out devices. For a lost phone, also end its ses
 
 ## Admins
 
+The app has one screen for this, **Settings → Admin**. It is there for whoever `GET /api/session` calls an admin in this visit. What the device remembers does not count, so it is also missing without a connection. Every request below answers `403 admin_only` to anyone else.
+
 | Request                           | Body                 | Success                                                                               |
 | --------------------------------- | -------------------- | ------------------------------------------------------------------------------------- |
 | `POST /api/invites`               | `{ expiresInDays? }` | `201 { id, expiresAt, link }`. 1 to 30 days, 14 by default, else `400 invalid_expiry` |
@@ -341,6 +345,8 @@ Removing a passkey does not sign out devices. For a lost phone, also end its ses
 `status` is `open`, `used`, `expired` or `revoked`. `usedBy` is `{ id, displayName }` or null. Links are shown **once**, because only a hash is stored. A recovery link works once and for 24 hours, and a new one replaces the last.
 
 Making an invite or a recovery link and changing the sign-up setting need a [fresh passkey check](#asking-for-a-passkey-again). A recovery link shows up in the `security` list of the account it is for.
+
+The app puts the link at the end of a message, which the admin can change and send on through WhatsApp's own address (`https://wa.me/?text=…`), the system's share sheet or the clipboard. The words are kept on the device for the next invite, in `localStorage`, without the link. The server sends nothing.
 
 No admin endpoint returns training data.
 
@@ -495,6 +501,15 @@ Signing out and deleting the account lead to the welcome screen at once. The log
 After creating an account the usual questions follow: [whose training this is](#first-sign-in-with-existing-local-data). [Another account's log](#events) is put away without a question.
 
 A failed sign-in points to creating an account, because a phone without a passkey for the site offers a QR code for "another device", which reads like the way in. `#/create` and `#/signin` lead straight to the two screens.
+
+### From an invite to the Home Screen
+
+1. `#/join/<code>` says who sent the invite and asks for a name and a passkey. A code that does not work says so at once. For someone who is signed in already, such as after a second tap in the chat, it leads into the app.
+2. Inside another app's own browser, as far as its name gives that away, the screen first offers to copy the link for Safari or Chrome. A sheet of Safari or Chrome inside an app cannot be told from the browser itself.
+3. On a phone, `#/install` takes the place of the link. Android gets one tap where the browser offers it, and otherwise the way through its menu. Its installed app shares the browser's storage, so the person is signed in there.
+4. An iPhone cannot be asked to install anything, so it gets the steps. **An installed iPhone app has storage of its own and opens at the manifest's start address.** The invite therefore has to be used in the browser, and the installed app starts with **Sign in** instead of creating an account, for the passkey that was just made.
+
+An installed app never shows the guide, and neither does a computer.
 
 ### Safety copies
 

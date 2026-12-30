@@ -224,6 +224,7 @@ export function CreateForm({
   signInText = "Sign in",
   named = true,
   hold = true,
+  linked = false,
   create,
   onArriving,
   onDone,
@@ -237,6 +238,8 @@ export function CreateForm({
   named?: boolean;
   /** Keeps this screen until the log has arrived. */
   hold?: boolean;
+  /** The address has a code in it, which Back must not lead to. */
+  linked?: boolean;
   create: (name: string) => Promise<void>;
   onArriving?: (arriving: boolean) => void;
   onDone: () => Promise<void>;
@@ -396,7 +399,7 @@ export function CreateForm({
                 type="button"
                 className="ui-secondary"
                 disabled={busy || signIn.busy}
-                onClick={() => go("signin")}
+                onClick={() => go("signin", undefined, linked)}
               >
                 {signInText}
               </button>

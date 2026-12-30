@@ -82,7 +82,7 @@ const BOBS = "1 of 2 days";
 
 async function inviteLink(ann: Device) {
   await ann.tab("Settings");
-  await ann.button("Invites and people").click();
+  await ann.button("Admin").click();
   await ann.button("Create invite").click();
   return ann.page.getByTestId("secret-link").innerText();
 }

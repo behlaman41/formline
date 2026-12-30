@@ -569,9 +569,11 @@ function createRail({
   };
 
   const swipe = {
-    start(target: Element) {
+    down: (target: Element) =>
+      !!track?.isConnected && at() >= 0 && !isTaken(target, track),
+    start() {
       if (!track?.isConnected || at() < 0) return false;
-      if (overlayOpen() || isBusy() || isTaken(target, track)) return false;
+      if (overlayOpen() || isBusy()) return false;
       width = track.clientWidth;
       presses++;
       // Caught on its way, it goes on from right there.

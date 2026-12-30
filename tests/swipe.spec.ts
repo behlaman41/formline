@@ -1,9 +1,9 @@
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import type { State } from "../src/model";
 import { finish, fresh, start } from "../src/session";
 import { handPlan } from "../src/simulation/driver";
 import { exportData } from "../src/storage";
-import type { App } from "./support/app";
+import { App } from "./support/app";
 import { Finger, type Spot } from "./support/finger";
 import { expect, test } from "./support/test";
 
@@ -45,6 +45,43 @@ async function open(app: App, state = log()) {
     await ready(app.page);
   }
 }
+
+/**
+ * Stores another log in a second window. Called, the result tells this one, the
+ * way sync does when it has brought something from another device.
+ */
+async function incoming(app: App, context: BrowserContext, state: State) {
+  const other = new App(await context.newPage(), app.url);
+  await other.open();
+  await other.tab("Settings");
+  await other.chooseBackup({ name: "log.json", content: exportData(state) });
+  await other.button("Replace log").click();
+  await expect(other.toast("Backup restored")).toBeVisible();
+  await other.saved();
+  await other.page.close();
+  return () =>
+    app.page.evaluate(() => {
+      const channel = new BroadcastChannel("formline-sync");
+      channel.postMessage({ stop: true });
+      channel.close();
+    });
+}
+const newLog = log(3);
+const rows = (page: Page, where = "main") =>
+  page.locator(`${where} [data-item]`);
+
+/** What is played takes ten times as long, so a test can be there in time. */
+const slowly = (page: Page) =>
+  page.evaluate(() => {
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (frames, options) {
+      const { duration, ...rest } = options as KeyframeAnimationOptions;
+      return animate.call(this, frames, {
+        ...rest,
+        duration: Number(duration) * 10,
+      });
+    };
+  });
 
 /** The screens beside this one are drawn in the time that is left over. */
 const ready = (page: Page) => page.waitForTimeout(900);
@@ -592,6 +629,68 @@ test.describe("with motion", () => {
     await finger.up({ still: true });
     await settled(page, "History");
   });
+
+  test("a log that comes in while a finger holds the screen leaves nothing halfway", async ({
+    app,
+    context,
+  }) => {
+    const { page } = app;
+    await open(app);
+    const arrive = await incoming(app, context, newLog);
+    const start = app.button(/^Start /);
+    const was = (await start.textContent())!;
+    const markX = async () =>
+      (await page.locator(".fl-tabs-mark").boundingBox())!.x;
+    const rest = await markX();
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    await finger.down([x + 60, y]);
+    await finger.move([x - 84, y], 120);
+    expect(await screens(page)).toHaveLength(2);
+    await arrive();
+    // What the finger was put on is gone, and it has not let go yet.
+    await expect(start).not.toHaveText(was);
+    await settled(page, "Today");
+    expect(await markX()).toBe(rest);
+    await finger.move([x - 120, y], 60);
+    await finger.up();
+    await settled(page, "Today");
+    await ready(page);
+    await flick(finger, "next");
+    await settled(page, "History");
+    await expect(rows(page)).toHaveCount(3);
+  });
+
+  test("a finger on a screen that is on its way out counts all the same", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await slowly(page);
+    const finger = new Finger(page);
+    await flick(finger, "next");
+    const [, y] = middle(page);
+    const at: Spot = [60, y];
+    expect(
+      await page.evaluate(
+        ([x, y]) =>
+          !!document.elementFromPoint(x, y)!.closest("[data-aside]") &&
+          !!document.querySelector("[data-moving]"),
+        at,
+      ),
+      "Today is still under the finger",
+    ).toBe(true);
+    await finger.down(at);
+    await page.evaluate(() =>
+      document.querySelector(".fl-track")!.getAnimations()[0].finish(),
+    );
+    await expect(page.locator("main")).toHaveCount(1);
+    await finger.move([300, y], 160);
+    expect(await screens(page)).toHaveLength(2);
+    await finger.up();
+    await settled(page, "Today");
+  });
+
 });
 
 test("without motion a swipe changes the screen and nothing slides", async ({

@@ -126,13 +126,15 @@ const MUST_STOP =
   typeof CSS !== "undefined" && CSS.supports("-webkit-touch-callout", "none");
 
 export interface Swipe {
-  /** The finger goes sideways. False if nothing is to follow it. */
-  start: (target: Element) => boolean;
+  /** Whether a finger that comes down here could swipe. */
+  down: (target: Element) => boolean;
+  /** It goes sideways. False if nothing is to follow it. */
+  start: () => boolean;
   /** How far it has gone since then. */
   move: (dx: number) => void;
   /** It let go, at this speed. */
   end: (dx: number, speed: number) => void;
-  /** Another finger, or the phone, took over. */
+  /** Another finger or the phone took over, or what it was on is gone. */
   cancel: () => void;
 }
 
@@ -141,11 +143,28 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
   let from = { x: 0, y: 0 };
   let phase: "off" | "waiting" | "going" = "off";
   let trail: Mark[] = [];
+  let target: HTMLElement | null = null;
 
-  const drop = () => {
-    if (phase === "going") swipe.cancel();
+  const passive = { passive: true };
+  const active = { passive: !MUST_STOP };
+
+  /** Done with this finger, whatever it does from here on. */
+  const release = () => {
     phase = "off";
+    lost.disconnect();
+    target?.removeEventListener("touchmove", strayMove);
+    target?.removeEventListener("touchend", strayUp);
+    target?.removeEventListener("touchcancel", strayDrop);
+    target = null;
   };
+  const drop = () => {
+    const going = phase === "going";
+    release();
+    if (going) swipe.cancel();
+  };
+  const lost = new MutationObserver(() => {
+    if (target && !node.contains(target)) drop();
+  });
   const fingerOf = (list: TouchList) => {
     for (let i = 0; i < list.length; i++)
       if (list[i].identifier === id) return list[i];
@@ -153,12 +172,22 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
 
   const down = (event: TouchEvent) => {
     if (event.touches.length > 1) return drop();
-    // One that never ended, as when what was under it is gone.
+    // One that never ended.
     drop();
     const { identifier, clientX: x, clientY: y } = event.changedTouches[0];
+    if (x < EDGE || x > innerWidth - EDGE || isZoomed()) return;
+    // Asked now, because it can be gone by the time the finger moves.
+    if (!swipe.down(event.target as Element)) return;
     id = identifier;
     from = { x, y };
-    if (x >= EDGE && x <= innerWidth - EDGE && !isZoomed()) phase = "waiting";
+    phase = "waiting";
+    // A finger goes on telling what it was put on, also when that is taken out
+    // of the page, as with a screen that was still on its way out. Nothing
+    // around it hears of that any more.
+    target = event.target as HTMLElement;
+    target.addEventListener("touchmove", strayMove, active);
+    target.addEventListener("touchend", strayUp, passive);
+    target.addEventListener("touchcancel", strayDrop, passive);
   };
   const move = (event: TouchEvent) => {
     if (phase === "off") return;
@@ -168,16 +197,22 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
     if (phase === "waiting") {
       const [dx, dy] = [x - from.x, y - from.y];
       if (Math.hypot(dx, dy) < DECIDE) return;
-      phase = "off";
-      if (!isSideways(dx, dy) || event.defaultPrevented) return;
-      // The phone is scrolling already.
-      if (MUST_STOP && !event.cancelable) return;
-      if (!swipe.start(event.target as Element)) return;
+      if (
+        !isSideways(dx, dy) ||
+        event.defaultPrevented ||
+        // The phone is scrolling already.
+        (MUST_STOP && !event.cancelable) ||
+        !swipe.start()
+      )
+        return release();
       phase = "going";
       // Without what it took to tell. The first news of a quick finger can come
       // late, and a screen that started there would stay behind all the way.
       from = { x: from.x + Math.sign(dx) * Math.min(Math.abs(dx), DECIDE), y };
       trail = [];
+      // On something that is gone already it was from the start.
+      if (node.contains(target))
+        lost.observe(node, { childList: true, subtree: true });
     }
     if (MUST_STOP && event.cancelable) event.preventDefault();
     trail.push({ x, time: event.timeStamp });
@@ -185,18 +220,25 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
     swipe.move(x - from.x);
   };
   const up = (event: TouchEvent) => {
-    if (phase !== "going") return void (phase = "off");
+    if (phase !== "going") return release();
     if (!fingerOf(event.changedTouches)) return;
-    phase = "off";
+    release();
     swipe.end(trail.at(-1)!.x - from.x, speedOf(trail, event.timeStamp));
   };
+  const stray = (handle: (event: TouchEvent) => void) => (event: TouchEvent) =>
+    void (node.contains(event.target as Node) || handle(event));
+  const strayMove = stray(move);
+  const strayUp = stray(up);
+  const strayDrop = stray(drop);
 
-  node.addEventListener("touchstart", down, { passive: true });
-  node.addEventListener("touchmove", move, { passive: !MUST_STOP });
-  node.addEventListener("touchend", up, { passive: true });
-  node.addEventListener("touchcancel", drop, { passive: true });
+  node.addEventListener("touchstart", down, passive);
+  // There from the start: Safari does not let one stop anything that was added
+  // while the finger was down (webkit.org/b/184250).
+  node.addEventListener("touchmove", move, active);
+  node.addEventListener("touchend", up, passive);
+  node.addEventListener("touchcancel", drop, passive);
   return () => {
-    phase = "off";
+    release();
     node.removeEventListener("touchstart", down);
     node.removeEventListener("touchmove", move);
     node.removeEventListener("touchend", up);

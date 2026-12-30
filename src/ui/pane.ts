@@ -106,7 +106,11 @@ export function holdPlace(
   };
   const watch = new ResizeObserver(put);
   const types = ["pointerdown", "wheel", "keydown", "click"];
+  let stopped = false;
+  // Its listeners and its timer can each call it; what follows runs once.
   const stop = () => {
+    if (stopped) return;
+    stopped = true;
     watch.disconnect();
     clearTimeout(timer);
     for (const type of types) removeEventListener(type, stop, true);

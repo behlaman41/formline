@@ -24,6 +24,7 @@ import {
   eligibleExercises,
   priorityOf,
   setsFor,
+  shareHinge,
   targetSets,
 } from "../planning/dose";
 import {
@@ -424,28 +425,15 @@ const repeated = (plan: Plan): Ranked[] =>
 
 const HINGES = "hip hinges";
 const isHinge = ({ exerciseId }: Slot) => pattern(exerciseId) === "hinge";
-const trained = (day: Day) => ({
-  sets: directSets([day]),
-  hinges: day.slots.filter(isHinge),
-});
+const trained = (day: Day) => ({ day, sets: directSets([day]) });
 type Trained = ReturnType<typeof trained>;
 
-/**
- * What two days both train directly. A deadlift has no direct sets, so next to
- * rows it says nothing, but it makes its day a hinge day. Two days with another
- * hinge have the hamstrings in common already.
- */
+/** What two days both train directly, and the hinges that no count shows. */
 function inCommon(a: Trained, b: Trained): string[] {
   const muscles = (Object.keys(a.sets) as Muscle[]).filter(
     (m) => a.sets[m] && b.sets[m],
   );
-  const hinged =
-    a.hinges.length > 0 &&
-    b.hinges.length > 0 &&
-    ![a, b].every(({ hinges }) =>
-      hinges.some((s) => directMuscles(s.exerciseId).length),
-    );
-  return [...muscles.map(lower), ...(hinged ? [HINGES] : [])];
+  return [...muscles.map(lower), ...(shareHinge(a.day, b.day) ? [HINGES] : [])];
 }
 
 /** Days in a row that train the same muscles, also into the next week. */

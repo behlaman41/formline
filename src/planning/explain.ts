@@ -10,7 +10,7 @@ import {
   pattern,
   satisfiedBy,
 } from "../movements";
-import { dayName, neighbours } from "./calendar";
+import { dayName, neighbours, readSchedule } from "./calendar";
 import {
   ARMS,
   DELTS,
@@ -39,6 +39,7 @@ import {
   recentOf,
   setMinutes,
   setsByMuscle,
+  shareHinge,
   shortfall,
   sum,
   targetSets,
@@ -483,6 +484,40 @@ function shortNote(plan: Plan): string[] {
   );
 }
 
+/**
+ * Two hinge days in a row in someone's own week, which the builder tells of too.
+ * No count of sets shows them, because a deadlift has no direct ones.
+ */
+function hingesInRow(plan: Plan): string[] {
+  const { profile, days } = plan;
+  if (countFor(plan) === setsByMuscle || days.length < 2) return [];
+  const shared = ([a, b]: [number, number]) => shareHinge(days[a], days[b]);
+  const schedule = readSchedule(profile, days.length);
+  if (schedule) {
+    const on = (i: number) => dayName(schedule[i].weekday);
+    const pairs = neighbours(
+      schedule,
+      days.map((_, i) => i),
+    ).filter(shared);
+    return pairs.length
+      ? [
+          `You train hip hinges on ${list(pairs.map(([a, b]) => `${on(a)} and ${on(b)}`))}, with no rest day between. Allow more time if you still feel tired.`,
+        ]
+      : [];
+  }
+  const pairs = days
+    .map((_, i): [number, number] => [i, (i + 1) % days.length])
+    // Two days are the same pair both ways round.
+    .slice(0, days.length === 2 ? 1 : days.length)
+    .filter(shared);
+  if (!pairs.length) return [];
+  const [[a, b]] = pairs;
+  const more = pairs.length - 1;
+  return [
+    `${days[a].name} and ${days[b].name} both train hip hinges. ${more ? `So ${more === 1 ? "does" : "do"} ${plural(more, "other pair")} of days in a row. ` : ""}Rest days are unknown until you choose weekdays.`,
+  ];
+}
+
 /** Trade-offs in the plan as it stands. Safe to call after any edit. */
 export function planWarnings(plan: Plan): string[] {
   const { profile, days } = plan;
@@ -592,7 +627,11 @@ export function planWarnings(plan: Plan): string[] {
         })),
       }),
     );
-  warnings.push(...missingMovements(plan), ...tightDays(plan));
+  warnings.push(
+    ...missingMovements(plan),
+    ...hingesInRow(plan),
+    ...tightDays(plan),
+  );
   const once = wanted.filter(
     (m) =>
       !short.includes(m) &&

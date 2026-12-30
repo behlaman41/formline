@@ -324,6 +324,32 @@ body {
   }
 }
 
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 18rem) {
+    .fl-tabs-row {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .fl-tabs a {
+      min-height: 44px;
+      padding: 4px;
+      flex-direction: row;
+      gap: 6px;
+      border-radius: 12px;
+    }
+
+    .fl-tabs a[aria-current] {
+      background: var(--moss-wash);
+      color: var(--moss-ink);
+    }
+
+    .fl-tabs-mark {
+      display: none;
+    }
+  }
+}
+
 @media (min-width: 840px) {
   .fl-app {
     flex-direction: row;

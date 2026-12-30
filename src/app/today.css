@@ -694,3 +694,12 @@ details[open] > summary > .td-turn {
     display: none;
   }
 }
+
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 19.5rem) {
+    .td-shape {
+      display: none;
+    }
+  }
+}

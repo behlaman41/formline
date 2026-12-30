@@ -192,6 +192,18 @@ details[open] > summary > .pl-turn {
   }
 }
 
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 15.5rem) {
+    .pl-day {
+      grid-template-columns: minmax(0, 1fr) auto 18px;
+    }
+    .pl-day > .pl-day-text {
+      grid-area: 2 / 1 / auto / -1;
+    }
+  }
+}
+
 /* Folds */
 
 .pl-fold {

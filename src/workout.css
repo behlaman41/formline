@@ -172,6 +172,25 @@
   }
 }
 
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 23rem) {
+    .wk-back span,
+    .wk-title-word {
+      display: none;
+    }
+
+    .wk-title-slash {
+      display: inline;
+    }
+
+    .wk-back {
+      padding: 0;
+      justify-content: center;
+    }
+  }
+}
+
 /* One segment an exercise, filled as its sets are done. */
 .wk-progress {
   grid-column: 1 / -1;
@@ -1058,6 +1077,30 @@
   }
 }
 
+/* The same before container queries: Safari 15, Chrome 104. */
+@supports not (container-type: inline-size) {
+  @media (max-width: 19.5rem) {
+    .workout .wk-lift-next {
+      padding-block: 6px;
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+
+    .wk-lift-next > strong {
+      flex: 1 0 100%;
+      order: 1;
+    }
+
+    .wk-lift-next > .wk-figure {
+      margin-left: auto;
+    }
+
+    .wk-echo {
+      display: none;
+    }
+  }
+}
+
 /* ── Narrow phones ──────────────────────────────────────── */
 
 @media (max-width: 370px) {
@@ -1113,7 +1156,7 @@
 
   /* Scrolled to the current set, the target is right under the name. Low in
      its 44px it stays clear of the line that is drawn between the two. */
-  .workout .wk-target:not(:has(~ .wk-caution)) {
+  .workout .wk-target {
     align-items: flex-end;
     padding-bottom: 4px;
   }
@@ -1133,10 +1176,12 @@
 
   /* The limit, the reason for it and the set it is for show together, without
      scrolling. The limit is on the line above, so it is not said twice. */
-  .wk-target:has(~ .wk-caution) {
+  .workout .wk-target:has(~ .wk-caution) {
     position: relative;
     z-index: 1;
     margin-bottom: -12px;
+    padding-bottom: 2px;
+    align-items: center;
   }
 
   .workout .wk-caution {
@@ -1314,6 +1359,24 @@
     .workout[data-typing] .wk-cta {
       margin-top: 0;
       padding-block: 6px;
+    }
+  }
+
+  /* The same before container queries: Safari 15, Chrome 104. */
+  @supports not (container-type: inline-size) {
+    @media (max-width: 17.5rem) {
+      .workout[data-typing] :is(.wk-slot, .wk-delta) {
+        display: none;
+      }
+
+      .wk-editor input {
+        scroll-margin: 0;
+      }
+
+      .workout[data-typing] .wk-cta {
+        margin-top: 0;
+        padding-block: 6px;
+      }
     }
   }
 }

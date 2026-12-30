@@ -746,6 +746,31 @@ test.describe("with motion", () => {
     await expect(rows(page)).toHaveCount(5);
   });
 
+  test("History comes back in the view in which it left", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await page.getByRole("link", { name: "Exercises" }).click();
+    const view = page
+      .getByRole("navigation", { name: "History view" })
+      .locator("[aria-current]");
+    await expect(view).toHaveText("Exercises");
+    await ready(page);
+    await slowly(page);
+    const finger = new Finger(page);
+    await flick(finger, "next");
+    await expect(current(page)).toHaveText("Plan");
+    await flick(finger, "before");
+    await expect(current(page)).toHaveText("History");
+    expect(await hash(page)).toBe("#/exercises");
+    await expect(page.locator("main")).toHaveCount(1);
+    await expect(view).toHaveText("Exercises");
+    // Its tab still leads to the workouts.
+    await app.tab("Settings");
+    await app.tab("History");
+    await expect(view).toHaveText("Workouts");
+  });
+
 });
 
 test("without motion a swipe changes the screen and nothing slides", async ({

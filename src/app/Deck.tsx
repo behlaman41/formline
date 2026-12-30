@@ -637,7 +637,7 @@ function createRail({
         bring(step);
         leaving = { x, speed, step };
       }
-      flushSync(() => swipeTo(next));
+      flushSync(() => swipeTo(pageOf(next)));
       // Nothing came of it.
       if (leaving) {
         leaving = null;

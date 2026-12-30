@@ -192,7 +192,8 @@ const LET_GO_BYTES = 8 * 1024 * 1024;
  * learn that its document is too large.
  */
 export function letGo(request: IncomingMessage): void {
-  if (request.complete) return;
+  const { socket } = request;
+  if (request.complete || !socket || socket.destroyed) return;
   // Node reads and drops the rest itself, without end, unless someone else has
   // begun to read by the time the answer is finished.
   request.read(0);
@@ -203,11 +204,19 @@ export function letGo(request: IncomingMessage): void {
     if (bytes > LET_GO_BYTES) request.pause();
   });
   request.resume();
-  const { socket } = request;
+  // One connection can carry any number of requests, so nothing of this one may
+  // stay on it.
+  const done = () => {
+    clearTimeout(timer);
+    request.off("end", done);
+    socket.off("close", done);
+  };
   const timer = setTimeout(() => {
+    done();
     if (!request.complete || request.isPaused()) socket.destroy();
   }, LET_GO_MS);
-  socket.once("close", () => clearTimeout(timer));
+  request.once("end", done);
+  socket.once("close", done);
 }
 
 /** The value of a small JSON body, which must be an object. */

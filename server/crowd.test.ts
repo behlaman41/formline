@@ -393,6 +393,29 @@ describe("requests that are refused", () => {
     // The rest is what the buffers on the way can take in.
     expect(socket.bytesWritten - socket.writableLength).toBeLessThan(12 * MB);
   }, 15_000);
+
+  it("leave nothing behind on a connection that goes on", async () => {
+    let served: Socket | undefined;
+    h.server.once("connection", (socket: Socket) => (served = socket));
+    const socket = connect(doorPath);
+    sockets.push(socket);
+    let answers = "";
+    socket.on("data", (chunk) => (answers += chunk.toString()));
+    const listening: number[] = [];
+    for (let i = 1; i <= 20; i++) {
+      // No Origin. The body only comes after the answer.
+      socket.write(
+        "POST /api/sign-in HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n",
+      );
+      await expect
+        .poll(() => answers.split("origin_not_allowed").length, { interval: 5 })
+        .toBe(i + 1);
+      socket.write("{}");
+      await soon(10);
+      listening.push(served!.listenerCount("close"));
+    }
+    expect(listening).toEqual(listening.map(() => listening[0]));
+  });
 });
 
 describe("files", () => {

@@ -788,6 +788,38 @@ for (const swap of SWAPS)
     );
   });
 
+test("a finished day reads Changed once its only lift made way for another", async ({
+  app,
+}) => {
+  const screen = new ReviewSheet(app);
+  const { builder } = screen;
+  const draft = draftOf(
+    [
+      ["Rear", "reverse-pec-deck"],
+      ["Push", "incline-barbell-press, cable-fly, machine-lateral-raise"],
+      ["Pull", "pull-up, seated-cable-row, barbell-curl"],
+    ],
+    weekdays(20, [0, 2, 4]),
+  );
+  const [{ id: slotId }] = draft.plan.days[0].slots;
+  const finding = changesIn(review(draft)).find(
+    ({ change }) =>
+      change!.edits.length === 2 &&
+      change!.edits.every((x) =>
+        x.kind === "remove" ? x.slotId === slotId : x.kind === "add",
+      ),
+  )!;
+  const day = builder.weekDay("Rear");
+  await screen.start(draft);
+  await expect(day).toHaveText(/Done$/);
+  await screen.open();
+  await screen.apply(finding);
+  await expect(day).toHaveText(/Changed$/);
+  await builder.tap(screen.undo);
+  await expect(screen.said(finding)).toBeHidden();
+  await expect(day).toHaveText(/Done$/);
+});
+
 test("a change is made, counted again and taken back, with the mark of its day", async ({
   app,
 }) => {

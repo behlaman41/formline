@@ -39,7 +39,13 @@ import {
   same,
 } from "../setup/edit";
 import { orderNote, suggestedOrder } from "../setup/order";
-import { counted, removeLift, swapLift, type Draft } from "./model";
+import {
+  counted,
+  removeLift,
+  swapLift,
+  withoutEmptyMarks,
+  type Draft,
+} from "./model";
 import { cheapestCut } from "./cheapest-cut";
 import { placeSlot, suggestedSlots, withSlots } from "./slot-edits";
 import {
@@ -1494,9 +1500,11 @@ export function review(draft: Draft): Review {
 export function applyFinding(draft: Draft, finding: Finding): Draft {
   const { findings, kept } = review(draft);
   const now = [...findings, ...kept].find((x) => x.id === finding.id);
-  return now?.change && same(now.change, finding.change)
-    ? now.change.edits.reduce(edit, draft)
-    : draft;
+  if (!now?.change || !same(now.change, finding.change)) return draft;
+  const next = now.change.edits.reduce(edit, draft);
+  // One lift out and another in can empty a finished day for a moment. It was
+  // finished all the same, so only a day that ends up empty loses its mark.
+  return draft.done ? withoutEmptyMarks({ ...next, done: draft.done }) : next;
 }
 
 /** "Keep it as it is". Silences this finding and no other. */

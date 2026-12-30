@@ -188,9 +188,16 @@ add("entry-plan", "From Plan into the builder, with a plan and a log", async (t)
   const copied = t.probe("copied", "S27.E I26.E", "The copy has the days and lifts of the plan, and the plan itself is as it was", async () => { const [d, s] = [await stored(t), await t.state()]; const lifts = (p) => JSON.stringify(p.days.map((x) => x.slots.map((y) => [y.exerciseId, y.sets]))); return { same: Boolean(d) && lifts(d.plan) === lifts(s.plan), plan: JSON.stringify(s.plan) === was, at: (await where(t)).view }; }, (v) => v.same && v.plan && ["week", "day", "lifts"].includes(v.at));
   copied.judgeOnly("an empty split", { same: false, plan: true, at: "lifts" });
   await copied.now({ within: 1500 });
+  // From Week to a day, to the question, and by its Cancel to Plan.
   await t.back();
   await t.settle(500);
-  const home = t.probe("back", "S27.C", "Back leads to Plan, which has not changed", async () => ({ hash: await t.page.evaluate(() => location.hash), plan: JSON.stringify((await t.state()).plan) === was }), (v) => v.hash.startsWith("#/plan") && v.plan);
+  const asked = t.probe("back-question", "S27.C", "Back leaves the builder for the question it was opened from, which has the draft now", async () => ({ hash: await t.page.evaluate(() => location.hash), resume: await t.page.getByRole("button", { name: /^Resume split/ }).count() }), (v) => v.hash.startsWith("#/new") && v.resume === 1);
+  await asked.wrong("on a day");
+  await t.back();
+  await t.settle(500);
+  await asked.now();
+  await t.tap("Cancel", { settle: 700 });
+  const home = t.probe("back", "S27.C", "Cancel leads to Plan, which has not changed", async () => ({ hash: await t.page.evaluate(() => location.hash), plan: JSON.stringify((await t.state()).plan) === was }), (v) => v.hash.startsWith("#/plan") && v.plan);
   home.judgeOnly("still in the builder", { hash: "#/build", plan: true });
   await home.now();
 });

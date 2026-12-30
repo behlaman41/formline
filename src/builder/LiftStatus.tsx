@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type RefObject,
 } from "react";
 import { InlineStatus } from "../ui/InlineStatus";
 import { coverTap } from "../ui/tap";
@@ -53,6 +54,7 @@ export function LiftStatus({
   onExpire?: () => void;
   vacated?: boolean;
   returnTo?: string;
+  before?: RefObject<number | null>;
   className?: string;
 }) {
   const change = useLastChange();

@@ -34,6 +34,8 @@ export interface PaneId {
   id: string;
   /** A position is only good for the same content. */
   scope: string;
+  /** Drawn while nothing else happens, before anyone goes there. */
+  ahead?: boolean;
 }
 export const PaneContext = createContext<PaneId>({ id: "", scope: "" });
 
@@ -82,6 +84,40 @@ function place(node: HTMLElement, { top, anchor }: Kept) {
     node.scrollTop += offset - anchor.offset;
 }
 
+const keptFor = ({ id, scope }: PaneId) => {
+  const stored = kept.get(id);
+  return stored?.scope === scope ? stored : undefined;
+};
+
+/** Puts folds and position back. */
+function restore(node: HTMLElement, was: Kept) {
+  partsOf(node, "details").forEach((el, i) => {
+    const fold = was.folds[i];
+    if (fold?.text === textOf(el.firstElementChild ?? el))
+      (el as HTMLDetailsElement).open = fold.open;
+  });
+  place(node, was);
+}
+
+/** A screen arrives whole. What is open on it does not open again. */
+function settle(node: HTMLElement) {
+  for (const animation of node.getAnimations({ subtree: true }))
+    if (animation.effect?.getComputedTiming().endTime !== Infinity)
+      animation.finish();
+}
+
+/**
+ * Makes a screen that is not open yet look the way it will once it is, for as
+ * long as it is seen beside the one that is.
+ */
+export function rehearse(main: Element, pane: PaneId) {
+  const node = main.querySelector<HTMLElement>("[data-pane]");
+  if (!node) return;
+  const was = keptFor(pane);
+  if (was) restore(node, was);
+  settle(node);
+}
+
 /** Text and data can take a moment longer. The place is held until someone moves it. */
 function reconcile(node: HTMLElement, was: Kept) {
   const touched = () => stop();
@@ -110,13 +146,16 @@ export function usePane(
   const { id, scope } = useContext(PaneContext);
   const [first] = useState({ mounting: true });
 
+  // Gone from sight, but not always for good: a screen that is swiped away can
+  // be pulled back before it is over. Then it opens like any other.
+  useLayoutEffect(() => () => void (first.mounting = true), [first]);
+
   useLayoutEffect(() => {
     const node = ref.current!;
     const { move } = here();
     const mounting = first.mounting;
     first.mounting = false;
-    const stored = kept.get(id);
-    const was = stored?.scope === scope ? stored : undefined;
+    const was = keptFor({ id, scope });
     let stop: (() => void) | undefined;
     if (!mounting) {
       // The same screen with other content, as in History. What was just
@@ -127,20 +166,12 @@ export function usePane(
       return;
     }
     if (was) {
-      partsOf(node, "details").forEach((el, i) => {
-        const fold = was.folds[i];
-        if (fold?.text === textOf(el.firstElementChild ?? el))
-          (el as HTMLDetailsElement).open = fold.open;
-      });
-      place(node, was);
+      restore(node, was);
       stop = reconcile(node, was);
     }
-    // A screen arrives whole. What is open on it does not open again.
-    for (const animation of node.getAnimations({ subtree: true }))
-      if (animation.effect?.getComputedTiming().endTime !== Infinity)
-        animation.finish();
+    settle(node);
     const caller =
-      was?.caller && move !== "peer"
+      was?.caller && move !== "peer" && move !== "swipe"
         ? partsOf(node, FOCUSABLE)[was.caller.index]
         : undefined;
     if (caller && textOf(caller) === was!.caller!.text)

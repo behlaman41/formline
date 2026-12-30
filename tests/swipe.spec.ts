@@ -1,0 +1,575 @@
+import type { Page } from "@playwright/test";
+import type { State } from "../src/model";
+import { finish, fresh, start } from "../src/session";
+import { handPlan } from "../src/simulation/driver";
+import { exportData } from "../src/storage";
+import type { App } from "./support/app";
+import { Finger, type Spot } from "./support/finger";
+import { expect, test } from "./support/test";
+
+const TABS = ["Today", "History", "Plan", "Settings"] as const;
+type Tab = (typeof TABS)[number];
+
+/** Enough finished workouts to scroll through. */
+function log(count = 24, active = false): State {
+  const plan = handPlan(
+    {
+      A: [
+        ["leg-press", 2],
+        ["hip-thrust", 2],
+      ],
+      B: [
+        ["romanian-deadlift", 2],
+        ["leg-extension", 2],
+      ],
+    },
+    { buildingPasses: 20 },
+  );
+  let state = fresh(plan, 1000);
+  for (let ago = count * 2; ago > 0; ago -= 2) {
+    const now = Date.now() - ago * 864e5;
+    state = start(state, now);
+    for (const entry of state.active!.entries)
+      entry.sets = entry.sets.map(() => ({ kg: 60, reps: 10, rir: 2 }));
+    state = finish(state, now + 30 * 60_000);
+  }
+  return active ? start(state, Date.now()) : state;
+}
+
+async function open(app: App, state = log()) {
+  await app.open();
+  await app.chooseBackup({ name: "log.json", content: exportData(state) });
+  if (state.active) await expect(app.workout.screen).toBeVisible();
+  else {
+    await expect(app.button(/^Start /)).toBeVisible();
+    await ready(app.page);
+  }
+}
+
+/** The screens beside this one are drawn in the time that is left over. */
+const ready = (page: Page) => page.waitForTimeout(900);
+
+const middle = (page: Page): Spot => {
+  const { width, height } = page.viewportSize()!;
+  return [width / 2, height / 2];
+};
+/** The next screen comes in from the right, so the finger goes left. */
+async function flick(finger: Finger, to: "next" | "before", at?: Spot) {
+  const [x, y] = at ?? middle(finger.page);
+  const way = to === "next" ? -1 : 1;
+  await finger.flick([x - way * 60, y], [x + way * 70, y + 6]);
+}
+
+const hash = (page: Page) => page.evaluate(() => location.hash);
+const current = (page: Page) =>
+  page.getByRole("navigation", { name: "Main" }).locator("[aria-current]");
+const steps = (page: Page) => page.evaluate(() => history.length);
+
+/** Where every screen that is in the page is, by its title. */
+const screens = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("main")].map((main) => {
+      const { x, width } = main.getBoundingClientRect();
+      return { title: main.querySelector("h1")!.textContent!, x, width };
+    }),
+  );
+/** Nothing moves any more, and there is only this one. */
+async function settled(page: Page, tab: Tab) {
+  await expect(current(page)).toHaveText(tab);
+  await expect(page.locator("main")).toHaveCount(1);
+  await expect.poll(async () => (await screens(page))[0].x).toBe(0);
+  await expect.poll(() => hash(page)).toBe(`#/${tab.toLowerCase()}`);
+  await expect(page.locator(".fl-deck")).not.toHaveAttribute("data-moving");
+}
+
+test.describe("with motion", () => {
+  test.use({ reducedMotion: "no-preference" });
+
+  test("a swipe leads through all four screens and back", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    const finger = new Finger(page);
+    for (const tab of TABS.slice(1)) {
+      await flick(finger, "next");
+      await settled(page, tab);
+      await ready(page);
+    }
+    for (const tab of TABS.slice(0, 3).reverse()) {
+      await flick(finger, "before");
+      await settled(page, tab);
+      await ready(page);
+    }
+  });
+
+  test("both screens and the mark follow the finger, and nothing else happens until it lets go", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await ready(page);
+    const { width } = page.viewportSize()!;
+    const mark = page.locator(".fl-tabs-mark");
+    const markX = async () => (await mark.boundingBox())!.x;
+    const rest = await markX();
+    const cell = (await mark.boundingBox())!.width;
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    await finger.down([x, y]);
+    // Decided here. From now on they move together.
+    await finger.move([x - 20, y], 0);
+    for (const dx of [-24, -60, -140, -30]) {
+      await finger.move([x + dx, y], 0);
+      const gone = dx + 20;
+      await expect
+        .poll(async () =>
+          (await screens(page)).map(({ title, x }) => [title, Math.round(x)]),
+        )
+        .toEqual([
+          ["History", gone],
+          ["Synthetic", gone + width],
+        ]);
+      expect(await markX()).toBeCloseTo(rest - (gone / width) * cell, 0);
+    }
+    // Past where it began, the screen on the other side comes in.
+    await finger.move([x + 80, y], 60);
+    const [, , today] = await screens(page);
+    expect(today.x).toBeCloseTo(100 - width, 0);
+    await expect(current(page)).toHaveText("History");
+    expect(await hash(page)).toBe("#/history");
+    // For a screen reader there is one screen all along.
+    await expect(page.getByRole("main")).toHaveCount(1);
+    await finger.move([x - 10, y], 60);
+    await finger.up({ still: true });
+    await settled(page, "History");
+    expect(await markX()).toBe(rest);
+  });
+
+  test("a short drag springs back and leaves no trace", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    const before = await steps(page);
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    await finger.down([x, y]);
+    await finger.move([x - 110, y], 200);
+    await finger.up({ still: true });
+    await settled(page, "Today");
+    // Pushed back at the last moment is no as well, however far it was.
+    await finger.down([x + 150, y]);
+    await finger.move([x - 120, y], 200);
+    await finger.up({ still: true });
+    await settled(page, "History");
+    await app.tab("Today");
+    await ready(page);
+    await finger.down([x + 150, y]);
+    await finger.move([x - 120, y], 200);
+    await finger.move([x + 90, y], 60);
+    await finger.up();
+    await settled(page, "Today");
+    expect(await steps(page)).toBe(before + 2);
+  });
+
+  test("a slow drag goes on from two fifths of the way", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    await finger.down([x + 120, y]);
+    await finger.move([x - 90, y], 300);
+    await finger.up({ still: true });
+    await settled(page, "History");
+  });
+
+  test("the ends give a little and lead nowhere", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    const finger = new Finger(page);
+    for (const [tab, way] of [
+      ["Today", 1],
+      ["Settings", -1],
+    ] as const) {
+      await app.tab(tab);
+      await ready(page);
+      const [x, y] = middle(page);
+      await finger.down([x - way * 100, y]);
+      await finger.move([x + way * 80, y], 160);
+      const now = await screens(page);
+      expect(now).toHaveLength(1);
+      const given = now[0].x * way;
+      expect(given).toBeGreaterThan(20);
+      expect(given).toBeLessThan(90);
+      await finger.up();
+      await settled(page, tab);
+    }
+  });
+
+  test("a swipe is a tap on the tab: the address, Back, the place and the focus", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    const before = await steps(page);
+    const top = () =>
+      page.locator(".fl-scroll").evaluate((node) => node.scrollTop);
+    const finger = new Finger(page);
+    await flick(finger, "next");
+    await settled(page, "History");
+    await expect(app.heading("History")).toBeFocused();
+    await page.locator(".fl-scroll").evaluate((node) => (node.scrollTop = 260));
+    await ready(page);
+    await flick(finger, "next");
+    await settled(page, "Plan");
+    expect(await steps(page)).toBe(before + 2);
+    await ready(page);
+    // It comes in the way it was left, not only once it is there.
+    const [x, y] = middle(page);
+    await finger.down([x - 60, y]);
+    await finger.move([x + 60, y], 100);
+    expect(
+      await page
+        .locator("[data-aside] .fl-scroll")
+        .evaluate((node) => node.scrollTop),
+    ).toBe(260);
+    await finger.move([x + 120, y], 30);
+    await finger.up();
+    await settled(page, "History");
+    expect(await top()).toBe(260);
+    await page.goBack();
+    await settled(page, "Plan");
+    await page.goBack();
+    await settled(page, "History");
+    expect(await top()).toBe(260);
+    await page.goBack();
+    await settled(page, "Today");
+    await page.goForward();
+    await settled(page, "History");
+  });
+
+  test("the next tap counts at once, where the finger let go as well", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    const finger = new Finger(page);
+    await flick(finger, "next");
+    await expect(current(page)).toHaveText("History");
+    await expect(page.locator(".ui-tapped")).toHaveCount(0);
+    await expect(page.locator("main")).toHaveCount(1);
+    const [x, y] = middle(page);
+    // Within the time in which a double tap would still be caught.
+    await page.touchscreen.tap(x - 70, y + 6);
+    await expect.poll(() => hash(page)).toMatch(/^#\/session\//);
+  });
+
+  test("swipes in quick succession each count, also back and forth", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    const finger = new Finger(page);
+    for (let i = 0; i < 3; i++) await flick(finger, "next");
+    await settled(page, "Settings");
+    await flick(finger, "before");
+    await flick(finger, "next");
+    await flick(finger, "before");
+    await settled(page, "Plan");
+    await expect(app.heading("Synthetic")).toBeFocused();
+    await app.tab("Today");
+    await settled(page, "Today");
+    await expect(app.button(/^Start /)).toBeVisible();
+  });
+
+  test("a tab tapped while a swipe settles wins", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    await flick(new Finger(page), "next");
+    await page.evaluate(() =>
+      document.querySelectorAll<HTMLElement>(".fl-tabs a")[3].click(),
+    );
+    await settled(page, "Settings");
+    await expect(app.heading("Settings")).toBeVisible();
+  });
+
+  test("scrolling stays scrolling, however much of an arc it is", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await ready(page);
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    const pane = page.locator(".fl-scroll");
+    let top = 0;
+    for (const lean of [0, 60, -60]) {
+      await finger.down([x, y + 100]);
+      await finger.move([x + lean, y], 160);
+      // Once it scrolls it goes on scrolling, wherever the finger goes.
+      await finger.move([x + lean * 2 + 60, y - 20], 100);
+      expect((await screens(page)).map(({ x }) => x)).toEqual([0]);
+      await finger.up({ still: true });
+      if (finger.real) {
+        const now = await pane.evaluate((node) => node.scrollTop);
+        expect(now).toBeGreaterThan(top + 60);
+        top = now;
+      }
+      await settled(page, "History");
+    }
+  });
+
+  test("what moves sideways itself keeps its finger", async ({ app }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("Settings");
+    await ready(page);
+    const finger = new Finger(page);
+    // None of the four has such a thing yet, or not everywhere.
+    for (const [what, html] of [
+      ["a field", '<input value="Some words" style="width:100%">'],
+      ["a slider", '<div role="slider" style="height:44px">Slide</div>'],
+      [
+        "a handle to drag by",
+        '<button style="touch-action:none;width:100%;height:44px">Move</button>',
+      ],
+      [
+        "a row that scrolls",
+        '<div style="overflow-x:auto"><p style="width:900px;height:44px">Wide</p></div>',
+      ],
+    ]) {
+      const box = await page.evaluate((html) => {
+        document.querySelector("#probe")?.remove();
+        const probe = document.createElement("div");
+        probe.id = "probe";
+        probe.innerHTML = html;
+        document.querySelector("main h1")!.after(probe);
+        const { x, y, width, height } =
+          probe.firstElementChild!.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      }, html);
+      await finger.down([box.x - 60, box.y]);
+      await finger.move([box.x + 90, box.y], 120);
+      expect(await screens(page), what).toHaveLength(1);
+      expect((await screens(page))[0].x, what).toBe(0);
+      await finger.up();
+      await expect(current(page), what).toHaveText("Settings");
+    }
+  });
+
+  test("text that is marked, and someone who types, are left alone", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("Plan");
+    await ready(page);
+    const finger = new Finger(page);
+    await page.evaluate(() =>
+      getSelection()!.selectAllChildren(document.querySelector("main h1")!),
+    );
+    await flick(finger, "next");
+    await settled(page, "Plan");
+    await page.evaluate(() => getSelection()!.removeAllRanges());
+    await flick(finger, "next");
+    await settled(page, "Settings");
+  });
+
+  test("the edges stay with the phone, and a second finger ends it", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await ready(page);
+    const { width } = page.viewportSize()!;
+    const [, y] = middle(page);
+    const finger = new Finger(page);
+    for (const [from, to] of [
+      [10, 300],
+      [width - 10, 60],
+    ]) {
+      await finger.down([from, y]);
+      await finger.move([to, y], 120);
+      expect(await screens(page)).toHaveLength(1);
+      await finger.up();
+      await settled(page, "History");
+    }
+    await finger.down([300, y]);
+    await finger.move([80, y], 120);
+    expect(await screens(page)).toHaveLength(2);
+    await finger.second([200, y + 100]);
+    await finger.up();
+    await settled(page, "History");
+    // Taken away by the phone, as when a call comes in.
+    await finger.down([300, y]);
+    await finger.move([60, y], 120);
+    await finger.cancel();
+    await settled(page, "History");
+  });
+
+  test("an open sheet or question keeps the screen where it is", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    const finger = new Finger(page);
+    const { height } = page.viewportSize()!;
+    await page.locator("[data-deload]").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    for (const y of [60, height - 160]) {
+      await finger.down([300, y]);
+      await finger.move([100, y], 120);
+      expect((await screens(page)).map(({ x }) => x)).toEqual([0]);
+      await finger.up();
+    }
+    await expect(current(page)).toHaveText("Today");
+    await page.goto(`${app.url}#/plan`);
+    await app.button("New plan").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await flick(finger, "next");
+    await expect(current(page)).toHaveText("Plan");
+    expect(await screens(page)).toHaveLength(1);
+  });
+
+  test("a screen that was opened from another one does not swipe", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    const finger = new Finger(page);
+    const stays = async (address: RegExp) => {
+      const before = await hash(page);
+      expect(before).toMatch(address);
+      const main = page.locator("main");
+      const title = await main.locator("h1").textContent();
+      await flick(finger, "next");
+      await flick(finger, "before");
+      expect(await screens(page)).toMatchObject([{ title, x: 0 }]);
+      expect(await hash(page)).toBe(before);
+    };
+    await app.tab("History");
+    await page.locator("[data-item] button").first().click();
+    await expect.poll(() => hash(page)).toMatch(/session/);
+    await stays(/session/);
+    await page.goBack();
+    await page.getByRole("link", { name: "Exercises" }).click();
+    await page.locator("[data-item] button").first().click();
+    await expect(page.locator(".fl-plot")).toBeVisible();
+    await stays(/exercise\//);
+    // The chart goes on answering to the same movement.
+    const value = page.locator(".fl-plot");
+    const plot = (await value.boundingBox())!;
+    if (finger.real) {
+      const y = plot.y + plot.height / 2;
+      const was = await value.getAttribute("aria-valuenow");
+      await finger.down([plot.x + plot.width - 30, y]);
+      await finger.move([plot.x + 30, y], 200);
+      await finger.up();
+      expect(await value.getAttribute("aria-valuenow")).not.toBe(was);
+    }
+    await page.goBack();
+    // One of the four again, in its other view.
+    await expect(app.heading("History")).toBeVisible();
+    await flick(finger, "next");
+    await settled(page, "Plan");
+    await app.button("Edit plan and goals").click();
+    await expect(app.button("Save changes")).toBeVisible();
+    await stays(/edit/);
+  });
+
+  test("a workout does not swipe, and Today beside it does", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app, log(4, true));
+    const finger = new Finger(page);
+    const { height, width } = page.viewportSize()!;
+    for (const y of [height * 0.2, height * 0.5, height - 60]) {
+      await flick(finger, "next", [width / 2, y]);
+      await flick(finger, "before", [width / 2, y]);
+      await expect(app.workout.screen).toBeVisible();
+      expect(await hash(page)).toBe("#/workout");
+      expect(
+        (await app.workout.screen.boundingBox())!.x,
+        "the workout stays where it is",
+      ).toBe(0);
+    }
+    await page.getByRole("button", { name: /^Today, workout/ }).click();
+    await expect(app.button("Resume workout")).toBeVisible();
+    await ready(page);
+    await flick(finger, "next");
+    await settled(page, "History");
+    await flick(finger, "before");
+    await settled(page, "Today");
+    await expect(app.button("Resume workout")).toBeVisible();
+  });
+
+  test("a screen drawn ahead tells what is so now", async ({ app }) => {
+    const { page } = app;
+    await open(app, log(4));
+    const finger = new Finger(page);
+    await flick(finger, "next");
+    await flick(finger, "next");
+    await settled(page, "Plan");
+    const swap = page.getByRole("button", { name: /^Swap / }).first();
+    const was = (await swap.getAttribute("aria-label"))!.slice(5);
+    await swap.click();
+    const use = page.getByRole("dialog").getByRole("button", { name: /^Use / });
+    await use.first().click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    const first = page.locator(".pl-day-body li > span").first();
+    await expect(first).not.toHaveText(was);
+    const name = (await first.textContent())!;
+    // At once, before there was time to draw it again.
+    await app.tab("Today");
+    await expect(page.locator("main")).toContainText(name);
+    await app.tab("Plan");
+    await ready(page);
+    await flick(finger, "before");
+    await flick(finger, "before");
+    await settled(page, "Today");
+    await expect(page.locator("main")).toContainText(name);
+  });
+
+  test("a finger that comes before the screens are drawn finds them", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await page.reload();
+    await expect(app.button(/^Start /)).toBeVisible();
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    await finger.down([x + 140, y]);
+    await finger.move([x - 120, y], 60);
+    await expect
+      .poll(async () => (await screens(page)).map(({ title }) => title))
+      .toContain("History");
+    await finger.up({ still: true });
+    await settled(page, "History");
+  });
+});
+
+test("without motion a swipe changes the screen and nothing slides", async ({
+  app,
+}) => {
+  const { page } = app;
+  await open(app);
+  const [x, y] = middle(page);
+  const finger = new Finger(page);
+  await finger.down([x + 100, y]);
+  await finger.move([x - 90, y], 160);
+  expect(await screens(page)).toMatchObject([{ x: 0 }]);
+  await finger.up();
+  await expect(current(page)).toHaveText("History");
+  expect(await screens(page)).toMatchObject([{ title: "History", x: 0 }]);
+  await settled(page, "History");
+  await flick(finger, "before");
+  await settled(page, "Today");
+  // Not at the end, and not for a short one.
+  await flick(finger, "before");
+  await finger.down([x, y]);
+  await finger.move([x - 60, y], 160);
+  await finger.up({ still: true });
+  await settled(page, "Today");
+});

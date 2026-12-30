@@ -17,7 +17,9 @@ const SHELVES = ".fl-footer, .fs-foot, .wk-editor, .fl-tabs";
 const PANES = ".fl-scroll, .fs-scroll, .ui-stage > .fl-alone";
 const CONTROLS = "button, a[href], summary, input, select, textarea";
 
-const visible = (node: Element) => node.getClientRects().length > 0;
+/** Not on a screen that is being swiped away. */
+const visible = (node: Element) =>
+  node.getClientRects().length > 0 && !node.closest("[data-aside]");
 
 /**
  * How many controls a message between `top` and `bottom` would keep from being

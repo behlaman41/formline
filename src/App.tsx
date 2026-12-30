@@ -20,9 +20,11 @@ import { Accounts } from "./account/client";
 import type { EnterPage } from "./account/Enter";
 import "./app.css";
 import { DamageDownload, downloadJson, Replacing } from "./app/Backup";
-import { Context, StatusContext } from "./app/context";
+import { Context, StatusContext, useApp } from "./app/context";
 import type { AppContext, Question } from "./app/context";
 import { message } from "./app/data";
+import { Deck } from "./app/Deck";
+import type { Card } from "./app/Deck";
 import { loadable } from "./app/loadable";
 import {
   go,
@@ -60,7 +62,6 @@ import type { SaveVersion, StoredLog } from "./storage";
 import { dropOtherDrafts, forgetSetup } from "./setup/draft";
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
-import { PaneContext } from "./ui/pane";
 import { Shell } from "./ui/Shell";
 import { Toast } from "./ui/Toast";
 import { carryDrafts, forgetWorkout } from "./workout/drafts";
@@ -1093,72 +1094,103 @@ function Routed({
       />
     );
 
-  return <Tabbed page={page} id={id} visit={key} state={state} />;
+  return <Tabbed page={page} id={id} visit={key} />;
 }
 
-function Tabbed({
-  page,
-  id,
-  visit,
-  state,
-}: Route & { visit: string; state: State }) {
-  const session = state.history.find((s) => s.id === id);
-  const [tab, view] =
-    page === "plan"
-      ? ["plan", <PlanView key={page} />]
-      : page === "settings"
-        ? ["settings", <Settings key={page} />]
-        : page === "account"
-          ? ["settings", <AccountPage key={page} />]
-          : page === "people"
-            ? ["settings", <PeoplePage key={page} />]
-            : page === "history" || page === "exercises"
-              ? [
-                  "history",
-                  <History
-                    key="history"
-                    tab={page === "history" ? "sessions" : "exercises"}
-                  />,
-                ]
-              : page === "exercise" && hasExercise(id)
-                ? ["history", <ExerciseTrend key={id} id={id} />]
-                : page === "session" && session
-                  ? ["history", <SessionLog key={id} session={session} />]
-                  : page === "summary" && session
-                    ? ["today", <Summary key={id} session={session} />]
-                    : [
-                        "today",
-                        <Today
-                          key={`today-${state.nextDayId}-${state.pass}`}
-                        />,
-                      ];
-  const last = state.history.at(-1)?.id ?? "";
+/** One of the four tabs, as it is with this log. */
+function dealTab(page: string, { state }: AppContext): Card {
   // A tab comes back as it was left, unless its content has moved on since.
-  const scope =
-    tab === "today"
-      ? `${state.blockId}/${state.pass}/${state.nextDayId}/${state.active?.id ?? ""}`
-      : tab === "plan"
-        ? `${state.blockId}/${state.plan.days.map((day) => day.id).join()}`
-        : tab === "history"
-          ? last
-          : "";
-  const paneId = useMemo(
-    () => ({
-      id:
-        TABS.some((t) => t.page === page) || page === "exercises"
-          ? page
-          : visit,
-      scope,
-    }),
-    [page, visit, scope],
-  );
-  const current = TABS.findIndex((t) => t.page === tab);
+  switch (page) {
+    case "history":
+    case "exercises":
+      return {
+        key: "history",
+        node: page === "history" ? SESSIONS : EXERCISES,
+        pane: { id: page, scope: state.history.at(-1)?.id ?? "" },
+      };
+    case "plan":
+      return {
+        key: "plan",
+        node: PLAN,
+        pane: {
+          id: page,
+          scope: `${state.blockId}/${state.plan.days.map((day) => day.id).join()}`,
+        },
+      };
+    case "settings":
+      return { key: "settings", node: SETTINGS, pane: { id: page, scope: "" } };
+    default:
+      return {
+        key: `today-${state.nextDayId}-${state.pass}`,
+        node: TODAY,
+        pane: {
+          id: "today",
+          scope: `${state.blockId}/${state.pass}/${state.nextDayId}/${state.active?.id ?? ""}`,
+        },
+      };
+  }
+}
+// The very same elements every time, so what was drawn ahead is not drawn again.
+const TODAY = <Today />;
+const SESSIONS = <History tab="sessions" />;
+const EXERCISES = <History tab="exercises" />;
+const PLAN = <PlanView />;
+const SETTINGS = <Settings />;
+
+/** A screen that was opened from a tab, and which tab stays marked for it. */
+function dealPushed(
+  { page, id }: Route,
+  visit: string,
+  app: AppContext,
+): { tab: string; card: Card } | null {
+  const { history } = app.state;
+  const session = history.find((s) => s.id === id);
+  /** Its place is good for as long as that of the tab it belongs to. */
+  const place = (tab: string) => dealTab(tab, app).pane.scope;
+  const card = (key: string, node: ReactNode, scope = ""): Card => ({
+    key: `${page}/${key}`,
+    node,
+    pane: { id: visit, scope },
+  });
+  if (page === "account")
+    return { tab: "settings", card: card("", <AccountPage />) };
+  if (page === "people")
+    return { tab: "settings", card: card("", <PeoplePage />) };
+  if (page === "exercise" && hasExercise(id))
+    return {
+      tab: "history",
+      card: card(id, <ExerciseTrend id={id} />, place("history")),
+    };
+  if (page === "session" && session)
+    return {
+      tab: "history",
+      card: card(id, <SessionLog session={session} />, place("history")),
+    };
+  if (page === "summary" && session)
+    return {
+      tab: "today",
+      card: card(id, <Summary session={session} />, place("today")),
+    };
+  return null;
+}
+
+function Tabbed({ page, id, visit }: Route & { visit: string }) {
+  const app = useApp();
+  const mark = useRef<HTMLElement>(null);
+  const pushed = dealPushed({ page, id }, visit, app);
+  const own = page === "exercises" ? "history" : page;
+  // Whatever has nothing to show leads to Today.
+  const shown = pushed ? null : TAB_NAMES.includes(own) ? own : "today";
+  const tab = shown ?? pushed!.tab;
   return (
     <div className="fl-app">
       <nav className="fl-tabs" aria-label="Main">
         <i
           className="fl-tabs-mark"
-          style={{ transform: `translateX(${current * 100}%)` }}
+          ref={mark}
+          style={{
+            transform: `translateX(${TAB_NAMES.indexOf(tab) * 100}%)`,
+          }}
           aria-hidden
         />
         <div className="fl-tabs-row">
@@ -1178,7 +1210,15 @@ function Tabbed({
           ))}
         </div>
       </nav>
-      <PaneContext.Provider value={paneId}>{view}</PaneContext.Provider>
+      <Deck
+        tabs={TAB_NAMES}
+        shown={shown}
+        page={page}
+        app={app}
+        mark={mark}
+        deal={dealTab}
+        pushed={pushed?.card ?? null}
+      />
     </div>
   );
 }
@@ -1189,6 +1229,7 @@ const TABS = [
   { page: "plan", label: "Plan", Icon: CalendarDays },
   { page: "settings", label: "Settings", Icon: Gear },
 ];
+const TAB_NAMES = TABS.map(({ page }) => page);
 
 /** The same as `index.html` shows before the app is there. */
 function Loading() {

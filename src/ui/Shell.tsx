@@ -36,6 +36,11 @@ export function Shell({
     if (was.turn === turn && was.screen === screen) return;
     shown.current = { turn, screen };
     dropGhost();
+    if (move === "swipe") {
+      // It is there already, and no tap led here that could have a second half.
+      last?.cancel();
+      return;
+    }
     coverTap();
     // The first screen is simply there.
     if (was.screen === "opening") return;

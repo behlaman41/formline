@@ -67,6 +67,45 @@ body {
   overflow: hidden;
 }
 
+/* The tabs beside the one on screen are put next to it while a finger drags
+   them in. See src/app/Deck.tsx. */
+.fl-deck {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  overflow: clip;
+}
+
+.fl-track,
+.fl-host {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fl-host {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.fl-host[data-aside] {
+  pointer-events: none;
+}
+
+.fl-deck[data-moving] > .fl-track {
+  will-change: transform;
+}
+
+/* Up and down stays with the browser. Sideways is ours, except for someone who
+   has zoomed in and needs it to look around. */
+.fl-deck[data-swipes]:not([data-zoomed]) :is(.fl-page, .fl-scroll) {
+  touch-action: pan-y pinch-zoom;
+}
+
 .fl-page {
   flex: 1;
   min-width: 0;

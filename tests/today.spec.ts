@@ -348,6 +348,31 @@ test("a lift opened and closed quickly ends as last asked, and stays put", async
   }
 });
 
+test("a lift that was just tapped is the one under the finger, before anything is drawn", async ({
+  app,
+}) => {
+  const { page } = app;
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(app, trained(3, steady));
+  const row = app.region("Targets").locator("summary").first();
+  await row.scrollIntoViewIfNeeded();
+  const under = await row.evaluate(async (row: HTMLElement) => {
+    const frame = () => new Promise(requestAnimationFrame);
+    const { left, top, width, height } = row.getBoundingClientRect();
+    const mine: boolean[] = [];
+    for (let i = 0; i < 6; i++) {
+      row.click();
+      const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+      mine.push(row.contains(hit));
+      // The rows below are on their way by the next tap.
+      await frame();
+      await frame();
+    }
+    return mine;
+  });
+  expect(under).toEqual(Array(6).fill(true));
+});
+
 /** Every lift that does not answer 1 px inside one of its corners. */
 const deafCorners = (page: Page) =>
   page

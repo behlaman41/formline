@@ -131,7 +131,7 @@ interface Account {
 
 The app must handle two routes, whose codes come from links: `#/join/<code>` and `#/recover/<code>`. The part after `#` never reaches the server or its logs. Remove the code from the address bar once it is used.
 
-- `/api/join/invite` says who sent an invite, by the name they have now, before anyone types theirs. It is null for the bootstrap token. It uses nothing up, sets no cookie, and counts against the same limits as `/api/join/options`. If it gives anything but `code_invalid`, go on without a name.
+- `/api/join/invite` says who sent an invite, by the name they have now, before anyone types theirs. It is null for the bootstrap token. It uses nothing up, sets no cookie, and counts against the same limits as `/api/join/options`. If it gives anything but `code_invalid`, go on without a name. For a recovery link the options of `/api/recover/options` have the name in `user.displayName`, so the app asks for them when the link is opened. That uses nothing up either.
 - `404 code_invalid`: the code is wrong, expired, used, revoked or replaced. It can come from the second request too, when someone else was faster. The passkey just made on the device is then useless, and the person can delete it.
 - `400 invalid_name`: names have 1 to 60 characters, on one line, with something to see in them. Characters that show nothing are refused, because `Owner` and `Owner` with a zero-width space look the same to an admin who makes a recovery link. That is everything in Unicode's `Cc`, `Cf` and default-ignorable sets and the blank braille pattern, except where they hold an emoji together. Spaces at the ends are cut off, every other run of spaces becomes one, and the name is brought into Unicode's NFC form before it is measured. Names that differ in something visible, such as `Owner (admin)`, are allowed.
 - `409 name_taken`: someone here has this name. Signing up, joining and `PATCH /api/account` refuse it, because an admin who makes a recovery link goes by the name. Names are the same if they only differ in spaces, capitals, Unicode form (NFKC) or how an emoji is drawn. Look-alikes from another alphabet are not. It is checked before the passkey is made and again when the account is. Accounts that shared a name before this rule keep it. An account can change its name 20 times an hour.
@@ -494,13 +494,15 @@ The answer does not last, so a device where nobody is signed in asks again whene
 
 If the sync record cannot be read, the device does not know whether someone is signed in. It then never shows the screen, and does not ask.
 
-A device without a log waits a moment for the first answer, at most three seconds, so that Setup does not flash by.
+A device without a log does not show Setup before the first answer, because Setup would make way for the welcome screen a moment later. After ten seconds it says that Formline didn’t answer, with **Try again** and **Open Formline**. Without a connection it says that at once. A device with a log never waits longer than three seconds.
 
-Signing out and deleting the account lead to the welcome screen at once. The log stays on the device for when the same account signs in. After deleting the account nobody can, so the app downloads a backup right before. If the log was never in an account, the welcome screen offers to download it, and each [safety copy](#safety-copies), because Settings is out of reach there.
+Signing out leads to the sign-in screen at once, and so does every launch while a log here waits for its account. Deleting the account leads to the welcome screen, which says that the account is deleted. The log stays on the device for when the same account signs in. After deleting the account nobody can, so the app downloads a backup right before. If the log was never in an account, the welcome screen offers to download it, and each [safety copy](#safety-copies), because Settings is out of reach there.
 
 After creating an account the usual questions follow: [whose training this is](#first-sign-in-with-existing-local-data). [Another account's log](#events) is put away without a question.
 
-A failed sign-in points to creating an account, because a phone without a passkey for the site offers a QR code for "another device", which reads like the way in. `#/create` and `#/signin` lead straight to the two screens.
+A failed sign-in points to creating an account, because a phone without a passkey for the site offers a QR code for "another device", which reads like the way in. It also says that the admin can send a recovery link. `#/create` and `#/signin` lead straight to the two screens. **Not now** and signing in return to the screen that led there.
+
+Whoever goes from an invite or a recovery link to signing in finds a button back to it. The code is only held in memory for that, so Back never leads to one.
 
 ### From an invite to the Home Screen
 
@@ -613,7 +615,7 @@ The person who signs in may not be the one who trained here, so nothing is uploa
 
 1. **Back it up.** Clear `unclaimed` and `paused`, and run.
 2. **Start fresh.** Download the log as a file, set it aside as a safety copy and leave the device empty.
-3. **Not now.** Nothing changes, and nothing is uploaded. Signing out makes the data nobody's again.
+3. **Decide later.** Nothing changes, and nothing is uploaded. Signing out makes the data nobody's again.
 
 ```mermaid
 sequenceDiagram

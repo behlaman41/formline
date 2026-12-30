@@ -504,11 +504,12 @@ test.describe("with motion", () => {
       await finger.up();
     }
     await expect(current(page)).toHaveText("Today");
-    await page.goto(`${app.url}#/plan`);
-    await app.button("New plan").click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await flick(finger, "next");
-    await expect(current(page)).toHaveText("Plan");
+    // A question: New plan no longer asks one, it opens a screen of its own.
+    await page.goto(`${app.url}#/settings`);
+    await app.chooseBackup({ name: "log.json", content: exportData(log()) });
+    await expect(app.sheet("Replace this device’s log?")).toBeVisible();
+    await flick(finger, "before");
+    await expect(current(page)).toHaveText("Settings");
     expect(await screens(page)).toHaveLength(1);
   });
 

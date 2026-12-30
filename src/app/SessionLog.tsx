@@ -319,7 +319,9 @@ export function SessionLog({ session }: { session: Session }) {
       title: "Delete this workout?",
       body: [
         logged
-          ? `The ${plural(logged, "set")} you logged on ${dateText(at(session))} leave History and your trends, and your next targets are worked out without them.`
+          ? logged === 1
+            ? `The set you logged on ${dateText(at(session))} leaves History and your trends, and your next targets are worked out without it.`
+            : `The ${logged} sets you logged on ${dateText(at(session))} leave History and your trends, and your next targets are worked out without them.`
           : `Nothing was logged in it. It leaves History.`,
         comesBack(state, session)
           ? `${session.name} is then to do again this week.`

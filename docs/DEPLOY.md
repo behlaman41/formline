@@ -470,26 +470,27 @@ Deleting accounts does not make `formline.sqlite` smaller. The room stays inside
 
 Everything that somebody without your help can make the server store, and what stops it:
 
-| What                                       | At most                                                         | Takes                       |
-| ------------------------------------------ | --------------------------------------------------------------- | --------------------------- |
-| Accounts made by signing up                | 50 (`MAX_ACCOUNTS`), and 10 in any 24 hours                     |                             |
-| One account: training data, all copies     | 11 MB compressed                                                | 11 MB                       |
-| One account: names of its uploads          | 5,000                                                           | 0.4 MB                      |
-| One account: signed-in devices             | 50. The one used longest ago is signed out for the next         | 15 kB                       |
-| One account: passkeys                      | 20, and 20 added in any 24 hours                                | 0.3 MB if they are huge     |
-| One account: notifications                 | 10 devices, 1 rest for each and 10 reminders                    | 0.1 MB                      |
-| One account: passkeys added and removed    | The latest 500 entries in the audit log, none older than a year | 0.1 MB                      |
-| **One account in all**                     |                                                                 | **12 MB, so 600 MB for 50** |
-| The same entries of accounts that are gone | Gone after a year. 10 accounts a day with 40 entries each       | 30 MB                       |
-| Other entries in the audit log             | Kept for good. 20 a day, for 10 accounts made and deleted       | 1.5 MB a year               |
-| Passkey prompts that nobody answered       | 5 minutes, then cleared. 120 in 10 minutes from one address     | Next to nothing             |
+| What                                       | At most                                                                                 | Takes                       |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------------- |
+| Accounts made by signing up                | 50 (`MAX_ACCOUNTS`), and 10 in any 24 hours                                             |                             |
+| One account: training data, all copies     | 11 MB compressed                                                                        | 11 MB                       |
+| One account: names of its uploads          | 5,000                                                                                   | 0.4 MB                      |
+| One account: signed-in devices             | 50. The one used longest ago is signed out for the next                                 | 15 kB                       |
+| One account: passkeys                      | 20, and 20 added in any 24 hours                                                        | 0.3 MB if they are huge     |
+| One account: notifications                 | 10 devices, 1 rest for each and 10 reminders                                            | 0.1 MB                      |
+| One account: passkeys added and removed    | The latest 500 entries in the audit log, none older than a year                         | 0.1 MB                      |
+| **One account in all**                     |                                                                                         | **12 MB, so 600 MB for 50** |
+| The same entries of accounts that are gone | Gone after a year. 2,000 a day: 50 accounts with 40 each, replaced by 10 new ones a day | 150 MB                      |
+| Other entries in the audit log             | Kept for good. 20 a day, for 10 accounts made and deleted                               | 1.5 MB a year               |
+| Passkey prompts that nobody answered       | 5 minutes, then cleared. 120 in 10 minutes from one address                             | Next to nothing             |
 
-That is about 630 MB, plus 1.5 MB a year, if strangers do all they can. Expired sessions, prompts and old entries are cleared when the server starts and every ten minutes after that.
+That is about 750 MB, plus 1.5 MB a year, if strangers do all they can. Expired sessions, prompts and old entries are cleared when the server starts and every ten minutes after that.
 
 **What it does not cover:**
 
 - **Accounts that you invite** past `MAX_ACCOUNTS`, at 12 MB each.
 - **Files** next to the database, from `backup` and `restore`.
+- **Uploads that are still arriving.** They wait in `/var/tmp` on the machine's own disk, not on the volume: 6 MB for each account at most, and 1.2 GB with all 200 connections.
 - **The limits per address and per hour.** They are kept in memory, so they start again whenever the machine has slept, and many addresses get many times as much. No size above relies on them, except the last line: someone with many thousands of addresses could pile up prompts for a few minutes.
 
 A larger volume is only needed if you raise `MAX_ACCOUNTS`. It can be extended while the site runs (`fly volumes extend`), but never made smaller again.

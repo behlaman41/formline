@@ -174,9 +174,8 @@ export class BuilderScreen {
 
   /* The way in, and back */
 
-  /** On the first screen, and shorter under Plan → New plan. */
   get start() {
-    return this.app.button(/^Build my own( split)?$/);
+    return this.app.button("Build my own split");
   }
   get back() {
     return this.app.button("Back");
@@ -195,7 +194,7 @@ export class BuilderScreen {
   async askForPlan() {
     await this.app.tab("Plan");
     await this.app.button("New plan").click();
-    await expect(this.app.sheet("Build a new plan?")).toBeVisible();
+    await expect(this.app.setup.asksAgain).toBeVisible();
   }
   /** Says how far the draft is, and opens it where it was left. */
   async resume(progress: string) {

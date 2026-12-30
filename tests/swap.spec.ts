@@ -183,11 +183,7 @@ test("a swap from Today keeps the exercise out of new plans until it is allowed"
 
   const build = async () => {
     await app.tab("Plan");
-    await app.button("New plan").click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "Build a new plan" })
-      .click();
+    await app.setup.another();
     await setup.choose("Goal", "Specialize");
     await setup.next("Specialize");
     await setup.focusTile("Glutes").click();
@@ -204,7 +200,7 @@ test("a swap from Today keeps the exercise out of new plans until it is allowed"
   const without = (await app.editor.read()).flatMap((d) => d.lifts);
   expect(without.map((l) => l.name)).not.toContain(HIP);
   await app.button("Cancel").click();
-  await page.getByRole("button", { name: "Discard changes" }).click();
+  await page.getByRole("button", { name: "Discard new plan" }).click();
 
   await page.getByText("Exercises you avoid", { exact: false }).first().click();
   await app.button(`Allow ${HIP} again`).click();
@@ -804,4 +800,29 @@ test("at twice the text size, Undo leaves the lift where it was", async ({
   await undo.click();
   await expect(opener).toBeVisible();
   expect(await pane.evaluate((el) => el.scrollTop)).toBeCloseTo(chosen, 0);
+});
+
+test("a swap while editing says that other workouts keep the lift", async ({
+  app,
+}) => {
+  const { editor } = app;
+  await open(app, secondWeek());
+  await app.tab("Plan");
+  await app.button("Edit plan and goals").click();
+  const said = app.sheet("Swap exercise").getByText(/^Changes only /);
+  const swap = async (lift: string) => {
+    await editor.openDay("Day B");
+    const sheet = app.sheet("Day B");
+    await sheet.getByRole("button", { name: new RegExp(`^${lift}`) }).click();
+    await sheet.getByRole("button", { name: "Swap", exact: true }).click();
+    await expect(app.sheet("Swap exercise")).toBeVisible();
+  };
+  await swap(HIP);
+  await expect(said).toHaveText(
+    `Changes only Day B. Your other workouts keep ${HIP}.`,
+  );
+  await app.button("Close").click();
+  // A lift that is only here needs no such line.
+  await swap("Romanian Deadlift");
+  await expect(said).toHaveCount(0);
 });

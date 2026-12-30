@@ -245,23 +245,21 @@ test("replacing a block asks once, in red, and Cancel keeps both", async ({
   await expect(builder.start).toBeVisible();
 });
 
-test("a draft is replaced or discarded only when someone says so", async ({
-  app,
-}) => {
+test("a draft is replaced only when someone says so", async ({ app }) => {
   const builder = new BuilderScreen(app);
   const resume = app.button("Resume split · 1 of 2 days");
   await app.open();
   await builder.open(2);
   await builder.pick(UPPER.slice(0, 1));
   await builder.back.click();
-  const question = app.sheet("Start over?");
-  await app.button("Start over").click();
+  const question = app.sheet("Start the draft over?");
+  await app.button("Start the draft over").click();
   await question.getByRole("button", { name: "Keep draft" }).click();
   await expect(resume).toBeVisible();
 
   // Choosing to replace it and then closing the sheet has replaced nothing.
-  await app.button("Start over").click();
-  await question.getByRole("button", { name: "Replace draft" }).click();
+  await app.button("Start the draft over").click();
+  await question.getByRole("button", { name: "Start over" }).click();
   await expect(app.sheet("How many days?")).toBeVisible();
   await app
     .sheet("How many days?")
@@ -269,11 +267,16 @@ test("a draft is replaced or discarded only when someone says so", async ({
     .click();
   await expect(resume).toBeVisible();
 
-  await app.button("Start over").click();
-  await question.getByRole("button", { name: "Discard draft" }).click();
-  await expect(resume).toBeHidden();
+  await app.button("Start the draft over").click();
+  await question.getByRole("button", { name: "Start over" }).click();
+  await app
+    .sheet("How many days?")
+    .getByRole("button", { name: "3 days", exact: true })
+    .click();
+  await expect(builder.day(3)).toHaveAccessibleName("Day 3, empty");
+  await builder.back.click();
   await app.reload();
-  await expect(builder.start).toBeVisible();
+  await expect(app.button("Resume split · 0 of 3 days")).toBeVisible();
   await expect(resume).toHaveCount(0);
 });
 

@@ -191,8 +191,22 @@ function Picker({
     { title: "Same movement", list: shown.filter((x) => x.close) },
     { title: "Different movement", list: shown.filter((x) => !x.close) },
   ].filter((g) => g.list.length);
+  // From Plan a swap changes every workout with the lift. Here it does not.
+  const elsewhere =
+    slot &&
+    plan.days.some(
+      (d) =>
+        d.id !== day.id &&
+        d.slots.some((s) => s.exerciseId === slot.exerciseId),
+    );
   return (
     <>
+      {elsewhere && (
+        <p className="fs-note">
+          Changes only {day.name}. Your other workouts keep{" "}
+          {exercise(slot.exerciseId).name}.
+        </p>
+      )}
       <SearchBox value={query} onChange={setQuery} />
       <label className="fs-select">
         <span>Muscle</span>
@@ -310,6 +324,7 @@ export default function PlanEditor({
   dirty,
   asksOnBack,
   saveLabel,
+  inUse = false,
   entrance = "none",
   footerNotice,
   onChange,
@@ -322,6 +337,8 @@ export default function PlanEditor({
   /** Whether the system's Back would leave, not only go a step back. */
   asksOnBack: boolean;
   saveLabel: string;
+  /** Another plan is in use, and stays that until this one is saved. */
+  inUse?: boolean;
   /** How Review came up: with a new plan, as the next step, or at once. */
   entrance?: "built" | "forward" | "none";
   /** Optional unresolved-shortfall notice carried from Setup above Accept. */
@@ -390,6 +407,7 @@ export default function PlanEditor({
   const opened = useRef(plan);
   useEffect(() => whenIdle(() => void planWarnings(opened.current)), []);
 
+  const isNew = saveLabel !== "Save changes";
   const leaving = dirty && asksOnBack && !!onCancel;
   useEffect(
     () => (leaving ? guardBack(() => setView({ kind: "discard" })) : undefined),
@@ -564,9 +582,7 @@ export default function PlanEditor({
           <ChevronLeft size={22} aria-hidden="true" />
           Goals
         </button>
-        <span className="fs-nav-mid">
-          {saveLabel === "Save changes" ? "Edit plan" : "Review"}
-        </span>
+        <span className="fs-nav-mid">{isNew ? "Review" : "Edit plan"}</span>
         {onCancel && (
           <button
             type="button"
@@ -1260,20 +1276,24 @@ export default function PlanEditor({
 
       {view?.kind === "discard" && (
         <Dialog
-          title="Discard your changes?"
-          body="Your edits to this plan have not been saved."
+          title={isNew ? "Discard this new plan?" : "Discard your changes?"}
+          body={
+            !isNew
+              ? "Your edits to this plan have not been saved."
+              : `It hasn’t been saved.${inUse ? " Your current plan stays as it is." : ""}`
+          }
           onClose={closeSheet}
           actions={
             <>
               <button type="button" className="fs-primary" onClick={closeSheet}>
-                Keep editing
+                {isNew ? "Keep reviewing" : "Keep editing"}
               </button>
               <button
                 type="button"
                 className="fs-quiet is-danger"
                 onClick={onCancel}
               >
-                Discard changes
+                {isNew ? "Discard new plan" : "Discard changes"}
               </button>
             </>
           }

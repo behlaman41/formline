@@ -77,11 +77,16 @@ describe("Setup's draft", () => {
       expect(read?.trail).toEqual({ stops: [start, ...steps], cursor: now });
       expect(read?.profile).toEqual(draft.profile);
     }
-    // Plan → New plan has asked it already.
+    // Plan → New plan asks the same since then.
     const fresh: DraftId = { kind: "new", visit: "n", initial: null };
-    const trail = { stops: steps, cursor: 1 };
-    (await load()).writeDraft(fresh, { ...draft, trail });
-    expect((await load()).readDraft(fresh)?.trail).toEqual(trail);
+    (await load()).writeDraft(fresh, {
+      ...draft,
+      trail: { stops: steps, cursor: 1 },
+    });
+    expect((await load()).readDraft(fresh)?.trail).toEqual({
+      stops: [start, ...steps],
+      cursor: 2,
+    });
   });
 
   test("belongs to one kind of Setup, one visit and one plan", async () => {

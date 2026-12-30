@@ -82,6 +82,14 @@ async function signIn(app: App) {
     timeout: 20_000,
   });
 }
+/** Takes the only open invite back, and says yes to that. */
+async function withdraw(app: App) {
+  await app.button(/^Withdraw the invite/).click();
+  await app
+    .sheet("Withdraw this invite?")
+    .getByRole("button", { name: "Withdraw invite" })
+    .click();
+}
 /** Signed in with a plan, on the admin's own screen. */
 async function panel(app: App) {
   await signIn(app);
@@ -127,7 +135,7 @@ test("the admin sees who is here, how they came, and every invite", async ({
   await app.sheet("Send invite").getByRole("button", { name: "Close" }).click();
   const waiting = list(app.page, "Open invites").getByRole("listitem");
   await expect(waiting).toContainText(["Waiting"]);
-  await app.button(/^Withdraw the invite/).click();
+  await withdraw(app);
   await expect(app.page.getByText("No invites waiting.")).toBeVisible();
   await expect(
     list(app.page, "Past invites").getByRole("listitem"),
@@ -299,7 +307,7 @@ test("an invite that was used in the meantime brings the new person along", asyn
   await expect(places).toContainText("1 of 50 places used");
 
   await person(site).join(codeIn(forEve), "Eve");
-  await app.button(/^Withdraw the invite/).click();
+  await withdraw(app);
   await expect(app.region("Invites").getByRole("alert")).toContainText(
     "already used this invite",
   );
@@ -346,16 +354,16 @@ test("withdrawing without a connection says so once, and changes nothing", async
   const app = await phone(asha);
   await panel(app);
   const invites = app.region("Invites");
-  const withdraw = app.button(/^Withdraw the invite/);
-  await expect(withdraw).toBeVisible();
+  const button = app.button(/^Withdraw the invite/);
+  await expect(button).toBeVisible();
   site.fault = ({ url }) =>
     url?.startsWith("/api/invites") ? "drop" : undefined;
-  await withdraw.click();
+  await withdraw(app);
   await expect(invites.getByRole("alert")).toContainText("didn’t answer");
-  await expect(withdraw).toBeEnabled();
+  await expect(button).toBeEnabled();
   await expect(invites.getByRole("alert")).toHaveCount(1);
   site.fault = () => undefined;
-  await withdraw.click();
+  await withdraw(app);
   await expect(app.page.getByText("No invites waiting.")).toBeVisible();
   await expect(invites.getByRole("alert")).toHaveCount(0);
 });
@@ -371,7 +379,7 @@ test("a withdrawal goes on showing while a recovery link is asked for", async ({
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
   site.fault = ({ method }) => (method === "DELETE" ? held : undefined);
-  await app.button(/^Withdraw the invite/).click();
+  await withdraw(app);
   const row = list(app.page, "Open invites").getByRole("listitem");
   await expect(row).toContainText("Withdrawing…");
   await app.button("Recovery link for Asha").click();

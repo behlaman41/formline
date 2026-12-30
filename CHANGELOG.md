@@ -6,10 +6,18 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 
 ## [Unreleased]
 
+### Added
+
+- **Edit a past workout.** Open it in History and tap **Edit** to correct a set, mark it as skipped or delete the workout. It says what that does to your next targets, and each change can be undone.
+
 ### Changed
 
 - The first screen for someone without a plan asks **How do you want to start?** and shows both ways as equals: **Suggest a plan**, which leads through the four steps, and **Build my own split**. Building your own used to be a small link below the goals. A split in progress waits there with Resume and a way to start the draft over.
 - **Plan → New plan** asks the same question, so a split of your own from scratch is one of two clear choices. It says that your current plan stays until you confirm the new one, and both ways end in the same **Replace your plan?**.
+- **Swap says what it changes.** **This workout** or **Every workout**, with the same words on Today, in a workout and on Plan. On Today a swap for one workout starts it with the swap, and your plan stays the same. Keeping the old exercise out of future plans is now a switch that is off until you want it.
+- **An open workout is in sight everywhere.** A bar above the tabs of History, Plan and Settings shows how far it is and leads back into it, and Back returns to the screen you came from. One that was left open hours ago waits on Today, where it can be resumed or discarded.
+- **Finish with nothing logged** asks what you mean: discard the workout, so it stays next, or skip it and move on. A skipped workout is called that on Today and in History.
+- Today shows a workout you did today and leads to its log.
 - **An update is easier to notice.** Its line at the top has the app’s green and a solid **Update now**, and a soft light crosses it once when it arrives.
 
 ## [0.9.0] - 2026-12-30

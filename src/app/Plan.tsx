@@ -15,7 +15,6 @@ import {
   type State,
 } from "../model";
 import { helpedMuscles, overlaps } from "../movements";
-import { NewPlan } from "../builder/Start";
 import { allowAgain } from "../plan-swap";
 import { Notes, Rows } from "../notes";
 import { CHOSEN_REASON } from "../planning/dose";
@@ -287,7 +286,6 @@ export function PlanView() {
     return () => clearTimeout(timer);
   }, [uncovering]);
   const lower = useRef<ReactNode>(null);
-  const [replanning, setReplanning] = useState(false);
   const [expanded, setExpanded] = useKept(
     "days",
     () => new Set([state.nextDayId ?? plan.days[0]?.id]),
@@ -378,13 +376,15 @@ export function PlanView() {
         <button
           className="ui-secondary"
           disabled={!!active}
-          onClick={() => setReplanning(true)}
+          onClick={() => go("new")}
         >
           New plan
         </button>
       </div>
       {active && (
-        <p className="pl-locked">Finish this workout to edit your plan.</p>
+        <p className="pl-locked">
+          Finish this workout to edit or replace your plan.
+        </p>
       )}
 
       <BlockWeeks state={state} />
@@ -454,13 +454,6 @@ export function PlanView() {
         })}
       </section>
 
-      {replanning && !active && (
-        <NewPlan
-          state={state}
-          body={`Saving it ends this block and replaces upcoming workouts. Your ${plural(state.history.length, "logged workout")} will stay in history.`}
-          onClose={() => setReplanning(false)}
-        />
-      )}
       {swapping && (
         <SwapSheet
           slotId={swapping}

@@ -397,7 +397,6 @@ for (const width of [320, 390])
     expect(seen.cut).toBe(0);
     await builder.tap(cancel);
     await expect(dialogs(page)).toHaveCount(0);
-    await builder.askForPlan();
     await builder.tap(builder.start);
     await builder.tap(answer);
     await expect(asked).toBeVisible();

@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { NoticeBar } from "../account/parts";
 import { openNewest, readyVersion } from "../register";
+import { play } from "../ui/motion";
+import { overlayOpen, watchOverlays } from "./route";
 import { decide } from "./update";
 import type { Moment } from "./update";
 
@@ -32,6 +40,59 @@ function useReadyVersion() {
     addEventListener("formline:update-ready", listener);
     return () => removeEventListener("formline:update-ready", listener);
   }, readyVersion);
+}
+
+/**
+ * Makes the notice noticed, once. It comes down from the top edge, then a soft
+ * light crosses it while its arrows turn, and it is still from there on. It
+ * works from the first frame, and nothing below it moves for this.
+ */
+function useArrival(version: string | null, shown: boolean, offer: boolean) {
+  const bar = useRef<HTMLElement>(null);
+  /** The version the light has crossed for. Later clears it. */
+  const greeted = useRef<string | null>(null);
+  const covered = useSyncExternalStore(watchOverlays, overlayOpen);
+
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const slide = play(
+      bar.current,
+      [{ transform: "translateY(-100%)" }, { transform: "none" }],
+      "--t-sheet-in",
+      "--e-enter",
+    );
+    return () => slide?.cancel();
+  }, [shown]);
+
+  useEffect(() => {
+    // Behind a sheet nobody would see it, so it waits for that to close.
+    if (!shown || !offer || covered || greeted.current === version) return;
+    greeted.current = version;
+    const cross = (selector: string, from: string, to: string) =>
+      play(
+        bar.current!.querySelector(selector),
+        [
+          { transform: from, opacity: 1 },
+          // Once the bar has landed.
+          {
+            transform: from,
+            opacity: 1,
+            offset: 0.22,
+            easing: "cubic-bezier(0.4, 0, 0.3, 1)",
+          },
+          { transform: to, opacity: 1 },
+        ],
+        1300,
+        "linear",
+      );
+    const moves = [
+      cross(".ac-notice-light", "translateX(-100%)", "translateX(200%)"),
+      cross(".ac-notice-copy > svg", "rotate(0deg)", "rotate(360deg)"),
+    ];
+    return () => moves.forEach((move) => move?.cancel());
+  }, [version, shown, offer, covered]);
+
+  return { bar, greeted };
 }
 
 /**
@@ -121,9 +182,16 @@ export function UpdateNotice({
     };
   }, [version]);
 
-  if (!version || !asking || hidden) return null;
+  // The other two texts say what to do instead. They look like the same notice,
+  // without the light and without a button that stands out: it is not the way.
+  const offer = !busy && before !== version;
+  const shown = !!version && asking && !hidden;
+  const { bar, greeted } = useArrival(version, shown, offer);
+
+  if (!shown) return null;
   return (
     <NoticeBar
+      ref={bar}
       tone="update"
       label="App update"
       text={
@@ -137,12 +205,14 @@ export function UpdateNotice({
       <button
         onClick={() => {
           presence.current.later = true;
+          greeted.current = null;
           setAsking(false);
         }}
       >
         Later
       </button>
       <button
+        className={offer ? "ac-notice-go" : undefined}
         onClick={() =>
           onUpdate(async () => {
             const answer = await openNewest();

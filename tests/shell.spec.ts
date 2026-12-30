@@ -584,10 +584,12 @@ for (const way of ["Escape", "the backdrop", "the system's Back"])
   test(`${way} cancels a question and nothing else`, async ({ app }) => {
     const { page } = app;
     await open(app);
-    await app.tab("Plan");
-    const opener = app.button("New plan");
+    await app.button(/^Start /).click();
+    await expect(app.workout.screen).toBeVisible();
+    await app.button(/^Today, workout/).click();
+    const opener = app.button("Discard workout");
     await opener.click();
-    const question = app.sheet("Build a new plan?");
+    const question = app.sheet("Discard this workout?");
     await expect(question).toBeVisible();
     await expect.poll(() => layer(page)).toBe(1);
     // Nothing is chosen for someone who presses a key too early.
@@ -596,20 +598,23 @@ for (const way of ["Escape", "the backdrop", "the system's Back"])
     else if (way === "the backdrop") await page.touchscreen.tap(195, 40);
     else await page.goBack();
     await expect(question).toHaveCount(0);
-    await expect(app.heading("Synthetic")).toBeVisible();
+    await expect(app.button("Resume workout")).toBeVisible();
     await expect(opener).toBeFocused();
     await expect.poll(() => layer(page)).toBe(0);
-    expect(await hash(page)).toBe("#/plan");
+    expect(await hash(page)).toBe("#/today");
   });
 
 for (const way of ["two steps back at once", "a typed address"])
-  test(`a question does not follow ${way}`, async ({ app }) => {
+  test(`a sheet does not follow ${way}`, async ({ app }) => {
     const { page } = app;
     await open(app);
     await app.tab("History");
     await app.tab("Plan");
-    await app.button("New plan").click();
-    await expect(app.sheet("Build a new plan?")).toBeVisible();
+    await app
+      .button(/^Swap /)
+      .first()
+      .click();
+    await expect(app.sheet(/^Swap /)).toBeVisible();
     await expect.poll(() => layer(page)).toBe(1);
     await page.evaluate((typed) => {
       if (typed) location.hash = "#/history";
@@ -627,11 +632,7 @@ test("a reload in between leaves no second copy of a tab to go back through", as
   const { page } = app;
   await open(app);
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await expect(app.heading("Choose your goal")).toBeVisible();
   await expect.poll(() => hash(page)).toBe("#/new");
   await app.reload();
@@ -744,20 +745,24 @@ test("a step is added before what it leads to is on the screen", async ({
   const seen = () =>
     page.evaluate(() => (window as unknown as { seen: string[] }).seen);
   await app.button("New plan").click();
-  const question = app.sheet("Build a new plan?");
-  await expect.poll(() => layer(page)).toBe(1);
+  await expect(app.setup.asksAgain).toBeVisible();
   expect(await seen()).toEqual(["Synthetic"]);
-  await question.getByRole("button", { name: "Build a new plan" }).click();
-  await expect(app.heading("Choose your goal")).toBeVisible();
-  await app.setup.next("Set muscle priorities");
+  await app.setup.suggest();
   await expect.poll(() => layer(page)).toBe(1);
-  expect(await seen()).toEqual(["Synthetic", "Choose your goal"]);
+  await app.setup.next("Set muscle priorities");
+  await expect.poll(() => layer(page)).toBe(2);
+  expect(await seen()).toEqual([
+    "Synthetic",
+    "How do you want to start your new plan?",
+    "Choose your goal",
+  ]);
 
   await page.goBack();
   await expect(app.heading("Choose your goal")).toBeVisible();
   await page.goBack();
+  await expect(app.setup.asksAgain).toBeVisible();
+  await page.goBack();
   await expect(app.button("New plan")).toBeVisible();
-  await expect(question).toHaveCount(0);
   expect(await hash(page)).toBe("#/plan");
 });
 
@@ -1324,8 +1329,11 @@ for (const way of ["a sheet closes", "Back leads on", "Back follows a reload"])
     await open(app);
     if (way === "a sheet closes") {
       await app.tab("Plan");
-      await app.button("New plan").click();
-      await expect(app.sheet("Build a new plan?")).toBeVisible();
+      await app
+        .button(/^Swap /)
+        .first()
+        .click();
+      await expect(app.sheet(/^Swap /)).toBeVisible();
       await expect.poll(() => layer(page)).toBe(1);
       await afterStep(page, "#/settings");
       await page.keyboard.press("Escape");

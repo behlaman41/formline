@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { message, totalPasses } from "../app/data";
+import { message } from "../app/data";
+import { ReplacePlan } from "../app/ReplacePlan";
 import { here, leave } from "../app/route";
 import type { Plan, State } from "../model";
 import { idbStore } from "../sync/store";
-import { Dialog } from "../ui/Dialog";
 import Builder from "./Builder";
 import { finalPlan, saveProblem, settle, type Draft } from "./model";
 import { refusalOf, useOwner, useShelf } from "./owner";
@@ -215,7 +215,7 @@ function Open({
         saving={saving}
       />
       {asking && state && (
-        <Replace
+        <ReplacePlan
           first={finalPlan(asking).days[0].name}
           state={state}
           newer={base !== blockMark(state)}
@@ -224,51 +224,5 @@ function Open({
         />
       )}
     </>
-  );
-}
-
-function Replace({
-  first,
-  state,
-  newer,
-  onReplace,
-  onClose,
-}: {
-  first: string;
-  state: State;
-  /** It is not the plan that was there when the draft was started. */
-  newer: boolean;
-  onReplace: () => void;
-  onClose: () => void;
-}) {
-  const { plan, blockComplete, pass, nextDayId } = state;
-  const next = plan.days.find((day) => day.id === nextDayId)?.name;
-  return (
-    <Dialog
-      title="Replace your plan?"
-      detail={
-        newer && (
-          <p className="be-newer">
-            Your plan has changed since you started this split. It is now
-            <b>{plan.name}</b>
-            {blockComplete
-              ? "Block complete"
-              : `Week ${pass} of ${totalPasses(state)} · next ${next}`}
-          </p>
-        )
-      }
-      body={`Your next workout will be ${first}. ${blockComplete ? "" : "This ends the current block. "}Past workouts stay in History.`}
-      onClose={onClose}
-      actions={
-        <>
-          <button type="button" className="ui-danger" onClick={onReplace}>
-            Replace plan
-          </button>
-          <button type="button" className="ui-secondary" onClick={onClose}>
-            Cancel
-          </button>
-        </>
-      }
-    />
   );
 }

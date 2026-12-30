@@ -4,7 +4,8 @@ import { flushSync } from "react-dom";
 import { Context } from "./app/context";
 import { loadable } from "./app/loadable";
 import { guardBack, here, overlayOpen, watchOverlays } from "./app/route";
-import { BuildOwn, OwnWay } from "./builder/Start";
+import { ReplacePlan } from "./app/ReplacePlan";
+import { OwnWay } from "./builder/Start";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
 import {
@@ -109,9 +110,23 @@ export default function Setup({
     initial: initial ?? null,
   }));
   const visitKey = draftId.visit;
-  /** With no plan yet, how to get one is asked first. Plan → New plan has
-      asked that already. */
-  const asksHow = draftId.kind === "first" || draftId.kind === "over";
+  const { kind } = draftId;
+  /** Every new plan begins with the same question, wherever it was asked for. */
+  const question =
+    kind === "edit"
+      ? undefined
+      : kind === "new"
+        ? {
+            title: "How do you want to start your new plan?",
+            text: `Your current plan stays until you confirm the new one.${hasHistory ? " Logged workouts stay in History." : ""}`,
+          }
+        : {
+            title: "How do you want to start?",
+            text:
+              kind === "over"
+                ? "Saving a plan replaces the data that couldn’t be opened."
+                : undefined,
+          };
   const [restored] = useState<SetupDraft | null>(() => readDraft(draftId));
   /** Saved or cancelled, unless Setup is still there and goes on. */
   const finished = useRef(false);
@@ -167,10 +182,7 @@ export default function Setup({
   const [trail, setTrail] = useState<SetupTrail>(
     () =>
       restored?.trail ??
-      initTrail(
-        !!initial && !equipment,
-        asksHow ? START : initial && equipment ? 3 : 0,
-      ),
+      initTrail(!!initial && !equipment, question ? START : equipment ? 3 : 0),
   );
   const [choosing, setChoosing] = useState(false);
   const [building, setBuilding] = useState(false);
@@ -183,6 +195,8 @@ export default function Setup({
   const buildReqRef = useRef(0);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
   const [gap, setGap] = useState<{ plan: Plan; saving: boolean } | null>(null);
+  /** A plan that waits for a yes, because it ends the one in use. */
+  const [replacing, setReplacing] = useState<Plan | null>(null);
   const [agreed, setAgreed] = useState<Muscle[]>(
     () => restored?.agreed ?? (initial ? missingFocus(initial) : []),
   );
@@ -366,6 +380,9 @@ export default function Setup({
     onSave(saved, reuse);
   };
 
+  const confirmSave = (next: Plan) =>
+    kind === "new" ? setReplacing(next) : finishSave(next, reuseWeights);
+
   const finishCancel = onCancel
     ? () => {
         finished.current = true;
@@ -494,15 +511,17 @@ export default function Setup({
   const save = () => {
     if (!plan) return;
     if (unmet(plan).length) setGap({ plan, saving: true });
-    else finishSave(plan, reuseWeights);
+    else confirmSave(plan);
   };
 
+  /** To the new plan, which is not the one that Plan shows. */
+  const backLabel = initial ? "Back to plan" : "Back to review";
   const lost = gap ? unmet(gap.plan) : [];
   const accept = () => {
     if (!gap) return;
     setAgreed([...agreed, ...lost]);
     setGap(null);
-    if (gap.saving) finishSave(gap.plan, reuseWeights);
+    if (gap.saving) confirmSave(gap.plan);
     else show(gap.plan);
   };
 
@@ -538,6 +557,7 @@ export default function Setup({
           dirty={unsaved}
           asksOnBack={trail.cursor === 0}
           saveLabel={initial ? "Save changes" : "Accept plan"}
+          inUse={kind === "new"}
           entrance={
             arrival === "built" || arrival === "forward" ? arrival : "none"
           }
@@ -641,7 +661,7 @@ export default function Setup({
             setProfile(applySetup(profile, next));
           }}
           finishLabel={
-            !plan ? "Build my plan" : pending ? "Update plan" : "Back to plan"
+            !plan ? "Build my plan" : pending ? "Update plan" : backLabel
           }
           busy={building}
           error={error}
@@ -661,10 +681,10 @@ export default function Setup({
                   }
                 : undefined
           }
-          leaveLabel={plan ? "Back to plan" : "Cancel"}
+          leaveLabel={plan ? backLabel : "Cancel"}
           onRestore={plan ? undefined : onRestore}
-          asksHow={asksHow}
-          own={asksHow ? <OwnWay /> : plan ? undefined : <BuildOwn />}
+          question={question}
+          own={question && <OwnWay />}
         />
       )}
       {choosing && plan && (
@@ -727,6 +747,17 @@ export default function Setup({
             </p>
           )}
         </Sheet>
+      )}
+      {replacing && app && (
+        <ReplacePlan
+          first={replacing.days[0].name}
+          state={app.state}
+          onReplace={() => {
+            setReplacing(null);
+            finishSave(replacing, reuseWeights);
+          }}
+          onClose={() => setReplacing(null)}
+        />
       )}
       {gap && (
         <Sheet

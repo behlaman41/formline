@@ -258,10 +258,10 @@ test("a draft stays until a template is chosen in its place", async ({
   const before = await stored(page);
   expect(before).toContain("barbell-bench-press");
   const open = async () => {
-    await app.button("Start over").tap();
+    await app.button("Start the draft over").tap();
     await app
-      .sheet("Start over?")
-      .getByRole("button", { name: "Replace draft" })
+      .sheet("Start the draft over?")
+      .getByRole("button", { name: "Start over" })
       .tap();
     await useTemplate(app).tap();
     await expect(templateSheet(app)).toContainText(
@@ -386,7 +386,7 @@ async function restore(app: App, state: State) {
   await app.chooseBackup({ name: "plan.json", content: exportData(state) });
   await expect(app.button(/^Start /)).toBeVisible();
 }
-/** Plan → New plan → Build my own. */
+/** Plan → New plan → Build my own split. */
 async function askForStart(app: App) {
   const builder = new BuilderScreen(app);
   await builder.askForPlan();
@@ -559,10 +559,10 @@ test("a draft stays until the plan is copied in its place", async ({ app }) => {
   await builder.back.click();
   const before = await stored(page);
   await builder.askForPlan();
-  await app.button("Start over").tap();
+  await app.button("Start the draft over").tap();
   await app
-    .sheet("Start over?")
-    .getByRole("button", { name: "Replace draft" })
+    .sheet("Start the draft over?")
+    .getByRole("button", { name: "Start over" })
     .tap();
   await expect(countSheet(app)).toContainText(
     "Choosing a number or copying your plan replaces your draft.",
@@ -572,11 +572,10 @@ test("a draft stays until the plan is copied in its place", async ({ app }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(await stored(page)).toBe(before);
 
-  await builder.askForPlan();
-  await app.button("Start over").tap();
+  await app.button("Start the draft over").tap();
   await app
-    .sheet("Start over?")
-    .getByRole("button", { name: "Replace draft" })
+    .sheet("Start the draft over?")
+    .getByRole("button", { name: "Start over" })
     .tap();
   await copyPlan(app).tap();
   await expect(app.heading("Winter block")).toBeVisible();

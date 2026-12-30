@@ -217,10 +217,20 @@ function People() {
                               busy={withdrawing.busy && leaving === invite.id}
                               doing="Withdrawing…"
                               disabled={inviting.busy || withdrawing.busy}
-                              onClick={() => {
-                                setLeaving(invite.id);
-                                void withdrawing.run(() => withdraw(invite.id));
-                              }}
+                              onClick={() =>
+                                ask({
+                                  title: "Withdraw this invite?",
+                                  body: `${made}. Its link stops working for good.`,
+                                  action: "Withdraw invite",
+                                  danger: true,
+                                  onConfirm: () => {
+                                    setLeaving(invite.id);
+                                    void withdrawing.run(() =>
+                                      withdraw(invite.id),
+                                    );
+                                  },
+                                })
+                              }
                             >
                               Withdraw
                             </TaskButton>

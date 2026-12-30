@@ -344,11 +344,7 @@ test("start from logged training appears only with at least two completed weeks 
 
   // Only 1 completed week: option must be completely hidden.
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -369,11 +365,7 @@ test("start from logged training appears only with at least two completed weeks 
 
   // Now 2 completed weeks exist: option appears with week count and weekly sets.
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
@@ -395,7 +387,7 @@ test("start from logged training appears only with at least two completed weeks 
   await expect(
     page.getByText(/(Recent volume|\+ recent volume) · \d+ sets\/week/),
   ).toBeVisible();
-  await app.button("Accept plan").click();
+  await app.setup.replace();
   const { data } = await app.exportBackup();
   expect(Object.keys(planIn(data).profile.recent).length).toBeGreaterThan(0);
 });
@@ -603,11 +595,7 @@ test("capture webkit logged-training screenshots", async ({ app }, info) => {
 
   await completeWeeks(app, 2);
   await app.tab("Plan");
-  await app.button("New plan").click();
-  await app
-    .sheet("Build a new plan?")
-    .getByRole("button", { name: "Build a new plan" })
-    .click();
+  await app.setup.another();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");

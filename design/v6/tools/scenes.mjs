@@ -35,7 +35,7 @@ function builderStills() {
   const scenes = [
     still("setup", "The way in from Setup", null, [{ waitVisible: OWN }], { route: "#/today" }),
     still("days", "How many days", null, [{ tap: OWN, afterMs: 500 }, { waitVisible: DIALOG }], { route: "#/today" }),
-    still("plan", "The way in from Plan", null, [{ tap: { role: "button", name: "New plan" }, afterMs: 500 }, { waitVisible: { role: "button", name: "Build my own", within: DIALOG } }], { fixture: "month", route: "#/plan" }),
+    still("plan", "The way in from Plan", null, [{ tap: { role: "button", name: "New plan" }, afterMs: 500 }, { waitVisible: OWN }], { fixture: "month", route: "#/plan" }),
     still("resume", "A draft waits on the first screen", "states", [{ waitVisible: { role: "button", name: /^Resume split/ } }], { route: "#/today" }),
     still("empty", "First day, empty", "blank"),
     still("picking", "Picking lifts", "blank", [pickLift("barbell-bench-press"), pickLift("seated-cable-row"), pickLift("lat-pulldown")]),
@@ -1290,22 +1290,24 @@ export function buildMotionScenes(meta) {
     },
     {
       id: "motion-dialog-confirm-open",
-      title: "Dialog open: Confirm new plan",
-      fixture: "month",
-      route: "#/plan",
+      title: "Dialog open: Discard workout",
+      fixture: "workoutLogging",
+      route: "#/workout",
+      setup: [{ tap: { role: "button", name: /Today/i }, afterMs: 500 }],
       action: {
         kind: "tap",
-        target: { role: "button", name: "New plan" },
+        target: { role: "button", name: "Discard workout" },
       },
       settleWaitMs: 420,
     },
     {
       id: "motion-dialog-confirm-close",
-      title: "Dialog close: Confirm new plan",
-      fixture: "month",
-      route: "#/plan",
+      title: "Dialog close: Discard workout",
+      fixture: "workoutLogging",
+      route: "#/workout",
       setup: [
-        { tap: { role: "button", name: "New plan" }, afterMs: 320 },
+        { tap: { role: "button", name: /Today/i }, afterMs: 500 },
+        { tap: { role: "button", name: "Discard workout" }, afterMs: 320 },
         { waitVisible: DIALOG },
       ],
       action: {

@@ -41,7 +41,7 @@ export function Stepper({
   );
 }
 
-/** One of the ways to a first plan: a whole card to tap. */
+/** One of the ways to a new plan: a whole card to tap. */
 export function Way({
   glyph,
   title,

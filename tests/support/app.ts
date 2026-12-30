@@ -202,10 +202,28 @@ class SetupScreen {
   get asks() {
     return this.app.heading("How do you want to start?");
   }
+  /** What Plan → New plan asks first. */
+  get asksAgain() {
+    return this.app.heading("How do you want to start your new plan?");
+  }
   /** Answers it with the four steps. */
   async suggest() {
     await this.app.button("Suggest a plan").click();
     await expect(this.app.heading("Choose your goal")).toBeVisible();
+  }
+  /** Plan → New plan, answered with the four steps. */
+  async another() {
+    await this.app.button("New plan").click();
+    await expect(this.asksAgain).toBeVisible();
+    await this.suggest();
+  }
+  /** Takes a suggested plan in place of the one in use. */
+  async replace() {
+    await this.app.button("Accept plan").click();
+    await this.app
+      .sheet("Replace your plan?")
+      .getByRole("button", { name: "Replace plan" })
+      .click();
   }
 
   /** Finds an option by its visible text, which can differ from its label. */

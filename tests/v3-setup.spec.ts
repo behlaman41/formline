@@ -78,11 +78,7 @@ for (const reuse of [false, true]) {
     await app.workout.logAll(first.lifts[0], { kg: "60", rir: "2" });
     await app.workout.finish();
     await app.tab("Plan");
-    await app.button("New plan").click();
-    await app
-      .sheet("Build a new plan?")
-      .getByRole("button", { name: "Build a new plan" })
-      .click();
+    await app.setup.another();
     if (reuse) await setup.choose("Starting weights", "Use past lifts");
     await setup.next("Set muscle priorities");
     await setup.next("Plan your time");
@@ -90,7 +86,7 @@ for (const reuse of [false, true]) {
     await setup.next("Equipment and effort");
     await setup.toggleEquipment("Bodyweight", false);
     await setup.build();
-    await app.button("Accept plan").click();
+    await app.setup.replace();
     await app.expectNotice(
       "New plan started. Your history is still here.",
       app.button(/^Start /),

@@ -1,7 +1,7 @@
 import { useContext, useState } from "react";
 import { useAccounts } from "../account/context";
 import { Context } from "../app/context";
-import { go, here } from "../app/route";
+import { go, here, leave } from "../app/route";
 import type { State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
 import { SplitGlyph, Way } from "../setup/parts";
@@ -17,10 +17,10 @@ import {
   templateDraft,
   templates,
 } from "./starts";
-import { blockMark, clearDraft, putDraft, type Shelf } from "./storage";
+import { blockMark, putDraft, type Shelf } from "./storage";
 import "./entry.css";
 
-/* The ways into the builder: the first setup screen, and Plan → New plan. */
+/* The way into the builder, from the first question of Setup. */
 
 /** The builder takes the place of Setup, so leaving it leads to Plan. */
 const openBuilder = () => go("build", "", here().page === "new");
@@ -103,8 +103,10 @@ function StartSheet({
         </p>
       )}
       <p className="ui-panel-text be-note">
-        Tap lifts to fill each day. Your draft saves on this device as you go.
-        Only Save plan makes it active.
+        Tap lifts to fill each day. Your draft saves on this device as you go.{" "}
+        {state
+          ? "Your current plan stays until you save this one."
+          : "Only Save plan makes it active."}
       </p>
       <div className="be-shortcuts">
         <button
@@ -135,39 +137,29 @@ function StartSheet({
 }
 
 function OverDialog({
-  owner,
+  state,
   shelf,
   onReplace,
   onClose,
 }: {
-  owner: string;
+  state: State | null;
   shelf: Shelf;
   onReplace: () => void;
   onClose: () => void;
 }) {
-  const [stuck, setStuck] = useState(false);
   return (
     <Dialog
-      title="Start over?"
-      body={
-        stuck
-          ? "The draft couldn’t be removed from this device. Try again."
-          : shelf.kind === "draft"
-            ? `Your draft has lifts on ${progress(shelf.draft)}. Your plan and History stay as they are.`
-            : "Your draft can’t be opened in this version of Formline. Your plan and History stay as they are."
-      }
+      title="Start the draft over?"
+      body={`${
+        shelf.kind === "draft"
+          ? `It has lifts on ${progress(shelf.draft)}.`
+          : "It can’t be opened in this version of Formline."
+      } New days replace it.${state ? " Your plan and History stay." : ""}`}
       onClose={onClose}
       actions={
         <>
           <button type="button" className="ui-danger" onClick={onReplace}>
-            Replace draft
-          </button>
-          <button
-            type="button"
-            className="ui-danger be-discard"
-            onClick={() => (clearDraft(owner) ? onClose() : setStuck(true))}
-          >
-            Discard draft
+            Start over
           </button>
           <button type="button" className="ui-secondary" onClick={onClose}>
             Keep draft
@@ -199,6 +191,8 @@ function DoubtSheet({ doubt, onClose }: { doubt: Doubt; onClose: () => void }) {
               className="ui-primary"
               onClick={() => {
                 onClose();
+                // Questions about the account wait while a plan is being made.
+                leave("plan");
                 decide();
               }}
             >
@@ -222,7 +216,7 @@ function DoubtSheet({ doubt, onClose }: { doubt: Doubt; onClose: () => void }) {
 
 type Step = "count" | "over" | "doubt";
 
-function useStart(state: State | null, onClose?: () => void) {
+function useStart(state: State | null) {
   const found = useOwner();
   const { owner } = found;
   // Without a log there is nothing to take. Saving checks whose place it is.
@@ -240,19 +234,14 @@ function useStart(state: State | null, onClose?: () => void) {
       : null;
   const open = (step: Step) =>
     owner !== null && setOpened({ step: doubt ? "doubt" : step, owner });
-  const close = () => {
-    setOpened(null);
-    onClose?.();
-  };
+  const close = () => setOpened(null);
   return {
     shelf,
-    step,
     ready: owner !== null,
     /** Nothing that is there is ever replaced without asking. */
     begin: () => open(shelf.kind === "empty" ? "count" : "over"),
     resume: () => {
       if (doubt) return open("doubt");
-      onClose?.();
       openBuilder();
     },
     sheet:
@@ -267,7 +256,7 @@ function useStart(state: State | null, onClose?: () => void) {
         />
       ) : (
         <OverDialog
-          owner={owner}
+          state={state}
           shelf={shelf}
           onReplace={() => open("count")}
           onClose={close}
@@ -290,108 +279,23 @@ export function OwnWay() {
           <Way
             glyph={<SplitGlyph />}
             title={resumeLabel(shelf)}
-            text="Your draft is saved on this device."
+            text="Your unfinished draft, saved on this device."
             onClick={resume}
           />
           <button type="button" className="ui-quiet" onClick={begin}>
-            Start over
+            Start the draft over
           </button>
         </div>
       ) : (
         <Way
           glyph={<SplitGlyph />}
           title="Build my own split"
-          text="Choose your days and lifts yourself."
+          text="From scratch: your days, your lifts."
           disabled={!ready}
           onClick={begin}
         />
       )}
       {sheet}
     </>
-  );
-}
-
-/** Below the goals of another plan, after New plan has offered it as well. */
-export function BuildOwn() {
-  const state = useContext(Context)?.state ?? null;
-  const { shelf, ready, begin, resume, sheet } = useStart(state);
-  return (
-    <>
-      {shelf.kind === "draft" ? (
-        <>
-          <button
-            type="button"
-            className="ui-secondary be-resume"
-            onClick={resume}
-          >
-            {resumeLabel(shelf)}
-          </button>
-          <button type="button" className="ui-quiet" onClick={begin}>
-            Start over
-          </button>
-        </>
-      ) : (
-        <button
-          type="button"
-          className="ui-quiet"
-          disabled={!ready}
-          onClick={begin}
-        >
-          Build my own
-        </button>
-      )}
-      {sheet}
-    </>
-  );
-}
-
-/** Asked under Plan → New plan. Neither way changes anything yet. */
-export function NewPlan({
-  state,
-  body,
-  onClose,
-}: {
-  state: State;
-  body: string;
-  onClose: () => void;
-}) {
-  const { shelf, step, ready, begin, resume, sheet } = useStart(state, onClose);
-  if (step) return sheet;
-  return (
-    <Dialog
-      title="Build a new plan?"
-      body={body}
-      onClose={onClose}
-      actions={
-        <>
-          <button
-            type="button"
-            className="ui-primary"
-            onClick={() => {
-              onClose();
-              go("new");
-            }}
-          >
-            Build a new plan
-          </button>
-          <button
-            type="button"
-            className="ui-secondary"
-            disabled={!ready}
-            onClick={shelf.kind === "draft" ? resume : begin}
-          >
-            {shelf.kind === "draft" ? resumeLabel(shelf) : "Build my own"}
-          </button>
-          {shelf.kind === "draft" && (
-            <button type="button" className="ui-quiet" onClick={begin}>
-              Start over
-            </button>
-          )}
-          <button type="button" className="ui-secondary" onClick={onClose}>
-            Cancel
-          </button>
-        </>
-      }
-    />
   );
 }

@@ -152,6 +152,13 @@
   }
 }
 
+/* One line at a time. An update can be put off, and then the other comes back.
+   A change to the account that may be someone else's work comes before both. */
+.ui-notices:has(.is-update) .ac-notice.is-attention,
+.ui-notices:has(.is-problem) .ac-notice.is-update {
+  display: none;
+}
+
 /* ── Entry: what it is about, and below it a sheet with what to do ── */
 
 .ui-stage > .fl-alone.ac-enter {

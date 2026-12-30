@@ -299,7 +299,7 @@ export function serveApi(
     if (route.limit) limits.use(route.limit, address);
     const accountId = session?.accountId ?? "";
     /** What to call at the end, whatever happens. */
-    const leaving: (() => unknown)[] = [];
+    const leaving: (() => void)[] = [];
     let moved = 0;
     try {
       let body: Buffer = Buffer.alloc(0);
@@ -307,11 +307,14 @@ export function serveApi(
         leaving.push(await own.write.enter(accountId));
         limits.use("sync", accountId);
         const upload = await spool(request, route.maxBytes, transferMs);
-        leaving.push(upload.close);
-        // Only now that nothing depends on the sender any more.
-        leaving.push(await storingFrom.enter(address));
-        leaving.push(await storing.enter());
-        body = await upload.read();
+        try {
+          // Only now that nothing depends on the sender any more.
+          leaving.push(await storingFrom.enter(address));
+          leaving.push(await storing.enter());
+          body = await upload.read();
+        } finally {
+          await upload.close();
+        }
         moved = body.length;
       } else if (route.sync === "read") {
         limits.check("downloadByAccount", accountId);
@@ -342,7 +345,15 @@ export function serveApi(
       await reply(response, answer);
     } finally {
       tidyUp(moved);
-      for (const leave of leaving.reverse()) await leave();
+      for (const leave of leaving.reverse())
+        try {
+          leave();
+        } catch (error) {
+          // The others must still go, or an account could never sync again.
+          log(
+            `Error after ${request.method} ${pathOf(request)}: ${(error as Error).stack}`,
+          );
+        }
     }
   }
 

@@ -123,7 +123,7 @@ export async function readBody(
 export interface Spooled {
   size: number;
   read: () => Promise<Buffer>;
-  /** Removes it. */
+  /** Removes it. Never fails, as nothing in it is needed any more. */
   close: () => Promise<void>;
 }
 
@@ -145,6 +145,7 @@ export async function spool(
 ): Promise<Spooled> {
   const path = join(SPOOL_DIR, `formline-${randomUUID()}`);
   const file = await open(path, "wx+", 0o600);
+  const close = () => file.close().catch(() => {});
   try {
     // It has no name from here on, and is gone once it is closed, whatever
     // happens to this process.
@@ -167,10 +168,10 @@ export async function spool(
         }
         return body;
       },
-      close: () => file.close(),
+      close,
     };
   } catch (error) {
-    await file.close();
+    await close();
     if ((error as { code?: string }).code === "ENOSPC")
       throw new ApiError(507, "storage_full");
     throw error;

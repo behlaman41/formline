@@ -1,6 +1,7 @@
 /** What a few accounts that stall, or ask without end, can do to the others. */
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import {
   connect,
   createServer,
@@ -8,10 +9,25 @@ import {
   type Socket,
 } from "node:net";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Turns } from "./limits.ts";
 import type { Device } from "./testing/device.ts";
 import { Harness, HOUR } from "./testing/harness.ts";
+
+/** What a test does to the files that uploads wait in. */
+const disk = vi.hoisted(() => ({
+  change: (_file: FileHandle): void => {},
+}));
+vi.mock(import("node:fs/promises"), async (original) => {
+  const real = await original();
+  const open: typeof real.open = async (...args) => {
+    const file = await real.open(...args);
+    disk.change(file);
+    return file;
+  };
+  return { ...real, open };
+});
+const failure = (code: string) => Object.assign(new Error(code), { code });
 
 const MB = 1024 * 1024;
 const busy = { status: 503, body: { error: "busy" } };
@@ -39,6 +55,7 @@ async function open(harness: Harness) {
 }
 beforeEach(() => open(new Harness()));
 afterEach(async () => {
+  disk.change = () => {};
   for (const socket of sockets.splice(0)) socket.destroy();
   door.close();
   await h.destroy();
@@ -218,6 +235,42 @@ describe("uploads", () => {
     expect((await owner.put(small, null)).status).toBe(200);
     expect((await owner.put("{", null)).status).toBe(400);
     expect(left()).toEqual(before);
+  });
+
+  it("go on when a file cannot be closed properly", async () => {
+    disk.change = (file) => {
+      const close = file.close.bind(file);
+      file.close = async () => {
+        await close();
+        throw failure("EIO");
+      };
+    };
+    const { revision } = (await owner.put(small, null)).body;
+    const [reply, ms] = await timed(owner.put(small, revision));
+    expect(reply.status).toBe(200);
+    expect(ms).toBeLessThan(1_000);
+  }, 10_000);
+
+  it("give their space back before they are stored", async () => {
+    let open = 0;
+    disk.change = (file) => {
+      open++;
+      const close = file.close.bind(file);
+      file.close = () => {
+        open--;
+        return close();
+      };
+    };
+    const whileStoring: number[] = [];
+    // The first thing that storing asks for.
+    Object.defineProperty(h, "free", {
+      get: () => {
+        whileStoring.push(open);
+        return Infinity;
+      },
+    });
+    expect((await owner.put(small, null)).status).toBe(200);
+    expect(whileStoring).toEqual([0]);
   });
 });
 

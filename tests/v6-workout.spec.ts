@@ -218,7 +218,7 @@ test("discomfort leaves one limit in the target, the entry and Log", async ({
   // The way out is right there.
   await note.getByRole("button").click();
   await expect(
-    app.sheet("Set 2 options").getByRole("button", { name: /^End this/ }),
+    app.sheet("Skip or end").getByRole("button", { name: /^End this/ }),
   ).toBeVisible();
 });
 

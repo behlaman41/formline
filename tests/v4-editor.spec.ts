@@ -69,7 +69,7 @@ for (const viewport of [
       await expect(app.heading(lift.name)).toBeVisible();
 
       await app.button(/Show all exercises$/).click();
-      const sheet = app.sheet("Today’s exercises");
+      const sheet = app.sheet("Exercises");
       await expect(sheet).toContainText(`1 of ${lift.sets} sets`);
       await page.screenshot({ path: info.outputPath("exercises.png") });
       await sheet.getByRole("button", { name: following.name }).click();

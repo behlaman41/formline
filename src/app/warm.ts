@@ -2,8 +2,8 @@ import type { ComponentType } from "react";
 import type { Session, State } from "../model";
 
 /** Keep compound names such as "Lower + arms" together instead of dangling "+". */
-export function summaryTitle(name: string): string {
-  return `${name.replace(/ ([+&/]) /g, "\u00A0$1\u00A0")} finished`;
+export function summaryTitle(name: string, skipped = false): string {
+  return `${name.replace(/ ([+&/]) /g, "\u00A0$1\u00A0")} ${skipped ? "skipped" : "finished"}`;
 }
 
 type Rehearsal = ComponentType<{ state: State; onDone: () => void }>;

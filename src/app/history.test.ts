@@ -112,6 +112,7 @@ describe("summaryTitle", () => {
     );
     expect(summaryTitle("Push / pull")).toBe("Push\u00A0/\u00A0pull finished");
     expect(summaryTitle("Upper")).toBe("Upper finished");
+    expect(summaryTitle("Upper", true)).toBe("Upper skipped");
   });
 });
 

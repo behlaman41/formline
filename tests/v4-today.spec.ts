@@ -257,9 +257,10 @@ for (const [width, height] of [
     // Finishing the day turns its place in the week into a way to its log.
     await app.button(/^Workouts · 1 of 4 done/).click();
     await app
-      .button(
-        new RegExp(`${escape(day.name)}.* Done|${escape(day.name)}\\s*Done`),
-      )
+      .sheet("Workouts")
+      .getByRole("button", {
+        name: new RegExp(`${escape(day.name)}\\s*Done`),
+      })
       .click();
     await expect(app.region(lift.name)).toBeVisible();
     await check("session");

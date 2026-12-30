@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { SwapSheet } from "../app/SwapSheet";
+import { useApp } from "../app/context";
+import { leave } from "../app/route";
 import type { WorkoutProps } from "../model";
 import Workout from "../Workout";
 
 export default function ActiveWorkout(props: WorkoutProps) {
   const session = props.state.active!;
+  const { act } = useApp();
   const [picker, setPicker] = useState<{
     slot: string;
     back: () => void;
@@ -18,6 +21,15 @@ export default function ActiveWorkout(props: WorkoutProps) {
       <Workout
         key={listKey}
         {...props}
+        onDiscard={() => {
+          leave("today");
+          act(
+            "Workout discarded",
+            (s) => ({ ...s, active: null }),
+            undefined,
+            "workout",
+          );
+        }}
         onSwap={(index, back) =>
           setPicker({ slot: session.entries[index].slot.id, back })
         }

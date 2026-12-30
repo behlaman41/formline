@@ -22,7 +22,7 @@ import "./app.css";
 import { DamageDownload, downloadJson, Replacing } from "./app/Backup";
 import { Context, StatusContext, useApp } from "./app/context";
 import type { AppContext, Question } from "./app/context";
-import { message } from "./app/data";
+import { message, wasLeftOpen } from "./app/data";
 import { Deck } from "./app/Deck";
 import type { Card } from "./app/Deck";
 import { isIOS, isStandalone } from "./app/install";
@@ -42,6 +42,7 @@ import type { SaveStatus } from "./app/saver";
 import type { Activate } from "./builder/Entry";
 import { refusalOf } from "./builder/owner";
 import { draftsAtRisk, tieToFirstPlan } from "./builder/storage";
+import { OpenWorkout } from "./app/OpenWorkout";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
@@ -254,6 +255,11 @@ export default function App() {
     try {
       const saved = await loadState();
       const { page } = here();
+      // One that was left open hours ago is offered on Today, beside the way to
+      // discard it. A reload of the workout itself stays there.
+      const resumes =
+        !!saved?.active &&
+        (page === "workout" || !wasLeftOpen(saved.active, Date.now()));
       // Preload the exact landing screen chunk before revealing the UI so the
       // first rendered frame is complete with zero blank flash.
       const landing = isEnterPage(page)
@@ -262,7 +268,7 @@ export default function App() {
           ? AccountPage.preload()
           : !saved && page !== "build"
             ? Setup.preload()
-            : saved?.active
+            : resumes
               ? ActiveWorkout.preload()
               : page === "history" || page === "exercises"
                 ? History.preload()
@@ -288,7 +294,7 @@ export default function App() {
       setState(saved);
       setLoad({ kind: "ready" });
       if (ACCOUNT_PAGES.includes(page)) return;
-      if (saved?.active) go("workout", undefined, true);
+      if (resumes) go("workout", undefined, true);
       else if ((!saved && page !== "build") || page === "workout")
         go("today", undefined, true);
     } catch (error) {
@@ -648,12 +654,12 @@ export default function App() {
         state,
         act,
         ask: setQuestion,
-        begin: () =>
+        begin: (change = (started) => started) =>
           withSession(({ start }) =>
             attempt(() => {
               const current = latest.current;
               if (!current) return;
-              commit(start(current, Date.now()));
+              commit(change(start(current, Date.now())));
               setNotice(null);
               go("workout");
             }),
@@ -1084,7 +1090,7 @@ function Routed({
         state={state}
         onChange={onChange}
         onFinish={onFinish}
-        onExit={() => leave("today")}
+        onExit={() => goBack("today")}
       />
     ));
   if (page === "new" && !state.active)
@@ -1223,6 +1229,10 @@ function Tabbed({ page, id, visit }: Route & { visit: string }) {
           ))}
         </div>
       </nav>
+      {/* Today says it itself, with the way to discard it. */}
+      {app.state.active && page !== "today" && (
+        <OpenWorkout session={app.state.active} />
+      )}
       <Deck
         tabs={TAB_NAMES}
         shown={shown}

@@ -457,7 +457,7 @@ export function PlanView() {
       {swapping && (
         <SwapSheet
           slotId={swapping}
-          prefer="always"
+          prefer="plan"
           onClose={() => {
             setSwapping(null);
             setUncovering(true);

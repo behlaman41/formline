@@ -9,6 +9,7 @@ import {
   change,
   comparisonRuns,
   dateText,
+  isSkipped,
   plural,
   sessionStats,
   setText,
@@ -42,9 +43,11 @@ export function sessionRowDetail(session: Session): string {
   const { logged, planned, minutes } = sessionStats(session);
   const parts = [
     session.deload ? "Deload" : `Week ${session.pass}`,
-    logged >= planned && planned > 0
-      ? plural(logged, "set")
-      : `${logged} of ${plural(planned, "set")}`,
+    isSkipped(session)
+      ? "Skipped"
+      : logged >= planned && planned > 0
+        ? plural(logged, "set")
+        : `${logged} of ${plural(planned, "set")}`,
   ];
   if (minutes !== null) parts.push(`${minutes} min`);
   return parts.join(" · ");

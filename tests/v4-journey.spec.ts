@@ -55,7 +55,9 @@ test("a focused week survives an offline substitution and returns to the planned
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   const sheet = app.sheet(`Swap ${second}`);
-  await expect(sheet.getByRole("radio", { name: "Just today" })).toBeChecked();
+  await expect(
+    sheet.getByRole("radio", { name: "This workout" }),
+  ).toBeChecked();
   const replacement = sheet.getByRole("button", { name: /^Use / }).first();
   const name = (await replacement.locator(".swap-choice-name").textContent())!;
   await capture("swap");
@@ -66,10 +68,13 @@ test("a focused week survives an offline substitution and returns to the planned
   await expect(fetch(server.url)).rejects.toThrow();
   await app.reload();
   await expect(app.heading(name)).toBeVisible();
-  await expect(page.getByText("Swapped for today")).toBeVisible();
+  await expect(page.getByText("Swapped for this workout")).toBeVisible();
   await app.button(/Show all exercises$/).click();
-  await app.button(/^Swap exercise/).click();
-  await sheet.getByRole("button", { name: /Restore/ }).click();
+  await app.button(new RegExp(`^Swap ${name}`)).click();
+  await app
+    .sheet(`Swap ${name}`)
+    .getByRole("button", { name: /Restore/ })
+    .click();
   await expect(app.heading(second)).toBeVisible();
   await app.button("Previous exercise").click();
   await workout.set(2).click();

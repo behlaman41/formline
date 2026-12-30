@@ -36,8 +36,16 @@ For specialization, tap the muscles to focus on, then use **Adjust all muscles**
 
 If equipment is busy or your gym doesn’t have it, swap the exercise. Use the swap button beside it in **Plan**, open its row in Today, or choose **Set options → Swap exercise** during a workout. The sheet lists what trains the same muscle and fits your equipment, closest matches first.
 
-- **Just today** changes the open workout only. Choosing one clears this exercise’s unlogged inputs. You can restore the planned exercise from the same sheet before you log a set. History keeps the exercise performed and the next week still uses your plan.
-- **From now on** changes every workout with that exercise and carries your block on. The **Exclude** switch, on at first, also keeps the old exercise out of new plans and swaps. Undo the swap from the message, or allow the exercise again later under **Plan → Exercises you avoid**.
+- **This workout** changes only the workout that is open, or starts the next one with the swap when you choose it on Today. Choosing one clears what you typed for this exercise. You can restore the planned exercise from the same sheet before you log a set. History keeps the exercise performed and the next week still uses your plan.
+- **Every workout** changes each workout of your plan with that exercise from now on and carries your block on. The switch **Avoid … in future plans**, off at first, also keeps the old exercise out of new plans and swaps. Undo the swap from the message, or allow the exercise again later under **Plan → Exercises you avoid**.
+
+### Leaving, ending and correcting a workout
+
+A workout stays open until you finish or discard it. While it is open, a bar above the tabs of History, Plan and Settings says so and leads back to it. Back in the workout returns to the screen you came from. One that was left open for more than four hours waits on Today when you open the app, with **Resume workout** and **Discard workout**.
+
+**Finish** with sets left asks first: keep training, save it for later, or finish and skip what is left. With nothing logged it offers to discard the workout, so it stays next, or to skip it and move on.
+
+To correct a past workout, open it in History and tap **Edit**. Each set can be changed or marked as skipped, and **Delete workout** removes the whole of it. Targets and trends are worked out again from what is left. A deleted workout of this week is to do again. A workout that is open keeps its targets.
 
 ## Install and protect your data
 

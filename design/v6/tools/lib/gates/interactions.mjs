@@ -121,7 +121,7 @@ export const interactions = [
   { id: "editor-reorder", rows: "S17 I20", rest: 480, open: async (t) => { await t.seed("month", { route: "#/edit" }); await t.tap("Reorder"); }, step: (t, i) => ({ target: role(t, "button", i % 2 ? /^Move Upper earlier/ : /^Move Upper later/), accept: changes(() => [...document.querySelectorAll(".fs-session, .fs-session-row")].map((el) => el.innerText.slice(0, 30)).join("|")) }) },
   {
     id: "swap-scope", rows: "S12 I22 I11", open: async (t) => { await workout("workoutFresh")(t); await t.tap("Set options"); await t.tap(/^Swap exercise/, { settle: 600 }); },
-    step: (t, i) => ({ target: role(t, "radio", i % 2 ? "Just today" : "From now on", t.sheet()), accept: changes(checked) }),
+    step: (t, i) => ({ target: role(t, "radio", i % 2 ? "This workout" : "Every workout", t.sheet()), accept: changes(checked) }),
   },
   {
     id: "swap-apply", rows: "S12 I22 I19", reps: 10, rest: 520, open: (t) => t.seed("month", { route: "#/plan" }),

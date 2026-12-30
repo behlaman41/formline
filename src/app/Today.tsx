@@ -391,6 +391,7 @@ function Sheets({
       return (
         <SwapSheet
           slotId={layer.slotId}
+          startable={!from}
           onLasting={() => (swapped.current = true)}
           // Made from the preview, the change shows there, in its row.
           onClose={() => {
@@ -486,7 +487,7 @@ function NextWorkout() {
           <button
             className="ui-primary"
             aria-label={long ? `Start workout, ${day.name}` : undefined}
-            onClick={begin}
+            onClick={() => begin()}
           >
             {long ? "Start workout" : `Start ${day.name}`}
           </button>

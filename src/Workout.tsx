@@ -108,7 +108,9 @@ const DOUBLE_TAP_MS = 500;
 const DOUBLE_TAP_PX = 24;
 
 type Open =
-  | { kind: "exercises" | "options" | "finish" | "target" }
+  | { kind: "exercises" | "finish" | "target" }
+  /** Its title repeats the words that led here. */
+  | { kind: "options"; title?: string }
   | { kind: "stop"; entry: number; set: number }
   | null;
 
@@ -532,9 +534,11 @@ function LiveWorkout({
         onSwap(at, () => setOpen(open));
       }}
     >
-      Swap exercise<small>Just today or from now on</small>
+      {open?.kind === "exercises" ? `Swap ${item.name}` : "Swap exercise"}
+      <small>In this workout or every workout</small>
     </button>
   );
+  const ways = swapButton ? "Swap or skip" : "Skip or end";
   const current = entry.sets[selected];
   const key = `${slotId}:${selected}`;
   const base = editing ? draftFor(entry, selected) : null;
@@ -907,7 +911,7 @@ function LiveWorkout({
               type="button"
               className="wk-target wk-num"
               aria-haspopup="dialog"
-              aria-label={`${goal} ${target}, ${effort} in reserve${eachSide}. ${swapped ? "Swapped for today. " : ""}Show details`}
+              aria-label={`${goal} ${target}, ${effort} in reserve${eachSide}. ${swapped ? "Swapped for this workout. " : ""}Show details`}
               onClick={(event) => {
                 // WebKit does not focus the tapped button before showModal.
                 event.currentTarget.focus({ preventScroll: true });
@@ -919,7 +923,7 @@ function LiveWorkout({
                   {goal} <b>{target}</b> · {`${effort}\u00A0RIR`}
                   {eachSide} <Info size={16} aria-hidden />
                 </span>
-                {swapped && <small>Swapped for today</small>}
+                {swapped && <small>Swapped for this workout</small>}
               </span>
             </button>
             {/* A swap for good can still be undone from the next exercise. */}
@@ -950,10 +954,10 @@ function LiveWorkout({
                     aria-haspopup="dialog"
                     onClick={(event) => {
                       event.currentTarget.focus({ preventScroll: true });
-                      setOpen({ kind: "options" });
+                      setOpen({ kind: "options", title: ways });
                     }}
                   >
-                    {swapButton ? "Swap or skip" : "Skip or end"}
+                    {ways}
                   </button>
                 )}
               </div>
@@ -1256,7 +1260,7 @@ function LiveWorkout({
 
       {open?.kind === "options" && editing && (
         <Sheet
-          title={`Set ${selected + 1} options`}
+          title={open.title ?? `Set ${selected + 1} options`}
           onClose={() => setOpen(null)}
         >
           <div className="wk-actions">

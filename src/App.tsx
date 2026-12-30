@@ -647,12 +647,12 @@ export default function App() {
         state,
         act,
         ask: setQuestion,
-        begin: () =>
+        begin: (change = (started) => started) =>
           withSession(({ start }) =>
             attempt(() => {
               const current = latest.current;
               if (!current) return;
-              commit(start(current, Date.now()));
+              commit(change(start(current, Date.now())));
               setNotice(null);
               go("workout");
             }),

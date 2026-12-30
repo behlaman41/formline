@@ -1,7 +1,7 @@
 import { Check, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import type { Exercise, Session } from "../model";
+import type { Exercise, Session, State } from "../model";
 import { exercise } from "../model";
 import { needs, pattern } from "../movements";
 import {
@@ -12,6 +12,7 @@ import {
   undoPlanSwap,
 } from "../plan-swap";
 import { planWarnings } from "../planning/explain";
+import { start } from "../session";
 import {
   accessoryNames,
   equipmentNames,
@@ -21,6 +22,7 @@ import { whenIdle } from "../setup/plan-facts";
 import { afterFrame } from "../ui/frame";
 import { SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
+import { loadDrafts } from "../workout/drafts";
 import { swapChoices, swapToday } from "../workout/swap";
 import "../workout/swap.css";
 import { useApp } from "./context";
@@ -28,7 +30,8 @@ import { isLogged, muscleName, plural } from "./data";
 import { go } from "./route";
 import { Sheet } from "./ui";
 
-type Length = "today" | "always";
+/** What a swap changes. */
+type Scope = "workout" | "plan";
 
 const listed = (names: string[]) =>
   names.length < 2
@@ -113,18 +116,24 @@ function Choices({
   );
 }
 
-/** Swaps one planned exercise, for the open workout or from now on. */
+/**
+ * Swaps one planned exercise, in this workout or in every workout that has it.
+ * It is the same wherever it is opened, and always says which of the two.
+ */
 export function SwapSheet({
   slotId,
-  prefer = "today",
+  prefer = "workout",
+  startable = false,
   onToday,
   onLasting,
   onClose,
   onBack,
 }: {
   slotId: string;
-  /** What to show first. Today needs an open workout with nothing logged. */
-  prefer?: Length;
+  /** What to show first. One workout needs nothing logged for it there. */
+  prefer?: Scope;
+  /** Opened at the next workout, which a swap in it then starts. */
+  startable?: boolean;
   /** The workout screen saves its own changes, without a message. */
   onToday?: (session: Session) => void;
   /** Lets the screen behind show the result where the change happened. */
@@ -133,18 +142,33 @@ export function SwapSheet({
   /** Leads back to the sheet it was opened from, if there was one. */
   onBack?: () => void;
 }) {
-  const { state, act } = useApp();
+  const { state, act, begin } = useApp();
   const { plan, baseline, active } = state;
   const planned = slotIn(plan, slotId);
-  const index = active?.entries.findIndex((e) => e.slot.id === slotId) ?? -1;
-  const entry = active?.entries[index];
+  const starts = startable && !active;
+  // As the workout will be once it is started.
+  const open = useMemo(
+    () => (starts ? start(state, Date.now()) : state),
+    [starts, state],
+  );
+  const index =
+    open.active?.entries.findIndex((e) => e.slot.id === slotId) ?? -1;
+  const entry = open.active?.entries[index];
   const logged = !!entry?.sets.some(isLogged);
   const both = !!entry && !logged;
-  const [chosen, setChosen] = useState<Length>(prefer);
-  const [avoid, setAvoid] = useState(true);
+  const [chosen, setChosen] = useState<Scope>(prefer);
+  const [avoid, setAvoid] = useState(false);
   const from = planned?.exerciseId;
-  const length = both ? chosen : "always";
-  const always = length === "always";
+  const scope = both ? chosen : "plan";
+  const always = scope === "plan";
+  const typed = useMemo(
+    () =>
+      !!active &&
+      Object.keys(loadDrafts(active)).some((key) =>
+        key.startsWith(`${slotId}:`),
+      ),
+    [active, slotId],
+  );
 
   // Leaving an exercise out means a new look at the whole week. It is the same
   // for every replacement, so it is ready before one is chosen.
@@ -204,86 +228,97 @@ export function SwapSheet({
 
   const { name, muscleGroup } = exercise(from);
   const { swaps, avoided, elsewhere } = planChoices(state, from, slotId);
-  const today = both ? swapChoices(state, index) : [];
+  const once = both ? swapChoices(open, index) : [];
   const options = always
     ? swaps.map((s) => s.exercise)
-    : today.filter((x) => x.id !== from);
+    : once.filter((x) => x.id !== from);
   const near = options.filter((x) => pattern(x.id) === pattern(from));
   const other = options.filter((x) => pattern(x.id) !== pattern(from));
   const hidden = hiddenBySetup(plan.profile, muscleGroup, from);
-  const next = plan.days.find((day) => day.id === state.nextDayId);
-  const waiting =
-    !active &&
-    !state.blockComplete &&
-    next?.slots.some((slot) => slot.id === slotId);
+  const days = daysWith(plan, from).map((day) => day.name);
+  const own = plan.days.find((day) =>
+    day.slots.some((slot) => slot.id === slotId),
+  )!;
+  const isNext = own.id === state.nextDayId;
 
-  const pickToday = (id: string) =>
+  const swapOnce = (id: string) =>
     apply((draw) => {
-      if (onToday) {
+      const swapped = (s: State) => {
+        const session = swapToday(s, index, id);
+        return session ? { ...s, active: session } : s;
+      };
+      if (starts) draw(() => begin(swapped));
+      else if (onToday) {
         const session = swapToday(state, index, id);
         if (session) onToday(session);
       } else
         act(
-          id === from
-            ? `${name} is back for today`
-            : `Replaced ${name} for today`,
-          (s) => {
-            const session = swapToday(s, index, id);
-            return session ? { ...s, active: session } : s;
-          },
+          id === from ? `${name} is back` : `Replaced ${name} in this workout`,
+          swapped,
           undefined,
           `slot:${slotId}`,
           draw,
         );
     });
-  const pickAlways = (id: string, exclude: boolean) =>
+  const swapEverywhere = (id: string) =>
     apply((draw) => {
       onLasting?.(from, id);
-      const days = daysWith(plan, from).length;
       const back = plan.profile.excluded.includes(id);
       act(
         // Said at the new lift, so only what it stands for needs a name.
         [
           `Replaced ${name}`,
-          days > 1 && ` in ${days} workouts`,
-          exclude && " and excluded it",
+          days.length > 1 && ` in ${days.length} workouts`,
+          avoid && ". New plans avoid it",
           back && `. ${exercise(id).name} is allowed again`,
         ]
           .filter(Boolean)
           .join(""),
-        (s) => swapFromNowOn(s, from, id, { avoid: exclude, opened: slotId }),
+        (s) => swapFromNowOn(s, from, id, { avoid, opened: slotId }),
         undoPlanSwap,
         `slot:${slotId}`,
         draw,
       );
     });
-  const pick = (id: string) => (always ? pickAlways(id, avoid) : pickToday(id));
+  // One workout may already have another exercise here. The title names the one
+  // this scope replaces, as the button that opened the sheet does.
+  const replaced =
+    !always && entry ? exercise(entry.slot.exerciseId).name : name;
+  const pick = always ? swapEverywhere : swapOnce;
+  const verb = always || !starts ? "Use" : "Start";
+  const spoken = verb === "Start" ? "Start with" : verb;
+  const says = always
+    ? [
+        `Changes ${listed(days)} from now on.`,
+        logged && "This workout stays as it is, because you logged a set.",
+      ]
+    : starts
+      ? [`Starts ${own.name} now, with this swap. Your plan stays the same.`]
+      : [
+          "Changes only this workout. Your plan stays the same.",
+          typed && "What you typed for it is cleared.",
+        ];
 
   return (shown.current = (
-    <Sheet title={`Swap ${name}`} onClose={onClose} onBack={onBack}>
+    <Sheet title={`Swap ${replaced}`} onClose={onClose} onBack={onBack}>
       <div className={both ? "swap-root is-scoped" : "swap-root"}>
         <div className="swap-scope">
           {both && (
-            <Segments<Length>
-              label="How long"
+            <Segments<Scope>
+              label="What the swap changes"
               options={[
-                { value: "today", label: "Just today" },
-                { value: "always", label: "From now on" },
+                { value: "workout", label: "This workout" },
+                { value: "plan", label: "Every workout" },
               ]}
-              value={length}
+              value={scope}
               onChange={setChosen}
             />
           )}
-          <p>
-            {always
-              ? `Changes ${listed(daysWith(plan, from).map((day) => day.name))}.`
-              : "Clears unlogged inputs for this lift. Your plan stays the same."}
-            {always && logged && " This workout stays unchanged."}
-          </p>
+          <p>{says.filter(Boolean).join(" ")}</p>
           {always && (
             <div className="swap-exclude">
               <SwitchRow
-                title={`Exclude ${name}`}
+                title={`Avoid ${name} in future plans`}
                 note="Not suggested again until you allow it in Plan."
                 checked={avoid}
                 onChange={setAvoid}
@@ -302,13 +337,15 @@ export function SwapSheet({
         <Choices
           title={near.length === 1 ? "Closest match" : "Closest matches"}
           items={near}
-          verb="Use"
+          verb={verb}
+          spoken={spoken}
           onPick={pick}
         />
         <Choices
           title="Same muscle, different movement"
           items={other}
-          verb="Use"
+          verb={verb}
+          spoken={spoken}
           onPick={pick}
         />
         {!options.length && (
@@ -317,9 +354,10 @@ export function SwapSheet({
             {muscleName(muscleGroup).toLowerCase()} directly.
           </p>
         )}
-        {always && waiting && (
+        {!both && !logged && !state.blockComplete && (
           <p className="swap-meta">
-            Only want this once? Start {next!.name} first.
+            Only want this once?{" "}
+            {isNext ? "Swap it on Today." : `Swap it when ${own.name} is next.`}
           </p>
         )}
         {always && elsewhere.length > 0 && (
@@ -359,15 +397,12 @@ export function SwapSheet({
               <span>Exercises you avoid · {avoided.length}</span>
               <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
             </summary>
-            {/* Going back to an exercise says nothing against the one it replaces. */}
-            <p className="swap-meta">
-              Using one allows it again. {name} stays allowed too.
-            </p>
+            <p className="swap-meta">Using one allows it again.</p>
             <Choices
               items={avoided}
               verb="Use"
               spoken="Allow and use"
-              onPick={(id) => pickAlways(id, false)}
+              onPick={swapEverywhere}
             />
           </details>
         )}

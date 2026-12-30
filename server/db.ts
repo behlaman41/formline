@@ -387,6 +387,10 @@ export function checkpoint(db: Db): void {
 export function housekeep(db: Db, now: number): void {
   db.prepare("DELETE FROM challenges WHERE expires_at <= ?").run(now);
   db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
+  // Also those of accounts that are gone, which nothing else would remove.
+  db.prepare(`DELETE FROM audit WHERE ${PASSKEY_EVENTS} AND at < ?`).run(
+    now - KEEP_PASSKEY_EVENTS_MS,
+  );
   checkpoint(db);
 }
 
@@ -424,6 +428,19 @@ export function sealRestored(db: Db, now: number): void {
   });
 }
 
+/**
+ * What anyone can do again and again, so only these have to be bounded. All
+ * the rest is kept for good: signing up is limited to a few a day, and the
+ * other entries take an admin, the operator or a link from one of them.
+ */
+const PASSKEY_EVENTS = "action IN ('passkey_added', 'passkey_removed')";
+/**
+ * Per account. With at most 20 passkeys added a day, pushing out the trace of
+ * something takes more than 12 days, while the owner sees the newest 50.
+ */
+export const MAX_PASSKEY_EVENTS = 500;
+const KEEP_PASSKEY_EVENTS_MS = 365 * 24 * 60 * 60_000;
+
 export function audit(
   db: Db,
   at: number,
@@ -434,4 +451,10 @@ export function audit(
   db.prepare(
     "INSERT INTO audit (at, actor_id, action, subject_id) VALUES (?, ?, ?, ?)",
   ).run(at, actorId, action, subjectId);
+  if (actorId && action.startsWith("passkey_"))
+    db.prepare(
+      `DELETE FROM audit WHERE actor_id = ? AND ${PASSKEY_EVENTS} AND id <= (
+         SELECT id FROM audit WHERE actor_id = ? AND ${PASSKEY_EVENTS}
+         ORDER BY id DESC LIMIT 1 OFFSET ?)`,
+    ).run(actorId, actorId, MAX_PASSKEY_EVENTS);
 }

@@ -1,0 +1,73 @@
+name: Bug
+description: Something does not work, or does not work as it says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out names, invite and recovery links, and backup files: a backup holds your whole training history.
+        For a security problem, use the [private form](https://github.com/behlaman41/formline/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: And what you expected instead. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: From opening the app to the problem.
+      placeholder: |
+        1. Open Today and start the workout
+        2. Log the first set
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and system
+      placeholder: iPhone 13, iOS 18.1
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Safari 18.1
+    validations:
+      required: true
+  - type: dropdown
+    id: installed
+    attributes:
+      label: How do you open Formline?
+      options:
+        - Installed, from its icon on the home screen or desktop
+        - In a browser tab
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which copy?
+      options:
+        - formline.fly.dev
+        - My own deployment
+        - Running locally
+    validations:
+      required: true
+  - type: dropdown
+    id: online
+    attributes:
+      label: Were you online?
+      options:
+        - "Yes"
+        - "No"
+        - Not sure
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Whether it happens every time, text size, reduced motion, a second window or device, messages in the browser's console.

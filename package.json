@@ -1,6 +1,7 @@
 {
   "name": "formline",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "test": "vitest run",

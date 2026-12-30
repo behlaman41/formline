@@ -1,4 +1,4 @@
-// Usage: node design/compare.mjs [--dir <folder with the design files>]
+// Usage: node design/round-1/compare.mjs [--dir <folder with the design files>]
 // Screenshots both section.screen elements (plan first, workout second) of each
 // finished design and writes a self-contained comparison.html beside them.
 import { chromium } from '@playwright/test';

@@ -4,6 +4,8 @@ Formline runs on Fly.io in Singapore as one small machine. It serves the built a
 
 Choose the app name before anyone uses the site. Training data lives in each browser under this address, and passkeys only work for it. See [Moving to another address](#moving-to-another-address).
 
+> **For your own copy:** the commands use the owner's names. Replace `formline` with your app name and `behlaman41` with your GitHub account, and change `app` and `APP_ORIGIN` in [fly.toml](../fly.toml). In a fork, pushes to `main` run the same workflow, and its last job fails until you have set up Fly.io and the `FLY_API_TOKEN` secret below. The checks do not need them.
+
 > **Before pushing the first commit with accounts:** the volume must exist. Do [Turning on accounts](#turning-on-accounts) first. Without the volume the workflow stops before deploying, and the site keeps running the previous version.
 
 ## First-time setup
@@ -118,11 +120,11 @@ Anyone who opens the site can create an account, up to 50 accounts. They are ord
 - **Invite links always work**, also when sign-ups are off or the cap is reached. An invited person can take the site past the cap, and counts towards it.
 - **Limits:** 10 accounts can be made in any 24 hours, all together. That is counted in the database (`server/sign-ups.ts`). One address can also make only 5 a day and start 20 an hour, and everyone together can start 200 an hour (`server/limits.ts`), but **do not rely on those**: they are kept in memory and start again at every restart, and the machine stops whenever it is quiet. Invites are not held up by any of them.
 
-**The volume is large enough for all of them.** An account can store at most 12 MB, with its earlier copies, so 50 full accounts take 600 MB of the 1 GB. If you raise `MAX_ACCOUNTS`, or invite many people past it, keep `MAX_ACCOUNTS` × 12 MB below 600 MB or make the volume larger. [How large a log gets](ACCOUNTS.md#how-large-a-log-gets) has the measurements behind this.
+**The volume is large enough for all of them.** An account can store at most 12 MB, with its earlier copies, so 50 full accounts take 600 MB of the 1 GB. [What bounds the volume](#what-bounds-the-volume) has the whole sum. If you raise `MAX_ACCOUNTS`, or invite many people past it, keep `MAX_ACCOUNTS` × 12 MB below 600 MB or make the volume larger. [How large a log gets](ACCOUNTS.md#how-large-a-log-gets) has the measurements behind this.
 
 ### When strangers sign up
 
-They cannot fill the volume or see anyone's training. What they can do is take the places, at most 10 a day, until the site is full. Invites still work then.
+They cannot see anyone's training, and what they can store is bounded: see [What bounds the volume](#what-bounds-the-volume). What they can do is take the places, at most 10 a day, until the site is full. Invites still work then.
 
 1. Switch sign-ups off:
 
@@ -172,7 +174,7 @@ The end of a rest and workout reminders, both off until someone turns them on. [
 
 3. Push to `main`. If this version is running already, `fly secrets deploy --app formline` is enough.
 
-4. Start the visit by hand once. It should print `{"due":0}`, or the number of reminders it sent. GitHub only runs the schedule from `main`.
+4. Start the visit by hand once. It should print `The visit was answered with 200.` The number of reminders is left out, because the log of a public repository is public. The server's own log has a line for each one. GitHub only runs the schedule from `main`.
 
    ```sh
    GH_TOKEN=$(gh auth token --user behlaman41) gh workflow run reminders.yml
@@ -454,7 +456,7 @@ A missing volume or a database from a newer version still stops the server from 
 
 ## When the volume fills up
 
-Uploads stop when less than 64 MB are left, so that signing in and deleting still work. Accounts alone do not get there: 50 of them take at most 600 MB. So something else is in the way, most likely a file that a restore or backup left behind.
+Uploads stop when less than 64 MB are left, so that signing in and deleting still work. Accounts alone do not get there: see [What bounds the volume](#what-bounds-the-volume). So something else is in the way, most likely a file that a restore or backup left behind.
 
 ```sh
 fly ssh console --app formline -C "ls -la /data"
@@ -465,6 +467,33 @@ fly ssh console --app formline -C "node /app/server/ops.ts check"
 2. If it is the accounts after all, for example because many were invited past the cap, delete those that nobody uses.
 
 Deleting accounts does not make `formline.sqlite` smaller. The room stays inside the file and is used for the next uploads, and the server counts it as free. `check` prints both numbers. Uploads also need 16 MB on the volume itself, so when almost nothing is left there, start with the files.
+
+### What bounds the volume
+
+Everything that somebody without your help can make the server store, and what stops it:
+
+| What                                       | At most                                                                                 | Takes                       |
+| ------------------------------------------ | --------------------------------------------------------------------------------------- | --------------------------- |
+| Accounts made by signing up                | 50 (`MAX_ACCOUNTS`), and 10 in any 24 hours                                             |                             |
+| One account: training data, all copies     | 11 MB compressed                                                                        | 11 MB                       |
+| One account: names of its uploads          | 5,000                                                                                   | 0.4 MB                      |
+| One account: signed-in devices             | 50. The one used longest ago is signed out for the next                                 | 15 kB                       |
+| One account: passkeys                      | 20, and 20 added in any 24 hours                                                        | 0.3 MB if they are huge     |
+| One account: notifications                 | 10 devices, 1 rest for each and 10 reminders                                            | 0.1 MB                      |
+| One account: passkeys added and removed    | The latest 500 entries in the audit log, none older than a year                         | 0.1 MB                      |
+| **One account in all**                     |                                                                                         | **12 MB, so 600 MB for 50** |
+| The same entries of accounts that are gone | Gone after a year. 2,000 a day: 50 accounts with 40 each, replaced by 10 new ones a day | 150 MB                      |
+| Other entries in the audit log             | Kept for good. 20 a day, for 10 accounts made and deleted                               | 1.5 MB a year               |
+| Passkey prompts that nobody answered       | 5 minutes, then cleared. 120 in 10 minutes from one address                             | Next to nothing             |
+
+That is about 750 MB, plus 1.5 MB a year, if strangers do all they can. Expired sessions, prompts and old entries are cleared when the server starts and every ten minutes after that.
+
+**What it does not cover:**
+
+- **Accounts that you invite** past `MAX_ACCOUNTS`, at 12 MB each.
+- **Files** next to the database, from `backup` and `restore`.
+- **Uploads that are still arriving.** They wait in `/var/tmp` on the machine's own disk, not on the volume: 6 MB for each account at most, and 1.2 GB with all 200 connections.
+- **The limits per address and per hour.** They are kept in memory, so they start again whenever the machine has slept, and many addresses get many times as much. No size above relies on them, except the last line: someone with many thousands of addresses could pile up prompts for a few minutes.
 
 A larger volume is only needed if you raise `MAX_ACCOUNTS`. It can be extended while the site runs (`fly volumes extend`), but never made smaller again.
 

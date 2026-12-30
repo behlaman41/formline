@@ -41,8 +41,15 @@ jobs:
           fi
           app=$(sed -n 's/^app = "\(.*\)"$/\1/p' fly.toml)
           # The token goes in through a pipe, so no list of processes shows it.
-          # The first answer waits for the machine to start.
-          printf 'Authorization: Bearer %s' "$PUSH_TICK_TOKEN" |
+          # The first answer waits for the machine to start. It says how many
+          # reminders were due, which is nobody's business in a public log.
+          status=$(printf 'Authorization: Bearer %s' "$PUSH_TICK_TOKEN" |
             curl --fail --silent --show-error --header @- \
+              --output /dev/null --write-out '%{http_code}' \
               --connect-timeout 10 --max-time 40 --retry 2 --retry-delay 5 --retry-all-errors \
-              "https://$app.fly.dev/api/push/tick"
+              "https://$app.fly.dev/api/push/tick")
+          # curl fails from 400 on. A redirect would not be a visit either.
+          case "$status" in
+            2??) echo "The visit was answered with $status." ;;
+            *) echo "::error::The visit was answered with $status."; exit 1 ;;
+          esac

@@ -11,6 +11,13 @@ const DAY = 24 * 60 * 60_000;
 const SESSION_MS = 365 * DAY;
 /** Writing on every request would wear on the disk for no gain. */
 const REFRESH_MS = DAY;
+/**
+ * Per account. Every browser and installed app is one, and so is each time
+ * that someone's cookies were cleared, which leaves the old one behind for a
+ * year. Beyond this, the one that was used longest ago is signed out. Its log
+ * stays on the device.
+ */
+export const MAX_SESSIONS = 50;
 /** How long a proof of a passkey counts. */
 const FRESH_MS = 5 * 60_000;
 
@@ -142,6 +149,12 @@ export function startSession(
       sha256(previous),
     );
   db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now());
+  // By use and not by age, or the phone that is used every day would go first.
+  db.prepare(
+    `DELETE FROM sessions WHERE account_id = ? AND id NOT IN (
+       SELECT id FROM sessions WHERE account_id = ?
+       ORDER BY last_used_at DESC, created_at DESC, rowid DESC LIMIT ?)`,
+  ).run(accountId, accountId, MAX_SESSIONS - 1);
 
   const token = randomToken(32);
   db.prepare(
@@ -193,9 +206,9 @@ export function listSessions({ db, now, session }: SignedInContext): Reply {
     .prepare(
       `SELECT id, device_label, created_at, last_used_at FROM sessions
        WHERE account_id = ? AND expires_at > ?
-       ORDER BY last_used_at DESC, created_at DESC`,
+       ORDER BY last_used_at DESC, created_at DESC LIMIT ?`,
     )
-    .all(session.accountId, now());
+    .all(session.accountId, now(), MAX_SESSIONS);
   return {
     status: 200,
     body: {

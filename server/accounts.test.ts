@@ -3,6 +3,8 @@ import {
   SoftwareAuthenticator,
   type Tampering,
 } from "./testing/authenticator.ts";
+import { MAX_PASSKEY_EVENTS } from "./db.ts";
+import { MAX_SESSIONS } from "./sessions.ts";
 import { codeIn, Device } from "./testing/device.ts";
 import {
   DAY,
@@ -567,6 +569,43 @@ describe("sessions", () => {
     expect((await phone.get("/api/session")).status).toBe(401);
   });
 
+  it("are at most 50 per account, and the one used longest ago ends", async () => {
+    const owner = await h.owner();
+    const friend = await h.friend(owner);
+    const idle = await h.another(owner);
+    // The first one is the oldest, but it is in use.
+    h.time += 2 * DAY;
+    await owner.get("/api/session");
+    for (let i = 0; i < 48; i++) await h.another(owner);
+    expect((await idle.get("/api/session")).status).toBe(200);
+    // Which was a use, so it takes another day to be the oldest again.
+    h.time += 2 * DAY;
+    await owner.get("/api/session");
+    const phone = await h.another(owner);
+    const list = async () =>
+      (await owner.get("/api/sessions")).body.sessions as unknown[];
+    expect(await list()).toHaveLength(50);
+    expect((await phone.get("/api/session")).status).toBe(200);
+    expect((await owner.get("/api/session")).status).toBe(200);
+    expect((await friend.get("/api/session")).status).toBe(200);
+
+    // Far more, as there may be from before there was a limit.
+    const { account_id } = h.db
+      .prepare("SELECT account_id FROM sessions WHERE id = ?")
+      .get((await owner.get("/api/session")).body.session.id)!;
+    const add = h.db.prepare(
+      `INSERT INTO sessions (id, token_hash, account_id, device_label,
+         created_at, last_used_at, expires_at) VALUES (?, ?, ?, 'x', 1, 1, ?)`,
+    );
+    for (let i = 0; i < 1_000; i++)
+      add.run(`old${i}`, Buffer.from(`${i}`), account_id, h.time + DAY);
+    expect(await list()).toHaveLength(50);
+    await h.another(owner);
+    // With the one of the friend.
+    expect(h.count("sessions")).toBe(MAX_SESSIONS + 1);
+    expect((await owner.get("/api/session")).status).toBe(200);
+  });
+
   it("use a plain cookie only with the development switch", async () => {
     const dev = await new Harness({
       NODE_ENV: "development",
@@ -696,6 +735,52 @@ describe("passkeys", () => {
     expect(await owner.addPasskey()).toMatchObject(
       refused(409, "too_many_passkeys"),
     );
+  });
+
+  it("can only be swapped so often, and the trace of it is bounded", async () => {
+    const owner = await h.owner();
+    const friend = await h.friend(owner);
+    await friend.addPasskey();
+    const swap = async () => {
+      const added = await owner.addPasskey();
+      if (added.status === 201)
+        await owner.send("DELETE", `/api/passkeys/${added.body.passkey.id}`);
+      return added;
+    };
+    for (let i = 0; i < 20; i++) expect((await swap()).status).toBe(201);
+    // Before the browser makes one that would be left over.
+    const stopped = await owner.send("POST", "/api/passkeys/options", {});
+    expect(stopped).toMatchObject(refused(429, "rate_limited"));
+    expect(stopped.headers.get("retry-after")).toBe("86400");
+    h.time += DAY;
+    await owner.verify();
+
+    const { id } = (await owner.get("/api/session")).body.account;
+    const events = () =>
+      h.db
+        .prepare(
+          `SELECT id FROM audit WHERE actor_id = ? AND action LIKE 'passkey_%'
+           ORDER BY id`,
+        )
+        .all(id)
+        .map((row) => row.id as number);
+    const add = h.db.prepare(
+      "INSERT INTO audit (at, actor_id, action, subject_id) VALUES (?, ?, 'passkey_removed', 'x')",
+    );
+    for (let i = 0; i < MAX_PASSKEY_EVENTS; i++) add.run(h.time - DAY, id);
+    const before = events();
+    const rest = h.count("audit") - before.length;
+    expect((await swap()).status).toBe(201);
+    const after = events();
+    expect(after).toHaveLength(MAX_PASSKEY_EVENTS);
+    // The newest are left, and everything else of everyone.
+    expect(after.slice(0, -2)).toEqual(before.slice(-MAX_PASSKEY_EVENTS + 2));
+    expect(h.count("audit") - after.length).toBe(rest);
+    const { security } = (await owner.get("/api/session")).body;
+    expect(security.slice(0, 2)).toMatchObject([
+      { type: "passkey_removed" },
+      { type: "passkey_added" },
+    ]);
   });
 });
 

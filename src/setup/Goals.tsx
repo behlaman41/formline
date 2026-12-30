@@ -17,6 +17,7 @@ import {
   type Muscle,
   type Priority,
   type Profile,
+  type TrainingDay,
   type VolumeLevel,
 } from "../model";
 import { eligibleExercises } from "../planning/dose";
@@ -682,6 +683,8 @@ export default function Goals({
   const [avoiding, setAvoiding] = useState(false);
   const [checking, setChecking] = useState(false);
   const [cleared, setCleared] = useState(false);
+  /** The weekdays chosen for each day count, until they are turned off. */
+  const chosen = useRef(new Map<number, TrainingDay[]>());
   const [shortfall, setShortfall] = useState<string | null>(null);
   const [volBusy, setVolBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -862,11 +865,21 @@ export default function Goals({
   }, [startSection, step]);
   const set = (patch: Partial<Profile>) => onChange({ ...profile, ...patch });
 
-  /** Weekdays belong to a day count, so a new count starts them over. */
+  /**
+   * Weekdays belong to a day count. A new count starts them over, and says so
+   * until they are chosen again. On the way back to a count, those chosen for it
+   * are there again with their limits.
+   */
   const setDays = (days: number) => {
     if (days === profile.days) return;
-    setCleared(!!profile.schedule);
-    onChange({ ...withoutSchedule(profile), days });
+    if (profile.schedule) chosen.current.set(profile.days, profile.schedule);
+    const schedule = chosen.current.get(days);
+    setCleared(!schedule && (cleared || !!profile.schedule));
+    onChange({
+      ...withoutSchedule(profile),
+      days,
+      ...(schedule && { schedule }),
+    });
   };
 
   const trained = useMemo(
@@ -1062,6 +1075,7 @@ export default function Goals({
                     checked={!!profile.schedule}
                     onChange={(on) => {
                       setCleared(false);
+                      if (!on) chosen.current.clear();
                       onChange(
                         on
                           ? {

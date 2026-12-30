@@ -39,7 +39,8 @@ const watch = (page, slow) =>
     const tick = (now) => {
       if (!S.on) return;
       // The app has had its turn: touches come before animation frames.
-      S.frames.push([now, S.main.isConnected ? S.main.getBoundingClientRect().x : null]);
+      const x = S.main.isConnected ? S.main.getBoundingClientRect().x : null;
+      S.frames.push([now, x, performance.now()]);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -78,7 +79,10 @@ async function run(t, i, { T, slow = 0, rest = 900 }) {
     settle: between(S.up, S.up + 400),
     /** Beyond 2 px and what the finger goes in one frame. */
     late: offs.length ? r1(Math.max(...offs.map((n) => Math.abs(n - middle))) - 2 - speed * T) : null,
-    answer: moved && S.moves.length ? moved[0] + T - S.moves[0][0] : null,
+    // Shown a frame after it began, and not before the app is done. Chrome hands
+    // out a touch once the frame has begun, so its beginning says nothing about
+    // how long the app took.
+    answer: moved && S.moves.length ? Math.max(moved[0] + T, moved[2]) - S.moves[0][0] : null,
     page: S.page, mains: S.mains, canLong: S.canLong,
   };
 }

@@ -49,6 +49,33 @@ async function returnToWeek(app: App, builder: BuilderScreen) {
     .toBeLessThanOrEqual(1);
 }
 
+/**
+ * Goes to the end of Week as soon as it shows, the way a screen reader or a
+ * voice command does: the page scrolls, and no touch, wheel or key comes with
+ * it. Then the text gets another size, as when a font is late.
+ */
+const readToTheEnd = (app: App) =>
+  app.page.evaluate(async () => {
+    const frames = async (n: number) => {
+      while (n--) await new Promise(requestAnimationFrame);
+    };
+    const save = () =>
+      [...document.querySelectorAll("button")].some(
+        (node) => node.textContent === "Save plan",
+      );
+    while (!save()) await frames(1);
+    await frames(2);
+    const node = document.querySelector("[data-pane]")!;
+    [...node.querySelectorAll("button, summary")]
+      .at(-1)!
+      .scrollIntoView({ block: "end" });
+    const left = node.scrollTop;
+    await frames(2);
+    document.documentElement.style.fontSize = "103%";
+    await frames(3);
+    return { left, top: node.scrollTop };
+  });
+
 for (const viewport of [
   { width: 390, height: 844 },
   { width: 320, height: 568 },
@@ -69,6 +96,22 @@ for (const viewport of [
       await app.reload();
       await expect(builder.save).toBeVisible();
       expect(await placesOf(app)).toEqual([0]);
+    });
+
+    test("a scroll without a touch is not taken back while text gets its size", async ({
+      app,
+    }) => {
+      const builder = new BuilderScreen(app);
+      await returnToWeek(app, builder);
+      // Also with the place of an earlier visit, which the page itself keeps.
+      await builder.tap(builder.weekDay("Day 2"));
+      await expect(builder.save).toBeHidden();
+      const read = readToTheEnd(app);
+      await builder.goOn("Finish & review week");
+      const { left, top } = await read;
+      expect(left).toBeGreaterThan(40);
+      // Chrome also makes up for what grew above.
+      expect(top).toBeGreaterThanOrEqual(left - 1);
     });
 
     test("Week that was left at its top opens there, also after Back and Forward", async ({

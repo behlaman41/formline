@@ -82,18 +82,48 @@ function place(node: HTMLElement, { top, anchor }: Kept) {
     node.scrollTop += offset - anchor.offset;
 }
 
-/** Text and data can take a moment longer. The place is held until someone moves it. */
-function reconcile(node: HTMLElement, was: Kept) {
-  const touched = () => stop();
-  const watch = new ResizeObserver(() => place(node, was));
-  const types = ["pointerdown", "wheel", "keydown"];
+/** Text and data can take this long to get their size. */
+const SETTLE = 600;
+
+/**
+ * Puts a scroller in its place, and again whenever that moment changes a size.
+ * It ends as soon as anyone moves it. Most start with a touch, the wheel or a
+ * key. A screen reader or a voice command just scrolls, or clicks, so a place
+ * that is not the one it was put in ends it too.
+ */
+export function holdPlace(
+  node: HTMLElement,
+  place: () => void,
+  then?: () => void,
+) {
+  const sizeOf = () => `${node.scrollHeight} ${node.clientHeight}`;
+  let at = 0;
+  let size = "";
+  const put = () => {
+    place();
+    at = node.scrollTop;
+    size = sizeOf();
+  };
+  const watch = new ResizeObserver(put);
+  const types = ["pointerdown", "wheel", "keydown", "click"];
   const stop = () => {
     watch.disconnect();
     clearTimeout(timer);
-    for (const type of types) removeEventListener(type, touched, true);
+    for (const type of types) removeEventListener(type, stop, true);
+    node.removeEventListener("scroll", scrolled);
+    then?.();
   };
-  const timer = setTimeout(stop, 600);
-  for (const type of types) addEventListener(type, touched, true);
+  // Comes before the sizes in every frame, so no scroll is taken back unseen.
+  const scrolled = () => {
+    if (Math.abs(node.scrollTop - at) <= 1) return;
+    // With another size the browser moves it too, to keep a row in sight or to
+    // stay within the end. It never does that at the top.
+    if (!at || sizeOf() === size) stop();
+  };
+  const timer = setTimeout(stop, SETTLE);
+  put();
+  for (const type of types) addEventListener(type, stop, true);
+  node.addEventListener("scroll", scrolled, { passive: true });
   if (node.firstElementChild) watch.observe(node.firstElementChild);
   return stop;
 }
@@ -132,8 +162,7 @@ export function usePane(
         if (fold?.text === textOf(el.firstElementChild ?? el))
           (el as HTMLDetailsElement).open = fold.open;
       });
-      place(node, was);
-      stop = reconcile(node, was);
+      stop = holdPlace(node, () => place(node, was));
     }
     // A screen arrives whole. What is open on it does not open again.
     for (const animation of node.getAnimations({ subtree: true }))

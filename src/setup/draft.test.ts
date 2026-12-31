@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { defaultProfile } from "../planning/dose";
 import { handPlan } from "../simulation/driver";
 import type { DraftId, SetupDraft } from "./draft";
+import { emptyAnswers } from "./experience";
 import { START } from "./trail";
 
 const plan = handPlan({ A: [["leg-press", 2]] }, {});
@@ -51,6 +52,27 @@ beforeEach(async () => {
 });
 
 describe("Setup's draft", () => {
+  test("restores the intake and layout, not alternate workouts or in-memory review data", async () => {
+    const { readDraft, writeDraft } = await load();
+    const choices = {
+      answers: { ...emptyAnswers, duration: "never" as const },
+      templateName: "Upper / Lower",
+      styleChosen: false,
+    };
+    writeDraft(first, {
+      ...draft,
+      ...choices,
+      options: [plan],
+      reviewedChoices: { ...draft, ...choices },
+    });
+    expect(readDraft(first)?.options).toEqual([plan]);
+    expect(text()).not.toContain("slots");
+    const restored = (await load()).readDraft(first);
+    expect(restored).toMatchObject(choices);
+    expect(restored?.reviewedChoices).toBeUndefined();
+    expect(restored?.options).toBeUndefined();
+  });
+
   test("keeps the choices and the step, never the plan", async () => {
     expect(text()).not.toContain("slots");
     const { plan: _, origin: __, ...choices } = draft;
@@ -124,6 +146,10 @@ describe("Setup's draft", () => {
       (saved) => (saved.choices.manualRecent = { chest: "8" }),
       (saved) => (saved.choices.confirmed = { sled: true }),
       (saved) => (saved.choices.agreed = ["wings"]),
+      (saved) => (saved.choices.answers = { ...emptyAnswers, override: "pro" }),
+      (saved) => (saved.choices.styleChosen = "yes"),
+      (saved) => (saved.choices.templateName = {}),
+      (saved) => (saved.choices.options = [plan]),
       (saved) => (saved.choices.usingLogged = undefined),
       (saved) => (saved.choices.trail.cursor = 9),
       (saved) => (saved.choices.trail.stops[0].step = 7),

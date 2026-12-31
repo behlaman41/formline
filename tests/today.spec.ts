@@ -64,7 +64,7 @@ async function open(app: App, state: State) {
     content: exportData(state),
   });
   await app.tab("Today");
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
 }
 
 const week = (page: Page) => page.getByRole("list", { name: /^Workouts, / });
@@ -90,7 +90,7 @@ test("the first set's extra rep is explained once, until that set is logged", as
   expect((await targets.innerText()).match(/set\s1\b/g)).toHaveLength(1);
 
   // It was for that set. The next lift still has its own to come.
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await workout.log(1, { kg: "42.5", rir: "2" });
   await app.button(/^Today, workout/).click();
   await rows.first().click();
@@ -189,7 +189,7 @@ test("set changes are announced beside the week and wait for an answer", async (
   await expect(link).toHaveText(new RegExp(`^${count} suggested`));
 
   // Nothing is decided by training first, nor by closing the app.
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await app.button(/^Today, workout/).click();
   await expect(offers).toHaveCount(0);
   await app.reload();
@@ -238,7 +238,7 @@ test("a discard that is interrupted keeps the workout as it was", async ({
 }) => {
   const { page, workout } = app;
   await open(app, trained(3, steady));
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await workout.log(1, { kg: "42.5", rir: "2" });
   await app
     .button(/^Next exercise|^Dumbbell Lateral Raise/)
@@ -437,7 +437,7 @@ for (const [width, height, text] of [
       .toEqual([]);
 
     // Also with a set logged, which adds a note to its row.
-    await app.button(/^Start /).click();
+    await app.startWorkout.click();
     await page.evaluate(() => (document.documentElement.style.fontSize = ""));
     await workout.log(1, { kg: "42.5", rir: "2" });
     await app.button(/^Today, workout/).click();

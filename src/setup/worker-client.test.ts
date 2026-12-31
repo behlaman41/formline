@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Profile } from "../model";
 import { defaultProfile, generatePlan } from "../planner";
 import { volumeOption, volumeOptions } from "../planning/volume";
@@ -12,12 +12,26 @@ import {
 import { cleanedProfile } from "./volume-meta";
 import {
   requestGeneratePlan,
+  requestSplitOptions,
   requestVolumeCost,
   requestVolumeOption,
   requestVolumeOptions,
   resetPlannerWorkerForTest,
   type WorkerLike,
 } from "./worker-client";
+
+// The engine is its own module's business. Here only the way to it is tested.
+vi.mock("../planning/options", () => ({
+  splitOptions: vi.fn((profile: Profile, template?: readonly string[]) => [
+    {
+      name: template?.join("/") ?? "none",
+      profile,
+      days: [],
+      reasons: [],
+      warnings: [],
+    },
+  ]),
+}));
 
 function specializeProfile(changes: Partial<Profile> = {}): Profile {
   const base = defaultProfile();
@@ -145,5 +159,29 @@ describe("setup planner worker client", () => {
     const c = specializeProfile({ volume: "high" });
     expect(volumeCostCacheKey(a)).toBe(volumeCostCacheKey(b));
     expect(volumeCostCacheKey(a)).not.toBe(volumeCostCacheKey(c));
+  });
+
+  it("asks the worker for split options with the template, and falls back to the same engine", async () => {
+    const mock = new MockWorker();
+    resetPlannerWorkerForTest(() => mock);
+    const p = specializeProfile({ recent: { chest: 10 } });
+    const asked = requestSplitOptions(p, ["Push", "Pull", "Legs"]);
+    expect(mock.messages).toHaveLength(1);
+    const [msg] = mock.messages;
+    expect(msg).toMatchObject({
+      kind: "splitOptions",
+      template: ["Push", "Pull", "Legs"],
+      profile: cleanedProfile(p),
+    });
+    mock.respond({ id: msg.id, ok: true, result: ["from worker"] });
+    expect(await asked).toEqual(["from worker"]);
+
+    resetPlannerWorkerForTest(() => {
+      throw new Error("Worker blocked");
+    });
+    const fallback = await requestSplitOptions(p);
+    expect(fallback).toHaveLength(1);
+    expect(fallback[0].name).toBe("none");
+    expect(fallback[0].profile).toEqual(cleanedProfile(p));
   });
 });

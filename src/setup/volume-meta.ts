@@ -71,6 +71,8 @@ export function volumeSummary(plan: Plan): string | null {
   const total = weeklySets(plan);
   const setsText = `${total} ${total === 1 ? "set" : "sets"}/week`;
   const active = muscles.filter((m) => priorities[m] !== "off");
+  if (active.length && active.every((m) => recent[m] === 0))
+    return `Starting volume · ${setsText}`;
   const fromRecent = active.filter((m) => recent[m] !== undefined).length;
   if (fromRecent > 0 && fromRecent === active.length)
     return `Recent volume · ${setsText}`;

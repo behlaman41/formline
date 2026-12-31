@@ -51,7 +51,7 @@ async function open(app: App, count = 24) {
     content: exportData(log(count)),
   });
   await app.tab("Today");
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
 }
 
 const scroller = (page: Page) => page.locator(".fl-scroll");
@@ -168,7 +168,7 @@ test.describe("in the middle of a push", () => {
       expect(Math.abs((await y(row)) - before.y)).toBeLessThanOrEqual(1);
       // One more leads out of History, not back into a workout.
       await page.goBack();
-      await expect(app.button(/^Start /)).toBeVisible();
+      await expect(app.startWorkout).toBeVisible();
     });
 });
 
@@ -246,7 +246,7 @@ test("the system's Back closes a sheet and nothing below it", async ({
 test("a view inside a sheet goes back to the sheet first", async ({ app }) => {
   const { page } = app;
   await open(app);
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   await expect(app.sheet(/^Swap /)).toBeVisible();
@@ -557,7 +557,7 @@ for (const [width, height] of [
       name: "log.json",
       content: exportData(fresh(plan, 1000)),
     });
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     const list = app.button(/^Workouts/);
     if (await list.count()) await list.click();
     await app.button(/Day B/).click();
@@ -584,7 +584,7 @@ for (const way of ["Escape", "the backdrop", "the system's Back"])
   test(`${way} cancels a question and nothing else`, async ({ app }) => {
     const { page } = app;
     await open(app);
-    await app.button(/^Start /).click();
+    await app.startWorkout.click();
     await expect(app.workout.screen).toBeVisible();
     await app.button(/^Today, workout/).click();
     const opener = app.button("Discard workout");
@@ -640,9 +640,9 @@ test("a reload in between leaves no second copy of a tab to go back through", as
   await expect(app.button("New plan")).toBeVisible();
   await expect.poll(() => hash(page)).toBe("#/plan");
   await page.goBack();
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
 
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await expect(app.workout.screen).toBeVisible();
   await app.reload();
   await app.button(/^Today, workout/).click();
@@ -675,7 +675,7 @@ test("an address that has nothing to open leads to Today", async ({ app }) => {
     page.evaluate((next) => void (location.hash = next), to);
   await type("#/workout");
   await expect.poll(() => hash(page)).toBe("#/today");
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await expect(app.workout.screen).toBeVisible();
   for (const to of ["#/new", "#/edit"]) {
     await type(to);
@@ -837,7 +837,7 @@ for (const [width, height] of [
     const { page } = app;
     await page.setViewportSize({ width, height });
     await app.open();
-    await twice(page, app.button("Suggest a plan"));
+    await twice(page, app.setup.personalized);
     await page.waitForTimeout(500);
     await expect(app.heading("Choose your goal")).toBeVisible();
     await expect(page.locator(".ui-tapped")).toHaveCount(0);
@@ -850,7 +850,7 @@ for (const [width, height] of [
     // Faster than anyone could have seen Accept, it would still be covered.
     await expect(page.locator(".ui-tapped")).toHaveCount(0);
     await twice(page, app.button("Save plan"));
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     await page.waitForTimeout(700);
     expect(await hash(page)).toBe("#/today");
     // The new screen is live, in that spot too.
@@ -989,7 +989,7 @@ for (const when of ["drawing", "covered"] as const)
     expect(waits).toHaveLength(2);
     expect(waits[1]).toBeGreaterThan(300);
     expect(await hash(page)).toBe("#/today");
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     // A tap made now counts, in that spot too.
     await expect(page.locator(".ui-tapped")).toHaveCount(0);
     await page.touchscreen.tap(
@@ -1082,7 +1082,7 @@ test("a second tap reaches neither a new sheet nor a new screen, and another spo
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.locator(".ui-tapped")).toHaveCount(0);
 
-  const start = app.button(/^Start /);
+  const start = app.startWorkout;
   await twice(page, start);
   await expect(page.locator(".wk-top")).toBeVisible();
   expect((await hits()).at(-1)).toBe("ui-tapped");
@@ -1157,7 +1157,7 @@ test("all text follows the person's text size, and nothing leaves the screen", a
     ).toEqual([]);
   };
   await compare("Today");
-  await expect(app.button(/^Start /)).toBeInViewport({ ratio: 1 });
+  await expect(app.startWorkout).toBeInViewport({ ratio: 1 });
   await app.button(/Deload after/).click();
   await compare("sheet");
   await app.button("Close").click();
@@ -1235,7 +1235,7 @@ test('the "×" between weight and reps can be read everywhere', async ({
     expect(least, place).toBeGreaterThanOrEqual(4.5);
   };
   await check("Today");
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await expect(page.locator(".wk-top")).toBeVisible();
   await check("Workout");
 });
@@ -1357,7 +1357,7 @@ for (const way of ["a sheet closes", "Back leads on", "Back follows a reload"])
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect.poll(() => layer(page)).toBe(0);
     await page.goBack();
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
   });
 
 test("the system's Back while two views close is one screen back", async ({

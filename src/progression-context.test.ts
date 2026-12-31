@@ -464,8 +464,13 @@ describe("additions and overlapping work", () => {
     const extra = copy(base.plan.days[0]!);
     extra.slots[0]!.sets++;
     const need = dayMinutes(extra);
+    // The simulation logs an hour per workout. Here the logged pace agrees
+    // with the estimate, so the day's own limit alone decides.
+    const pace = Math.floor(dayMinutes(base.plan.days[0]!)) * 60_000;
     const limited = (minutes: number) => {
       const state = copy(base);
+      for (const s of state.history)
+        if (s.finishedAt != null) s.finishedAt = s.startedAt + pace;
       state.plan.profile.schedule = [
         { weekday: 0, minutes },
         { weekday: 3, minutes: 120 },

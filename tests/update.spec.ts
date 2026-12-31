@@ -192,7 +192,7 @@ test("put off in a workout, the update is offered again when that is done", asyn
   // Later here is the last word until the next return.
   await press(app, "Later");
   await app.button("Done").click();
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   await expectNoReload(app, async () => {});
   await expect(notice(app)).toBeHidden();
 });
@@ -241,7 +241,7 @@ for (const [name, wait] of [
       await app.page.clock.fastForward(61_000);
       await expectRelease(app, "second");
     }).toPass({ timeout: 20_000 });
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
   });
 
 test("an idle resting screen opens the update, a sheet does not", async ({
@@ -298,7 +298,7 @@ test("a second window keeps both on their version, and is named", async ({
   await app.readyOffline();
   const other = new App(await context.newPage(), server.url);
   await other.open();
-  await expect(other.button(/^Start /)).toBeVisible();
+  await expect(other.startWorkout).toBeVisible();
   let loads = 0;
   for (const { page } of [app, other]) page.on("load", () => void loads++);
   await download(app, server);

@@ -108,6 +108,7 @@ interface LoggedState {
 
 export default function VolumePicker({
   profile,
+  suggestedLevel,
   manualRecent,
   logged,
   usingLogged,
@@ -120,6 +121,7 @@ export default function VolumePicker({
   onEditTime,
 }: {
   profile: Profile;
+  suggestedLevel?: VolumeLevel;
   manualRecent: Profile["recent"];
   logged: RecentTraining | null;
   usingLogged: boolean;
@@ -138,7 +140,7 @@ export default function VolumePicker({
   const [announcement, setAnnouncement] = useState("");
 
   const activeLevel = profile.volume ?? defaultVolume(profile.experience);
-  const defaultLevel = defaultVolume(profile.experience);
+  const defaultLevel = suggestedLevel ?? defaultVolume(profile.experience);
   const showLogged = !!logged && hasActiveRecent(profile, logged.sets);
 
   // Compute the 3 standard levels without logged overrides polluting them.
@@ -381,11 +383,15 @@ export default function VolumePicker({
         {volumeLevels.map((level) => {
           const option = options?.find((o) => o.level === level) ?? null;
           const checked = !usingLogged && activeLevel === level;
-          const isDefault = option ? option.isDefault : level === defaultLevel;
+          const isDefault = level === defaultLevel;
           const meta = volumeMeta[level];
           const noExtra = noExtraSetsLabel(option, options, profile);
           const ariaLabel = option
-            ? volumeAriaLabel(option, profile.experience, noExtra)
+            ? volumeAriaLabel(
+                { ...option, isDefault },
+                profile.experience,
+                noExtra,
+              )
             : `${meta.name}${
                 isDefault
                   ? `, suggested for ${experienceNames[profile.experience]}`

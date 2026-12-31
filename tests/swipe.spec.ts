@@ -41,7 +41,7 @@ async function open(app: App, state = log()) {
   await app.chooseBackup({ name: "log.json", content: exportData(state) });
   if (state.active) await expect(app.workout.screen).toBeVisible();
   else {
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     await ready(app.page);
   }
 }
@@ -410,7 +410,7 @@ test.describe("with motion", () => {
     await expect(app.heading("Synthetic")).toBeFocused();
     await app.tab("Today");
     await settled(page, "Today");
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
   });
 
   test("a tab tapped while a swipe settles wins", async ({ app }) => {
@@ -671,7 +671,7 @@ test.describe("with motion", () => {
     const { page } = app;
     await open(app);
     await page.reload();
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     const [x, y] = middle(page);
     const finger = new Finger(page);
     await finger.down([x + 140, y]);
@@ -690,7 +690,7 @@ test.describe("with motion", () => {
     const { page } = app;
     await open(app);
     const arrive = await incoming(app, context, newLog);
-    const start = app.button(/^Start /);
+    const start = app.startWorkout;
     const was = (await start.textContent())!;
     const markX = async () =>
       (await page.locator(".fl-tabs-mark").boundingBox())!.x;
@@ -762,7 +762,7 @@ test.describe("with motion", () => {
     });
     await open(app);
     let arrive = await incoming(app, context, newLog);
-    const start = app.button(/^Start /);
+    const start = app.startWorkout;
     const was = (await start.textContent())!;
     await page.evaluate(() => Object.assign(window, { busy: true }));
     await arrive();

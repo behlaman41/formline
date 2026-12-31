@@ -198,7 +198,7 @@ test("Keep as is counts for one draft, and not for the next", async ({
     .sheet("Delete this draft?")
     .getByRole("button", { name: "Delete draft" })
     .tap();
-  await app.button("Build my own split").tap();
+  await builder.start.tap();
   await builder.tap(
     app.sheet("How many days?").getByRole("button", { name: "2 days" }),
   );

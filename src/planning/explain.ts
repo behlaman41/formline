@@ -425,6 +425,13 @@ function shortNote(plan: Plan): string[] {
   const amounts = short.map(
     (x) => `${label(x.muscle)} ${x.planned} of ${x.target}`,
   );
+  // A suggestion for this profile would ignore the template, so its time and
+  // day remedies say nothing about these days.
+  const kept = keptLayout(plan);
+  if (kept)
+    return [
+      `Below your starting sets: ${amounts.join(", ")}. ${kept} keeps each muscle on the days that suit it. Add sets where a workout has room, keep this plan, or try a personalized split.`,
+    ];
   const { extraMinutes, causes, solved } = fitOf(profile);
   const level = levelOf(profile);
   const lower = {
@@ -981,6 +988,8 @@ function volume(profile: Profile, days: Day[], usual?: Plan): string[] {
 
 interface Context {
   other?: Alternative;
+  /** A template's layout, which no remedy may change. */
+  fixed?: boolean;
   /** The default focus dose, when the user chose full volume elsewhere. */
   usual?: Plan;
   /** Days the user offered that this plan leaves free. */
@@ -995,6 +1004,7 @@ function practical(
   on: string[],
   free: string[],
   offered: number,
+  fixedLayout = false,
 ): string[] {
   const { schedule } = profile;
   const totals = setsByMuscle(days);
@@ -1037,7 +1047,7 @@ function practical(
   });
   if (held.length)
     reasons.push(
-      `${capital(list(held.map(label)))} ${held.length > 1 || label(held[0]).endsWith("s") ? "stop" : "stops"} at ${dayCap(profile)} sets, the most Formline puts in one day. More training days would leave room for more.`,
+      `${capital(list(held.map(label)))} ${held.length > 1 || label(held[0]).endsWith("s") ? "stop" : "stops"} at ${dayCap(profile)} sets, the most Formline puts in one day.${fixedLayout ? "" : " More training days would leave room for more."}`,
     );
   return reasons;
 }
@@ -1136,7 +1146,7 @@ export function describeFocused(
 export function describe(
   profile: Profile,
   days: Day[],
-  { other, usual, free, offered }: Context,
+  { other, usual, free, offered, fixed }: Context,
 ): string[] {
   const { schedule } = profile;
   const totals = setsByMuscle(days);
@@ -1216,8 +1226,51 @@ export function describe(
     : trained.filter((m) => m === "biceps" || m === "triceps");
   reasons.push(...helped.flatMap((m) => contributing(days, m) ?? []));
   reasons.push(...replacements(profile, days));
-  reasons.push(...practical(profile, days, on, free, offered));
+  reasons.push(...practical(profile, days, on, free, offered, fixed));
   return reasons;
+}
+
+// --- Templates and options --------------------------------------------------
+
+const KEPT = /^Keeps your (.+) template: /;
+/** The first reason of a plan filled into a template, which marks it as one. */
+export const layoutReason = (name: string, days: string[]) =>
+  `Keeps your ${name} template: ${days.join(" · ")}.`;
+/** The template a plan was filled into, or null. */
+const keptLayout = (plan: Pick<Plan, "reasons">): string | null =>
+  plan.reasons.map((r) => KEPT.exec(r)?.[1]).find(Boolean) ?? null;
+
+/**
+ * What a template fill adds to the plan name: its day shapes, each once, and
+ * its day count. The templates live in the builder, which imports this file.
+ */
+const FILL =
+  /^(?:Full body|Upper|Lower|Push|Pull|Legs)(?: \/ (?:Full body|Upper|Lower|Push|Pull|Legs))* · [2-6] days$/;
+
+/**
+ * Unique, honest labels for split options, in order: the shape, then the style
+ * or day count when the earlier option with that label differs in it, then a
+ * letter. The same for the weeks inside splitOptions and the plans it returns.
+ */
+export function optionLabels(
+  weeks: readonly { profile: Profile; days: Day[] }[],
+): string[] {
+  const labels: string[] = [];
+  const style = (w: (typeof weeks)[number]) => w.profile.splitStyle;
+  const count = (w: (typeof weeks)[number]) =>
+    w.days.filter((d) => d.slots.length).length;
+  const clash = (name: string) => weeks.find((_, j) => labels[j] === name);
+  weeks.forEach((w, i) => {
+    let name = shapeName(w.profile, w.days) ?? "Mixed week";
+    let c = clash(name);
+    const own = style(w);
+    if (c && own && style(c) !== own) name += ` · ${capital(own)}`;
+    c = clash(name);
+    if (c && count(c) !== count(w)) name += ` · ${count(w)} days`;
+    if (clash(name)) name += ` · Option ${"ABC"[i]}`;
+    labels.push(name);
+  });
+  return labels;
 }
 
 // --- Plan name -------------------------------------------------------------
@@ -1268,5 +1321,11 @@ export function isGeneratedName(profile: Profile, name: string): boolean {
           false,
         ),
       );
-  return names.has(name);
+  // A template fill adds the template to the same name.
+  return (
+    names.has(name) ||
+    [...names].some(
+      (n) => name.startsWith(`${n} · `) && FILL.test(name.slice(n.length + 3)),
+    )
+  );
 }

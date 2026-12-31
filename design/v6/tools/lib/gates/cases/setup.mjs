@@ -332,7 +332,7 @@ add("review-edit", "Review: edit, back and accept without losing anything", asyn
 add("returning", "Returning user: starting weights", async (t) => {
   await t.seed("month", { route: "#/plan" });
   await t.tap("New plan");
-  await t.tap("Suggest a plan", { settle: 800 });
+  await t.tap(/^(Suggest a plan|Get a personalized split)$/, { settle: 800 });
   const group = t.page.getByRole("radiogroup", { name: "Starting weights" });
   await t.visible(group);
   await group.evaluate((el) => el.scrollIntoView({ block: "center" }));

@@ -23,6 +23,7 @@ test("a focused week survives an offline substitution and returns to the planned
   await setup.focusTile("Calves").click();
   await capture("priorities");
   await setup.next("Plan your time");
+  await setup.choose("Workout style", "Focused");
   await page.getByRole("switch", { name: /Choose weekdays/ }).check();
   await setup.next("Equipment and effort");
   await setup.build();

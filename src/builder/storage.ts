@@ -388,6 +388,23 @@ export function putDraft(
 }
 
 /**
+ * `putDraft` for a new split over another one. If the new one cannot be stored,
+ * this window goes on showing what it showed, which is still what is stored.
+ */
+export function replaceDraft(
+  owner: string,
+  draft: Draft,
+  base: string | null,
+): boolean {
+  const before = shelves.get(owner);
+  if (putDraft(owner, draft, base)) return true;
+  if (before) shelves.set(owner, before);
+  else shelves.delete(owner);
+  changed();
+  return false;
+}
+
+/**
  * As if the browser had just told this window what others stored, which it can
  * be late with. Not for rendering, because what is shown can change.
  */

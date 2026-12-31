@@ -175,7 +175,33 @@ export class BuilderScreen {
   /* The way in, and back */
 
   get start() {
-    return this.app.button("Build my own split");
+    return this.app.button("Build from scratch");
+  }
+  /** “Start with a template”, which lists them at once. */
+  get templates() {
+    return this.app.button("Start with a template");
+  }
+  get templateList() {
+    return this.app.sheet("Choose a template");
+  }
+  /** A row of the list, such as "Upper / Lower · 4 days". */
+  template(title: string) {
+    return this.templateList.getByRole("button", { name: title });
+  }
+  /** What a template's own page offers. */
+  get pickMyself() {
+    return this.app.button("Pick exercises myself");
+  }
+  get fillAround() {
+    return this.app.button("Fill around my priorities");
+  }
+  /** Start with a template → its page, from the first question. */
+  async openTemplate(title: string) {
+    await this.tap(this.templates);
+    await expect(this.templateList).toBeVisible();
+    await this.tap(this.template(title));
+    await expect(this.pickMyself).toBeVisible();
+    await expect(this.fillAround).toBeVisible();
   }
   get back() {
     return this.app.button("Back");

@@ -11,7 +11,8 @@ import {
   watchOverlays,
 } from "./app/route";
 import { ReplacePlan } from "./app/ReplacePlan";
-import { OwnWay } from "./builder/Start";
+import { AdjustInBuilder, StartWays } from "./builder/Start";
+import { templates, type Template } from "./builder/starts";
 import type { Muscle, Plan, Profile, SetupProps, VolumeLevel } from "./model";
 import { Notes } from "./notes";
 import {
@@ -46,6 +47,14 @@ import {
   type Confirmed,
 } from "./setup/equipment";
 import Goals, { stepName, type NavAction } from "./setup/Goals";
+import {
+  emptyAnswers,
+  isFirstTimer,
+  overrideExperience,
+  personalize,
+  type ExperienceAnswers,
+} from "./setup/experience";
+import SplitChoices, { asPlan } from "./setup/SplitChoices";
 import { Sheet } from "./setup/parts";
 import { withoutSchedule } from "./setup/schedule";
 import { Dialog } from "./ui/Dialog";
@@ -73,6 +82,7 @@ import {
 import {
   requestGeneratePlan,
   requestKeepWorkouts,
+  requestSplitOptions,
 } from "./setup/worker-client";
 
 const PlanEditor = loadable(() => import("./setup/PlanEditor"));
@@ -190,6 +200,21 @@ export default function Setup({
   const [origin, setOrigin] = useState<Plan | null>(
     () => restored?.origin ?? initial ?? null,
   );
+  // Personalization belongs to this visit. Only the resulting training
+  // settings go into the saved plan, never the intake or alternate weeks.
+  const [answers, setAnswers] = useState(restored?.answers ?? emptyAnswers);
+  const [styleChosen, setStyleChosen] = useState(
+    restored?.styleChosen ?? false,
+  );
+  const [template, setTemplate] = useState(() =>
+    templates.find((t) => t.name === restored?.templateName),
+  );
+  const [options, setOptions] = useState<Plan[]>(restored?.options ?? []);
+  const [reviewedChoices, setReviewedChoices] = useState(
+    restored?.reviewedChoices,
+  );
+  const simple =
+    !initial && isFirstTimer(answers) && profile.goal === "balanced";
   const [trail, setTrail] = useState<SetupTrail>(
     () =>
       restored?.trail ??
@@ -205,7 +230,11 @@ export default function Setup({
   const [error, setError] = useState<string | null>(null);
   const buildReqRef = useRef(0);
   /** A suggestion or a save that leaves out a focus muscle waits for a yes. */
-  const [gap, setGap] = useState<{ plan: Plan; saving: boolean } | null>(null);
+  const [gap, setGap] = useState<{
+    plan: Plan;
+    saving: boolean;
+    options?: Plan[];
+  } | null>(null);
   /** A plan that waits for a yes, because it ends the one in use. */
   const [replacing, setReplacing] = useState<Plan | null>(null);
   /** Leaving waits for a yes, because it loses what was chosen or built. */
@@ -221,7 +250,10 @@ export default function Setup({
 
   const edited = !!plan && !same(plan, origin);
   const pending =
-    !!plan && !same(cleanedProfile(profile), cleanedProfile(plan.profile));
+    !!plan &&
+    (template?.name !== reviewedChoices?.templateName ||
+      (!initial && styleChosen !== !!reviewedChoices?.styleChosen) ||
+      !same(cleanedProfile(profile), cleanedProfile(plan.profile)));
   const unsaved = !!plan && !same(plan, initial ?? null);
   /** Nothing is left of the plan in use, so saving this ends its block. */
   const replaces =
@@ -232,7 +264,10 @@ export default function Setup({
   /** What leaving Setup would lose. */
   const atRisk = plan
     ? unsaved || pending
-    : reuseWeights || !same(cleanedProfile(profile), cleanedProfile(blank));
+    : reuseWeights ||
+      !!template ||
+      !same(answers, emptyAnswers) ||
+      !same(cleanedProfile(profile), cleanedProfile(blank));
 
   const trailRef = useRef(trail);
   trailRef.current = trail;
@@ -361,6 +396,11 @@ export default function Setup({
     finished.current = false;
     writeDraft(draftId, {
       profile,
+      answers,
+      templateName: template?.name,
+      styleChosen,
+      options,
+      reviewedChoices,
       confirmed,
       volumeChosen,
       usingLogged,
@@ -376,6 +416,11 @@ export default function Setup({
   }, [
     draftId,
     profile,
+    answers,
+    template,
+    styleChosen,
+    options,
+    reviewedChoices,
     confirmed,
     volumeChosen,
     usingLogged,
@@ -431,18 +476,41 @@ export default function Setup({
     if (!plan) return;
     setPlan(next);
     setProfile(next.profile);
+    // A hand-edited layout no longer promises the original template.
+    if (template && !same(next.days, plan.days)) {
+      setTemplate(undefined);
+      setReviewedChoices(
+        (previous) => previous && { ...previous, templateName: undefined },
+      );
+    }
   };
 
   const unmet = (next: Plan) =>
     missingFocus(next).filter((m) => !agreed.includes(m));
 
-  const show = (next: Plan) => {
+  const show = (option: Plan, alternatives: Plan[] = []) => {
+    const next = asPlan(option);
     planRef.current = next;
     setPlan(next);
     setOrigin(next);
     setProfile(next.profile);
+    setOptions(alternatives);
+    setReviewedChoices({
+      answers,
+      templateName: template?.name,
+      styleChosen,
+      manualRecent,
+      usingLogged,
+      volumeChosen,
+    });
     setError(null);
     toReview(true, "built");
+  };
+
+  const preview = (next: Plan, alternatives: Plan[]) => {
+    if (unmet(next).length)
+      setGap({ plan: next, saving: false, options: alternatives });
+    else show(next, alternatives);
   };
 
   const suggest = async () => {
@@ -461,9 +529,17 @@ export default function Setup({
       return;
     }
     try {
-      const next = await requestGeneratePlan(cleanedProfile(profile));
+      const input = cleanedProfile(profile);
+      // Editing an existing block keeps its original style and save semantics.
+      const alternatives = initial
+        ? []
+        : await requestSplitOptions(
+            styleChosen ? input : { ...input, splitStyle: undefined },
+            template?.days,
+          );
+      const next = initial ? await requestGeneratePlan(input) : alternatives[0];
       if (reqId !== buildReqRef.current) return;
-      if (!next.days.length || next.days.some((d) => !d.slots.length))
+      if (!next?.days.length || next.days.some((d) => !d.slots.length))
         throw new Error("Incomplete plan");
       // Generated IDs are positional. Replacing the split inside a block must
       // not inherit completed days or slot baselines from the old suggestion.
@@ -484,8 +560,7 @@ export default function Setup({
         flushSync(() => {
           setChoosing(false);
           setBuilding(false);
-          if (unmet(next).length) setGap({ plan: next, saving: false });
-          else show(next);
+          preview(next, alternatives);
         });
       });
     } catch {
@@ -493,13 +568,19 @@ export default function Setup({
       setChoosing(false);
       setBuilding(false);
       setError(
-        "These choices don’t make a full plan. Try fewer days, more time or more equipment.",
+        template
+          ? `Not every day of ${template.name} can be filled. Change your priorities or equipment, or use a different split.`
+          : "These choices don’t make a full plan. Try fewer days, more time or more equipment.",
       );
     }
   };
 
   const finishGoals = () => {
     if (building) return;
+    if (template && template.days.length !== profile.days) {
+      commitTrail(stepTrail(trailRef.current, 2), "step");
+      return;
+    }
     // From the review, a step can be left before it is complete.
     const problem =
       musclesProblem(profile) ??
@@ -532,6 +613,15 @@ export default function Setup({
       ]);
       if (reqId !== buildReqRef.current) return;
       change(updated, true);
+      setOptions([]);
+      setTemplate(undefined);
+      setReviewedChoices({
+        answers,
+        styleChosen,
+        manualRecent,
+        usingLogged,
+        volumeChosen,
+      });
       setChoosing(false);
       setBuilding(false);
       toReview(true);
@@ -555,6 +645,17 @@ export default function Setup({
     stopBuilding();
     setProfile(plan.profile);
     setConfirmed(confirmedFrom(plan.profile));
+    if (reviewedChoices && !initial) {
+      setAnswers(reviewedChoices.answers ?? emptyAnswers);
+      setTemplate(
+        templates.find((t) => t.name === reviewedChoices.templateName),
+      );
+      setStyleChosen(!!reviewedChoices.styleChosen);
+      setVolumeChosen(reviewedChoices.volumeChosen);
+      setUsingLogged(reviewedChoices.usingLogged);
+      setManualRecent(reviewedChoices.manualRecent);
+      return;
+    }
     const fromLog =
       !!logged && hasActiveRecent(plan.profile, logged.sets) && usingLogged;
     setUsingLogged(fromLog);
@@ -619,24 +720,65 @@ export default function Setup({
     setAgreed([...agreed, ...lost]);
     setGap(null);
     if (gap.saving) confirmSave(gap.plan);
-    else show(gap.plan);
+    else show(gap.plan, gap.options);
+  };
+
+  // Retain the actual entries separately from a first-timer's generated
+  // zeroes. Revisiting the question must not turn those into reported work.
+  const personalizeWith = (
+    next: Profile,
+    intake: ExperienceAnswers,
+    recent = manualRecent,
+    chosen = volumeChosen,
+  ) => (initial ? next : personalize({ ...next, recent }, intake, chosen));
+
+  const changeAnswers = (next: ExperienceAnswers) => {
+    stopBuilding();
+    setAnswers(next);
+    const useLog = usingLogged && !isFirstTimer(next);
+    setUsingLogged(useLog);
+    setProfile(
+      personalizeWith(
+        {
+          ...profile,
+          experience: blank.experience,
+          volume: volumeChosen ? profile.volume : blank.volume,
+        },
+        next,
+        useLog ? profile.recent : manualRecent,
+      ),
+    );
+    commitTrail(dropForward(trailRef.current));
+  };
+
+  const startSuggestion = (layout?: Template) => {
+    stopBuilding();
+    setTemplate(layout);
+    if (layout && layout.days.length !== profile.days) {
+      setProfile(
+        personalizeWith(
+          { ...withoutSchedule(profile), days: layout.days.length },
+          answers,
+          usingLogged ? profile.recent : manualRecent,
+        ),
+      );
+    }
+    commitTrail(stepTrail(trailRef.current, 0), "step");
   };
 
   const pickVolume = (level: VolumeLevel) => {
     stopBuilding();
     setVolumeChosen(true);
-    if (usingLogged) {
-      setUsingLogged(false);
-      setProfile({ ...profile, volume: level, recent: { ...manualRecent } });
-    } else {
-      setProfile({ ...profile, volume: level });
-    }
+    setUsingLogged(false);
+    const next = { ...profile, volume: level, recent: { ...manualRecent } };
+    setProfile(personalizeWith(next, answers, manualRecent, true));
   };
 
   const pickLogged = () => {
     if (!logged) return;
     stopBuilding();
-    if (!usingLogged) setManualRecent({ ...profile.recent });
+    if (!usingLogged && !isFirstTimer(answers))
+      setManualRecent({ ...profile.recent });
     setUsingLogged(true);
     setProfile({ ...profile, recent: { ...logged.sets } });
   };
@@ -651,6 +793,20 @@ export default function Setup({
       {editing && plan ? (
         <PlanEditor
           plan={plan}
+          splitChoices={
+            !initial && !pending ? (
+              <>
+                {!edited && options.length > 0 && (
+                  <SplitChoices
+                    plan={plan}
+                    options={options}
+                    onSelect={(next) => preview(next, options)}
+                  />
+                )}
+                <AdjustInBuilder plan={plan} reuseWeights={reuseWeights} />
+              </>
+            ) : undefined
+          }
           title={kind === "edit" && !replaces ? "Edit plan" : "Review"}
           back={back}
           saveLabel={
@@ -730,6 +886,47 @@ export default function Setup({
       ) : (
         <Goals
           step={step}
+          answers={initial ? undefined : answers}
+          onAnswers={initial ? undefined : changeAnswers}
+          autoStyle={!initial && !styleChosen}
+          onStyle={
+            initial
+              ? undefined
+              : (style) => {
+                  stopBuilding();
+                  setStyleChosen(style !== undefined);
+                  setProfile({
+                    ...profile,
+                    splitStyle:
+                      style ??
+                      (profile.goal === "specialize" ? "focused" : "flexible"),
+                  });
+                }
+          }
+          volumeChosen={volumeChosen}
+          onAutoVolume={
+            initial
+              ? undefined
+              : () => {
+                  stopBuilding();
+                  setVolumeChosen(false);
+                  setUsingLogged(false);
+                  setProfile(
+                    personalizeWith(
+                      { ...profile, volume: undefined },
+                      answers,
+                      manualRecent,
+                      false,
+                    ),
+                  );
+                }
+          }
+          simple={simple}
+          templateName={template?.name}
+          onReleaseTemplate={() => {
+            stopBuilding();
+            setTemplate(undefined);
+          }}
           fromReview={arrival === "review"}
           animateStep={arrival !== "history"}
           onStep={(nextStep) => {
@@ -748,6 +945,12 @@ export default function Setup({
           onReuseWeights={setReuseWeights}
           onChange={(next) => {
             stopBuilding();
+            const intake =
+              !initial && next.experience !== profile.experience
+                ? overrideExperience(answers, next.experience)
+                : answers;
+            if (intake !== answers) setAnswers(intake);
+            if (next.splitStyle !== profile.splitStyle) setStyleChosen(true);
             // New specialization plans default to grouping related muscles.
             // An explicit choice, including flexible, survives further edits.
             if (
@@ -764,16 +967,26 @@ export default function Setup({
             )
               next = { ...next, volume: defaultVolume(next.experience) };
             // Manual recent-set edits leave logged-training mode.
+            let recent = usingLogged ? profile.recent : manualRecent;
             if (!same(next.recent, profile.recent)) {
+              recent = { ...next.recent };
+              if (isFirstTimer(intake) && !usingLogged) {
+                for (const m of Object.keys(recent) as Muscle[]) {
+                  if (
+                    recent[m] === 0 &&
+                    profile.recent[m] === 0 &&
+                    manualRecent[m] === undefined
+                  )
+                    delete recent[m];
+                }
+              }
               setUsingLogged(false);
-              setManualRecent({ ...next.recent });
+              setManualRecent(recent);
             }
             // Assumptions follow the equipment until someone answers for themselves.
-            setProfile(
-              next.accessories && !same(next.equipment, profile.equipment)
-                ? applySetup(next, confirmed)
-                : next,
-            );
+            if (next.accessories && !same(next.equipment, profile.equipment))
+              next = applySetup(next, confirmed);
+            setProfile(personalizeWith(next, intake, recent));
           }}
           onConfirm={(choices) => {
             const next = { ...confirmed, ...choices };
@@ -802,7 +1015,14 @@ export default function Setup({
           }
           onRestore={plan ? undefined : onRestore}
           question={question}
-          own={question && <OwnWay />}
+          own={
+            question && (
+              <StartWays
+                onPersonalize={() => startSuggestion()}
+                onFill={startSuggestion}
+              />
+            )
+          }
         />
       )}
       {choosing && plan && (

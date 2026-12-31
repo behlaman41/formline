@@ -1,0 +1,63 @@
+/* An optional reference inside Target details. Shares the fold's row. */
+.sw {
+  margin-top: 12px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.sw-body {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 4px;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
+
+.sw[open] > .sw-body {
+  animation: wk-unfold var(--t-peer) var(--e-out);
+}
+
+/* Two fields side by side, even at 320. */
+.sw-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.sw-fields label {
+  display: grid;
+  gap: 4px;
+  font: var(--type-unit);
+  color: var(--ink-secondary);
+}
+
+.sw-fields input {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  font: var(--type-body);
+  color: var(--ink);
+}
+
+.sw-actions {
+  margin-left: -8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.sw-actions button {
+  min-height: 44px;
+}
+
+.sw-result {
+  color: var(--ink);
+}
+
+.sw-note {
+  font: var(--type-unit);
+  color: var(--ink-muted);
+}

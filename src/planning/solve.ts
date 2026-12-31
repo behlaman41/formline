@@ -14,6 +14,8 @@ export const isFocused = (profile: Profile) => profile.splitStyle === "focused";
 export interface Prepared {
   profile: Profile;
   schedule: TrainingDay[] | undefined;
+  /** Muscles each position may train, in order, when a template fixes them. */
+  layout?: Muscle[][];
 }
 
 /** A complete profile inside the supported limits, and its usable weekdays. */
@@ -59,7 +61,7 @@ export interface Solved {
 }
 
 /** Everything that can change a week. Names, effort and block length cannot. */
-function keyOf({ profile, schedule }: Prepared): string {
+function keyOf({ profile, schedule, layout }: Prepared): string {
   const { goal, cutting, experience, days, minutes, splitStyle } = profile;
   return JSON.stringify([
     profile.volume,
@@ -76,6 +78,7 @@ function keyOf({ profile, schedule }: Prepared): string {
     profile.accessories ? [...profile.accessories].sort() : 0,
     [...profile.excluded].sort(),
     muscles.map((m) => [profile.priorities[m], profile.recent[m] ?? null]),
+    layout ?? 0,
   ]);
 }
 
@@ -116,8 +119,8 @@ function build(
   lower?: Solved,
   tried?: Candidate[],
 ): Solved {
-  const { profile, schedule } = prepared;
-  if (isFocused(profile)) {
+  const { profile, schedule, layout } = prepared;
+  if (isFocused(profile) && !layout) {
     const focused = focusedWeek(profile, schedule, lower?.focused);
     const { days, used } = focused;
     return { days, used, focused, short: shortfall(profile, days) };
@@ -129,6 +132,7 @@ function build(
     knownFor(prepared),
     false,
     tried,
+    layout,
   );
   const [best] = found.candidates;
   const days = found.build(best);
@@ -148,8 +152,8 @@ export const draft = (prepared: Prepared): Solved =>
 export function glance(
   prepared: Prepared,
 ): Pick<Solved, "days" | "used"> | null {
-  const { profile, schedule } = prepared;
-  if (isFocused(profile)) {
+  const { profile, schedule, layout } = prepared;
+  if (isFocused(profile) && !layout) {
     const found = draft(prepared);
     return found.short.length ? null : found;
   }
@@ -159,6 +163,8 @@ export function glance(
     undefined,
     knownFor(prepared),
     true,
+    undefined,
+    layout,
   );
   if (tried) {
     looks.set(keyOf(prepared), tried);
@@ -176,13 +182,13 @@ export function glance(
  */
 export function solve(prepared: Prepared): Solved {
   return weeks(keyOf(prepared), () => {
-    const { profile, schedule } = prepared;
+    const { profile } = prepared;
     const free = draft(prepared);
     const level = volumeLevels.indexOf(profile.volume!) - 1;
     if (level < 0) return free;
     const below: Prepared = {
+      ...prepared,
       profile: { ...profile, volume: volumeLevels[level] },
-      schedule,
     };
     const totals = setsByMuscle(free.days);
     const keeps = (least: (m: Muscle) => number) =>

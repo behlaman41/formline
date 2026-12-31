@@ -150,7 +150,7 @@ test.use({ reducedMotion: "no-preference" });
 test.beforeEach(async ({ app }) => {
   await app.open();
   await app.chooseBackup({ name: "log.json", content: exportData(log()) });
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   // What is played takes ten times as long, so nothing is over too soon.
   await app.page.evaluate(() => {
     const { animate } = Element.prototype;

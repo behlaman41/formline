@@ -225,7 +225,7 @@ test("signing out says what stays, and ends where the training opens again", asy
   await expect(app.closed).toBeVisible();
   await app.button("Sign in with a passkey").click();
   // On Today, and not on the screen that it was closed on.
-  await expect(app.button(/^Start /)).toBeVisible({ timeout: 20_000 });
+  await expect(app.startWorkout).toBeVisible({ timeout: 20_000 });
   expect(await app.workouts()).toBe(1);
 });
 
@@ -349,7 +349,7 @@ test("a recovery link says whose account it is, and what it changes here", async
     ),
   ).toBeVisible();
   await ashas.button("Not now").click();
-  await expect(ashas.button(/^Start /)).toBeVisible();
+  await expect(ashas.startWorkout).toBeVisible();
   // For one's own account it only adds a passkey.
   await ashas.page.goto(await recovery(asha, "Asha"));
   await expect(

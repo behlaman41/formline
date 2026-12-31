@@ -47,7 +47,7 @@ async function weekWithout(
     name: "plan.json",
     content: exportData(fresh(plan, 1000)),
   });
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   const builder = new BuilderScreen(app);
   await builder.askForPlan();
   await builder.tap(builder.start);
@@ -135,7 +135,7 @@ for (const viewport of [
         .sheet(/^Replace /)
         .getByRole("button", { name: "Replace plan" })
         .tap();
-      await expect(app.button(/^Start /)).toBeVisible();
+      await expect(app.startWorkout).toBeVisible();
       const saved = liftsOf((await builder.saved()).plan).flatMap(
         ([, slots]) => slots,
       );

@@ -192,7 +192,7 @@ test("a focus the equipment cannot train needs an explicit yes", async ({
   // The answer was given once and is not asked again.
   await app.button("Save plan").click();
   await expect(question).toBeHidden();
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
 });
 
 test("a chosen isolation opener stays until that day is reset", async ({

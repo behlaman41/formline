@@ -159,6 +159,7 @@ test("days close to the limit say so, and the notes match the Plan tab", async (
   await setup.focusTile("Side delts").click();
   await setup.focusTile("Calves").click();
   await setup.next("Plan your time");
+  await setup.choose("Workout style", "Focused");
   await page.getByRole("switch", { name: /Choose weekdays/ }).check();
   await setup.next("Equipment and effort");
   await setup.build();
@@ -432,7 +433,7 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   await back(page);
   await discard.getByRole("button", { name: "Keep going" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await app.button(/^Suggest a plan/).click();
+  await app.setup.personalized.click();
   await expect(
     page
       .getByRole("radiogroup", { name: "Goal" })
@@ -687,7 +688,7 @@ test("a reload in the middle of Setup keeps the choices and the step", async ({
     await setup.next(title);
   await setup.build();
   await app.button("Save plan").click();
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   expect(await kept(page)).toBeNull();
 
   const another = async () => {

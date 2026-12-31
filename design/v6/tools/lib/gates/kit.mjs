@@ -54,7 +54,7 @@ export class Tester {
       four steps. Builds up to 0.9.0 begin there. */
   async steps(options) {
     await this.seed(null, options);
-    const suggest = this.button("Suggest a plan");
+    const suggest = this.button(/^(Suggest a plan|Get a personalized split)$/);
     if (await suggest.count()) await this.tap(suggest, { settle: 500 });
   }
   /** Today with a workout still open. A fresh start leads into the workout. */

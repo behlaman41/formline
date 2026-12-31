@@ -157,6 +157,14 @@ export class App {
     };
   }
 
+  /**
+   * Today's button that starts a workout, such as "Start Upper A". Never the
+   * first screen's "Start with a template", so it is there only with a plan.
+   */
+  get startWorkout() {
+    return this.button(/^Start (?!with a template$)/);
+  }
+
   async start(day: string) {
     await this.button(`Start ${day}`).click();
     await expect(this.workout.screen).toBeVisible();
@@ -206,9 +214,19 @@ class SetupScreen {
   get asksAgain() {
     return this.app.heading("How do you want to start your new plan?");
   }
+  /** The three starts, in the order they are offered. */
+  get personalized() {
+    return this.app.button("Get a personalized split");
+  }
+  get fromTemplate() {
+    return this.app.button("Start with a template");
+  }
+  get fromScratch() {
+    return this.app.button("Build from scratch");
+  }
   /** Answers it with the four steps. */
   async suggest() {
-    await this.app.button("Suggest a plan").click();
+    await this.personalized.click();
     await expect(this.app.heading("Choose your goal")).toBeVisible();
   }
   /** Plan → New plan, answered with the four steps. */
@@ -295,6 +313,9 @@ class SetupScreen {
     await this.next("Set muscle priorities");
     await this.next("Plan your time");
     await this.choose("Training days a week", "2");
+    // This fixture relies on the original full-body arrangement and openers.
+    // The automatic comparison can instead favor upper/lower by one set.
+    await this.choose("Workout style", "Flexible");
     await this.next("Equipment and effort");
     await this.toggleEquipment("Bodyweight", false);
     await this.build();

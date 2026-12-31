@@ -326,6 +326,7 @@ export default function PlanEditor({
   busy = false,
   entrance = "none",
   footerNotice,
+  splitChoices,
   onChange,
   onSave,
   onGoals,
@@ -344,6 +345,8 @@ export default function PlanEditor({
   entrance?: "built" | "forward" | "none";
   /** What Setup has to say about this plan before it is saved. */
   footerNotice?: ReactNode;
+  /** Other splits for the same answers. Shown on Review only. */
+  splitChoices?: ReactNode;
   /** exact restores an earlier plan as it was, without marking a new edit. */
   onChange: (plan: Plan, exact?: boolean) => void;
   onSave: () => void;
@@ -661,6 +664,8 @@ export default function PlanEditor({
               <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
             </button>
           </div>
+
+          {title === "Review" && splitChoices}
 
           <button
             type="button"

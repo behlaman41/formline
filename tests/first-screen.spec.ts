@@ -13,22 +13,29 @@ import {
 import { test } from "./support/test";
 
 /**
- * The first thing anyone is asked about a new plan: whether Formline suggests
- * one or they build their own. Both are there to see at once, on any phone and
- * however they came in, for a first plan and under Plan → New plan.
+ * The first thing anyone is asked about a new plan: whether Formline makes one
+ * for them, they start from a template, or they build from scratch. All three
+ * are there to see at once, on any phone and however they came in, for a first
+ * plan and under Plan → New plan.
  */
 const PHONE = { width: 390, height: 844 };
 const SMALL = { width: 320, height: 568 };
 const phones = [PHONE, SMALL];
 
 const ways = (app: App) => ({
-  suggest: app.button("Suggest a plan"),
-  own: app.button("Build my own split"),
+  suggest: app.setup.personalized,
+  template: app.setup.fromTemplate,
+  own: app.setup.fromScratch,
   restore: app.button("Restore a backup"),
 });
+/** The three starts, which are rows of the same size. */
+const starts = (app: App) => {
+  const { suggest, template, own } = ways(app);
+  return [suggest, template, own];
+};
 const sizes = (app: App) =>
   Promise.all(
-    [ways(app).suggest, ways(app).own].map(async (way) => {
+    starts(app).map(async (way) => {
       const { x, width, height } = (await way.boundingBox())!;
       return { x, width, height };
     }),
@@ -46,11 +53,13 @@ async function expectAtOnce(app: App) {
     .locator(".fs-scroll")
     .evaluate((pane) => pane.scrollHeight - pane.clientHeight);
   expect(hidden).toBeLessThanOrEqual(0);
-  // As large as each other, so neither is a footnote to the other.
-  const [suggest, own] = await sizes(app);
-  expect(own.x).toBe(suggest.x);
-  expect(own.width).toBe(suggest.width);
-  expect(own.height).toBe(suggest.height);
+  // As large as each other, so none is a footnote to another.
+  const [suggest, ...others] = await sizes(app);
+  for (const other of others) {
+    expect(other.x).toBe(suggest.x);
+    expect(other.width).toBe(suggest.width);
+    expect(other.height).toBe(suggest.height);
+  }
 }
 
 const large = (page: Page) =>
@@ -76,7 +85,7 @@ for (const viewport of phones)
   test.describe(`${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport });
 
-    test("a new phone shows both ways to a plan without scrolling", async ({
+    test("a new phone shows all three ways to a plan without scrolling", async ({
       app,
     }) => {
       await app.open();
@@ -105,7 +114,7 @@ for (const viewport of phones)
     }) => {
       const builder = new BuilderScreen(app);
       await app.open();
-      const before = (await sizes(app))[1];
+      const before = (await sizes(app))[0];
       await builder.open(4);
       await builder.pick(UPPER.slice(0, 1));
       await builder.kept();
@@ -114,14 +123,14 @@ for (const viewport of phones)
       for (const again of [false, true]) {
         if (again) await app.reload();
         await expect(app.setup.asks).toBeVisible();
-        for (const way of [
-          resume,
-          app.button("Delete draft"),
-          ways(app).suggest,
-          ways(app).restore,
-        ])
+        for (const way of [resume, app.button("Delete draft")])
           await expect(way).toBeInViewport({ ratio: 1 });
-        await expect(ways(app).own).toHaveCount(0);
+        // A waiting draft hides none of the starts; they scroll into reach.
+        for (const way of [...starts(app), ways(app).restore]) {
+          await way.scrollIntoViewIfNeeded();
+          await expect(way).toBeInViewport({ ratio: 1 });
+          await expect(way).toBeEnabled();
+        }
         expect((await resume.boundingBox())!.x).toBe(before.x);
       }
       await expectAccess(app.page, "the question with a draft");
@@ -154,16 +163,19 @@ for (const viewport of phones)
 test("each way is a button with a name and what it does", async ({ app }) => {
   const { page } = app;
   await app.open();
-  const { suggest, own, restore } = ways(app);
+  const { suggest, template, own, restore } = ways(app);
   await expect(suggest).toHaveAccessibleDescription(
-    "Formline picks lifts for your goal.",
+    "Answer a few questions. Formline picks exercises and sets.",
+  );
+  await expect(template).toHaveAccessibleDescription(
+    "Pick a layout. Fill it yourself or get suggestions.",
   );
   await expect(own).toHaveAccessibleDescription(
-    "From scratch: your days, your lifts.",
+    "Choose how many empty days to fill.",
   );
   // In the order they are read, each with a ring.
   await page.locator("body").press("Tab");
-  for (const way of [suggest, own, restore]) {
+  for (const way of [suggest, template, own, restore]) {
     await expect(way).toBeFocused();
     expect(
       await way.evaluate((node) => getComputedStyle(node).outlineStyle),
@@ -176,6 +188,14 @@ test("each way is a button with a name and what it does", async ({ app }) => {
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(own).toBeFocused();
+  // A template is a list straight away, not a number of days first.
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(app.sheet("Choose a template")).toBeVisible();
+  await expect(app.sheet("How many days?")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(template).toBeFocused();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Space");
   await expect(app.heading("Choose your goal")).toBeFocused();
@@ -347,12 +367,12 @@ test.describe("with a plan in use", () => {
               "Your current plan stays until you confirm the new one. Logged workouts stay in History.",
             ),
           ).toBeInViewport({ ratio: 1 });
-          const { suggest, own, restore } = ways(app);
-          for (const way of [suggest, own, app.button("Cancel")])
+          const { restore } = ways(app);
+          for (const way of [...starts(app), app.button("Cancel")])
             await expect(way).toBeInViewport({ ratio: 1 });
           await expect(restore).toHaveCount(0);
-          const [one, other] = await sizes(app);
-          expect(other).toEqual(one);
+          const [one, ...others] = await sizes(app);
+          for (const other of others) expect(other).toEqual(one);
           await expectAccess(page, "the question about a new plan");
           await leave();
           await expect(app.button("New plan")).toBeVisible();
@@ -389,7 +409,8 @@ test.describe("with a plan in use", () => {
     await setup.another();
     await expect(page.getByText("Step 1 of 4")).toBeVisible();
     // Nothing here offers the other way a second time.
-    await expect(app.button(/^Build my own/)).toHaveCount(0);
+    await expect(app.setup.fromScratch).toHaveCount(0);
+    await expect(app.setup.fromTemplate).toHaveCount(0);
     await setup.next("Set muscle priorities");
     await setup.next("Plan your time");
     await setup.next("Equipment and effort");
@@ -411,7 +432,7 @@ test.describe("with a plan in use", () => {
     await expect(discard).toContainText("Your current plan stays as it is.");
     await discard.getByRole("button", { name: "Keep reviewing" }).click();
     await setup.replace();
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     await app.saved();
     const after = await log(page);
     expect(after.blockId).not.toBe(before.blockId);
@@ -465,7 +486,7 @@ withAccounts.describe("with accounts", () => {
     const size = `${viewport.width} × ${viewport.height}`;
 
     withAccounts(
-      `an invited person sees both ways first, at ${size}`,
+      `an invited person sees all three ways first, at ${size}`,
       async ({ site, page }) => {
         await page.setViewportSize(viewport);
         const asha = await admin(site);
@@ -483,7 +504,7 @@ withAccounts.describe("with accounts", () => {
     );
 
     withAccounts(
-      `“Not now” to the Home Screen leads to both ways, at ${size}`,
+      `“Not now” to the Home Screen leads to all three ways, at ${size}`,
       async ({ site, browser, contextOptions }) => {
         const asha = await admin(site);
         const context = await browser.newContext({
@@ -505,7 +526,7 @@ withAccounts.describe("with accounts", () => {
     );
 
     withAccounts(
-      `someone who goes on without an account sees both ways, at ${size}`,
+      `someone who goes on without an account sees all three ways, at ${size}`,
       async ({ site, page }) => {
         await page.setViewportSize(viewport);
         site.fault = ({ url }) =>
@@ -519,7 +540,7 @@ withAccounts.describe("with accounts", () => {
   }
 
   withAccounts(
-    "a new account sees both ways first",
+    "a new account sees all three ways first",
     async ({ site, device, browserName }) => {
       withAccounts.skip(browserName !== "chromium", "needs Chrome’s passkeys");
       const asha = await device();

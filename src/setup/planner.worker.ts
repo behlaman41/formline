@@ -1,6 +1,7 @@
 import type { Plan, Profile, VolumeLevel } from "../model";
 import { generatePlan, keepWorkouts } from "../planner";
 import { planWarnings } from "../planning/explain";
+import { splitOptions } from "../planning/options";
 import { volumeOption, volumeOptions } from "../planning/volume";
 import { refresh } from "./refresh";
 import { volumeCost } from "./volume-cost";
@@ -11,6 +12,12 @@ export type WorkerRequest =
   | { id: number; kind: "volumeOption"; profile: Profile; level: VolumeLevel }
   | { id: number; kind: "volumeCost"; profile: Profile }
   | { id: number; kind: "generatePlan"; profile: Profile }
+  | {
+      id: number;
+      kind: "splitOptions";
+      profile: Profile;
+      template?: readonly string[];
+    }
   | { id: number; kind: "keepWorkouts"; plan: Plan; profile: Profile }
   | { id: number; kind: "planWarnings"; plan: Plan };
 
@@ -34,6 +41,9 @@ self.addEventListener("message", (event: MessageEvent<WorkerRequest>) => {
         break;
       case "generatePlan":
         result = generatePlan(cleanedProfile(req.profile));
+        break;
+      case "splitOptions":
+        result = splitOptions(cleanedProfile(req.profile), req.template);
         break;
       case "keepWorkouts":
         result = refresh(req.plan, keepWorkouts(req.plan, req.profile));

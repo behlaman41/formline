@@ -143,7 +143,7 @@ test("a split is not saved as the plan of someone who just signed in elsewhere",
   await page.goto(`${app.url}#/today`);
   await app.reload();
   await expect(app.heading("How do you want to start?")).toBeVisible();
-  await expect(app.button(/^Start /)).toHaveCount(0);
+  await expect(app.startWorkout).toHaveCount(0);
 });
 
 test("a reload with a view open in a sheet leaves one step back", async ({

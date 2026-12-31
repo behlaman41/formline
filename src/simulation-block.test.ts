@@ -472,7 +472,15 @@ describe("extra sets are earned, optional and bounded", () => {
       },
       { minutes, buildingPasses: 8 },
     );
-    const { state } = untilOffer(plan);
+    // The generic simulation logs an hour per workout. Here the observed
+    // pace, like the estimate, must leave enough time for exactly one set.
+    const clock = new Clock();
+    let state = begin(plan);
+    for (let i = 0; i < 6 && !additions(state).length; i++) {
+      const at = clock.next();
+      const done = perform(open(state, at), thriving);
+      state = finish(done, at + dayMinutes(plan.days[0]) * 60_000);
+    }
     expect(additions(state).length).toBeGreaterThan(0);
     const after = takeOffers(state);
     expect(dayMinutes(after.plan.days[0])).toBeLessThanOrEqual(minutes);

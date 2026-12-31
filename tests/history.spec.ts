@@ -135,7 +135,7 @@ async function seed(app: App, state: State) {
   await app.open();
   await app.chooseBackup({ name: "seed.json", content: exportData(state) });
   await app.tab("Today");
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
 }
 
 const fitsViewport = (page: Page) =>
@@ -198,7 +198,7 @@ test("Summary shows counts, next workout immediately, discomfort above advice, B
 
   // Done leaves to Today and Forward never resurrects a live workout.
   await app.button("Done").click();
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   await page.goForward();
   await expect(page.getByRole("main", { name: "Active workout" })).toHaveCount(
     0,

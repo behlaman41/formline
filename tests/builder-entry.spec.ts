@@ -246,9 +246,13 @@ for (const { viewport, text } of sizes)
       const { page } = app;
       await drafted(app);
       await restart(app, text);
+      // A draft waits beside the three starts, never instead of them.
       const ways = [
         app.button("Resume split · 1 of 4 days"),
         app.button("Delete draft"),
+        app.setup.personalized,
+        app.setup.fromTemplate,
+        app.setup.fromScratch,
         app.button("Restore a backup"),
       ];
       for (const way of ways) await expectReachable(way);
@@ -256,8 +260,8 @@ for (const { viewport, text } of sizes)
       for (const way of ways.toReversed()) await expectReachable(way);
 
       const choosing = page.waitForEvent("filechooser");
-      await expectReachable(ways[2]);
-      await ways[2].tap();
+      await expectReachable(ways[5]);
+      await ways[5].tap();
       await choosing;
       await expectReachable(ways[1]);
       await ways[1].tap();
@@ -270,17 +274,26 @@ for (const { viewport, text } of sizes)
       const { page } = app;
       await drafted(app);
       await restart(app, text);
-      const resume = app.button("Resume split · 1 of 4 days");
-      await app.button("Suggest a plan").focus();
-      for (const way of [
-        resume,
+      const ways = [
+        app.button("Resume split · 1 of 4 days"),
         app.button("Delete draft"),
+        app.setup.personalized,
+        app.setup.fromTemplate,
+        app.setup.fromScratch,
         app.button("Restore a backup"),
-      ]) {
+      ];
+      // Whatever order they are drawn in, Tab reaches each one whole.
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      const reached = new Set<number>();
+      for (let i = 0; i < 12 && reached.size < ways.length; i++) {
         await page.keyboard.press("Tab");
-        await expect(way).toBeFocused();
-        await expectWhole(way);
+        for (const [n, way] of ways.entries())
+          if (await way.evaluate((node) => node === document.activeElement)) {
+            await expectWhole(way);
+            reached.add(n);
+          }
       }
+      expect([...reached].sort()).toEqual(ways.map((_, n) => n));
     });
 
     test("Deleting the draft asks from its heading, and leaving it keeps the draft", async ({
@@ -448,7 +461,9 @@ for (const { viewport, text } of sizes)
       await expect(page.getByRole("dialog")).toHaveCount(0);
       const startOver = app.button("Delete draft");
       for (const way of [
-        app.button("Suggest a plan"),
+        app.setup.personalized,
+        app.setup.fromTemplate,
+        app.setup.fromScratch,
         app.button("Resume split · 2 of 2 days"),
         startOver,
         app.button("Cancel"),

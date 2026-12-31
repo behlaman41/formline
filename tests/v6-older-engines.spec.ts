@@ -209,10 +209,12 @@ for (const viewport of [PHONE, SMALL, { width: 240, height: 720 }])
           ),
       )
       .toEqual([gone, gone + width]);
+    // Each with what belongs to it: History has the open workout at its foot.
     const [left, right] = await Promise.all(
-      [0, 1].map((at) => page.locator("main").nth(at).boundingBox()),
+      [0, 1].map((at) => page.locator(".fl-host").nth(at).boundingBox()),
     );
     const bar = (await page.locator(".fl-tabs").boundingBox())!;
+    await expect(page.locator(".fl-host > .fl-open")).toHaveCount(1);
     for (const { width: own, height: tall } of [left!, right!]) {
       expect(own).toBe(width);
       expect(tall).toBeCloseTo(bar.y, 0);

@@ -44,6 +44,7 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 
 ### Fixed
 
+- **Tabs answer a tap on an iPhone again.** Since swiping came, a tap on History or Plan could do nothing: the screen was got ready while the finger was still down, and Safari then drops the tap.
 - On a new phone, the first question of the setup no longer shows for a moment while a slow server wakes up, and then makes way for creating an account.
 - **Update now?** says what really happens: your answers in the setup are kept, and unsaved changes to a plan are lost.
 - Closing the phone’s question about notifications without an answer says that they are still off, instead of nothing.

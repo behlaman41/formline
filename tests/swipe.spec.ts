@@ -184,23 +184,19 @@ test.describe("with motion", () => {
     expect(await markX()).toBe(rest);
   });
 
-  test("a finger on a tab or on Back lays out what is to come, and nobody meets it", async ({
+  test("a mouse button down on a tab or on Back lays out what is to come, and nobody meets it", async ({
     app,
   }) => {
     const { page } = app;
     await open(app);
     await app.tab("History");
     await ready(page);
-    const finger = new Finger(page);
     const aside = page.locator("[data-aside]");
-    const centre = async (what: Locator): Promise<Spot> => {
-      const box = (await what.boundingBox())!;
-      return [box.x + box.width / 2, box.y + box.height / 2];
-    };
-    const press = async (what: Locator) =>
-      finger.real
-        ? finger.down(await centre(what))
-        : what.dispatchEvent("pointerdown", { isPrimary: true });
+    const press = (what: Locator) =>
+      what.dispatchEvent("pointerdown", {
+        isPrimary: true,
+        pointerType: "mouse",
+      });
     await press(app.page.getByRole("link", { name: "Settings" }));
     await expect(aside.locator("h1")).toHaveText("Settings");
     // Out of sight, and not there for a screen reader.
@@ -209,8 +205,7 @@ test.describe("with motion", () => {
     );
     await expect(page.getByRole("main")).toHaveCount(1);
     await expect(current(page)).toHaveText("History");
-    // It was no tap.
-    if (finger.real) await finger.cancel();
+    // It was no click.
     await expect(aside).toHaveCount(0);
     await expect(app.heading("History")).toBeVisible();
 
@@ -219,9 +214,66 @@ test.describe("with motion", () => {
     await ready(page);
     await press(page.locator(".fl-back"));
     await expect(aside.locator("h1")).toHaveText("History");
+    await page.locator(".fl-back").click();
+    await expect(aside).toHaveCount(0);
+    await expect(app.heading("History")).toBeVisible();
+    await expect(page.getByRole("main")).toHaveCount(1);
+  });
+
+  // Safari on an iPhone sends no click when something appears while a finger
+  // is down or just after: the tab could not be tapped.
+  test("nothing is added to the page while a finger is on a tab or on Back", async ({
+    app,
+  }) => {
+    const { page } = app;
+    await open(app);
+    await app.tab("History");
+    await ready(page);
+    const finger = new Finger(page);
+    const centre = async (what: Locator): Promise<Spot> => {
+      const box = (await what.boundingBox())!;
+      return [box.x + box.width / 2, box.y + box.height / 2];
+    };
+    /** Whether anything was added to or shown in the page while it was held. */
+    const held = async (what: Locator) => {
+      await page.evaluate(() => {
+        const page = window as Window & { added?: number };
+        page.added = 0;
+        new MutationObserver((records) => {
+          for (const { type, addedNodes, target } of records)
+            if (type === "childList" ? addedNodes.length : target.isConnected)
+              page.added!++;
+        }).observe(document.querySelector(".fl-deck")!, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["style", "hidden", "data-aside"],
+        });
+      });
+      if (finger.real) await finger.down(await centre(what));
+      else
+        await what.dispatchEvent("pointerdown", {
+          isPrimary: true,
+          pointerType: "touch",
+        });
+      await page.waitForTimeout(400);
+      return page.evaluate(() => (window as Window & { added?: number }).added);
+    };
+    const settings = app.page.getByRole("link", { name: "Settings" });
+    expect(await held(settings)).toBe(0);
+    await expect(page.locator("[data-aside]")).toHaveCount(0);
+    if (finger.real) await finger.up();
+    else await settings.click();
+    await expect(app.heading("Settings")).toBeVisible();
+    await expect(current(page)).toHaveText("Settings");
+
+    await app.tab("History");
+    await page.locator("[data-item] button").first().click();
+    await expect(page.locator(".fl-back")).toBeVisible();
+    await ready(page);
+    expect(await held(page.locator(".fl-back"))).toBe(0);
     if (finger.real) await finger.up();
     else await page.locator(".fl-back").click();
-    await expect(aside).toHaveCount(0);
     await expect(app.heading("History")).toBeVisible();
     await expect(page.getByRole("main")).toHaveCount(1);
   });

@@ -35,6 +35,10 @@ const LOCAL = {
     start(NEW_PLAN, NOW),
     NEW_PLAN,
   ],
+  "a suggestion without a deload": [
+    NEW_PLAN,
+    { ...NEW_PLAN, skipDeload: true },
+  ],
   "a built plan": [BUILT],
   "a plan edited in Setup": [EDITED],
   "a plan edited later": [NEW_PLAN, EDITED],
@@ -94,8 +98,8 @@ describe("an account without a log", () => {
     ["nothing", "nothing"],
     ["a suggestion", "nothing"],
     ["a suggestion, a workout begun and discarded", "whose training"],
-    ["a built plan", "whose training"],
-    ["a plan edited in Setup", "whose training"],
+    ["a built plan", "nothing"],
+    ["a plan edited in Setup", "nothing"],
     ["a plan edited later", "whose training"],
     ["a suggestion and a workout", "whose training"],
     ["a built plan and a workout", "whose training"],
@@ -119,6 +123,15 @@ describe("an account with another log", () => {
   ])("%s: %s", async (local, what) => {
     // Its plan is the suggestion, and none of the others.
     expect(await outcome(local, OTHER)).toBe(what);
+  });
+
+  it("asks about a plan that is in there too, if something was decided about it", async () => {
+    expect(
+      await outcome(
+        "a suggestion without a deload",
+        withWorkout(LOCAL["a suggestion"][0]),
+      ),
+    ).toBe("which log");
   });
 
   it("asks about a suggestion that was used, if its plan is not in there", async () => {
@@ -157,18 +170,17 @@ describe("an account with the same plan or log", () => {
 });
 
 describe("a plan made after signing in", () => {
-  it("is backed up without waiting for a workout, and a suggestion is not", async () => {
-    for (const [state, count] of [
-      [BUILT, 1],
-      [EDITED, 1],
-      [NEW_PLAN, 0],
-    ] as const) {
+  it("is backed up once it is used", async () => {
+    for (const plan of [BUILT, EDITED, NEW_PLAN]) {
       const server = new FakeServer();
       const device = new FakeDevice(server);
       device.signIn("ann");
-      device.save(state);
+      device.save(plan);
       await device.run();
-      expect(server.list("ann")).toHaveLength(count);
+      expect(server.list("ann")).toHaveLength(0);
+      device.save(withWorkout(plan));
+      await device.run();
+      expect(server.list("ann")).toHaveLength(1);
     }
   });
 
@@ -182,6 +194,29 @@ describe("a plan made after signing in", () => {
     expect(device.link.paused).toMatchObject({ kind: "ask", reason: "first" });
     expect(device.state).toBe(BUILT);
   });
+});
+
+it.each<Local>(["a built plan", "a suggestion and a workout"])(
+  "%s stays with the device if they sign out instead of answering",
+  async (local) => {
+    const { device } = signIn(local, OTHER);
+    const mine = device.state;
+    await device.run();
+    expect(device.link.paused).toMatchObject({ kind: "ask" });
+    device.write({ type: "signedOut" });
+    expect(device.link).toMatchObject({ accountId: null, paused: null });
+    expect(device.state).toBe(mine);
+  },
+);
+
+it("is theirs for good once they keep it", async () => {
+  const { server, device } = signIn("a built plan", OTHER);
+  const mine = device.state;
+  await device.run();
+  device.keepDevice();
+  await device.run();
+  expect(device.link).toMatchObject({ unclaimed: false, paused: null });
+  expect(server.list("ann").at(-1)!.data).toEqual(documentOf(mine!));
 });
 
 it("does not replace a plan that was edited after the decision to adopt", async () => {

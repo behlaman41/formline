@@ -476,7 +476,7 @@ One record per browser, in the same IndexedDB database as the training data:
 
 `dirty` must change in **the same transaction** as the training data. The simplest way that cannot be forgotten is to derive it: `storage.ts` gives every save a new `saveId`, so store the `saveId` that matches the base as `cleanSaveId`, and define `dirty` as "the stored `saveId` is another one". Below, _clear `dirty`_ then means "set `cleanSaveId` to the `saveId` that was uploaded or written".
 
-A device whose data was never synced has `accountId: null` and `dirty: true`, unless it only holds a suggestion from Setup that nobody changed, which counts as no data: Setup makes the same one again from the same answers. A plan that someone built or changed is data before its first workout, and so is one that came from an account. The plan itself says which it is (`src/sync/made.ts`). Whatever is not certain to be an untouched suggestion counts as someone’s own.
+A device whose data was never synced has `accountId: null` and `dirty: true`, unless it only holds a plan straight from Setup, without a workout. That is not uploaded before it is used, and nobody is asked whose it is. But it is not nothing: the account’s log only takes its place without a question if the plan is a suggestion that nobody changed, which Setup makes again from the same answers, or if the document has the same plan. The plan itself says whether someone built or changed it (`src/sync/made.ts`). Whatever is not certain to be an untouched suggestion counts as someone’s own. A plan that came from an account is data, also without a workout.
 
 ### The welcome screen
 
@@ -567,7 +567,7 @@ A run is started by every launch, by coming back online or into view, a while af
 | `204`  | The device has no data                                                                                                      | Done                                                                                                     |
 | `200`  | The document is newer than this app, or invalid                                                                             | `paused: "update_needed"`                                                                                |
 | `200`  | The document equals the local data                                                                                          | Set the base fields from the answer and clear `dirty`, if the `saveId` is unchanged. Done                |
-| `200`  | The device has no data of its own, or only a plan that is in the document too                                               | Adopt                                                                                                    |
+| `200`  | The device has no data of its own, or only what may give way (above)                                                        | Adopt                                                                                                    |
 | `200`  | The document equals `sent`, and nothing was adopted since                                                                   | It is this device's own upload. Set the base fields, keep `dirty`, forget `sent`, upload with `If-Match` |
 | `200`  | **All** of: not `dirty`, `storeId` is the stored one, `baseStatus` is `ancestor`, `updatedAt` is not before `baseUpdatedAt` | Adopt                                                                                                    |
 | `200`  | Anything else                                                                                                               | Both sides may have something the other lacks. Combine without loss, or **ask**                          |
@@ -619,15 +619,15 @@ The person who signs in may not be the one who trained here, so nothing is uploa
 
 Every case, for a device that was never signed in (`src/sync/first-sign-in.test.ts` tests each):
 
-| On the device                                                        | Account has no log | Account has another log                        | Account’s log has the same plan | Account has the very same log |
-| -------------------------------------------------------------------- | ------------------ | ---------------------------------------------- | ------------------------------- | ----------------------------- |
-| Nothing                                                              | Nothing happens    | It comes                                       |                                 |                               |
-| A suggestion that nobody changed, no workouts                        | Nothing happens    | It comes, and the suggestion is kept as a copy | It comes                        | Nothing to ask                |
-| A suggestion saved again, or with a workout begun and discarded      | Whose training?    | Which log?                                     | It comes                        | Nothing to ask                |
-| A plan built by hand, or changed before or after saving, no workouts | Whose training?    | Which log?                                     | It comes                        | Nothing to ask                |
-| Any plan with a finished workout or one in progress                  | Whose training?    | Which log?                                     | Which log?                      | Nothing to ask                |
+| On the device                                                     | Account has no log | Account has another log                        | Account’s log has the same plan                                            | Account has the very same log |
+| ----------------------------------------------------------------- | ------------------ | ---------------------------------------------- | -------------------------------------------------------------------------- | ----------------------------- |
+| Nothing                                                           | Nothing happens    | It comes                                       |                                                                            |                               |
+| A suggestion that nobody changed, no workouts                     | It stays           | It comes, and the suggestion is kept as a copy | It comes                                                                   | Nothing to ask                |
+| A plan built by hand, or changed before it was saved, no workouts | It stays           | Which log?                                     | It comes                                                                   | Nothing to ask                |
+| Any plan that was saved again, no workouts                        | Whose training?    | Which log?                                     | It comes, unless something else was decided, such as no deload: which log? | Nothing to ask                |
+| Any plan with a finished workout or one in progress               | Whose training?    | Which log?                                     | Which log?                                                                 | Nothing to ask                |
 
-A plan made after signing in is uploaded without waiting for a workout, unless it is an untouched suggestion. If the account got another log meanwhile, that is the question which one to keep.
+Someone who signs out instead of answering leaves the plan or log on the device as it was before they signed in. A plan made after signing in is uploaded with its first workout. If the account got another log meanwhile, that is the question which one to keep.
 
 ```mermaid
 sequenceDiagram

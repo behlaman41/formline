@@ -2,6 +2,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import type { State } from "../model";
+import { fresh } from "../session";
 import type { SyncRecords } from "../storage";
 import type {
   Answer,
@@ -605,7 +606,7 @@ class World {
       const copies = changes.kept as Kept[];
       if (copies?.at(-1)?.state !== log.state)
         wrong("the replaced log was not set aside");
-      if (write.type === "adopt" && !isEmpty(records)) {
+      if (write.type === "adopt" && !isNoLoss(log.state, changes.state)) {
         const base = this.server.ever.find(
           ({ revision }) => revision === link.baseRevision,
         );
@@ -806,6 +807,18 @@ class World {
     if (lost.length) this.problems.push(`Lost workouts ${lost}`);
   }
 }
+
+/**
+ * Whether nobody loses anything if `next` replaces this unasked. Said here in
+ * another way than in link.ts: it is as saving its plan makes it, and that plan
+ * is a suggestion or comes back with `next`. Every plan here is a suggestion.
+ */
+const isNoLoss = (state: State, next: State | null) =>
+  sameJson(
+    { ...state, blockId: "" },
+    { ...fresh(state.plan, 0), baseline: state.baseline, blockId: "" },
+  ) &&
+  (sameJson(state.plan, NEW_PLAN.plan) || sameJson(state.plan, next?.plan));
 
 // ---------------------------------------------------------------------------
 

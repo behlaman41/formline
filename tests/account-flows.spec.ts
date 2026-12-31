@@ -525,7 +525,7 @@ test("a plan without training hears what signing in does to it", async ({
   await app.button("Sign in").click();
   await expect(
     app.page.getByText(
-      "This device has a plan of its own. You choose what happens to it next.",
+      "This device has a plan of its own. If your account has a log, you choose which to keep.",
     ),
   ).toBeVisible();
   await expect(app.button(/^Download a backup/)).toBeVisible();

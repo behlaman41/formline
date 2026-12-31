@@ -105,7 +105,7 @@ test.describe("2: a plan that someone made is never replaced unasked", () => {
     await toSignIn(app);
     await expect(
       app.page.getByText(
-        "This device has a plan of its own. You choose what happens to it next.",
+        "This device has a plan of its own. If your account has a log, you choose which to keep.",
       ),
     ).toBeVisible();
     await app.button("Sign in with a passkey").click();
@@ -188,7 +188,7 @@ test.describe("2: a plan that someone made is never replaced unasked", () => {
     ).toHaveCount(1);
   });
 
-  test("in an account without a log, it is asked whose the plan is", async ({
+  test("in an account without a log it stays, and nobody asks whose it is", async ({
     site,
     phone,
   }) => {
@@ -199,11 +199,32 @@ test.describe("2: a plan that someone made is never replaced unasked", () => {
     await his.chooseBackup(file(fresh(plan(), Date.now())));
     await toSignIn(his);
     await his.button("Sign in with a passkey").click();
-    const question = his.sheet("Is this training yours?");
-    await expect(question).toContainText("2 days: Day Upper, Day Lower");
-    await question.getByRole("button", { name: "Yes, back it up" }).click();
-    await expect(question).toBeHidden();
-    await his.expectStatus(/^Backed up/);
+    await expect(his.heading("Day Upper")).toBeVisible({ timeout: 20_000 });
+    await expect(his.page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("it stays on the device if they sign out instead of answering", async () => {
+    await app.openWithoutAccounts();
+    const mine = handPlan({
+      Push: [["barbell-bench-press", 2]],
+      Pull: [["barbell-row", 2]],
+    });
+    await app.chooseBackup(file(fresh(mine, Date.now())));
+    await toSignIn(app);
+    await app.button("Sign in with a passkey").click();
+    await expect(choose(app)).toBeVisible({ timeout: 20_000 });
+    await choose(app).getByRole("button", { name: "Decide later" }).click();
+    await app.tab("Settings");
+    await app.button("Manage account").click();
+    await app.button("Sign out").click();
+    await app.confirm("Sign out?", "Sign out");
+    await expect(app.heading("Sign in")).toBeVisible();
+    // Whoever made it can still open it, and is told the same as before.
+    await expect(
+      app.page.getByText(
+        "This device has a plan of its own. If your account has a log, you choose which to keep.",
+      ),
+    ).toBeVisible();
   });
 });
 

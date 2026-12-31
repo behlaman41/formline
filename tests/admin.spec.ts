@@ -63,13 +63,10 @@ async function create(app: App) {
   await app.button("Create link").click();
   return link(app.page).innerText();
 }
-/** Closes a link that nobody was given, and stands by it. */
+/** Copies the link that is open, and closes it. */
 async function leave(app: App) {
+  await link(app.page).dispatchEvent("copy");
   await app.page.keyboard.press("Escape");
-  await app
-    .sheet("Close without sending?")
-    .getByRole("button", { name: "Close", exact: true })
-    .click();
 }
 /** Takes the only open invite back, and says yes to that. */
 async function withdraw(app: App) {
@@ -122,7 +119,7 @@ test("the admin sees who is here, how they came, and every invite", async ({
   const made = await create(app);
   await leave(app);
   const waiting = list(app.page, "Open invites").getByRole("listitem");
-  await expect(waiting).toContainText(["Not sent"]);
+  await expect(waiting).toContainText(["Copied, not used yet"]);
   await withdraw(app);
   await expect(app.page.getByText("No invites waiting.")).toBeVisible();
   await expect(

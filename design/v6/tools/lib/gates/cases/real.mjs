@@ -261,9 +261,9 @@ add("lists-changed", "Lists that change while they are loading", async (t) => {
   await t.tap("Create invite", { settle: 400 });
   if (await t.button("Create link").count()) await t.tap("Create link", { settle: 0 });
   await t.visible(t.sheet(/^(Invite link|Send invite)$/));
+  // Copied, so nobody asks what becomes of it.
+  await t.page.getByTestId("secret-link").dispatchEvent("copy");
   await t.tap(t.button("Close", t.sheet()), { settle: 500 });
-  // Nobody has the link, so newer versions ask. Here Close means it.
-  if (await t.sheet("Close without sending?").count()) await t.tap(t.button("Close", t.sheet()), { settle: 500 });
   await t.page.waitForTimeout(2600);
   await listed.now({ within: 1500 });
 });

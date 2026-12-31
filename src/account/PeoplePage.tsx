@@ -20,7 +20,7 @@ import {
   ShortList,
   TaskButton,
 } from "./parts";
-import { SENT, sentOf, type Sent } from "./sent";
+import { inviteName, SENT, sentOf, whoseOf, type Sent } from "./sent";
 import { moment } from "./words";
 
 /** Never broken over two lines. */
@@ -176,6 +176,7 @@ function People() {
             <Loaded from={invites} show={shown > 1}>
               {(all) => {
                 const open = all.filter(({ status }) => status === "open");
+                const ids = all.map(({ id }) => id);
                 const past = all.filter(({ status }) => status !== "open");
                 return (
                   <>
@@ -183,28 +184,29 @@ function People() {
                       {open.map((invite) => {
                         const made = `Made ${moment(Date.parse(invite.createdAt))}`;
                         const sent = sentOf(invite.id);
+                        const name = inviteName(invite.id, ids);
                         return (
                           <Item
                             key={invite.id}
                             icon={<Clock {...ICON} />}
-                            title={sent ? SENT[sent] : "Not used yet"}
+                            title={name}
                             detail={
                               <>
-                                {made},{" "}
+                                {sent ? SENT[sent] : "Not used yet"}. {made},{" "}
                                 <span>until {day(invite.expiresAt)}</span>
                               </>
                             }
                           >
                             <TaskButton
                               className="ui-quiet ac-danger"
-                              label={`Withdraw the invite. ${made}`}
+                              label={`Withdraw the invite: ${name}. ${made}`}
                               busy={withdrawing.busy && leaving === invite.id}
                               doing="Withdrawing…"
                               disabled={withdrawing.busy}
                               onClick={() =>
                                 ask({
                                   title: "Withdraw this invite?",
-                                  body: `${made}. Its link stops working for good.`,
+                                  body: `${name}. ${made}. Its link stops working for good.`,
                                   action: "Withdraw invite",
                                   danger: true,
                                   onConfirm: () => {
@@ -329,8 +331,9 @@ const ICON = {
 };
 
 /** An invite that nobody can use any more, and why. */
-function Past({ status, usedBy, createdAt, expiresAt }: Invite) {
-  const made = `Made ${day(createdAt)}`;
+function Past({ id, status, usedBy, createdAt, expiresAt }: Invite) {
+  const whose = whoseOf(id);
+  const made = `${whose ? `For ${whose}. ` : ""}Made ${day(createdAt)}`;
   if (status === "used")
     return (
       <Item
@@ -416,8 +419,7 @@ function LinkSheet({
       <Sheet
         view="leave"
         title="Close without sending?"
-        onClose={onClose}
-        onBack={() => setLeaving(false)}
+        onClose={() => setLeaving(false)}
         footer={
           <div className="ad-send">
             <button className="ui-primary" onClick={() => setLeaving(false)}>

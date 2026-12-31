@@ -936,6 +936,17 @@
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
+/* What the other log does not have, each on a line of its own. */
+.ac-only > span {
+  margin-top: var(--space-4);
+  padding-left: var(--space-8);
+  display: block;
+  border-left: 2px solid var(--moss);
+  font: var(--type-unit);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
 .ac-does > b {
   display: block;
   font: var(--type-row);
@@ -956,6 +967,7 @@
     padding-block: var(--space-12);
   }
   .is-direction .ac-where,
+  .is-direction .ac-only > span,
   .ac-does > small {
     margin-top: var(--space-2);
     font: var(--type-support);
@@ -977,17 +989,6 @@
 /* On a small phone both answers have to show without scrolling. */
 @media (max-height: 680px) {
   .ac-prompt-body {
-/* What the other log does not have, each on a line of its own. */
-.ac-only > span {
-  margin-top: var(--space-4);
-  padding-left: var(--space-8);
-  display: block;
-  border-left: 2px solid var(--moss);
-  font: var(--type-unit);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-  text-wrap: pretty;
-}
     gap: var(--space-12);
   }
   .ac-choice {
@@ -1008,7 +1009,6 @@
 .ac-logs > div + div {
   border-top: 1px solid var(--hairline);
 }
-  .is-direction .ac-only > span,
 .ac-logs :is(dt, dd) {
   margin: 0;
   font: var(--type-support);
@@ -1017,6 +1017,12 @@
 }
 .ac-logs dt {
   font: var(--type-unit);
+}
+.ac-logs .is-only {
+  margin-top: var(--space-4);
+  padding-left: var(--space-8);
+  border-left: 2px solid var(--moss);
+  color: var(--ink);
 }
 .ac-logs dt + dd {
   font: var(--type-row);
@@ -1059,12 +1065,6 @@
   font-weight: 700;
 }
 .ac-steps svg {
-.ac-logs .is-only {
-  margin-top: var(--space-4);
-  padding-left: var(--space-8);
-  border-left: 2px solid var(--moss);
-  color: var(--ink);
-}
   margin: 0 1px;
   vertical-align: -3px;
   color: var(--moss);
@@ -1132,6 +1132,13 @@
   font: var(--type-support);
   color: var(--ink-secondary);
   text-wrap: pretty;
+}
+.ad-for {
+  margin-top: var(--space-16);
+}
+.ad-for small {
+  font: var(--type-support);
+  color: var(--ink-secondary);
 }
 /* Where the link has got to. */
 .ad-state,

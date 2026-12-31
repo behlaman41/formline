@@ -66,11 +66,19 @@
   font: var(--type-support);
   font-weight: 600;
 }
+.pl-block-head > .ui-quiet > svg {
+  flex: none;
+}
 .pl-block-head > span {
   font: var(--type-support);
   color: var(--ink-muted);
 }
 
+.pl-early {
+  margin: 10px 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
 .pl-deload > .ui-status {
   margin-top: 12px;
 }

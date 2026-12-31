@@ -192,7 +192,7 @@ test("the saved plan shows its week, time and notes", async ({ app }, info) => {
   const timing = app.sheet("Deload timing");
   await timing.getByRole("button", { name: /^Skip the deload/ }).click();
   await expect(block.getByRole("listitem")).toHaveCount(4);
-  await expect(block).toContainText("No lighter week");
+  await expect(block).toContainText("No deload (lighter week) planned");
 
   const notes = page.getByRole("group").filter({ hasText: /^Plan notes/ });
   if (await notes.count()) {

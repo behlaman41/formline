@@ -19,8 +19,17 @@ import type {
 export const isDeload = (state: State) =>
   !state.skipDeload && state.pass > state.buildingPasses;
 
+/** The deload of this block was begun, and ended before its last workout. */
+export const deloadEndedEarly = (state: State) =>
+  state.skipDeload &&
+  state.history.some((s) => s.deload && s.blockId === state.blockId);
+
+/**
+ * The weeks of this block. A deload that was trained in is one of them, however
+ * it ended. One that was skipped before it began is not.
+ */
 export const totalPasses = (state: State) =>
-  state.buildingPasses + (state.skipDeload ? 0 : 1);
+  state.buildingPasses + (state.skipDeload && !deloadEndedEarly(state) ? 0 : 1);
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;

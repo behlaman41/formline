@@ -30,6 +30,7 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - **Back agrees with itself.** In setup the top left names the step or screen you came from, and the phone’s Back leads there too. In the split builder, Back closes the week or the search before it leaves, and leaving leads to where you opened the split.
 - Weights carry on when you replace your plan from **Edit plan**, and the question says so.
 - Each goal has one name wherever it shows: Balanced growth, Specialize or Maintain.
+- Plan calls the lighter week what Today calls it, a deload, and says what that is.
 - **An update is easier to notice.** Its line at the top has the app’s green and a solid **Update now**, and a soft light crosses it once when it arrives.
 - Rows and screens open with fewer late frames in Safari.
 - **The update line says why and that it is safe:** “An update with fixes.”, and in a workout “Fixes ready. Sets kept.”.
@@ -57,6 +58,7 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Leaving a new plan halfway asks first if you had chosen or built something.
 - Choosing weekdays in Edit plan says how to change them.
 - With very large text on a small phone, the two buttons at the top of a setup step no longer overlap.
+- A deload you trained in and then ended counts as a week of the block on Plan as it does on Today, and both say that it ended early.
 
 ## [0.9.0] - 2026-12-30
 

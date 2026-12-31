@@ -89,7 +89,7 @@ body {
 
 .fl-host {
   display: grid;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 
 .fl-deck[data-moving] > .fl-track {
@@ -98,7 +98,7 @@ body {
 
 /* Up and down stays with the browser. Sideways is ours, except for someone who
    has zoomed in and needs it to look around. */
-.fl-deck[data-swipes]:not([data-zoomed]) :is(.fl-page, .fl-scroll) {
+.fl-deck[data-swipes]:not([data-zoomed]) :is(.fl-track, .fl-page, .fl-scroll) {
   touch-action: pan-y pinch-zoom;
 }
 

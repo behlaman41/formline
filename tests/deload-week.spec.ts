@@ -64,7 +64,7 @@ test("a deload that was trained in stays a week of the block when it is ended ea
   await end();
   await app.tab("Today");
   await expect(
-    page.getByText(/^1 week and a deload, ended early · .+ to .+$/),
+    page.getByText(/^1 week and a deload \(lighter week\), ended early · .+ to .+$/),
   ).toBeVisible();
 });
 

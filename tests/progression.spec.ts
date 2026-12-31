@@ -197,7 +197,15 @@ test("extended blocks keep every week legible on a small phone", async ({
     /^Week 1 of 15 · Deload \(lighter week\) after week 14/,
   );
   await expect(week).toBeInViewport({ ratio: 1 });
-  expect((await week.boundingBox())!.height).toBe(44);
+  // Two short lines, as it says what a deload is, and nothing of them cut.
+  const { height } = (await week.boundingBox())!;
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(height).toBeLessThan(56);
+  const cut = await week
+    .locator("span")
+    .first()
+    .evaluate((node) => node.scrollWidth - node.clientWidth);
+  expect(cut).toBeLessThanOrEqual(0);
 });
 
 test("a lift’s own weight step decides how far its next target goes up", async ({

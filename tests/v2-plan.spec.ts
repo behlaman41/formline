@@ -131,7 +131,7 @@ test("weekday limits and indirect sets stay separate from direct work and the qu
   await app.open();
   await app.chooseBackup({ name: "week.json", content: exportData(state) });
   await expect(
-    app.page.getByText("Tuesday", { exact: true }).first(),
+    app.page.getByText("Next workout · planned for Tuesday", { exact: true }),
   ).toBeVisible();
   await app.reload();
   await app.tab("Plan");

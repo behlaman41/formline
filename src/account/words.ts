@@ -1,4 +1,4 @@
-import { at, dateText, plural } from "../app/data";
+import { dateText, plural } from "../app/data";
 import type { State } from "../model";
 import type { SecurityEvent } from "../sync/answers";
 import type { SyncView } from "../sync/engine";
@@ -88,7 +88,7 @@ export function logSummary(state: State | null): string {
   if (!state) return "Empty";
   const last = state.history.at(-1);
   const workouts = last
-    ? `${plural(state.history.length, "workout")}, the latest on ${dateText(at(last))}`
+    ? `${plural(state.history.length, "workout")}, the latest on ${dateText(last.startedAt)}`
     : "No finished workouts";
   return `${workouts}${state.active ? ", and one in progress" : ""}`;
 }

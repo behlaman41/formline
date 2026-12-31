@@ -55,6 +55,7 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Leaving a new plan halfway asks first if you had chosen or built something.
 - Choosing weekdays in Edit plan says how to change them.
 - With very large text on a small phone, the two buttons at the top of a setup step no longer overlap.
+- A deload you trained in and then ended counts as a week of the block on Plan as it does on Today, and both say that it ended early.
 
 ## [0.9.0] - 2026-12-30
 

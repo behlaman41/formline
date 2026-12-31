@@ -17,6 +17,7 @@ import {
   dayText,
   daysBetween,
   daySets,
+  deloadEndedEarly,
   isDeload,
   isLogged,
   isSkipped,
@@ -619,7 +620,14 @@ function NextWorkout() {
 const MARKS = 8;
 
 /** What the block came to: a mark for every week, then its totals. */
-function BlockTotals({ sessions }: { sessions: Session[] }) {
+function BlockTotals({
+  sessions,
+  early,
+}: {
+  sessions: Session[];
+  /** The deload was ended before its last workout. */
+  early: boolean;
+}) {
   // In the order they were trained. All of a deload is one of them.
   const passes = new Map<number | "deload", number>();
   for (const s of sessions) {
@@ -654,7 +662,10 @@ function BlockTotals({ sessions }: { sessions: Session[] }) {
       </div>
       <p className="td-span">
         <Whole>
-          {`${[weeks > 0 && plural(weeks, "week"), lighter && "a deload"]
+          {`${[
+            weeks > 0 && plural(weeks, "week"),
+            lighter && `a deload${early ? ", ended early" : ""}`,
+          ]
             .filter(Boolean)
             .join(
               " and ",
@@ -698,7 +709,9 @@ function BlockComplete() {
         </button>
       }
     >
-      {sessions.length > 0 && <BlockTotals sessions={sessions} />}
+      {sessions.length > 0 && (
+        <BlockTotals sessions={sessions} early={deloadEndedEarly(state)} />
+      )}
       <StatusAt at="deload" className="td-said" />
       <StatusAt at="block" className="fl-sr" />
       <div className="td-ahead">

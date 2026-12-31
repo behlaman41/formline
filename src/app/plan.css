@@ -74,6 +74,11 @@
   color: var(--ink-muted);
 }
 
+.pl-early {
+  margin: 10px 0 0;
+  font: var(--type-support);
+  color: var(--ink-secondary);
+}
 .pl-deload > .ui-status {
   margin-top: 12px;
 }

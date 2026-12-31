@@ -32,7 +32,13 @@ import { volumeSummary } from "../setup/volume-meta";
 import { StatusAt } from "../ui/InlineStatus";
 import { PaneContext, useKept } from "../ui/pane";
 import { useApp } from "./context";
-import { muscleName, plural, totalPasses, usualMinutes } from "./data";
+import {
+  deloadEndedEarly,
+  muscleName,
+  plural,
+  totalPasses,
+  usualMinutes,
+} from "./data";
 import { DeloadSheet } from "./Deload";
 import { DirectSets } from "./DirectSets";
 import { go } from "./route";
@@ -240,6 +246,9 @@ function BlockWeeks({ state }: { state: State }) {
           );
         })}
       </ol>
+      {state.blockComplete && deloadEndedEarly(state) && (
+        <p className="pl-early">Deload (lighter week) ended early</p>
+      )}
       <StatusAt
         at="deload"
         className="pl-deload"

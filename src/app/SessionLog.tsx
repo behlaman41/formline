@@ -35,6 +35,7 @@ import {
   isDeload,
   isLogged,
   isSkipped,
+  finishedText,
   loadText,
   muscleName,
   number,
@@ -286,7 +287,8 @@ const EntryLog = memo(function EntryLog({
 /** When it was, then what was done. The two never share a broken line. */
 function SessionMeta({ session }: { session: Session }) {
   const { logged, planned, minutes } = sessionStats(session);
-  const when = `${session.deload ? "Deload" : `Week ${session.pass}`} · ${dateText(at(session), true)}`;
+  const when = `${session.deload ? DELOAD : `Week ${session.pass}`} · ${dateText(at(session), true)}`;
+  const finished = finishedText(session, true);
   const parts = [
     isSkipped(session)
       ? "Skipped, nothing logged"
@@ -302,6 +304,12 @@ function SessionMeta({ session }: { session: Session }) {
       <Whole>{parts.join(" · ")}</Whole>
     </>
   );
+      {finished && (
+        <>
+          <Whole>{finished}</Whole>
+          <br />
+        </>
+      )}
 }
 
 export function SessionLog({ session }: { session: Session }) {
@@ -740,7 +748,7 @@ export function Summary({ session }: { session: Session }) {
   return (
     <Screen
       className="fl-summary"
-      eyebrow={`${dateText(at(session), true)} · ${week}`}
+      eyebrow={`${dateText(at(session), true)} · ${week}${finished ? ` · ${finished}` : ""}`}
       title={summaryTitle(session.name, isSkipped(session))}
       footer={
         <button className="fl-primary" onClick={() => leave("today")}>
@@ -759,6 +767,7 @@ export function Summary({ session }: { session: Session }) {
             {stats.logged === 1 ? "set" : "sets"}
           </Fact>
         ) : (
+  const finished = finishedText(session);
           <Fact value={stats.logged}>
             of <b>{stats.planned}</b> {stats.planned === 1 ? "set" : "sets"}{" "}
             logged

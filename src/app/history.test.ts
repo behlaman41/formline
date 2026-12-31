@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { LoggedSet, Session } from "../model";
-import { comparisonRuns, trend } from "./data";
+import {
+  allTrends,
+  at,
+  comparisonRuns,
+  finishedText,
+  sessionStats,
+  trend,
+} from "./data";
 import { summarizeSets, trendLead } from "./ExerciseTrend";
 import { exerciseComparison, sessionRowDetail } from "./History";
 import { summaryTitle } from "./warm";
@@ -62,7 +69,46 @@ describe("sessionRowDetail", () => {
     const overnight = makeSession("s4", [set(60, 6)], {
       finishedAt: Date.UTC(2026, 11, 7, 10, 0),
     });
-    expect(sessionRowDetail(overnight)).toBe("Week 3 · 1 set");
+    expect(sessionRowDetail(overnight)).toBe("Week 3 · 1 set · Finished 7 Dec");
+    expect(sessionRowDetail(deload, true)).toBe(
+      "Deload (lighter week) · 2 sets · 25 min",
+    );
+  });
+});
+
+describe("the day a workout belongs to", () => {
+  // Local time, as the days are the person's own.
+  const night = makeSession("n", [set(60, 6)], {
+    startedAt: new Date(2026, 11, 6, 23, 30).getTime(),
+    finishedAt: new Date(2026, 11, 7, 0, 20).getTime(),
+  });
+
+  it("is the one it was started on, and the end is said when it differs", () => {
+    expect(at(night)).toBe(night.startedAt);
+    expect(finishedText(night)).toBe("Finished 7 Dec");
+    expect(finishedText(night, true)).toBe("Finished Monday 7 December");
+    expect(finishedText({ ...night, finishedAt: night.startedAt })).toBeNull();
+    expect(finishedText({ ...night, finishedAt: null })).toBeNull();
+    // How long it took still comes from the moment it was finished.
+    expect(sessionStats(night).minutes).toBe(50);
+  });
+
+  it("says Skipped for one that ended without a set", () => {
+    const skipped = { ...night, entries: [{ ...night.entries[0] }] };
+    skipped.entries[0].sets = ["skip"];
+    expect(sessionRowDetail(skipped)).toBe("Week 3 · Skipped 7 Dec · 50 min");
+  });
+
+  it("keeps the log and its trends in the order they were finished", () => {
+    const next = makeSession("m", [set(62.5, 6)], {
+      startedAt: new Date(2026, 11, 7, 9, 0).getTime(),
+      finishedAt: new Date(2026, 11, 7, 10, 0).getTime(),
+    });
+    const history = [night, next];
+    const days = history.map(at);
+    expect([...days].sort((a, b) => a - b)).toEqual(days);
+    const [{ points }] = allTrends(history);
+    expect(points.map((p) => p.session.id)).toEqual(["n", "m"]);
   });
 });
 

@@ -486,7 +486,11 @@ function NextWorkout() {
   const stats = active && sessionStats(active);
   // Finished a moment ago, or this morning. What follows is not for today then.
   const today =
-    last && gap === 0 && last.blockId === state.blockId && last.dayId !== day.id
+  // It can have been started the day before, and belongs to that day.
+    last &&
+    daysBetween(last.finishedAt ?? at(last), Date.now()) === 0 &&
+    last.blockId === state.blockId &&
+    last.dayId !== day.id
       ? last
       : null;
   // The title says it in full, right above.
@@ -561,7 +565,11 @@ function NextWorkout() {
             <button className="td-line" onClick={() => go("session", today.id)}>
               <span>
                 <strong>{today.name}</strong> ·{" "}
-                {isSkipped(today) ? "Skipped today" : "Done today"}
+                {isSkipped(today)
+                  ? "Skipped today"
+                  : gap === 0
+                    ? "Done today"
+                    : "Finished today"}
               </span>
               <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
             </button>

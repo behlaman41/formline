@@ -9,6 +9,8 @@ import {
   change,
   comparisonRuns,
   dateText,
+  DELOAD,
+  finishedText,
   isSkipped,
   plural,
   sessionStats,
@@ -39,17 +41,19 @@ interface ExerciseRow {
 const sessionCache = new WeakMap<Session[], BlockGroup[]>();
 const exerciseCache = new WeakMap<Session[], ExerciseRow[]>();
 
-export function sessionRowDetail(session: Session): string {
+export function sessionRowDetail(session: Session, first = false): string {
   const { logged, planned, minutes } = sessionStats(session);
+  const finished = finishedText(session);
   const parts = [
-    session.deload ? "Deload" : `Week ${session.pass}`,
+    session.deload ? (first ? DELOAD : "Deload") : `Week ${session.pass}`,
     isSkipped(session)
-      ? "Skipped"
+      ? (finished ?? "Skipped")
       : logged >= planned && planned > 0
         ? plural(logged, "set")
         : `${logged} of ${plural(planned, "set")}`,
   ];
   if (minutes !== null) parts.push(`${minutes} min`);
+  if (finished && !isSkipped(session)) parts.push(finished);
   return parts.join(" · ");
 }
 
@@ -88,6 +92,8 @@ function getSessionGroups(history: Session[]): BlockGroup[] {
     list.push(s);
   }
   order.reverse();
+  // Said in full at the first one from the top.
+  const deload = history.findLast((session) => session.deload);
   const result = order.map((blockId) => {
     const list = byBlock.get(blockId)!;
     const sessions = list.slice().reverse();
@@ -97,7 +103,7 @@ function getSessionGroups(history: Session[]): BlockGroup[] {
       sessions: sessions.map((session) => ({
         session,
         date: dateText(at(session)),
-        detail: sessionRowDetail(session),
+        detail: sessionRowDetail(session, session === deload),
       })),
     };
   });

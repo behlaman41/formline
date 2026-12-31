@@ -62,7 +62,12 @@ export function targetText(
 export const effortText = (target: Target) =>
   `Stop with ${target.rir} in reserve.`;
 
-export const at = (session: Session) => session.finishedAt ?? session.startedAt;
+/**
+ * When a workout was. One that is finished the next day still belongs to the
+ * day it was started. Only one workout is ever open, so the log, which is in
+ * the order they were finished, is in this order too.
+ */
+export const at = (session: Session) => session.startedAt;
 
 // Built once. Each formats in UTC a moment shifted by the local offset, so the
 // text always follows the device's current time zone, even if it changes while
@@ -113,7 +118,9 @@ export function sessionStats(session: Session) {
     planned += sets.length;
     for (let j = 0; j < sets.length; j++) if (isLogged(sets[j]!)) logged++;
   }
-  const minutes = Math.round((at(session) - session.startedAt) / 60_000);
+  const minutes = Math.round(
+    ((session.finishedAt ?? session.startedAt) - session.startedAt) / 60_000,
+  );
   return {
     logged,
     planned,
@@ -136,6 +143,16 @@ export function dayText(ms: number, now = Date.now()): string {
   const days = daysBetween(ms, now);
   return days === 0 ? "today" : days === 1 ? "yesterday" : dateText(ms);
 }
+
+/** "Finished 31 Dec", for one that was not finished on the day it was started. */
+export function finishedText(session: Session, long = false): string | null {
+  const { startedAt, finishedAt } = session;
+  if (finishedAt === null || !daysBetween(startedAt, finishedAt)) return null;
+  return `${isSkipped(session) ? "Skipped" : "Finished"} ${dateText(finishedAt, long)}`;
+}
+
+/** The first mention on a screen says what a deload is. */
+export const DELOAD = "Deload (lighter week)";
 
 export interface Point {
   session: Session;

@@ -32,6 +32,23 @@ function watch(context: BrowserContext, origin: string) {
   return problems;
 }
 
+/**
+ * Notes when the app is on its way back in the browser's history, which it is
+ * for some milliseconds after a sheet has closed. `App.reload` waits for it.
+ */
+const noteSteps = (context: BrowserContext) =>
+  context.addInitScript(() => {
+    const go = history.go.bind(history);
+    history.go = (by) => {
+      document.documentElement.toggleAttribute("data-stepping", true);
+      go(by);
+    };
+    // Before the app hears of it, which can take the next step right away.
+    addEventListener("popstate", () =>
+      document.documentElement.removeAttribute("data-stepping"),
+    );
+  });
+
 export const test = base.extend<Fixtures>({
   server: async ({}, use) => {
     const server = new Server();
@@ -41,6 +58,7 @@ export const test = base.extend<Fixtures>({
   },
   app: async ({ context, page, server }, use) => {
     const problems = watch(context, server.url);
+    await noteSteps(context);
     await use(new App(page, server.url));
     expect(problems).toEqual([]);
   },
@@ -49,6 +67,7 @@ export const test = base.extend<Fixtures>({
     await use(async () => {
       const context = await browser.newContext(contextOptions);
       opened.push({ context, problems: watch(context, server.url) });
+      await noteSteps(context);
       return new App(await context.newPage(), server.url);
     });
     for (const { context, problems } of opened) {

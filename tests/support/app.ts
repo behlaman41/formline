@@ -104,14 +104,23 @@ export class App {
       .toBe(true);
   }
 
+  /**
+   * A sheet that has just closed is still stepping back in the history. In
+   * Chrome that step cancels a reload it meets: with an error if the page was
+   * asked for already, and else without a word, so Playwright waits for ever.
+   */
   async reload() {
     await this.saved();
-    // A sheet that has just closed is still stepping back in the history, and
-    // Chrome drops a reload that meets it. The page never left, so ask again.
-    await this.page.reload().catch((error: Error) => {
-      if (!error.message.includes("ERR_ABORTED")) throw error;
-      return this.page.reload();
+    await this.page.evaluate(async () => {
+      const turn = () => new Promise((resolve) => setTimeout(resolve));
+      // The app takes the step in a task of its own, and can take another.
+      for (const end = performance.now() + 3000; performance.now() < end;) {
+        await turn();
+        await turn();
+        if (!document.documentElement.hasAttribute("data-stepping")) return;
+      }
     });
+    await this.page.reload();
   }
 
   /** Waits for the first visit's download to finish and take over. */

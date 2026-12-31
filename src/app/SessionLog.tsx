@@ -24,18 +24,21 @@ import { Reason } from "../notes";
 import { Whole } from "../ui/Whole";
 import { dayMinutes } from "../planning/dose";
 import { prescribe } from "../progression";
-import { comesBack, correctSet, removeSession } from "../correct";
+import { comesBack, correctSet, removeSession, returnsAfter } from "../correct";
 import { StatusAt } from "../ui/InlineStatus";
+import { focusQuietly } from "../ui/focus";
+import { useKept } from "../ui/pane";
 import { Context, useApp } from "./context";
 import {
   at,
   change,
   dateText,
+  DELOAD,
   effortText,
+  finishedText,
   isDeload,
   isLogged,
   isSkipped,
-  finishedText,
   loadText,
   muscleName,
   number,
@@ -301,28 +304,42 @@ function SessionMeta({ session }: { session: Session }) {
     <>
       <Whole>{when}</Whole>
       <br />
-      <Whole>{parts.join(" · ")}</Whole>
-    </>
-  );
       {finished && (
         <>
           <Whole>{finished}</Whole>
           <br />
         </>
       )}
+      <Whole>{parts.join(" · ")}</Whole>
+    </>
+  );
 }
 
 export function SessionLog({ session }: { session: Session }) {
   const { state, act, ask } = useApp();
-  const [editing, setEditing] = useState(false);
+  // Someone who looks at the open workout and comes back goes on editing here.
+  const [editing, setEditing] = useKept("editing", false);
+  const [row, setRow] = useKept<string | null>("row", null);
   const [set, setSet] = useState<{ slot: string; index: number } | null>(null);
   const onEdit = useCallback(
-    (slot: string, index: number) => setSet({ slot, index }),
-    [],
+    (slot: string, index: number) => {
+      setSet({ slot, index });
+      setRow(`${slot}:${index}`);
+    },
+    [setRow],
   );
+  const [resumed] = useState(editing ? row : null);
+  useLayoutEffect(() => {
+    if (!resumed) return;
+    const last = document.querySelector<HTMLElement>(
+      `[data-set="${CSS.escape(resumed)}"]`,
+    );
+    if (last) focusQuietly(last);
+  }, [resumed]);
   const opened = set && session.entries.find((e) => e.slot.id === set.slot);
   const remove = () => {
     const { logged } = sessionStats(session);
+    const after = returnsAfter(state, session);
     ask({
       title: "Delete this workout?",
       body: [
@@ -332,7 +349,7 @@ export function SessionLog({ session }: { session: Session }) {
             : `The ${logged} sets you logged on ${dateText(at(session))} leave History and your trends, and your next targets are worked out without them.`
           : `Nothing was logged in it. It leaves History.`,
         comesBack(state, session)
-          ? `${session.name} is then to do again this week.`
+          ? `${session.name} returns to this week’s queue${after ? `, after ${after.name}` : ""}.`
           : "Your place in the plan stays the same.",
       ].join(" "),
       action: "Delete workout",
@@ -467,8 +484,7 @@ function targetDeltaLabel(
   isHurt: boolean,
 ): { text: string; tone: "up" | "caution" | "muted" } | null {
   if (isHurt) return { text: "Limit · discomfort", tone: "caution" };
-  if (nextIsDeload && !session.deload)
-    return { text: "Lighter", tone: "muted" };
+  if (nextIsDeload && !session.deload) return { text: "Deload", tone: "muted" };
   const entry = session.entries.find(
     (e) => e.slot.id === slot.id && e.slot.exerciseId === slot.exerciseId,
   );
@@ -561,7 +577,7 @@ const NextTargets = memo(function NextTargets({
 
   const upCount = rows.filter((t) => t.delta?.tone === "up").length;
   const nextHint = nextIsDeload
-    ? `Next ${day.name} is lighter`
+    ? DELOAD
     : upCount > 0
       ? `${plural(upCount, "target")} up`
       : undefined;
@@ -701,6 +717,14 @@ const BestSets = memo(function BestSets({ session }: { session: Session }) {
   );
 });
 
+/** "11 workouts finished, 1 skipped" */
+function blockText(sessions: Session[]): string {
+  const skipped = sessions.filter(isSkipped).length;
+  const finished = sessions.length - skipped;
+  if (!finished) return `${plural(skipped, "workout")} skipped`;
+  return `${plural(finished, "workout")} finished${skipped ? `, ${skipped} skipped` : ""}`;
+}
+
 /** Straight after a workout: what happened, what is next, then best sets and next targets. */
 export function Summary({ session }: { session: Session }) {
   const { state } = useApp();
@@ -741,8 +765,9 @@ export function Summary({ session }: { session: Session }) {
     [next, state],
   );
   const week = session.deload
-    ? "Deload"
+    ? DELOAD
     : `Week ${session.pass}${session.blockId === state.blockId ? ` of ${totalPasses(state)}` : ""}`;
+  const finished = finishedText(session);
   const fullFinish = stats.logged >= stats.planned && stats.planned > 0;
 
   return (
@@ -767,7 +792,6 @@ export function Summary({ session }: { session: Session }) {
             {stats.logged === 1 ? "set" : "sets"}
           </Fact>
         ) : (
-  const finished = finishedText(session);
           <Fact value={stats.logged}>
             of <b>{stats.planned}</b> {stats.planned === 1 ? "set" : "sets"}{" "}
             logged
@@ -808,7 +832,11 @@ export function Summary({ session }: { session: Session }) {
         >
           <div className="fl-nextup-copy">
             <span className="fl-nextup-kicker">Block complete</span>
-            <strong>All workouts finished</strong>
+            <strong>
+              {blockText(
+                state.history.filter((s) => s.blockId === state.blockId),
+              )}
+            </strong>
             <span className="fl-nextup-meta">
               Start your next block from Today when ready.
             </span>
@@ -824,7 +852,9 @@ export function Summary({ session }: { session: Session }) {
               </span>
               <strong>{next.name}</strong>
               <span className="fl-nextup-meta">
-                {weekday ? `${weekdayName(weekday.weekday)} · ` : ""}
+                {weekday
+                  ? `Planned for ${weekdayName(weekday.weekday)} · `
+                  : ""}
                 {plural(next.slots.length, "exercise")}
               </span>
             </div>

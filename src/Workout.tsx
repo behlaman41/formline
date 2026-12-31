@@ -241,9 +241,9 @@ function LiveWorkout({
 
   // Where Back leads, which is where the workout was opened from.
   const [origin] = useState(() => {
-    const name = backName("today");
-    // A past workout. Its name says nothing in an open one.
-    return !name || name === "Workout" ? "Back" : name;
+    const name = backName("today") ?? "Today";
+    // This one is a workout as well.
+    return name === "Workout" ? "Past workout" : name;
   });
 
   const { entries } = session;
@@ -829,7 +829,10 @@ function LiveWorkout({
       aria-label="Active workout"
       onClickCapture={ignoreDoubleTap}
     >
-      <header className="wk-nav">
+      <header
+        className="wk-nav"
+        data-long-back={origin === "Past workout" || undefined}
+      >
         <button
           type="button"
           className="wk-back"

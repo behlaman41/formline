@@ -1256,7 +1256,7 @@ function Tabbed({ page, id, visit }: Route & { visit: string }) {
           ))}
         </div>
       </nav>
-      {/* Today says it itself, with the way to discard it. */}
+      {/* Beside the content. Above the tabs it comes with each screen, in Deck. */}
       {app.state.active && page !== "today" && (
         <OpenWorkout session={app.state.active} />
       )}

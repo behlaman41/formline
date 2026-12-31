@@ -586,6 +586,99 @@ test.describe("with motion", () => {
     await expect(app.button("Resume workout")).toBeVisible();
   });
 
+  test("the bar of an open workout moves with its screen", async ({ app }) => {
+    const { page } = app;
+    await open(app, log(4, true));
+    await page.getByRole("button", { name: /^Today, workout/ }).click();
+    await expect(app.button("Resume workout")).toBeVisible();
+    await ready(page);
+    /** What of it is in sight, and how high the screens are. Just on `tab`. */
+    const look = (tab?: Tab) =>
+      page.evaluate(async (tab) => {
+        const now = () =>
+          document.querySelector(".fl-tabs [aria-current]")!.textContent;
+        const frame = () => new Promise(requestAnimationFrame);
+        while (tab && now() !== tab) await frame();
+        // By then both are on their way, and nothing takes one back.
+        for (let i = 0; tab && i < 4; i++) await frame();
+        const box = (node: Element) => node.getBoundingClientRect();
+        const deck = document.querySelector(".fl-deck")!;
+        return {
+          deck: box(deck).height,
+          bars: [...document.querySelectorAll(".fl-open")]
+            .filter((bar) => bar.getClientRects().length)
+            .map((bar) => {
+              const main = bar.parentElement!.querySelector("main");
+              return {
+                of: main?.querySelector("h1")?.textContent,
+                x: main && box(bar).x - box(main).x,
+                gap: main && box(bar).top - box(main).bottom,
+                foot: box(bar).bottom - box(deck).bottom,
+                told: !bar.closest("[aria-hidden]"),
+              };
+            }),
+        };
+      }, tab);
+    const barOf = (of: string, told = true) => ({
+      of,
+      x: 0,
+      gap: 0,
+      foot: 0,
+      told,
+    });
+    const bar = app.button(/In progress · 0 of 4 sets/);
+    const { deck, bars } = await look();
+    expect(bars).toEqual([]);
+
+    // Held halfway, it is on the screen that comes in, and not to be met yet.
+    const [x, y] = middle(page);
+    const finger = new Finger(page);
+    await finger.down([x + 60, y]);
+    await finger.move([x - 90, y], 160);
+    await expect
+      .poll(() => look())
+      .toEqual({ deck, bars: [barOf("History", false)] });
+    await expect(bar).toHaveCount(0);
+    await finger.up({ still: true });
+    await settled(page, "Today");
+    expect(await look()).toEqual({ deck, bars: [] });
+    await ready(page);
+
+    await slowly(page);
+    const landing = look("History");
+    await flick(finger, "next");
+    expect(await landing).toEqual({ deck, bars: [barOf("History")] });
+    await settled(page, "History");
+    await ready(page);
+
+    // A finger that sets off on it swipes, and presses nothing.
+    const { top, height } = await bar.evaluate((node) =>
+      node.getBoundingClientRect().toJSON(),
+    );
+    const both = look("Plan");
+    await flick(finger, "next", [x, top + height / 2]);
+    // Each of the two screens has its own, and only one of them is told.
+    const { deck: still, bars: two } = await both;
+    expect(still).toBe(deck);
+    expect(two).toHaveLength(2);
+    expect(two).toContainEqual(barOf("History", false));
+    expect(two).toContainEqual({ ...barOf("Plan"), of: expect.any(String) });
+    await settled(page, "Plan");
+    await app.tab("Settings");
+    await settled(page, "Settings");
+    expect(await look()).toEqual({ deck, bars: [barOf("Settings")] });
+
+    // Beside the content it stands at the foot of the tabs, and stays there.
+    await page.setViewportSize({ width: 1000, height: 700 });
+    await expect(bar).toHaveCount(1);
+    const tabs = page.getByRole("navigation", { name: "Main" });
+    const column = (await tabs.boundingBox())!;
+    const wide = (await bar.boundingBox())!;
+    expect(wide.x + wide.width).toBeLessThan(column.x + column.width);
+    await bar.click();
+    await expect(app.workout.screen).toBeVisible();
+  });
+
   test("a screen drawn ahead tells what is so now", async ({ app }) => {
     const { page } = app;
     await open(app, log(4));

@@ -50,8 +50,12 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Deleting a workout of this week says where it returns in the queue.
 - Back in a workout that you opened from a past one says **Past workout**.
 - Today, the workout and History say exercise, workout and deload throughout, and each explains a deload once as “deload (lighter week)”.
-- **A plan you built or changed is never replaced without a question when you sign in**, also before its first workout. The question shows both plans with their days, and a kept copy shows its plan too.
-- **Two logs that look alike show what differs**, such as the set with another weight, when you choose which to keep and before you restore an earlier copy, a kept copy or a file.
+- **A plan on your device is never replaced without a question when you sign in**, whoever made it, also before its first workout. The question shows both plans with their days, and a kept copy shows its plan too.
+- **A log that was replaced on your device stays under Kept on this device until you remove it**, unless your account had that very log.
+- **Two logs that look alike show what differs**, such as the weight or the reason you stopped a set, when you choose which to keep and before you restore an earlier copy, a kept copy or a file. It says how many more differences there are, and you can look through both logs first.
+- **What you do while signed in belongs to your account**, also if you put off the question which log to keep. After signing out it opens with your passkey only. The question before signing out says what happens to your log.
+- If your log changes while you are asked about replacing it, nothing is replaced and the question comes again with how things are now.
+- The questions about replacing a log say how long the earlier copy stays: up to 30 days, or less if logs are long or replaced often.
 - Closing **Close without sending?** leads back to the link. If withdrawing the invite fails, **Close and leave it active** says what that does.
 - The offer to update waits until an open question or sheet is closed.
 - In Settings, **Choose what to keep** no longer has a second button for the same thing above it.
@@ -72,6 +76,8 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Leaving a new plan halfway asks first if you had chosen or built something.
 - Choosing weekdays in Edit plan says how to change them.
 - With very large text on a small phone, the two buttons at the top of a setup step no longer overlap.
+- A plan that was on a device before someone signed in no longer becomes theirs because the server did not answer.
+- The name under **For** can’t change while an invite is being created, so the list shows the one you saw.
 - A deload you trained in and then ended counts as a week of the block on Plan as it does on Today, and both say that it ended early.
 - **A swap keeps what you typed.** Weight and reps you had typed but not logged come back with **Undo**, or when you swap back. The sheet says when a swap changes both the open exercise and your plan.
 - **Undo** for the last set you logged is still there after a look at another screen.

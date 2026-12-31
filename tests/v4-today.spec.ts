@@ -93,7 +93,9 @@ test("Today shows the lineup, previews another day and keeps the queue", async (
   await lift.locator("summary").click();
   await expect(advice).toBeVisible();
 
-  const deload = app.button(/^Week 1 of 5 · Deload after week 4/);
+  const deload = app.button(
+    /^Week 1 of 5 · Deload \(lighter week\) after week 4/,
+  );
   await deload.click();
   const timing = app.sheet("Deload timing");
   await expect(timing).toBeVisible();

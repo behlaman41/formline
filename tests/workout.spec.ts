@@ -136,7 +136,7 @@ test("feedback and an early finish are recorded honestly", async ({ app }) => {
   await expect(change(third.name)).toContainText(`${third.sets} × `);
   await expect(change(third.name)).toContainText("choose a weight");
   await expect(change(second.name)).toContainText(
-    "Last session was incomplete or interrupted, so the target stays.",
+    "Last workout was incomplete or interrupted, so the target stays.",
   );
 
   await app.button("See every set").click();

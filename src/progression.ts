@@ -654,7 +654,7 @@ export function prescribe(slot: Slot, state: State): Target {
       return cold(
         item.type === "bodyweight"
           ? `First time here. Start with bodyweight and stop with about ${plural(rir, "rep")} in reserve. Use an easier variation if ${plural(low, "rep")} is too many.`
-          : `First time here. Choose a weight you can lift for about ${plural(low, "rep")} with ${rir} left. Two complete sessions set your baseline.`,
+          : `First time here. Choose a weight you can lift for about ${plural(low, "rep")} with ${rir} left. Two complete workouts set your baseline.`,
       );
     // An attempt that fell below range does not become the load elsewhere.
     const tried = other.entry.target;
@@ -673,7 +673,7 @@ export function prescribe(slot: Slot, state: State): Target {
         low,
         topAt(kg),
       ),
-      `${failed ? `${show(kg)} was your target` : `You last used ${show(kg)}`} for this exercise at a different point in your plan. Start there and adjust if needed. Two complete sessions here set the baseline.`,
+      `${failed ? `${show(kg)} was your target` : `You last used ${show(kg)}`} for this exercise at a different point in your plan. Start there and adjust if needed. Two complete workouts here set the baseline.`,
     );
   }
 
@@ -698,7 +698,7 @@ export function prescribe(slot: Slot, state: State): Target {
   const usual = planned && usualContext(placesOf(slot, state), planned);
   const habit =
     planned && usual && !sameContext(usual, planned)
-      ? ` This compares sessions with your usual earlier related work, about ${plural(usual.sets, "set")} instead of the planned ${planned.sets}.`
+      ? ` This compares workouts with your usual earlier related work, about ${plural(usual.sets, "set")} instead of the planned ${planned.sets}.`
       : "";
   const performed = since(comparable(slot, state, usual, planned));
   const last = performed.at(-1);
@@ -726,7 +726,7 @@ export function prescribe(slot: Slot, state: State): Target {
       session: latest.session,
       index: latest.session.entries.indexOf(latest.entry),
     });
-  const aside = `Earlier related work was ${cutShort ? "uncomfortable or cut short" : "different"} last session, so that result is not compared.`;
+  const aside = `Earlier related work was ${cutShort ? "uncomfortable or cut short" : "different"} last workout, so that result is not compared.`;
   // It cannot count as a miss, but a hard day is no reason to push on either.
   return latest.kind === "ok"
     ? { ...target, reason: `${target.reason} ${aside}` }
@@ -795,7 +795,7 @@ function fromEvidence(slot: Slot, state: State, performed: Exposure[]): Target {
     }
     if (last.kind === "outlier")
       return hold(
-        `You logged ${show(first!.kg)} against a target of ${show(planned.kg!)}. Check that entry. The target stays until a second session confirms it.`,
+        `You logged ${show(first!.kg)} against a target of ${show(planned.kg!)}. Check that entry. The target stays until a second workout confirms it.`,
       );
     if (last.kind === "early")
       return hold(
@@ -803,7 +803,7 @@ function fromEvidence(slot: Slot, state: State, performed: Exposure[]): Target {
       );
     return hold(
       first
-        ? "Last session was incomplete or interrupted, so the target stays."
+        ? "Last workout was incomplete or interrupted, so the target stays."
         : "The first set was missing last time, so there is nothing fair to compare. The target stays.",
     );
   }
@@ -853,7 +853,7 @@ function fromEvidence(slot: Slot, state: State, performed: Exposure[]): Target {
         return make(
           kg,
           best,
-          `Two sessions fell short of the target at the intended effort. Keep ${show(kg)} and aim for ${plural(best, "rep")}, then build again.`,
+          `Two workouts fell short of the target at the intended effort. Keep ${show(kg)} and aim for ${plural(best, "rep")}, then build again.`,
         );
       if (best < low) {
         const lighter = tidy(kg - step);
@@ -867,13 +867,13 @@ function fromEvidence(slot: Slot, state: State, performed: Exposure[]): Target {
           return make(
             lighter,
             met ? clamp(supports(met.first!, rir), low, topAt(lighter)) : low,
-            `Two sessions at ${show(kg)} fell below ${plural(low, "rep")} at the intended effort. Take one step back to ${show(lighter)}.`,
+            `Two workouts at ${show(kg)} fell below ${plural(low, "rep")} at the intended effort. Take one step back to ${show(lighter)}.`,
           );
         }
         return make(
           kg,
           low,
-          `Two sessions fell below ${plural(low, "rep")} and no smaller weight step is available. Stop at your effort target, or choose an easier variation.`,
+          `Two workouts fell below ${plural(low, "rep")} and no smaller weight step is available. Stop at your effort target, or choose an easier variation.`,
         );
       }
     }
@@ -897,12 +897,12 @@ function fromEvidence(slot: Slot, state: State, performed: Exposure[]): Target {
       return make(
         kg,
         base,
-        `First comparable session here: ${plural(last.effective, "rep")} at the intended effort. It is a starting sample, so ${show(kg)} stays. Stop at your effort target, even below ${plural(low, "rep")}.`,
+        `First comparable workout here: ${plural(last.effective, "rep")} at the intended effort. It is a starting sample, so ${show(kg)} stays. Stop at your effort target, even below ${plural(low, "rep")}.`,
       );
     return make(
       kg,
       base,
-      `One session came in under target. That can be normal variation, so ${show(kg)} × ${base} stays.`,
+      `One workout came in under target. That can be normal variation, so ${show(kg)} × ${base} stays.`,
     );
   }
 
@@ -1328,7 +1328,7 @@ function contributorHold(
     .sort();
   const then = done.map((x) => key(x.session.dayId, x.entry.slot)).sort();
   if (now.join() !== then.join())
-    return `Other lifts that work your ${nameOf(muscle)} have changed since then. Train the new plan for a full pass first.`;
+    return `Other exercises that work your ${nameOf(muscle)} have changed since then. Train the new plan for a full pass first.`;
 
   // Discomfort still counts when it is reported after the evidence was in.
   const from = Math.min(
@@ -1540,7 +1540,7 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
     if (!choice) {
       if (room.length)
         explain(
-          `No extra ${label} set for now. The lifts with room also work a muscle that has just had sets added, feels uncomfortable or keeps staying sore.`,
+          `No extra ${label} set for now. The exercises with room also work a muscle that has just had sets added, feels uncomfortable or keeps staying sore.`,
         );
       continue;
     }

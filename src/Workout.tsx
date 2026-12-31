@@ -73,7 +73,15 @@ import {
   type Draft,
   type SetValue,
 } from "./workout/logic";
-import { isCaution, More, Notes, Reason, Rows, sentences } from "./notes";
+import {
+  inWords,
+  isCaution,
+  More,
+  Notes,
+  Reason,
+  Rows,
+  sentences,
+} from "./notes";
 import { Mark } from "./ui/marks";
 import { play } from "./ui/motion";
 import { dayText, wasLeftOpen } from "./app/data";
@@ -85,6 +93,8 @@ import { Choice } from "./ui/Segmented";
 import {
   clearDrafts,
   filledFor,
+  keepUndo,
+  keptUndo,
   loadDrafts,
   loadQuestion,
   saveDrafts,
@@ -93,8 +103,6 @@ import {
   type Drafts,
 } from "./workout/drafts";
 import {
-  keepUndo,
-  keptUndo,
   ExerciseList,
   FeedbackCard,
   RestBar,
@@ -508,7 +516,7 @@ function LiveWorkout({
       onFeedback={setFeedback}
     />
   );
-  const title = `${session.name}, ${session.deload ? "deload week" : `week ${session.pass}`}`;
+  const title = `${session.name}, ${session.deload ? "deload (lighter week)" : `week ${session.pass}`}`;
 
   if (!entry)
     return (
@@ -1454,7 +1462,7 @@ function Echo({
 
 /** The first two sentences of a caution, in the units of the screen. */
 const inShort = (reason: string) =>
-  sentences(reason)
+  sentences(inWords(reason))
     .slice(0, 2)
     .join(" ")
     .replaceAll("bodyweight + ", "BW+")

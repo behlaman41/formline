@@ -566,7 +566,7 @@ test("another log comes in from a file or a kept copy the same way", async ({
   const question = app.sheet("Replace this device’s log?");
   await expect(question).toContainText("Kept copy");
   await expect(question).toContainText(
-    "We download a backup of your current log first.",
+    "We download a backup of your current log first, and keep a copy in Settings.",
   );
   const { data } = await app.downloading(() =>
     question.getByRole("button", { name: "Replace log" }).click(),

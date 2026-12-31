@@ -71,6 +71,43 @@ async function suggested(app: Device) {
   await app.setup.next("Equipment and effort");
   await app.setup.build();
 }
+/** The next workout, with one set, in the account. */
+async function trainAndBackUp(app: Device, day: string, kg = "80") {
+  await app.tab("Today");
+  await app.start(day);
+  await app.workout.log(1, { kg, reps: "8", rir: "2" });
+  await app.button("Finish").click();
+  await app
+    .button(/^Finish/)
+    .last()
+    .click();
+  await app.button("Done").click();
+  await backUp(app);
+}
+/** What is stored on the device, also while a question covers the screen. */
+const storedWorkouts = (app: Device) =>
+  app.page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const opening = indexedDB.open("formline");
+        opening.onsuccess = () => {
+          const db = opening.result;
+          const reading = db
+            .transaction("snapshots")
+            .objectStore("snapshots")
+            .get("current");
+          reading.onsuccess = () => {
+            db.close();
+            resolve(reading.result.state.history.length);
+          };
+        };
+      }),
+  );
+/** Settings, once a change from another device has arrived there. */
+async function arrives(app: Device, text: string) {
+  await app.page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(app.page.locator("main")).toContainText(text);
+}
 const choose = (app: Device) => app.sheet("Choose what to keep");
 const side = (app: Device, name: string) =>
   choose(app).getByRole("button", { name });
@@ -169,24 +206,47 @@ test.describe("2: a plan that someone made is never replaced unasked", () => {
     await expect(side(app, MINE)).toContainText("My custom day, Day Lower");
   });
 
-  test("a suggestion that nobody touched gives way, as the screen says", async () => {
-    await suggested(app);
-    await app.button("Save plan").click();
-    await expect(app.button(/^Start /)).toBeVisible();
-    await toSignIn(app);
-    await expect(
-      app.page.getByText(
-        "If your account has a log, it replaces the suggested plan on this device. Settings keeps a copy.",
-      ),
-    ).toBeVisible();
-    await app.button("Sign in with a passkey").click();
-    await expect(app.heading("Day Lower")).toBeVisible({ timeout: 20_000 });
-    await expect(app.page.getByRole("dialog")).toHaveCount(0);
-    await app.tab("Settings");
-    await expect(
-      app.region("Kept on this device").getByRole("listitem"),
-    ).toHaveCount(1);
-  });
+  for (const weeks of [null, 6])
+    test(`a suggestion ${weeks ? "with only other building weeks" : "that nobody changed"}, and its copy stays`, async ({
+      phone,
+    }) => {
+      await suggested(app);
+      if (weeks) {
+        await app.button(/-week block, .*building/).click();
+        const block = app.sheet("Training block");
+        await block.getByRole("radio", { name: /^6/ }).check();
+        await block.getByRole("button", { name: "Done" }).click();
+      }
+      await app.button("Save plan").click();
+      await expect(app.button(/^Start /)).toBeVisible();
+      await toSignIn(app);
+      await expect(
+        app.page.getByText("you choose which to keep"),
+      ).toBeVisible();
+      await app.button("Sign in with a passkey").click();
+      await expect(choose(app)).toContainText("has a plan of its own");
+      await app.downloading(() => side(app, THEIRS).click());
+      await expect(app.heading("Day Lower")).toBeVisible();
+      await app.tab("Settings");
+      const kept = app.region("Kept on this device").getByRole("listitem");
+      await expect(kept).toHaveCount(1);
+      await expect(kept).toContainText("No finished workouts");
+      // Two more versions come from another phone, one after the other.
+      const other = await phone(asha);
+      await other.page.goto(`${other.url}#/signin`);
+      await other.button("Sign in with a passkey").click();
+      for (const [day, n] of [
+        ["Day Lower", 2],
+        ["Day Upper", 3],
+      ] as const) {
+        await trainAndBackUp(other, day);
+        await app.reload();
+        await expect(app.region("Your data")).toContainText(`${n} workouts`);
+        await expect(
+          kept.filter({ hasText: "No finished workouts" }),
+        ).toHaveCount(1);
+      }
+    });
 
   test("in an account without a log it stays, and nobody asks whose it is", async ({
     site,
@@ -515,4 +575,246 @@ test("20: “Backup restored” leaves the heading it lands on readable", async 
   expect(
     toast.y >= title.y + title.height || toast.y + toast.height <= title.y,
   ).toBe(true);
+});
+
+const signOut = async (app: Device, says: RegExp) => {
+  await app.tab("Settings");
+  await app.button("Manage account").click();
+  await app.button("Sign out").click();
+  await expect(app.sheet("Sign out?")).toContainText(says);
+  await app.confirm("Sign out?", "Sign out");
+  await expect(app.heading("Sign in")).toBeVisible();
+};
+const private_ = () => {
+  const plan = handPlan({
+    Push: [["barbell-bench-press", 1]],
+    Pull: [["barbell-row", 2]],
+  });
+  plan.name = "Private split";
+  return file(fresh(plan, Date.now()));
+};
+const DOWNLOAD = "Download a backup of this device’s log";
+
+test.describe("second review: whose a log is", () => {
+  test("a plan made while signed in, put off, trained on and signed out of is closed", async ({
+    site,
+    phone,
+  }) => {
+    const asha = await admin(site);
+    const [a, b] = [await phone(asha), await phone(asha)];
+    await b.page.goto(`${b.url}#/signin`);
+    await b.button("Sign in with a passkey").click();
+    await expect(b.heading(SETUP)).toBeVisible({ timeout: 20_000 });
+    await b.chooseBackup(private_());
+    await expect(b.button("Start Day Push")).toBeVisible();
+    await withLog(a);
+    await b.reload();
+    await choose(b).getByRole("button", { name: "Decide later" }).click();
+    await b.train({ name: "Day Push", lifts: [{ sets: 1 }] }, "77");
+    await signOut(b, /your passkey to open it again.*isn’t backed up until/s);
+    await expect(b.button(DOWNLOAD)).toHaveCount(0);
+    await expect(b.page.getByText("still on this device")).toBeVisible();
+    // It comes back with its owner, question and all.
+    await b.button("Sign in with a passkey").click();
+    await b.button("Choose").click();
+    await expect(side(b, MINE)).toContainText("Barbell Bench Press 77 kg");
+  });
+
+  test("a log from before that was trained on under the account is closed too, and says so", async ({
+    site,
+    phone,
+  }) => {
+    const asha = await admin(site);
+    const [a, b] = [await phone(asha), await phone(asha)];
+    await withLog(a);
+    const invite = await inviteFrom(asha);
+    await b.openWithoutAccounts();
+    await b.chooseBackup(private_());
+    await expect(b.button("Start Day Push")).toBeVisible();
+    await toSignIn(b);
+    await b.button("Sign in with a passkey").click();
+    await choose(b).getByRole("button", { name: "Decide later" }).click();
+    await b.train({ name: "Day Push", lifts: [{ sets: 1 }] }, "77");
+    await signOut(b, /also what was here before you signed in/);
+    await expect(b.button(DOWNLOAD)).toHaveCount(0);
+    await b.join(invite, "Bob");
+    await expect(b.heading(SETUP)).toBeVisible();
+    await b.page.goto(`${b.url}#/settings`);
+    await expect(b.region("Kept on this device")).toHaveCount(0);
+  });
+
+  test("a first request that failed decides nothing", async ({
+    site,
+    phone,
+  }) => {
+    const asha = await admin(site);
+    const [a, b] = [await phone(asha), await phone(asha)];
+    await withLog(a);
+    await b.openWithoutAccounts();
+    await b.chooseBackup(private_());
+    await expect(b.button("Start Day Push")).toBeVisible();
+    await toSignIn(b);
+    site.fault = ({ url, method }) =>
+      url?.split("?")[0] === "/api/sync" && method === "GET"
+        ? "drop"
+        : undefined;
+    await b.button("Sign in with a passkey").click();
+    await expect(b.button("Start Day Push")).toBeVisible({ timeout: 20_000 });
+    await signOut(b, /was here before you signed in.*stays on this device/s);
+    await expect(b.button(DOWNLOAD)).toBeVisible();
+    site.fault = () => undefined;
+    await b.button("Sign in with a passkey").click();
+    await expect(choose(b)).toContainText("has a plan of its own");
+    await expect(side(b, MINE)).toContainText("Private split");
+  });
+});
+
+test.describe("second review: an answer counts for what was shown", () => {
+  let asha: Admin;
+  let a: Device;
+  let b: Device;
+  /** How many files the second phone was given. */
+  let files: number;
+  test.beforeEach(async ({ site, phone }) => {
+    asha = await admin(site);
+    a = await phone(asha);
+    b = await phone(asha);
+    await withLog(a);
+    await b.page.goto(`${b.url}#/signin`);
+    await b.button("Sign in with a passkey").click();
+    await expect(b.heading("Day Lower")).toBeVisible({ timeout: 20_000 });
+    await b.tab("Settings");
+    files = 0;
+    b.page.on("download", () => files++);
+  });
+  const replace = () => b.sheet("Replace this device’s log?");
+  /** The question is on screen while the other phone's workout arrives. */
+  async function overtaken(question: ReturnType<typeof replace>, name: string) {
+    await expect(question).toContainText(/Current log.*1 workout, /s);
+    await trainAndBackUp(a, "Day Lower");
+    await b.page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect.poll(() => storedWorkouts(b)).toBe(2);
+    await question.getByRole("button", { name, exact: true }).click();
+    await expect(question).toContainText("Something changed on this device");
+    await expect(question).toContainText(/Current log.*2 workouts, /s);
+    await expect(question).toContainText("Back Squat 80 kg × 8");
+    expect(files).toBe(0);
+    expect(await storedWorkouts(b)).toBe(2);
+  }
+
+  test("a backup file", async ({ site }) => {
+    await b.chooseBackup(file(fresh(plan(), Date.now())));
+    await overtaken(replace(), "Replace log");
+    const { data } = await b.downloading(() =>
+      replace().getByRole("button", { name: "Replace log" }).click(),
+    );
+    expect(data.state.history).toHaveLength(2);
+    await expect(b.heading("Day Upper")).toBeVisible();
+    await backUp(b);
+    const stored = await site.stored(b.page);
+    expect(stored.at(-1)!.history).toHaveLength(0);
+    // What the account lost is still here.
+    await expect(b.region("Kept on this device")).toContainText("2 workouts");
+  });
+
+  test("a kept copy", async () => {
+    await b.chooseBackup(private_());
+    await b.confirm("Replace this device’s log?", "Replace log");
+    await expect(b.button("Start Day Push")).toBeVisible();
+    await backUp(b);
+    await arrives(a, "0 workouts");
+    await a.reload();
+    await expect.poll(() => files).toBe(1);
+    files = 0;
+    const kept = b.region("Kept on this device");
+    await kept.getByRole("button", { name: "Restore" }).first().click();
+    const question = replace();
+    await expect(question).toContainText("No finished workouts");
+    await a.train({ name: "Day Push", lifts: [{ sets: 1 }] }, "77");
+    await backUp(a);
+    await b.page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect.poll(() => storedWorkouts(b)).toBe(1);
+    await question.getByRole("button", { name: "Replace log" }).click();
+    await expect(question).toContainText("Something changed on this device");
+    await expect(question).toContainText("Barbell Bench Press 77 kg");
+    expect(files).toBe(0);
+  });
+
+  test("an earlier copy", async () => {
+    await trainAndBackUp(a, "Day Lower", "70");
+    await arrives(b, "2 workouts");
+    await b.button("Manage account").click();
+    await b
+      .region("Earlier copies")
+      .getByRole("button", { name: /^Restore this copy/ })
+      .first()
+      .click();
+    const question = b.sheet("Restore this copy?");
+    await expect(question).toContainText(/Current log.*2 workouts, /s);
+    await trainAndBackUp(a, "Day Upper", "75");
+    await b.page.evaluate(() => dispatchEvent(new Event("online")));
+    await expect.poll(() => storedWorkouts(b)).toBe(3);
+    await question.getByRole("button", { name: "Restore this copy" }).click();
+    await expect(question).toContainText("Something changed on this device");
+    await expect(question).toContainText(/Current log.*3 workouts, /s);
+    expect(files).toBe(0);
+    await b.downloading(() =>
+      question.getByRole("button", { name: "Restore this copy" }).click(),
+    );
+    await expect(b.region("Earlier copies")).toContainText("Restored.");
+  });
+});
+
+test("second review: two devices that trained the same plan on their own can be told apart, and looked into", async ({
+  site,
+  phone,
+}) => {
+  const asha = await admin(site);
+  const [a, b] = [await phone(asha), await phone(asha)];
+  await withLog(a);
+  const log = oneWorkout();
+  log.history[0].entries[0].sets[0] = { kg: 87, reps: 8, rir: 2 };
+  await b.openWithoutAccounts();
+  await b.chooseBackup(file(log));
+  await expect(b.heading("Day Lower")).toBeVisible();
+  await toSignIn(b);
+  await b.button("Sign in with a passkey").click();
+  await expect(side(b, MINE)).toContainText(/Day Upper, .*Press 87 kg × 8/);
+  await expect(side(b, THEIRS)).toContainText(/Day Upper, .*Press 60 kg × 8/);
+  await expect(side(b, MINE)).toContainText(
+    "for up to 30 days, or less if logs are long or replaced often",
+  );
+  await choose(b).getByText("Look at the account’s log").click();
+  await expect(choose(b)).toContainText(
+    "Barbell Bench Press: 60 kg × 8, 2 in reserve",
+  );
+  await choose(b).getByText("Look at this device’s log").click();
+  await expect(choose(b)).toContainText(
+    "Barbell Bench Press: 87 kg × 8, 2 in reserve",
+  );
+});
+
+test("second review: an invite is listed for the name it was created for", async ({
+  site,
+  phone,
+}) => {
+  const app = await phone(await admin(site));
+  await withLog(app);
+  await toAdmin(app);
+  await app.button("Create invite").click();
+  const label = app.page.getByRole("textbox", { name: /^For/ });
+  await label.fill("Sam");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  site.fault = ({ url, method }) =>
+    url?.startsWith("/api/invites") && method === "POST" ? held : undefined;
+  await app.button("Create link").click();
+  await expect(app.button(/Creating link/)).toBeVisible();
+  await expect(label).not.toBeEditable();
+  await label.press("End");
+  await label.pressSequentially("antha");
+  release();
+  await expect(app.sheet("Send invite")).toContainText("For Sam,");
+  await app.handOver();
+  await expect(openInvites(app.page)).toContainText(["For Sam"]);
 });

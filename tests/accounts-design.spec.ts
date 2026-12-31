@@ -412,6 +412,8 @@ withAccounts(
 
     await conflict.getByRole("button", { name: "Decide later" }).click();
     await expect(conflict).toBeHidden();
+    // Settings has a button of its own for it.
+    await laptop.tab("Plan");
 
     const attentionBar = laptop.page.getByRole("complementary", {
       name: "Account notice",
@@ -427,6 +429,7 @@ withAccounts(
     await expect(barChoose).toBeFocused();
 
     // Focus returns to "Choose what to keep" in Settings after closing SyncPrompt.
+    await laptop.tab("Settings");
     const settingsChoose = laptop.button("Choose what to keep");
     await settingsChoose.click();
     await expect(conflict).toBeVisible();

@@ -78,7 +78,7 @@ function ContributingWork({ days, chosen }: { days: Day[]; chosen: boolean }) {
   return (
     <Section title="Also trained">
       <p className="fl-hint">
-        These lifts help. Their sets are not in the totals above.
+        These exercises help. Their sets are not in the totals above.
       </p>
       <div className="fl-card">
         {totals.map(({ muscle, lifts, count }) => (
@@ -179,8 +179,8 @@ function BlockWeeks({ state }: { state: State }) {
   const [timing, setTiming] = useState(false);
   const count = totalPasses(state);
   const shape = state.skipDeload
-    ? "No lighter week"
-    : `${state.buildingPasses} building, then 1 lighter`;
+    ? "No deload (lighter week) planned"
+    : `Deload (lighter week) after week ${state.buildingPasses}`;
   return (
     <section className="pl-block" aria-label="Block">
       <div className="pl-block-head">

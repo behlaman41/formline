@@ -66,6 +66,9 @@
   font: var(--type-support);
   font-weight: 600;
 }
+.pl-block-head > .ui-quiet > svg {
+  flex: none;
+}
 .pl-block-head > span {
   font: var(--type-support);
   color: var(--ink-muted);

@@ -15,8 +15,10 @@ import {
   at,
   dateText,
   dayText,
+  DELOAD,
   daysBetween,
   daySets,
+  deloadEndedEarly,
   isDeload,
   isLogged,
   isSkipped,
@@ -25,6 +27,7 @@ import {
   whenNext,
   weekdayName,
 } from "./data";
+import { LongTitle } from "../builder/LongTitle";
 import { StatusAt } from "../ui/InlineStatus";
 import { consumeFirstPlanArrival, play, still } from "../ui/motion";
 import { Whole } from "../ui/Whole";
@@ -113,12 +116,12 @@ function Timing({ onOpen }: { onOpen: () => void }) {
       onClick={onOpen}
     >
       <span>
-        <strong>{deload ? "Deload week" : passName(state)}</strong> ·{" "}
+        <strong>{deload ? DELOAD : passName(state)}</strong> ·{" "}
         {deload
           ? "Leave reps in reserve"
           : state.skipDeload
-            ? "No deload planned"
-            : `Deload after week ${state.buildingPasses}`}
+            ? "No deload (lighter week) planned"
+            : `${DELOAD} after week ${state.buildingPasses}`}
       </span>
       <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
     </button>
@@ -136,14 +139,19 @@ const useSmall = () =>
     () => matchMedia(SMALL).matches,
   );
 
-/** Four short names fit side by side on a tall phone. Others get a list. */
-const fitTiles = (days: Day[]) =>
-  days.length <= 4 &&
-  days.every(
+/** Four short names fit side by side on a tall phone. Others get a list, and so
+ * does a word that a tile would have to break, which larger text does sooner. */
+const fitTiles = (days: Day[], text: number) => {
+  const letters = [Infinity, Infinity, 20, 13, 10][days.length] ?? 0;
+  return days.every(
     ({ name }) =>
       name.length <= 20 &&
-      (days.length < 4 || name.split(/\s+/).every((word) => word.length <= 10)),
+      name.split(/\s+/).every((word) => word.length * text <= letters),
   );
+};
+/** How much larger than usual the text is. */
+const textScale = () =>
+  parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
 
 /** One day of this week, as a tile or a row. A done one leads to its log. */
 function useWeek(onPreview: (day: Day) => void) {
@@ -190,9 +198,16 @@ function Week({
   const { state } = useApp();
   const { done, total, days } = useWeek(onPreview);
   const small = useSmall();
+  const [text] = useState(textScale);
   // With one workout a week there is nothing to choose between.
   if (days.length < 2) return null;
-  if (small || !fitTiles(days.map(({ day }) => day)))
+  if (
+    small ||
+    !fitTiles(
+      days.map(({ day }) => day),
+      text,
+    )
+  )
     return (
       <button className="td-line" aria-haspopup="dialog" onClick={onList}>
         <span>
@@ -344,6 +359,7 @@ function Preview({
   const next = nextDay(state);
   return (
     <div className="td-preview">
+      <LongTitle>{`Preview · ${day.name}`}</LongTitle>
       {shown && <DayFacts state={shown} day={day} />}
       <p className="td-say">
         {state.doneDayIds.includes(day.id) &&
@@ -471,10 +487,19 @@ function NextWorkout() {
   const weekday = weekdayOf(state, day);
   const stats = active && sessionStats(active);
   // Finished a moment ago, or this morning. What follows is not for today then.
+  // It can have been started the day before, and belongs to that day.
   const today =
-    last && gap === 0 && last.blockId === state.blockId && last.dayId !== day.id
+    last &&
+    daysBetween(last.finishedAt ?? at(last), Date.now()) === 0 &&
+    last.blockId === state.blockId &&
+    last.dayId !== day.id
       ? last
       : null;
+  // In its first week, a plan with weekdays says what they are worth.
+  const waits =
+    weekday !== undefined &&
+    state.pass === 1 &&
+    weekday !== (new Date().getDay() + 6) % 7;
   // The title says it in full, right above.
   const long = day.name.length > (useSmall() ? 22 : 30);
 
@@ -503,7 +528,7 @@ function NextWorkout() {
           ? "In progress"
           : weekday === undefined
             ? "Next workout"
-            : weekdayName(weekday)
+            : `Next workout · planned for ${weekdayName(weekday)}`
       }
       title={active ? active.name : day.name}
       footer={
@@ -543,11 +568,20 @@ function NextWorkout() {
       ) : (
         <>
           <DayFacts state={state} day={day} />
+          {waits && (
+            <p className="td-say">
+              Planned days wait for you. You can train on any day.
+            </p>
+          )}
           {today && (
             <button className="td-line" onClick={() => go("session", today.id)}>
               <span>
                 <strong>{today.name}</strong> ·{" "}
-                {isSkipped(today) ? "Skipped today" : "Done today"}
+                {isSkipped(today)
+                  ? "Skipped today"
+                  : gap === 0
+                    ? "Done today"
+                    : "Finished today"}
               </span>
               <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
             </button>
@@ -619,7 +653,14 @@ function NextWorkout() {
 const MARKS = 8;
 
 /** What the block came to: a mark for every week, then its totals. */
-function BlockTotals({ sessions }: { sessions: Session[] }) {
+function BlockTotals({
+  sessions,
+  early,
+}: {
+  sessions: Session[];
+  /** The deload was ended before its last workout. */
+  early: boolean;
+}) {
   // In the order they were trained. All of a deload is one of them.
   const passes = new Map<number | "deload", number>();
   for (const s of sessions) {
@@ -654,7 +695,11 @@ function BlockTotals({ sessions }: { sessions: Session[] }) {
       </div>
       <p className="td-span">
         <Whole>
-          {`${[weeks > 0 && plural(weeks, "week"), lighter && "a deload"]
+          {`${[
+            weeks > 0 && plural(weeks, "week"),
+            lighter &&
+              `a deload (lighter week)${early ? ", ended early" : ""}`,
+          ]
             .filter(Boolean)
             .join(
               " and ",
@@ -698,7 +743,9 @@ function BlockComplete() {
         </button>
       }
     >
-      {sessions.length > 0 && <BlockTotals sessions={sessions} />}
+      {sessions.length > 0 && (
+        <BlockTotals sessions={sessions} early={deloadEndedEarly(state)} />
+      )}
       <StatusAt at="deload" className="td-said" />
       <StatusAt at="block" className="fl-sr" />
       <div className="td-ahead">

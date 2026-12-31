@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comesBack, correctSet, removeSession } from "./correct";
+import { comesBack, correctSet, removeSession, returnsAfter } from "./correct";
 import { prescribe } from "./progression";
 import { finish, fresh, start } from "./session";
 import { handPlan } from "./simulation/driver";
@@ -76,6 +76,27 @@ describe("a workout that is in History", () => {
     const after = finish(start(next, 20 * DAY), 20 * DAY + 1);
     expect(after.nextDayId).toBe(last.dayId);
     expect(after.pass).toBe(state.pass);
+  });
+
+  it("says which day it follows in the queue", () => {
+    const name = (state: State, i: number) =>
+      returnsAfter(state, state.history[i])?.name ?? null;
+    // A is done and B is next, so C still comes before A.
+    const one = trained(1);
+    expect(name(one, 0)).toBe("Day C");
+    // A and B are done. Each one comes right after C.
+    const two = trained(2);
+    expect(name(two, 0)).toBe("Day C");
+    expect(name(two, 1)).toBe("Day C");
+    // The queue does what was said.
+    let next = removeSession(one, one.history[0].id);
+    for (const day of ["Day B", "Day C", "Day A"]) {
+      next = start(next, 20 * DAY);
+      expect(next.active!.name).toBe(day);
+      next = finish(next, 20 * DAY + 1);
+    }
+    // One of an earlier week does not come back.
+    expect(name(trained(5), 0)).toBeNull();
   });
 
   it("leaves the week alone when it was of an earlier one", () => {

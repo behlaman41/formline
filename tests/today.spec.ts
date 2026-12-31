@@ -108,7 +108,7 @@ test("a finished block shows its weeks and totals", async ({ app }) => {
   await expect(app.heading("Block complete")).toBeVisible();
   await expect(app.page.locator(".td-marks > span")).toHaveCount(5);
   await expect(
-    app.page.getByText(/^4 weeks and a deload · .+ to .+$/),
+    app.page.getByText(/^4 weeks and a deload \(lighter week\) · .+ to .+$/),
   ).toBeVisible();
   await expect(app.page.getByText(/^15 workouts$/)).toBeVisible();
   await expect(app.page.getByText(/^\d+ sets$/)).toBeVisible();

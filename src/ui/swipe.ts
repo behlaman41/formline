@@ -122,8 +122,7 @@ const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
  * scroller still takes a finger that set off sideways, as soon as that has gone
  * some 10 px in all, and then scrolls by whatever part of it is up or down
  * (webkit.org/b/232545, since iOS 15). A listener has to stop it before that.
- * Elsewhere `touch-action` is enough, and such a listener would only delay
- * scrolling.
+ * Elsewhere `touch-action` is enough for that, and it can wait for a direction.
  */
 const MUST_STOP =
   typeof CSS !== "undefined" && CSS.supports("-webkit-touch-callout", "none");
@@ -157,7 +156,10 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
   let target: HTMLElement | null = null;
 
   const passive = { passive: true };
-  const active = { passive: !MUST_STOP };
+  // Chrome keeps every other finger, also one that `touch-action` lets scroll
+  // nothing. One that goes quickly leaves it gliding for half a second, and a
+  // tap in that time only ends the glide: no click comes of it.
+  const active = { passive: false };
 
   /** Done with this finger, whatever it does from here on. */
   const release = () => {
@@ -226,7 +228,7 @@ export function watchSwipe(node: HTMLElement, swipe: Swipe): () => void {
       if (node.contains(target))
         lost.observe(node, { childList: true, subtree: true });
     }
-    if (MUST_STOP && event.cancelable) event.preventDefault();
+    if (event.cancelable) event.preventDefault();
     trail.push({ x, time: event.timeStamp });
     while (event.timeStamp - trail[0].time > RECENT) trail.shift();
     swipe.move(x - from.x);

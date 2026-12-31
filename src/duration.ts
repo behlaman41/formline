@@ -1,6 +1,11 @@
 import type { Day, LoggedSet, Session } from "./model";
 
-export const at = (session: Session) => session.finishedAt ?? session.startedAt;
+/**
+ * When a workout was. One that is finished the next day still belongs to the
+ * day it was started. Only one workout is ever open, so the log, which is in
+ * the order they were finished, is in this order too.
+ */
+export const at = (session: Session) => session.startedAt;
 
 export const isLogged = (set: LoggedSet | "skip" | null): set is LoggedSet =>
   set !== null && set !== "skip";
@@ -14,7 +19,9 @@ export function sessionStats(session: Session) {
     planned += sets.length;
     for (let j = 0; j < sets.length; j++) if (isLogged(sets[j]!)) logged++;
   }
-  const minutes = Math.round((at(session) - session.startedAt) / 60_000);
+  const minutes = Math.round(
+    ((session.finishedAt ?? session.startedAt) - session.startedAt) / 60_000,
+  );
   return {
     logged,
     planned,

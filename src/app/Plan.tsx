@@ -32,7 +32,13 @@ import { volumeSummary } from "../setup/volume-meta";
 import { StatusAt } from "../ui/InlineStatus";
 import { PaneContext, useKept } from "../ui/pane";
 import { useApp } from "./context";
-import { muscleName, plural, totalPasses, usualMinutes } from "./data";
+import {
+  deloadEndedEarly,
+  muscleName,
+  plural,
+  totalPasses,
+  usualMinutes,
+} from "./data";
 import { DeloadSheet } from "./Deload";
 import { DirectSets } from "./DirectSets";
 import { go } from "./route";
@@ -78,7 +84,7 @@ function ContributingWork({ days, chosen }: { days: Day[]; chosen: boolean }) {
   return (
     <Section title="Also trained">
       <p className="fl-hint">
-        These lifts help. Their sets are not in the totals above.
+        These exercises help. Their sets are not in the totals above.
       </p>
       <div className="fl-card">
         {totals.map(({ muscle, lifts, count }) => (
@@ -179,8 +185,8 @@ function BlockWeeks({ state }: { state: State }) {
   const [timing, setTiming] = useState(false);
   const count = totalPasses(state);
   const shape = state.skipDeload
-    ? "No lighter week"
-    : `${state.buildingPasses} building, then 1 lighter`;
+    ? "No deload (lighter week) planned"
+    : `Deload (lighter week) after week ${state.buildingPasses}`;
   return (
     <section className="pl-block" aria-label="Block">
       <div className="pl-block-head">
@@ -240,6 +246,9 @@ function BlockWeeks({ state }: { state: State }) {
           );
         })}
       </ol>
+      {state.blockComplete && deloadEndedEarly(state) && (
+        <p className="pl-early">Deload (lighter week) ended early</p>
+      )}
       <StatusAt
         at="deload"
         className="pl-deload"

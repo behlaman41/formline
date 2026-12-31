@@ -45,8 +45,8 @@ For specialization, tap the muscles to focus on, then use **Adjust all muscles**
 
 If equipment is busy or your gym doesn’t have it, swap the exercise. Use the swap button beside it in **Plan**, open its row in Today, or choose **Set options → Swap exercise** during a workout. The sheet lists what trains the same muscle and fits your equipment, closest matches first.
 
-- **This workout** changes only the workout that is open, or starts the next one with the swap when you choose it on Today. Choosing one clears what you typed for this exercise. You can restore the planned exercise from the same sheet before you log a set. History keeps the exercise performed and the next week still uses your plan.
-- **Every workout** changes each workout of your plan with that exercise from now on and carries your block on. The switch **Avoid … in future plans**, off at first, also keeps the old exercise out of new plans and swaps. Undo the swap from the message, or allow the exercise again later under **Plan → Exercises you avoid**.
+- **This workout** changes only the workout that is open, or starts the next one with the swap when you choose it on Today. What you typed for the old exercise stays with it and comes back with **Undo** or when you swap back. It is never carried over to another exercise. You can restore the planned exercise from the same sheet before you log a set. History keeps the exercise performed and the next week still uses your plan.
+- **Every workout** changes each workout of your plan with that exercise from now on and carries your block on. During a workout it changes the open one as well, and the sheet says so. The switch **Avoid … in future plans**, off at first, also keeps the old exercise out of new plans and swaps. Undo the swap from the message, or allow the exercise again later under **Plan → Exercises you avoid**.
 
 ### A first weight for bench press and squat
 
@@ -60,7 +60,9 @@ A workout stays open until you finish or discard it. While it is open, a bar abo
 
 **Finish** with sets left asks first: keep training, save it for later, or finish and skip what is left. With nothing logged it offers to discard the workout, so it stays next, or to skip it and move on.
 
-To correct a past workout, open it in History and tap **Edit**. Each set can be changed or marked as skipped, and **Delete workout** removes the whole of it. Targets and trends are worked out again from what is left. A deleted workout of this week is to do again. A workout that is open keeps its targets.
+A workout belongs to the day you started it, in History as well as in your week. One that you finish on another day says when. Weekdays in a plan are a suggestion: a planned workout waits for you, and you can do it on any day.
+
+To correct a past workout, open it in History and tap **Edit**. Each set can be changed or marked as skipped, and **Delete workout** removes the whole of it. Targets and trends are worked out again from what is left. A deleted workout of this week returns to the queue, and the question says after which one. A workout that is open keeps its targets.
 
 ## Install and protect your data
 

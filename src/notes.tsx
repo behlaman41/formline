@@ -99,9 +99,19 @@ export function Notes({
   );
 }
 
+/**
+ * Everywhere else it is called a deload. A reason is stored with its workout and
+ * is read back for its limit, also by an older app that shares the log, so only
+ * what shows of it changes.
+ */
+export const inWords = (reason: string) =>
+  reason.replace(/^Lighter week\./, "Deload week.");
+
 /** The reason for a target, one point per sentence. */
 export const Reason = ({ text }: { text: string }) =>
-  text ? <Notes items={points(text)} caution={isCaution(text)} /> : null;
+  text ? (
+    <Notes items={points(inWords(text))} caution={isCaution(text)} />
+  ) : null;
 
 /** Names on the left, amounts in a column on the right. */
 export function Rows({

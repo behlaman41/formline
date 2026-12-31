@@ -184,8 +184,8 @@ test("Summary shows counts, next workout immediately, discomfort above advice, B
     seeAllBox.y + seeAllBox.height - 2,
   );
 
-  // Next Day Upper says it is lighter because week 4 is deload, and Bench is expanded for discomfort.
-  await expect(nextUpper).toContainText("Next Day Upper is lighter");
+  // Next Day Upper says it is a deload because week 4 is one, and Bench is expanded for discomfort.
+  await expect(nextUpper).toContainText("Deload (lighter week)");
   const benchDisclosure = nextUpper
     .locator("details")
     .filter({ hasText: "Barbell Bench Press" });

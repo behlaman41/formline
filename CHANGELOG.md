@@ -38,6 +38,7 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - **Back agrees with itself.** In setup the top left names the step or screen you came from, and the phone’s Back leads there too. In the split builder, Back closes the week or the search before it leaves, and leaving leads to where you opened the split.
 - Weights carry on when you replace your plan from **Edit plan**, and the question says so.
 - Each goal has one name wherever it shows: Balanced growth, Specialize or Maintain.
+- Plan calls the lighter week what Today calls it, a deload, and says what that is.
 - **An update is easier to notice.** Its line at the top has the app’s green and a solid **Update now**, and a soft light crosses it once when it arrives.
 - Rows and screens open with fewer late frames in Safari.
 - **The update line says why and that it is safe:** “An update with fixes.”, and in a workout “Fixes ready. Sets kept.”.
@@ -49,6 +50,12 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - **Sign in** in Settings opens the same screen as everywhere else, and **Not now** and signing in lead back to where you were. **Create account** is not offered there while new accounts are closed.
 - Restoring a backup downloads your current log first, as every other way of replacing it does.
 - Only one line at a time stands at the top: a change to your account comes before an update, and an update before a reminder.
+- **Today says which weekday the next workout was planned for**, and in the first week of a plan that planned days wait and any day will do.
+- **A workout belongs to the day you started it.** One finished on another day says “Finished” with that day in History and in its summary.
+- Skipping the last workout of a block says how many workouts were finished and how many skipped.
+- Deleting a workout of this week says where it returns in the queue.
+- Back in a workout that you opened from a past one says **Past workout**.
+- Today, the workout and History say exercise, workout and deload throughout, and each explains a deload once as “deload (lighter week)”.
 - **How do you want to start?** and **How do you want to start your new plan?** now offer three starts in place of **Suggest a plan** and **Build my own split**. **Build from scratch** asks **How many days?** and still offers **Copy current plan**. Templates have their own start.
 - A split in progress no longer takes the place of a start. Starting a new one over it asks **Replace your draft?** and names what would go. **Keep draft** goes back to where you were.
 - An offer of an extra set gives the minutes from your logged workout time, when that time is steady.
@@ -59,6 +66,8 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - On a new phone, the first question of the setup no longer shows for a moment while a slow server wakes up, and then makes way for creating an account.
 - **Update now?** says what really happens: your answers in the setup are kept, and unsaved changes to a plan are lost.
 - Closing the phone’s question about notifications without an answer says that they are still off, instead of nothing.
+- In Chrome, a tap right after a swipe between the tabs is no longer ignored.
+- Going back to a workout that was deleted shows Today with one way to resume an open workout, not two.
 
 ### Fixed
 
@@ -66,6 +75,11 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Leaving a new plan halfway asks first if you had chosen or built something.
 - Choosing weekdays in Edit plan says how to change them.
 - With very large text on a small phone, the two buttons at the top of a setup step no longer overlap.
+- A deload you trained in and then ended counts as a week of the block on Plan as it does on Today, and both say that it ended early.
+- **A swap keeps what you typed.** Weight and reps you had typed but not logged come back with **Undo**, or when you swap back. The sheet says when a swap changes both the open exercise and your plan.
+- **Undo** for the last set you logged is still there after a look at another screen.
+- Back from an open workout to a past one you were editing leads to the same set, still in **Edit**.
+- With very large text, names of exercises and workouts no longer break inside a word on Today, in the list of workouts and in the swap sheet.
 
 ## [0.9.0] - 2026-12-30
 

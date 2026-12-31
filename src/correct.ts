@@ -1,4 +1,4 @@
-import type { LoggedSet, Session, State } from "./model";
+import type { Day, LoggedSet, Session, State } from "./model";
 
 // Changes to a workout that is in History already. Targets, trends and offers
 // are worked out from the log each time, so they follow by themselves. A workout
@@ -37,6 +37,21 @@ export const comesBack = (state: State, session: Session): boolean =>
   session.blockId === state.blockId &&
   session.pass === state.pass &&
   state.plan.days.some((day) => day.id === session.dayId);
+
+/**
+ * The day that has its turn right before this one, once the workout is deleted.
+ * What is next stays next, and the rest of the week follows in plan order.
+ */
+export function returnsAfter(state: State, session: Session): Day | null {
+  if (!comesBack(state, session)) return null;
+  const { days } = state.plan;
+  const done = state.doneDayIds.filter((id) => id !== session.dayId);
+  const next = days.findIndex((day) => day.id === state.nextDayId);
+  const queue = [...days.slice(next), ...days.slice(0, next)].filter(
+    (day) => !done.includes(day.id),
+  );
+  return queue[queue.findIndex((day) => day.id === session.dayId) - 1] ?? null;
+}
 
 /**
  * Takes a workout out of the log. One of this week is to do again: a day only

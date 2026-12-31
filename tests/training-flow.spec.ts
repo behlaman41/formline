@@ -82,9 +82,59 @@ test("an open workout is in sight on every tab, and Back returns to the one it w
   await app.button(/Day Upper/).click();
   await expect(app.heading("Day Upper")).toBeVisible();
   await strip(app).click();
-  await app.button("Back, workout stays open").click();
+  const back = app.button("Past workout, workout stays open");
+  // The place is named on screen too, on one line.
+  await expect(back.getByText("Past workout")).toBeVisible();
+  const lines = await back
+    .getByText("Past workout")
+    .evaluate(
+      (node) =>
+        node.getBoundingClientRect().height /
+        parseFloat(getComputedStyle(node).lineHeight),
+    );
+  expect(lines).toBeLessThan(1.5);
+  await back.click();
   await expect(app.heading("Day Upper")).toBeVisible();
 });
+
+for (const width of [390, 1000])
+  test(`the address of a deleted workout shows Today with one way to resume at ${width}`, async ({
+    app,
+  }) => {
+    const { page, workout } = app;
+    await page.setViewportSize({ width, height: 844 });
+    await load(app, week());
+    await app.tab("History");
+    await app.button(/Day Upper/).click();
+    await expect(app.heading("Day Upper")).toBeVisible();
+    await app.tab("Today");
+    await app.start("Day Lower");
+    await expect(workout.screen).toBeVisible();
+    await app.button("Today, workout stays open").click();
+    await app.tab("History");
+    await expect(strip(app)).toBeVisible();
+    await app.button(/Day Upper/).click();
+    await app.button("Edit").click();
+    await app.button("Delete workout").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Delete workout" })
+      .click();
+    await expect(page).toHaveURL(/#\/history$/);
+
+    // Back leads past everything that was open, also what is gone by now.
+    const gone = /#\/session\//;
+    for (let i = 0; i < 6 && !gone.test(page.url()); i++) {
+      const from = page.url();
+      await page.goBack();
+      await expect.poll(() => page.url()).not.toBe(from);
+    }
+    await expect(page).toHaveURL(gone);
+    await expect(app.button("Resume workout")).toBeVisible();
+    await expect(strip(app)).toHaveCount(0);
+    await app.tab("Plan");
+    await expect(strip(app)).toHaveCount(1);
+  });
 
 test("a workout left open since yesterday waits on Today", async ({ app }) => {
   const { page, workout } = app;
@@ -299,7 +349,9 @@ test("deleting a workout says what goes and what follows, and can be undone", as
   const question = app.sheet("Delete this workout?");
   await expect(question).toContainText("The 4 sets you logged on");
   await expect(question).toContainText("next targets are worked out without");
-  await expect(question).toContainText("then to do again this week");
+  await expect(question).toContainText(
+    "Day Upper returns to this week’s queue, after Day Arms.",
+  );
   await question.getByRole("button", { name: "Cancel" }).click();
   await expect(app.heading("Day Upper")).toBeVisible();
   await app.button("Delete workout").click();
@@ -328,4 +380,249 @@ test("deleting a workout says what goes and what follows, and can be undone", as
   await expect(app.heading("Day Arms")).toBeVisible();
   const now = await saved(app);
   expect(now.doneDayIds).toEqual(state.doneDayIds);
+});
+
+/* What an independent review found when it walked these screens. */
+
+/** Every workout that is finished gets its sets, up to the one `until` names. */
+function train(state: State, until: (next: State) => boolean): State {
+  for (let i = 0; !until(state); i++) {
+    state = start(state, Date.now() - (60 - i) * 24 * HOUR);
+    for (const entry of state.active!.entries)
+      entry.sets = entry.sets.map(() => set(60));
+    state = finish(state, state.active!.startedAt + HOUR);
+  }
+  return state;
+}
+/** Front Squat for this workout, with numbers typed and nothing logged. */
+async function typedSwap(app: App) {
+  await load(app, week());
+  await app.page
+    .locator(".td-lineup summary", { hasText: "Back Squat" })
+    .click();
+  await app.button("Swap Back Squat").click();
+  await app.button(/^Start with Front Squat/).click();
+  await expect(app.heading("Front Squat")).toBeVisible();
+  await app.workout.fill({ kg: "77", reps: "9" });
+}
+
+test("numbers typed for an exercise come back when its swap is undone", async ({
+  app,
+}) => {
+  const { workout } = app;
+  await typedSwap(app);
+  await app.button("Set options").click();
+  await app.button(/^Swap exercise/).click();
+  const sheet = app.sheet("Swap Front Squat");
+  // Either choice says where the numbers go.
+  await expect(sheet).toContainText(
+    "What you typed for Front Squat stays with it.",
+  );
+  await sheet.getByRole("radio", { name: "Every workout" }).check();
+  await expect(sheet).toContainText(
+    "Replaces Front Squat in this workout, and Back Squat in Day Lower from now on.",
+  );
+  await expect(sheet).toContainText(
+    "What you typed for Front Squat stays with it. Undo brings it back.",
+  );
+  await sheet.getByRole("button", { name: /^Use Hack Squat/ }).click();
+  await expect(app.heading("Hack Squat")).toBeVisible();
+  // Never on the exercise that took its place.
+  await expect(workout.weight).toHaveValue("");
+  await expect(workout.reps).not.toHaveValue("9");
+  await app.button("Undo").click();
+  await expect(app.heading("Front Squat")).toBeVisible();
+  await expect(workout.weight).toHaveValue("77");
+  await expect(workout.reps).toHaveValue("9");
+  // On the set it was typed for, and on no other.
+  await workout.log(1, { rir: "2" });
+  await expect(workout.set(1)).toHaveAccessibleName(/logged. 77 kg × 9/);
+});
+
+test("numbers typed for an exercise come back when it is swapped back in this workout", async ({
+  app,
+}) => {
+  const { workout } = app;
+  await typedSwap(app);
+  const swap = async (from: string, pick: RegExp) => {
+    await app.button("Set options").click();
+    await app.button(/^Swap exercise/).click();
+    await app.sheet(`Swap ${from}`).getByRole("button", { name: pick }).click();
+  };
+  await swap("Front Squat", /^Use Hack Squat/);
+  await expect(app.heading("Hack Squat")).toBeVisible();
+  await expect(workout.weight).toHaveValue("");
+  await app.reload();
+  await swap("Hack Squat", /^Use Front Squat/);
+  await expect(app.heading("Front Squat")).toBeVisible();
+  await expect(workout.weight).toHaveValue("77");
+  await expect(workout.reps).toHaveValue("9");
+});
+
+test("the last set can still be undone after a look at another screen", async ({
+  app,
+}) => {
+  const { page, workout } = app;
+  await load(app, week());
+  await app.start("Day Lower");
+  await workout.log(1, { kg: "70", reps: "8" });
+  const undo = app.button(/^Undo set 1/);
+  await expect(undo).toBeVisible();
+  await page.goBack();
+  await app.button("Resume workout").click();
+  await expect(workout.set(1)).toHaveAccessibleName(/^Set 1, logged/);
+  await undo.click();
+  await expect(workout.set(1)).toHaveAccessibleName(/^Set 1, current/);
+  await expect(workout.weight).toHaveValue("70");
+  await expect(undo).toHaveCount(0);
+  await page.goBack();
+  await app.button("Resume workout").click();
+  await expect(workout.screen).toBeVisible();
+  await expect(undo).toHaveCount(0);
+
+  // A swap comes between, so it is gone.
+  await workout.log(1, { kg: "70", reps: "8" });
+  await expect(undo).toBeVisible();
+  await app.button("Next exercise").click();
+  await app.button("Set options").click();
+  await app.button(/^Swap exercise/).click();
+  await app
+    .sheet("Swap Romanian Deadlift")
+    .getByRole("button", { name: /^Use / })
+    .first()
+    .click();
+  await expect(page.getByText("Swapped for this workout")).toBeVisible();
+  await expect(undo).toHaveCount(0);
+  await app.button("Today, workout stays open").click();
+  await app.button("Resume workout").click();
+  await expect(workout.screen).toBeVisible();
+  await expect(undo).toHaveCount(0);
+});
+
+test("a weekday on Today is the day the next workout is planned for", async ({
+  app,
+}) => {
+  const { page } = app;
+  const today = (new Date().getDay() + 6) % 7;
+  const names = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ];
+  // In the order of the week, whatever day this runs on.
+  const planned = names.map((_, day) => day).filter((day) => day !== today);
+  const state = fresh(week().plan, 1000);
+  for (const plan of [state.plan, state.baseline])
+    plan.profile.schedule = planned.slice(0, 3).map((weekday) => ({
+      weekday,
+      minutes: 60,
+    }));
+  await load(app, state);
+  await expect(page.locator(".fl-today .fl-eyebrow")).toHaveText(
+    `Next workout · planned for ${names[planned[0]]}`,
+  );
+  const says = page.getByText(
+    "Planned days wait for you. You can train on any day.",
+  );
+  await expect(says).toHaveCount(1);
+  await app.start("Day Upper");
+  await app.workout.log(1, { kg: "60", reps: "8" });
+  await app.button("Finish").click();
+  await app.button(/^Finish and skip/).click();
+  await expect(app.region("Next workout")).toContainText(
+    `Planned for ${names[planned[1]]}`,
+  );
+});
+
+test("a look at the open workout does not end the editing of a past one", async ({
+  app,
+}) => {
+  const { page, workout } = app;
+  await load(app, open());
+  await app.button("Today, workout stays open").click();
+  await app.tab("History");
+  await app.button(/Day Upper/).click();
+  await app.button("Edit").click();
+  const row = app
+    .region("Barbell Row")
+    .getByRole("button", { name: /^Edit set 2/ });
+  await row.click();
+  await app
+    .sheet("Edit set 2")
+    .getByRole("textbox", { name: "Weight" })
+    .fill("55");
+  await app.button("Save set 2").click();
+  await expect(row).toContainText("55 kg × 8");
+  for (const back of [
+    () => page.goBack(),
+    () => app.button("Past workout, workout stays open").click(),
+  ]) {
+    await strip(app).click();
+    await expect(workout.screen).toBeVisible();
+    await back();
+    await expect(app.heading("Day Upper")).toBeVisible();
+    await expect(app.button("Done")).toBeVisible();
+    await expect(row).toBeFocused();
+    await expect(row).toBeInViewport();
+  }
+  // Opened from the list again, it is only read.
+  await app.button("History").click();
+  await app.button(/Day Upper/).click();
+  await expect(app.button("Edit")).toBeVisible();
+});
+
+test("the end of a block counts what was finished and what was skipped", async ({
+  app,
+}) => {
+  await load(
+    app,
+    train(
+      week(),
+      (s) => s.pass === 4 && s.nextDayId === s.plan.days.at(-1)!.id,
+    ),
+  );
+  await app.start("Day Arms");
+  await app.button("Finish").click();
+  await app.button("Skip this workout").click();
+  await expect(app.heading("Day Arms skipped")).toBeVisible();
+  await expect(app.region("Block complete")).toContainText(
+    "11 workouts finished, 1 skipped",
+  );
+});
+
+test("a workout finished the next day belongs to the day it was started", async ({
+  app,
+}) => {
+  const { page } = app;
+  const state = open(24 * HOUR);
+  await load(app, state);
+  await app.button("Finish").click();
+  await app.button(/^Finish and skip/).click();
+  const day = (ms: number, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-GB", options).format(ms);
+  const long = { weekday: "long", day: "numeric", month: "long" } as const;
+  const short = { day: "numeric", month: "short" } as const;
+  const started = state.active!.startedAt;
+  const eyebrow = page.locator(".fl-summary .fl-eyebrow");
+  await expect(eyebrow).toContainText(day(started, long));
+  await expect(eyebrow).toContainText(`Finished ${day(Date.now(), short)}`);
+  await app.button("Done").click();
+  // It was not trained today, and what was just finished is still said.
+  await app.button("Day Lower · Finished today").click();
+  await expect(page.locator(".fl-meta")).toContainText(day(started, long));
+  await expect(page.locator(".fl-meta")).toContainText(
+    `Finished ${day(Date.now(), long)}`,
+  );
+  await app.tab("History");
+  const row = app.button(/Day Lower/);
+  await expect(row.locator(".fl-row-date")).toHaveText(day(started, short));
+  await expect(row).toContainText(`Finished ${day(Date.now(), short)}`);
+  // The moment it was finished is kept.
+  const now = await saved(app);
+  expect(now.history.at(-1)!.startedAt).toBe(started);
+  expect(now.history.at(-1)!.finishedAt).toBeGreaterThan(started + 23 * HOUR);
 });

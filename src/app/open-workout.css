@@ -1,6 +1,6 @@
-/* The open workout, above the tabs of every screen but Today. */
+/* The open workout, at the foot of every screen but Today. It moves with it. */
 .fl-open {
-  flex-shrink: 0;
+  grid-row: 2;
   width: 100%;
   min-height: 56px;
   padding: 8px max(var(--gutter), env(safe-area-inset-right)) 8px
@@ -45,9 +45,18 @@
   color: var(--moss);
 }
 
-/* Beside the content the tabs are a column, and this stands at its foot. */
+.fl-app > .fl-open {
+  display: none;
+}
+
+/* Beside the content the tabs are a column, and one stands at its foot. */
 @media (min-width: 840px) {
-  .fl-open {
+  .fl-host > .fl-open {
+    display: none;
+  }
+
+  .fl-app > .fl-open {
+    display: flex;
     position: absolute;
     z-index: 5;
     left: 14px;

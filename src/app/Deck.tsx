@@ -24,6 +24,7 @@ import {
   watchZoom,
 } from "../ui/swipe";
 import { Context, type AppContext } from "./context";
+import { OpenWorkout } from "./OpenWorkout";
 import { here, overlayOpen, parseRoute, swipeTo } from "./route";
 
 /** What one screen consists of. A new key is a new visit to it. */
@@ -155,10 +156,13 @@ function Slot({
   card: Card;
 }) {
   const pane = useMemo(() => ({ id, scope, ahead }), [id, scope, ahead]);
+  const { active } = app.state;
   return createPortal(
     <Activity mode={hidden ? "hidden" : "visible"}>
       <Unseen key={key} hidden={hidden}>
         <Context.Provider value={app}>
+          {/* Today says it itself, with the way to discard it. */}
+          {active && id !== "today" && <OpenWorkout session={active} />}
           <PaneContext.Provider value={pane}>{node}</PaneContext.Provider>
         </Context.Provider>
       </Unseen>
@@ -423,6 +427,10 @@ function createRail({
     return node;
   };
 
+  /** Not the bar of an open workout, which comes with it. */
+  const screenOf = (name: string) =>
+    host(name).querySelector<HTMLElement>(":scope > main");
+
   let track: HTMLElement | null = null;
   let shown = "";
   let width = 0;
@@ -456,10 +464,11 @@ function createRail({
 
   /** Shows it as it will be. React hides what is not open by its own style. */
   const reveal = (name: string, when = atFrame) => {
-    const main = host(name).firstElementChild as HTMLElement | null;
+    const main = screenOf(name);
     // One from an earlier log can be from the log of someone else.
     if (!main || !isFresh(name)) return false;
-    main.style.removeProperty("display");
+    for (const part of host(name).children)
+      (part as HTMLElement).style.removeProperty("display");
     const pane = paneOf(pageOf(name));
     when(() => {
       // Once it is the one that is open, it does this itself.
@@ -610,8 +619,7 @@ function createRail({
     afterFrame(() => {
       // One that is not drawn yet is no slower than it would have been.
       if (!idle() || !track?.isConnected || !tabs.includes(name)) return;
-      if (name === shown || !host(name).firstElementChild || !isFresh(name))
-        return;
+      if (name === shown || !screenOf(name) || !isFresh(name)) return;
       put(name, at() < 0 ? 1 : tabs.indexOf(name) - at());
       reveal(name);
       setTimeout(() => {

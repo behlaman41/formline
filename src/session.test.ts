@@ -5,6 +5,7 @@ import type { Day, LoggedSet, Offer, Plan, Session, State } from "./model";
 const mocks = vi.hoisted(() => ({ prescribe: vi.fn(), canApply: vi.fn() }));
 vi.mock("./progression", () => mocks);
 
+import { deloadEndedEarly, totalPasses } from "./app/data";
 import {
   canDelayDeload,
   decide,
@@ -22,6 +23,13 @@ import { exportData, importData } from "./storage";
 const T0 = 1_800_000_000_000;
 const DAY = 86_400_000;
 const set: LoggedSet = { kg: 60, reps: 8, rir: 2 };
+/** The weeks of this block that hold workouts, as Today adds them up. */
+const trainedWeeks = (state: State) =>
+  new Set(
+    state.history
+      .filter((s) => s.blockId === state.blockId)
+      .map((s) => (s.deload ? "deload" : s.pass)),
+  ).size;
 
 const day = (id: string, ...slots: [string, string, number][]): Day => ({
   id,
@@ -389,6 +397,42 @@ describe("scheduleDeload", () => {
   it("skip ends the block at once when only the lighter pass remains", () => {
     expect(scheduleDeload(times(init(), 6), "skip").blockComplete).toBe(true);
     expect(scheduleDeload(times(init(), 7), "skip").blockComplete).toBe(true);
+  });
+
+  it("counts a deload that was trained in, however it ended", () => {
+    const weeks = (state: State) => ({
+      // What Plan shows, and what Today adds up from the workouts.
+      plan: totalPasses(state),
+      today: trainedWeeks(state),
+      early: deloadEndedEarly(state),
+    });
+    const begun = times(init(), 7);
+    expect(totalPasses(begun)).toBe(3);
+    expect(weeks(scheduleDeload(begun, "skip"))).toEqual({
+      plan: 3,
+      today: 3,
+      early: true,
+    });
+    // Ended before its first workout, it was never one of the weeks.
+    expect(weeks(scheduleDeload(times(init(), 6), "skip"))).toEqual({
+      plan: 2,
+      today: 2,
+      early: false,
+    });
+    expect(weeks(times(scheduleDeload(init(), "skip"), 6))).toEqual({
+      plan: 2,
+      today: 2,
+      early: false,
+    });
+    expect(weeks(times(init(), 9))).toEqual({
+      plan: 3,
+      today: 3,
+      early: false,
+    });
+    // The deload of the block before says nothing about the next one.
+    const again = nextBlock(scheduleDeload(begun, "skip"), T0);
+    expect(totalPasses(scheduleDeload(again, "skip"))).toBe(2);
+    expect(deloadEndedEarly(scheduleDeload(again, "skip"))).toBe(false);
   });
 
   it("can restore a skipped deload", () => {
@@ -802,6 +846,8 @@ it(
           state = revise(state, plan);
         }
         freeze(state);
+        if (state.blockComplete)
+          expect(totalPasses(state)).toBe(trainedWeeks(state));
         expect(importData(exportData(state))).toEqual(state);
         expect(() => exportData(start(state, now))).not.toThrow();
 

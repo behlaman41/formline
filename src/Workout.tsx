@@ -73,7 +73,15 @@ import {
   type Draft,
   type SetValue,
 } from "./workout/logic";
-import { isCaution, More, Notes, Reason, Rows, sentences } from "./notes";
+import {
+  inWords,
+  isCaution,
+  More,
+  Notes,
+  Reason,
+  Rows,
+  sentences,
+} from "./notes";
 import { Mark } from "./ui/marks";
 import { play } from "./ui/motion";
 import { dayText, wasLeftOpen } from "./app/data";
@@ -85,6 +93,8 @@ import { Choice } from "./ui/Segmented";
 import {
   clearDrafts,
   filledFor,
+  keepUndo,
+  keptUndo,
   loadDrafts,
   loadQuestion,
   saveDrafts,
@@ -200,7 +210,9 @@ function LiveWorkout({
     () => saveQuestion(session, open?.kind === "stop" ? open : null),
     [session, open],
   );
-  const [undo, setUndo] = useState<Undo | null>(null);
+  const [undo, setUndo] = useState(() => keptUndo<Undo>(session));
+  // Someone who looks at another screen and comes back can still undo it.
+  useEffect(() => keepUndo(session, undo), [session, undo]);
   const [error, setError] = useState<Field | null>(null);
   const [dismissed, setDismissed] = useState<Muscle[]>([]);
   // Keeps a card in place after its first answer when work was done out of order.
@@ -239,9 +251,9 @@ function LiveWorkout({
 
   // Where Back leads, which is where the workout was opened from.
   const [origin] = useState(() => {
-    const name = backName("today");
-    // A past workout. Its name says nothing in an open one.
-    return !name || name === "Workout" ? "Back" : name;
+    const name = backName("today") ?? "Today";
+    // This one is a workout as well.
+    return name === "Workout" ? "Past workout" : name;
   });
 
   const { entries } = session;
@@ -506,7 +518,7 @@ function LiveWorkout({
       onFeedback={setFeedback}
     />
   );
-  const title = `${session.name}, ${session.deload ? "deload week" : `week ${session.pass}`}`;
+  const title = `${session.name}, ${session.deload ? "deload (lighter week)" : `week ${session.pass}`}`;
 
   if (!entry)
     return (
@@ -827,7 +839,10 @@ function LiveWorkout({
       aria-label="Active workout"
       onClickCapture={ignoreDoubleTap}
     >
-      <header className="wk-nav">
+      <header
+        className="wk-nav"
+        data-long-back={origin === "Past workout" || undefined}
+      >
         <button
           type="button"
           className="wk-back"
@@ -1456,7 +1471,7 @@ function Echo({
 
 /** The first two sentences of a caution, in the units of the screen. */
 const inShort = (reason: string) =>
-  sentences(reason)
+  sentences(inWords(reason))
     .slice(0, 2)
     .join(" ")
     .replaceAll("bodyweight + ", "BW+")

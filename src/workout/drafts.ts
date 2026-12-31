@@ -35,6 +35,8 @@ const same = (a?: Session | null, b?: Session | null) =>
 interface Stored {
   session: [id: string, startedAt: number];
   drafts: Record<string, Typed & { exercise: string }>;
+  /** The same for exercises that were swapped away, as `slot:0:exercise`. */
+  aside?: Record<string, Typed & { exercise: string }>;
 }
 
 /**
@@ -90,8 +92,24 @@ export function clearDrafts(): void {
   } catch {}
 }
 
+const NONE: Stored["drafts"] = {};
+/** What is stored for this very workout. */
+function read(session: Session): Pick<Stored, "drafts" | "aside"> {
+  try {
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "null") as Stored;
+    const [id, startedAt] = stored.session;
+    if (id === session.id && startedAt === session.startedAt)
+      return { drafts: stored.drafts ?? NONE, aside: stored.aside };
+  } catch {}
+  return { drafts: NONE };
+}
+
 /** Edits to a logged set are not kept, so the log is never misleading. */
-function write(session: Session, drafts: Drafts): void {
+function write(
+  session: Session,
+  drafts: Drafts,
+  aside = read(session).aside,
+): void {
   const kept: Stored["drafts"] = {};
   for (const { slot, sets } of session.entries)
     sets.forEach((set, i) => {
@@ -99,11 +117,13 @@ function write(session: Session, drafts: Drafts): void {
       if (set === null && typed)
         kept[`${slot.id}:${i}`] = { ...typed, exercise: slot.exerciseId };
     });
-  if (!Object.keys(kept).length) return clearDrafts();
+  const more = aside && Object.keys(aside).length > 0;
+  if (!Object.keys(kept).length && !more) return clearDrafts();
   try {
     const stored: Stored = {
       session: [session.id, session.startedAt],
       drafts: kept,
+      ...(more && { aside }),
     };
     localStorage.setItem(KEY, JSON.stringify(stored));
   } catch {
@@ -115,18 +135,35 @@ function write(session: Session, drafts: Drafts): void {
 /** Only for sets of this very workout that are open, with the same exercise. */
 export function loadDrafts(session: Session): Drafts {
   const found: Drafts = {};
-  try {
-    const stored = JSON.parse(localStorage.getItem(KEY) ?? "null") as Stored;
-    const [id, startedAt] = stored.session;
-    if (id !== session.id || startedAt !== session.startedAt) return found;
-    for (const { slot, sets } of session.entries)
-      sets.forEach((set, i) => {
-        const { exercise, ...typed } = stored.drafts[`${slot.id}:${i}`] ?? {};
-        if (set === null && exercise === slot.exerciseId && isTyped(typed))
-          found[`${slot.id}:${i}`] = typed;
-      });
-  } catch {}
+  const { drafts } = read(session);
+  for (const { slot, sets } of session.entries)
+    sets.forEach((set, i) => {
+      const { exercise, ...typed } = drafts[`${slot.id}:${i}`] ?? {};
+      if (set === null && exercise === slot.exerciseId && isTyped(typed))
+        found[`${slot.id}:${i}`] = typed;
+    });
   return found;
+}
+
+/**
+ * After a swap. What was typed stays with its exercise: it waits aside while
+ * another one has the slot, and is there again when an undo or a second swap
+ * brings the first one back.
+ */
+function setAside(session: Session): void {
+  const { drafts, aside } = read(session);
+  const waiting: Stored["drafts"] = { ...aside };
+  for (const [key, typed] of Object.entries(drafts))
+    waiting[`${key}:${typed.exercise}`] = typed;
+  const back: Drafts = {};
+  for (const { slot, sets } of session.entries)
+    sets.forEach((_, i) => {
+      const key = `${slot.id}:${i}`;
+      const { exercise, ...typed } = waiting[`${key}:${slot.exerciseId}`] ?? {};
+      delete waiting[`${key}:${slot.exerciseId}`];
+      if (exercise && isTyped(typed)) back[key] = typed;
+    });
+  write(session, back, waiting);
 }
 
 /**
@@ -147,15 +184,33 @@ export function saveDrafts(
   write(session, kept);
 }
 
+/**
+ * The last change to a set, so that someone who leaves the workout and comes
+ * straight back can still undo it. Only for this launch, and only while the
+ * sets are exactly as that change left them. `T` belongs to the screen.
+ */
+let last: { of: Session; undo: unknown } | null = null;
+export function keepUndo<T>(session: Session, undo: T | null): void {
+  last = undo && { of: session, undo };
+}
+export function keptUndo<T>(session: Session): T | null {
+  const found =
+    last &&
+    same(last.of, session) &&
+    JSON.stringify(last.of.entries) === JSON.stringify(session.entries);
+  return found ? (last!.undo as T) : null;
+}
+
 /** Taken away with a workout, until the app closes. Its undo gives it back. */
 let discarded: { from: Session; drafts: Drafts } | null = null;
 
 /**
  * Follows every change to the open workout. After a swap or its undo, entries
  * typed for other exercises stay. A load typed for one exercise must never
- * appear on the one that takes its place.
+ * appear on the one that takes its place, and comes back with its own.
  */
 export function carryDrafts(before: Session | null, after: Session | null) {
+  if (!same(before, after)) last = null;
   if (before && !same(before, after)) {
     discarded = { from: before, drafts: loadDrafts(before) };
     clearDrafts();
@@ -171,14 +226,16 @@ export function carryDrafts(before: Session | null, after: Session | null) {
   const was = new Map(
     before.entries.map((e) => [e.slot.id, e.slot.exerciseId]),
   );
-  // Loading leaves out what belonged to another exercise.
-  if (after.entries.some((e) => was.get(e.slot.id) !== e.slot.exerciseId))
-    write(after, loadDrafts(after));
+  if (after.entries.some((e) => was.get(e.slot.id) !== e.slot.exerciseId)) {
+    last = null;
+    setAside(after);
+  }
 }
 
 /** For when the log is no longer on screen for the person whose it is. */
 export function forgetWorkout(): void {
   discarded = null;
+  last = null;
   clearDrafts();
   try {
     localStorage.removeItem(ASKED);

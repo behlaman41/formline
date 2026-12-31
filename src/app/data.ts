@@ -22,8 +22,17 @@ export { at, isLogged, sessionStats, usualMinutes } from "../duration";
 export const isDeload = (state: State) =>
   !state.skipDeload && state.pass > state.buildingPasses;
 
+/** The deload of this block was begun, and ended before its last workout. */
+export const deloadEndedEarly = (state: State) =>
+  state.skipDeload &&
+  state.history.some((s) => s.deload && s.blockId === state.blockId);
+
+/**
+ * The weeks of this block. A deload that was trained in is one of them, however
+ * it ended. One that was skipped before it began is not.
+ */
 export const totalPasses = (state: State) =>
-  state.buildingPasses + (state.skipDeload ? 0 : 1);
+  state.buildingPasses + (state.skipDeload && !deloadEndedEarly(state) ? 0 : 1);
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
@@ -116,6 +125,16 @@ export function dayText(ms: number, now = Date.now()): string {
   const days = daysBetween(ms, now);
   return days === 0 ? "today" : days === 1 ? "yesterday" : dateText(ms);
 }
+
+/** "Finished 31 Dec", for one that was not finished on the day it was started. */
+export function finishedText(session: Session, long = false): string | null {
+  const { startedAt, finishedAt } = session;
+  if (finishedAt === null || !daysBetween(startedAt, finishedAt)) return null;
+  return `${isSkipped(session) ? "Skipped" : "Finished"} ${dateText(finishedAt, long)}`;
+}
+
+/** The first mention on a screen says what a deload is. */
+export const DELOAD = "Deload (lighter week)";
 
 export interface Point {
   session: Session;

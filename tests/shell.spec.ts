@@ -227,7 +227,7 @@ test("the system's Back closes a sheet and nothing below it", async ({
 }) => {
   const { page } = app;
   await open(app);
-  const opener = app.button(/Deload after/);
+  const opener = app.button(/Deload \(lighter week\) after/);
   await opener.click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect.poll(() => layer(page)).toBe(1);
@@ -271,7 +271,7 @@ test.describe("with motion", () => {
   }) => {
     const { page } = app;
     await open(app);
-    const opener = app.button(/Deload after/);
+    const opener = app.button(/Deload \(lighter week\) after/);
     for (let i = 0; i < 4; i++) {
       await opener.evaluate((node: HTMLElement) => node.click());
       await app.button("Close").evaluate((node: HTMLElement) => node.click());
@@ -318,7 +318,7 @@ for (const [width, height] of [
     const { page } = app;
     await page.setViewportSize({ width, height });
     await open(app);
-    const row = app.button(/Deload after/);
+    const row = app.button(/Deload \(lighter week\) after/);
     await row.scrollIntoViewIfNeeded();
     await row.click();
     await page
@@ -357,7 +357,7 @@ test.describe("a message that appears", () => {
   }) => {
     const { page } = app;
     await open(app);
-    await app.button(/Deload after/).click();
+    await app.button(/Deload \(lighter week\) after/).click();
     const choice = page
       .getByRole("dialog")
       .getByRole("button", { name: /^(?!Close)/ })
@@ -408,7 +408,7 @@ test("a message that runs out with focus on Undo hands focus back", async ({
 }) => {
   const { page } = app;
   await open(app);
-  await app.button(/Deload after/).click();
+  await app.button(/Deload \(lighter week\) after/).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: /^(?!Close)/ })
@@ -478,7 +478,7 @@ test.describe("a sheet in motion", () => {
   test("leaves whole, and turns around where it is", async ({ app }) => {
     const { page } = app;
     await open(app);
-    const opener = app.button(/Deload after/);
+    const opener = app.button(/Deload \(lighter week\) after/);
     await opener.click();
     await page.waitForTimeout(500);
     const rest = await y(page.locator(".ui-panel"));
@@ -486,7 +486,7 @@ test.describe("a sheet in motion", () => {
     await page.evaluate(async () => {
       const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
       const button = [...document.querySelectorAll("button")].find((node) =>
-        /Deload after/.test(node.textContent!),
+        /Deload \(lighter week\) after/.test(node.textContent!),
       )!;
       document.querySelector<HTMLElement>(".ui-panel-close")!.click();
       await wait(110);
@@ -510,7 +510,7 @@ test.describe("a sheet in motion", () => {
   }) => {
     const { page } = app;
     await open(app);
-    await app.button(/Deload after/).click();
+    await app.button(/Deload \(lighter week\) after/).click();
     await page.waitForTimeout(400);
     const link = page.getByRole("link", { name: "Plan" });
     const at = (await link.boundingBox())!;
@@ -1073,7 +1073,7 @@ test("a second tap reaches neither a new sheet nor a new screen, and another spo
   });
   const hits = () =>
     page.evaluate(() => (window as unknown as { hits: string[] }).hits);
-  const row = app.button(/Deload after/);
+  const row = app.button(/Deload \(lighter week\) after/);
   await row.scrollIntoViewIfNeeded();
   await twice(page, row);
   expect((await hits()).at(-1)).toBe("ui-tapped");
@@ -1158,7 +1158,7 @@ test("all text follows the person's text size, and nothing leaves the screen", a
   };
   await compare("Today");
   await expect(app.startWorkout).toBeInViewport({ ratio: 1 });
-  await app.button(/Deload after/).click();
+  await app.button(/Deload \(lighter week\) after/).click();
   await compare("sheet");
   await app.button("Close").click();
   for (const tab of ["Plan", "History", "Settings"] as const) {

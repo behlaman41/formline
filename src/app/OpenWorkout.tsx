@@ -1,14 +1,22 @@
 import { ChevronRight } from "lucide-react";
+import { memo } from "react";
 import type { Session } from "../model";
 import { plural, sessionStats } from "./data";
 import { go } from "./route";
 import "./open-workout.css";
 
 /**
- * Above the tabs, wherever someone looks while a workout is open: it is still
- * there, and this leads back into it. Today says the same in its own words.
+ * At the foot of every screen while a workout is open: it is still there, and
+ * this leads back into it. Today says the same in its own words.
+ *
+ * Drawn again only for another set. React hides a screen that is swiped away
+ * once more, in the middle of its way, if anything on it is drawn again.
  */
-export function OpenWorkout({ session }: { session: Session }) {
+export const OpenWorkout = memo(function OpenWorkout({
+  session,
+}: {
+  session: Session;
+}) {
   const { logged, planned } = sessionStats(session);
   return (
     <button type="button" className="fl-open" onClick={() => go("workout")}>
@@ -24,4 +32,4 @@ export function OpenWorkout({ session }: { session: Session }) {
       </span>
     </button>
   );
-}
+});

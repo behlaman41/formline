@@ -257,6 +257,7 @@ test.describe("2: a plan that someone made is never replaced unasked", () => {
     const his = await phone(bob);
     await his.openWithoutAccounts();
     await his.chooseBackup(file(fresh(plan(), Date.now())));
+    await expect(his.heading("Day Upper")).toBeVisible();
     await toSignIn(his);
     await his.button("Sign in with a passkey").click();
     await expect(his.heading("Day Upper")).toBeVisible({ timeout: 20_000 });
@@ -270,6 +271,7 @@ test.describe("2: a plan that someone made is never replaced unasked", () => {
       Pull: [["barbell-row", 2]],
     });
     await app.chooseBackup(file(fresh(mine, Date.now())));
+    await expect(app.heading("Day Push")).toBeVisible();
     await toSignIn(app);
     await app.button("Sign in with a passkey").click();
     await expect(choose(app)).toBeVisible({ timeout: 20_000 });

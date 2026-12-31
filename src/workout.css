@@ -109,6 +109,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  white-space: nowrap;
 }
 
 .wk-back svg {
@@ -172,8 +173,29 @@
   }
 }
 
+/* "Past workout" is longer than a tab's name: the short count makes room. */
+@container (max-width: 26rem) {
+  .wk-nav[data-long-back] .wk-title-word {
+    display: none;
+  }
+
+  .wk-nav[data-long-back] .wk-title-slash {
+    display: inline;
+  }
+}
+
 /* The same before container queries: Safari 15, Chrome 104. */
 @supports not (container-type: inline-size) {
+  @media (max-width: 28.5rem) {
+    .wk-nav[data-long-back] .wk-title-word {
+      display: none;
+    }
+
+    .wk-nav[data-long-back] .wk-title-slash {
+      display: inline;
+    }
+  }
+
   @media (max-width: 23rem) {
     .wk-back span,
     .wk-title-word {

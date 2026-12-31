@@ -41,7 +41,9 @@ test("the queue, targets and history follow what was logged", async ({
   await app.button("Done").click();
   // Both days are done, so the next week opens on the first day.
   await expect(app.heading(one.name)).toBeVisible();
-  await expect(app.button(/^Week 2 of 5 · Deload after week 4/)).toBeVisible();
+  await expect(
+    app.button(/^Week 2 of 5 · Deload \(lighter week\) after week 4/),
+  ).toBeVisible();
   await expect(target(app, lift.name)).toContainText("60 kg");
   await target(app, lift.name).locator("summary").click();
   await expect(target(app, lift.name)).toContainText(/ at 60 kg once\./);
@@ -127,7 +129,7 @@ test("a full block offers changes, deloads and hands over", async ({ app }) => {
 
   // The lighter week has fewer sets and offers nothing.
   await expect(
-    app.button(/^Deload week · Leave reps in reserve/),
+    app.button(/^Deload \(lighter week\) · Leave reps in reserve/),
   ).toBeVisible();
   await expect(app.region("Suggested set changes")).toHaveCount(0);
   const light = Math.ceil((lift.sets + 1) / 2);
@@ -188,12 +190,22 @@ test("extended blocks keep every week legible on a small phone", async ({
   await app.page.setViewportSize({ width: 320, height: 568 });
   await app.setup.shortPlan(1);
   for (let i = 0; i < 10; i++) {
-    await app.button(/Deload after week/).click();
+    await app.button(/Deload \(lighter week\) after week/).click();
     await app.button(/^Build for one more week/).click();
   }
-  const week = app.button(/^Week 1 of 15 · Deload after week 14/);
+  const week = app.button(
+    /^Week 1 of 15 · Deload \(lighter week\) after week 14/,
+  );
   await expect(week).toBeInViewport({ ratio: 1 });
-  expect((await week.boundingBox())!.height).toBe(44);
+  // Two short lines, as it says what a deload is, and nothing of them cut.
+  const { height } = (await week.boundingBox())!;
+  expect(height).toBeGreaterThanOrEqual(44);
+  expect(height).toBeLessThan(56);
+  const cut = await week
+    .locator("span")
+    .first()
+    .evaluate((node) => node.scrollWidth - node.clientWidth);
+  expect(cut).toBeLessThanOrEqual(0);
 });
 
 test("a lift’s own weight step decides how far its next target goes up", async ({

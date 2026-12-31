@@ -126,6 +126,22 @@ describe("reminders", () => {
     expect(first(trained(monday(20, -1)))).toBe("11 17:30");
   });
 
+  it("count a workout that ended after midnight for the day it was started", () => {
+    const late = {
+      history: [
+        session([], {
+          startedAt: monday(23, -1),
+          finishedAt: monday(0) + 20 * 60_000,
+        }),
+      ],
+    };
+    // Monday is still to come.
+    expect(at(reminders(onDays([0, 3], late), TIME, monday(9)))[0]).toBe(
+      "11 17:30",
+    );
+    expect(at(reminders(plan(late), TIME, monday(9)))[0]).toBe("14 17:30");
+  });
+
   it("count from the last workout where no weekdays were chosen", () => {
     // Two workouts a week are about four days apart.
     const state = plan(trained(monday(7)));

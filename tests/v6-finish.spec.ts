@@ -195,7 +195,9 @@ test("the summary of a deload workout", async ({ app }) => {
   const id = await seed(app, lighter);
   await page.evaluate((to) => (location.hash = `#/summary/${to}`), id);
   await expect(app.heading("Day Upper finished")).toBeVisible();
-  await expect(page.locator(".fl-eyebrow")).toHaveText(/ · Deload$/);
+  await expect(page.locator(".fl-eyebrow")).toHaveText(
+    / · Deload \(lighter week\)$/,
+  );
   await expect(app.region("Next workout")).toContainText("Lower");
   // Lighter on purpose, so it is not held against the last workout.
   await expect(app.region("Best sets")).not.toContainText(/Unchanged|[+−]\d/);

@@ -95,7 +95,8 @@ export function reminders(state: State, minute: number, now: number): Item[] {
   const day = state.plan.days.find(({ id }) => id === state.nextDayId);
   if (state.blockComplete || !day) return [];
   const last = state.history.at(-1);
-  const trained = last ? (last.finishedAt ?? last.startedAt) : null;
+  // One that was finished after midnight still counts for the day before.
+  const trained = last ? last.startedAt : null;
   const today = dayNumber(now);
   const busy =
     !!state.active || (trained !== null && dayNumber(trained) >= today);

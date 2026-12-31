@@ -18,12 +18,12 @@ describe("guide", () => {
         target({
           kg: null,
           reason:
-            "First time here. Choose a weight you can lift for about 6 reps with 2 left. Two complete sessions set your baseline.",
+            "First time here. Choose a weight you can lift for about 6 reps with 2 left. Two complete workouts set your baseline.",
         }),
       ),
     ).toEqual({
       lead: "Choose a weight you can control. Stop with 2 in reserve.",
-      why: "Two complete sessions set your baseline.",
+      why: "Two complete workouts set your baseline.",
     });
   });
 

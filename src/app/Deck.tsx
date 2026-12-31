@@ -369,10 +369,19 @@ function deafen(node: HTMLElement, what: string) {
   };
 }
 
-/** A finger on a tab, or on Back, tells where it is about to lead. */
+/**
+ * A mouse button down on a tab, or on Back, tells where it is about to lead.
+ *
+ * Not a finger. On an iPhone, Safari watches what appears from when a finger
+ * goes down until just after it lets go, and takes a screen that shows up then
+ * for a menu that opened under the finger: it sends no click, so the tap does
+ * nothing. A heavy screen such as History is ready just about when a quick
+ * tap ends, and its tab could not be tapped at all.
+ */
 function watchPresses(node: HTMLElement, expect: (tab: string) => void) {
-  const down = ({ target, isPrimary }: PointerEvent) => {
-    if (!isPrimary || !(target instanceof Element)) return;
+  const down = ({ target, isPrimary, pointerType }: PointerEvent) => {
+    if (!isPrimary || pointerType !== "mouse") return;
+    if (!(target instanceof Element)) return;
     const link = target.closest<HTMLAnchorElement>(".fl-tabs a");
     if (link) expect(parseRoute(link.hash).page);
     else if (target.closest(".fl-back")) expect(here().from ?? "");

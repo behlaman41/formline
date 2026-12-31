@@ -43,6 +43,7 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - A recovery link says whose account it opens and what it changes if somebody is signed in here, and a used one says so as soon as it is opened.
 - **Sign in** in Settings opens the same screen as everywhere else, and **Not now** and signing in lead back to where you were. **Create account** is not offered there while new accounts are closed.
 - Restoring a backup downloads your current log first, as every other way of replacing it does.
+- **A log you restore in one window shows at once in the others.** A workout that is open there stays on screen, and nothing in that window can go over the restored log.
 - Only one line at a time stands at the top: a change to your account comes before an update, and an update before a reminder.
 - **Today says which weekday the next workout was planned for**, and in the first week of a plan that planned days wait and any day will do.
 - **A workout belongs to the day you started it.** One finished on another day says “Finished” with that day in History and in its summary.

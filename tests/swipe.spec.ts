@@ -47,24 +47,22 @@ async function open(app: App, state = log()) {
 }
 
 /**
- * Stores another log in a second window. Called, the result tells this one, the
- * way sync does when it has brought something from another device.
+ * Another log, ready to be restored in a second window. Called, the result
+ * restores it there, and the app tells this window about it, as it does when
+ * sync has brought something from another device.
  */
 async function incoming(app: App, context: BrowserContext, state: State) {
   const other = new App(await context.newPage(), app.url);
   await other.open();
   await other.tab("Settings");
   await other.chooseBackup({ name: "log.json", content: exportData(state) });
-  await other.button("Replace log").click();
-  await expect(other.toast("Backup restored")).toBeVisible();
-  await other.saved();
-  await other.page.close();
-  return () =>
-    app.page.evaluate(() => {
-      const channel = new BroadcastChannel("formline-sync");
-      channel.postMessage({ stop: true });
-      channel.close();
-    });
+  const replace = other.button("Replace log");
+  await expect(replace).toBeVisible();
+  return async () => {
+    await replace.click();
+    await expect(other.toast("Backup restored")).toBeVisible();
+    await other.page.close();
+  };
 }
 const newLog = log(3);
 const rows = (page: Page, where = "main") =>

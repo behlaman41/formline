@@ -3,9 +3,8 @@ import { useContext, useId, useState } from "react";
 import { useAccounts } from "../account/context";
 import { Context } from "../app/context";
 import { go, here, leave } from "../app/route";
-import type { State } from "../model";
+import type { Plan, State } from "../model";
 import { MAX_DAYS } from "../setup/edit";
-import { SplitGlyph, Way } from "../setup/parts";
 import { plural } from "../planning/dose";
 import { MIN_DAYS } from "../setup/schedule";
 import { Dialog } from "../ui/Dialog";
@@ -13,16 +12,30 @@ import { Sheet } from "../ui/Sheet";
 import { createDraft, type Draft } from "./model";
 import { progress, useOwner, useShelf, type Doubt } from "./owner";
 import {
+  copyOf,
   copyPlan,
   copyProblem,
+  countChanges,
+  countText,
+  lossOf,
   templateDays,
   templateDraft,
   templates,
+  type CountChange,
+  type Template,
 } from "./starts";
-import { blockMark, clearDraft, putDraft, type Shelf } from "./storage";
+import {
+  blockMark,
+  checkDraft,
+  clearDraft,
+  putDraft,
+  replaceDraft,
+  shelfOf,
+  type Shelf,
+} from "./storage";
 import "./entry.css";
 
-/* The way into the builder, from the first question of Setup. */
+/* The ways into the builder, from the first question of Setup and its review. */
 
 /** On top of where it was asked for, so leaving it leads back there. */
 const openBuilder = () => go("build");
@@ -32,42 +45,36 @@ const counts = Array.from(
   (_, i) => MIN_DAYS + i,
 );
 
+/** What the sheet shows: a number of days, the templates, or one of them. */
+type View = "count" | "templates" | Template;
+
 function StartSheet({
-  owner,
+  view,
   state,
-  replaces,
+  onView,
+  onStart,
+  onFill,
   onClose,
 }: {
-  owner: string;
+  view: View;
   state: State | null;
-  /** One that cannot be opened goes when a start is chosen, not before. */
-  replaces: boolean;
+  onView: (view: View) => void;
+  onStart: (draft: Draft) => void;
+  onFill?: (template: Template) => void;
   onClose: () => void;
 }) {
-  const [view, setView] = useState<"count" | "templates">("count");
-  const start = (draft: Draft) => {
-    putDraft(owner, draft, blockMark(state));
-    onClose();
-    openBuilder();
-  };
   if (view === "templates")
     return (
-      <Sheet
-        title="Use a template"
-        view="templates"
-        onBack={() => setView("count")}
-        onClose={onClose}
-      >
+      <Sheet title="Choose a template" view="templates" onClose={onClose}>
         <p className="ui-panel-text be-note">
-          It names the days. You pick the lifts.
-          {replaces && " Choosing one replaces your old draft."}
+          Choose a layout, then pick exercises yourself or let Formline fill it.
         </p>
         <div className="be-templates">
           {templates.map((template) => (
             <button
               type="button"
               key={template.name}
-              onClick={() => start(templateDraft(template, state))}
+              onClick={() => onView(template)}
             >
               <span className="ui-row-text">
                 <b>
@@ -75,59 +82,83 @@ function StartSheet({
                 </b>{" "}
                 <small>{templateDays(template).join(", ")}</small>
               </span>
+              <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
             </button>
           ))}
+        </div>
+      </Sheet>
+    );
+  if (view !== "count")
+    return (
+      <Sheet
+        title={`${view.name} · ${view.days.length} days`}
+        view="template"
+        onBack={() => onView("templates")}
+        onClose={onClose}
+      >
+        <p className="ui-panel-text be-note">
+          {templateDays(view).join(" · ")}
+        </p>
+        <div className="be-shortcuts be-fills">
+          <button
+            type="button"
+            className="ui-primary"
+            onClick={() => onStart(templateDraft(view, state))}
+          >
+            Pick exercises myself
+          </button>
+          {onFill && (
+            <button
+              type="button"
+              className="ui-secondary"
+              onClick={() => {
+                onClose();
+                onFill(view);
+              }}
+            >
+              Fill around my priorities
+            </button>
+          )}
         </div>
       </Sheet>
     );
   // The plan belongs to a workout until that is finished.
   const live = state && !state.active ? state : null;
   const problem = live && copyProblem(live.plan);
-  const copies = live !== null && problem === null;
   return (
     <Sheet title="How many days?" view="count" onClose={onClose}>
+      <p className="ui-panel-text be-note">
+        Choose 2 to 6 days. You’ll add the exercises.
+      </p>
       <div className="be-counts" role="group" aria-label="Days per week">
         {counts.map((n) => (
           <button
             type="button"
             key={n}
             aria-label={`${n} days`}
-            onClick={() => start(createDraft(n, state))}
+            onClick={() => onStart(createDraft(n, state))}
           >
             {n}
           </button>
         ))}
       </div>
-      {replaces && (
-        <p className="ui-panel-text be-note">
-          Choosing a number{copies && " or copying your plan"} replaces your old
-          draft.
-        </p>
-      )}
       <p className="ui-panel-text be-note">
-        Tap lifts to fill each day. Your draft saves on this device as you go.{" "}
+        Your draft stays on this device as you go.{" "}
         {state
           ? "Your current plan stays until you save this one."
           : "Only Save plan makes it active."}
       </p>
-      <div className="be-shortcuts">
-        <button
-          type="button"
-          className="ui-secondary"
-          onClick={() => setView("templates")}
-        >
-          Use a template
-        </button>
-        {copies && (
+      {live && !problem && (
+        <div className="be-shortcuts">
           <button
             type="button"
             className="ui-secondary"
-            onClick={() => start(copyPlan(live))}
+            onClick={() => onStart(copyPlan(live))}
           >
             Copy current plan
           </button>
-        )}
-      </div>
+        </div>
+      )}
       {problem && (
         <p className="ui-panel-text be-note">
           Your current plan can’t be copied yet. {problem} Change that in Edit
@@ -183,27 +214,41 @@ const lossIn = ({ plan }: Draft) => {
   return `A split of ${plan.days.length} days with ${lifts ? plural(lifts, "lift") : "no lifts yet"}.`;
 };
 
-/** What is there was made by another version, so nobody can say what is in it. */
-function OldDraft({
+/**
+ * Before a new split takes the place of what is there. Keeping it goes back to
+ * the choice that was being made.
+ */
+function ReplaceDraft({
+  shelf,
   state,
+  failed,
   onReplace,
-  onClose,
+  onKeep,
 }: {
+  shelf: Shelf;
   state: State | null;
+  failed: boolean;
   onReplace: () => void;
-  onClose: () => void;
+  onKeep: () => void;
 }) {
+  const stay = state ? " Your plan and History stay." : "";
   return (
     <Dialog
-      title="Replace your old draft?"
-      body={`There is a split here that can’t be opened in this version of Formline. A new one replaces it.${state ? " Your plan and History stay." : ""}`}
-      onClose={onClose}
+      title="Replace your draft?"
+      body={
+        failed
+          ? "It couldn’t be replaced on this device, so your draft is kept. Try again."
+          : shelf.kind === "draft"
+            ? `This removes ${lossOf(shelf.draft)} from this device.${stay}`
+            : `There is a split here that can’t be opened in this version of Formline. A new one replaces it.${stay}`
+      }
+      onClose={onKeep}
       actions={
         <>
           <button type="button" className="ui-danger" onClick={onReplace}>
             Replace draft
           </button>
-          <button type="button" className="ui-secondary" onClick={onClose}>
+          <button type="button" className="ui-secondary" onClick={onKeep}>
             Keep draft
           </button>
         </>
@@ -256,9 +301,20 @@ function DoubtSheet({ doubt, onClose }: { doubt: Doubt; onClose: () => void }) {
   );
 }
 
-type Step = "count" | "over" | "delete" | "doubt";
+type Step =
+  | { kind: "sheet"; view: View }
+  /** `back`: the sheet that the choice was made on, if any. */
+  | {
+      kind: "replace";
+      draft: Draft;
+      shelf: Shelf;
+      back: View | null;
+      failed: boolean;
+    }
+  | { kind: "delete" }
+  | { kind: "doubt" };
 
-function useStart(state: State | null) {
+function useStart(state: State | null, onFill?: (template: Template) => void) {
   const found = useOwner();
   const { owner } = found;
   // Without a log there is nothing to take. Saving checks whose place it is.
@@ -271,39 +327,69 @@ function useStart(state: State | null) {
   const step =
     opened &&
     opened.owner === owner &&
-    (opened.step === "delete" || (opened.step === "doubt") === (doubt !== null))
+    (opened.step.kind === "delete" ||
+      (opened.step.kind === "doubt") === (doubt !== null))
       ? opened.step
       : null;
   const open = (step: Step) =>
     owner !== null &&
     // Deleting takes nothing from the log, whoever it belongs to.
-    setOpened({ step: doubt && step !== "delete" ? "doubt" : step, owner });
+    setOpened({
+      step: doubt && step.kind !== "delete" ? { kind: "doubt" } : step,
+      owner,
+    });
   const close = () => setOpened(null);
+  /**
+   * Stores a new split and opens it. Whatever is there is replaced only once
+   * someone said so about that very one, which another window can change.
+   */
+  const write = (draft: Draft, back: View | null, confirmed?: Shelf) => {
+    if (owner === null) return;
+    if (doubt) return void open({ kind: "doubt" });
+    const there = checkDraft(owner);
+    const ask = (failed: boolean) =>
+      open({ kind: "replace", draft, shelf: shelfOf(owner), back, failed });
+    if (there.kind !== "empty" && there !== confirmed) return void ask(false);
+    // Over another draft, a new one that cannot be stored leaves the old one
+    // stored and on screen.
+    if (there.kind === "draft") {
+      if (!replaceDraft(owner, draft, blockMark(state))) return void ask(true);
+    } else putDraft(owner, draft, blockMark(state));
+    // A first draft that could not be stored opens all the same, and says so.
+    close();
+    openBuilder();
+  };
   return {
     shelf,
     ready: owner !== null,
-    /** Nothing that is there is ever replaced without asking. */
-    begin: () => open(shelf.kind === "empty" ? "count" : "over"),
-    remove: () => open("delete"),
+    choose: (view: View) => open({ kind: "sheet", view }),
+    write,
+    remove: () => open({ kind: "delete" }),
     resume: () => {
-      if (doubt) return open("doubt");
+      if (doubt) return void open({ kind: "doubt" });
       openBuilder();
     },
     sheet:
-      owner === null || step === null ? null : step === "doubt" ? (
+      owner === null || step === null ? null : step.kind === "doubt" ? (
         <DoubtSheet doubt={doubt!} onClose={close} />
-      ) : step === "count" ? (
+      ) : step.kind === "sheet" ? (
         <StartSheet
-          owner={owner}
+          view={step.view}
           state={state}
-          replaces={shelf.kind !== "empty"}
+          onView={(view) => open({ kind: "sheet", view })}
+          onStart={(draft) => write(draft, step.view)}
+          onFill={onFill}
           onClose={close}
         />
-      ) : step === "over" ? (
-        <OldDraft
+      ) : step.kind === "replace" ? (
+        <ReplaceDraft
+          shelf={step.shelf}
           state={state}
-          onReplace={() => open("count")}
-          onClose={close}
+          failed={step.failed}
+          onReplace={() => write(step.draft, step.back, step.shelf)}
+          onKeep={() =>
+            step.back ? open({ kind: "sheet", view: step.back }) : close()
+          }
         />
       ) : shelf.kind === "draft" ? (
         <DeleteDraft
@@ -319,33 +405,156 @@ function useStart(state: State | null) {
 const resumeLabel = (shelf: Shelf & { kind: "draft" }) =>
   `Resume split · ${progress(shelf.draft)}`;
 
-const UNFINISHED = "Your unfinished draft, saved on this device.";
+/** Never "saved" when it is only in this window. */
+const draftNote = (shelf: Shelf & { kind: "draft" }) =>
+  shelf.saved
+    ? "Your unfinished draft, on this device."
+    : "Not saved on this device yet. Keep this window open.";
 
-/** An answer to how to start, beside the way to a suggested plan. */
-export function OwnWay() {
+/** One whole-row button of a list. */
+function Row({
+  title,
+  text,
+  disabled,
+  onClick,
+}: {
+  title: string;
+  text: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const id = useId();
+  return (
+    <button
+      type="button"
+      className="be-way"
+      aria-labelledby={`${id}title`}
+      aria-describedby={`${id}text`}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="ui-row-text">
+        <b id={`${id}title`}>{title}</b> <small id={`${id}text`}>{text}</small>
+      </span>
+      <ChevronRight size={20} strokeWidth={1.8} aria-hidden />
+    </button>
+  );
+}
+
+/**
+ * The three ways to start a plan, for inside `.fs-ways`, with a draft that is
+ * waiting above them. None of them hides another.
+ */
+export function StartWays({
+  onPersonalize,
+  onFill,
+}: {
+  onPersonalize: () => void;
+  /** A template, to fill with Setup's answers. Its days stay as they are. */
+  onFill: (template: Template) => void;
+}) {
   const state = useContext(Context)?.state ?? null;
-  const { shelf, ready, begin, remove, resume, sheet } = useStart(state);
+  const { shelf, ready, choose, remove, resume, sheet } = useStart(
+    state,
+    onFill,
+  );
   return (
     <>
-      {shelf.kind === "draft" ? (
-        <div className="fs-way-more">
-          <Way
-            glyph={<SplitGlyph />}
+      {shelf.kind === "draft" && (
+        <div className="be-list">
+          <Row
             title={resumeLabel(shelf)}
-            text={UNFINISHED}
+            text={draftNote(shelf)}
             onClick={resume}
           />
-          <button type="button" className="ui-quiet" onClick={remove}>
+          <button type="button" className="ui-quiet be-remove" onClick={remove}>
             Delete draft
           </button>
         </div>
-      ) : (
-        <Way
-          glyph={<SplitGlyph />}
-          title="Build my own split"
-          text="From scratch: your days, your lifts."
+      )}
+      <div className="be-list be-starts">
+        <Row
+          title="Get a personalized split"
+          text="Answer a few questions. Formline picks exercises and sets."
+          onClick={onPersonalize}
+        />
+        <Row
+          title="Start with a template"
+          text="Pick a layout. Fill it yourself or get suggestions."
           disabled={!ready}
-          onClick={begin}
+          onClick={() => choose("templates")}
+        />
+        <Row
+          title="Build from scratch"
+          text="Choose how many empty days to fill."
+          disabled={!ready}
+          onClick={() => choose("count")}
+        />
+      </div>
+      {sheet}
+    </>
+  );
+}
+
+/**
+ * A suggestion as a split of its own, open in Week. The suggestion stays as it
+ * is, so Back finds it unchanged.
+ */
+export function AdjustInBuilder({
+  plan,
+  reuseWeights,
+}: {
+  plan: Plan;
+  reuseWeights: boolean;
+}) {
+  const state = useContext(Context)?.state ?? null;
+  const { ready, write, sheet } = useStart(state);
+  const [changes, setChanges] = useState<CountChange[] | null>(null);
+  const id = useId();
+  const problem = copyProblem(plan);
+  const adjust = () => {
+    setChanges(null);
+    write(copyOf(plan, reuseWeights), null);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="ui-secondary"
+        disabled={!ready || problem !== null}
+        aria-describedby={problem ? id : undefined}
+        onClick={() => {
+          const found = countChanges(plan);
+          if (found.length) setChanges(found);
+          else adjust();
+        }}
+      >
+        Adjust in builder
+      </button>
+      {problem && (
+        <p id={id} className="ui-panel-text be-note">
+          It can’t be opened in the builder. {problem}
+        </p>
+      )}
+      {changes && (
+        <Dialog
+          title="Adjust in builder?"
+          body={`The exercises stay the same. The builder counts what each one trains directly, so some totals change: ${countText(changes)}.`}
+          onClose={() => setChanges(null)}
+          actions={
+            <>
+              <button type="button" className="ui-primary" onClick={adjust}>
+                Adjust in builder
+              </button>
+              <button
+                type="button"
+                className="ui-secondary"
+                onClick={() => setChanges(null)}
+              >
+                Cancel
+              </button>
+            </>
+          }
         />
       )}
       {sheet}
@@ -371,7 +580,7 @@ export function WaitingDraft() {
         >
           <span className="ui-row-text">
             <b id={`${id}title`}>{resumeLabel(shelf)}</b>{" "}
-            <small id={`${id}text`}>{UNFINISHED}</small>
+            <small id={`${id}text`}>{draftNote(shelf)}</small>
           </span>
           <ChevronRight size={18} strokeWidth={1.8} aria-hidden />
         </button>

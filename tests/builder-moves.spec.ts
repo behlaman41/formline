@@ -27,7 +27,7 @@ async function copyOf(
     name: "plan.json",
     content: exportData(fresh(plan, 1000)),
   });
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   await app.page.evaluate(
     (text) => (document.documentElement.style.fontSize = text),
     text,

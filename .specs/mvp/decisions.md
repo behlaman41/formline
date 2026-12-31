@@ -73,3 +73,15 @@ The editor keeps the note count and puts explanations in **Why this plan**. The 
 ## V4
 
 Use Manrope for text and Barlow Condensed for figures. Keep the saved, editing and pending set states visibly distinct without relying on color alone. Swaps retain the slot identity and set count, are limited to the same primary muscle, and do not reuse the replaced movement's increment or weight. Respect unavailable equipment and exclusions. Restoring the plan's own exercise restores its prescription. Saved work locks the movement. Substitution never mutates the plan.
+
+## Personalized split · 31 December 2026
+
+Aman agreed these product decisions. They add to the earlier ones and keep their constraints: no AI or paid service in the app, deterministic code in the browser, and nothing leaves the device unless the person signs in to sync.
+
+- Offer three starts, on the first screen and under **Plan → New plan**: **Get a personalized split**, **Start with a template** and **Build from scratch**. **Restore a backup** stays reachable on the first screen.
+- A template can be left empty to fill by hand, or filled automatically around the person’s priorities. A template’s layout is never silently replaced by another.
+- Assign training volume automatically from experience, priorities, days and time. Nobody is asked for weekly set counts. Experience comes from three short answers (how long, recent consistency, familiarity with common lifts) with an override, and a shorter path for someone who has never trained.
+- Offer two or three different weeks, one recommended, each with a one-sentence reason. The chosen one can be opened in the builder to adjust.
+- Optional lift numbers, for Barbell Bench Press and Back Squat only, suggest a first weight for that exact lift in the workout’s target sheet. They are never stored or synced, and never used for experience or volume.
+- Hold back an extra set when steady logged workout time says the day would go past its time limit.
+- Strength numbers were deliberately not used to set training level or volume, because strength relative to body weight does not tell how much volume a person needs. They are only used for a first weight on the same lift.

@@ -1,9 +1,16 @@
-import { exercise, type Plan, type State } from "../model";
+import {
+  exercise,
+  muscles,
+  type Muscle,
+  type Plan,
+  type State,
+} from "../model";
+import { directSets, label, plural, setsByMuscle } from "../planning/dose";
 import { isGeneratedName } from "../planning/explain";
 import { MAX_DAYS, MAX_SETS, newId } from "../setup/edit";
 import { MIN_DAYS } from "../setup/schedule";
 import type { Shape } from "./lifts";
-import { createDraft, nameDay, PLAN_NAME, type Draft } from "./model";
+import { counted, createDraft, nameDay, PLAN_NAME, type Draft } from "./model";
 
 /* What a split can start from, besides a number of empty days. */
 
@@ -72,7 +79,13 @@ export function copyProblem({ days, profile }: Plan): string | null {
  * training settings, and nothing that belongs to the block or its log. Every ID
  * is new, so neither can change the other. Call it once `copyProblem` is null.
  */
-export function copyPlan({ plan }: State): Draft {
+export const copyPlan = ({ plan }: State): Draft => copyOf(plan);
+
+/**
+ * Any plan as a split of its own, such as a suggestion that is not saved yet.
+ * `reuseWeights` is the starting-weight choice that was made for it.
+ */
+export function copyOf(plan: Plan, reuseWeights = false): Draft {
   const blank = createDraft(plan.days.length, null);
   const taken = plan.days.flatMap((day) => [
     day.id,
@@ -114,5 +127,42 @@ export function copyPlan({ plan }: State): Draft {
     dayId: days[0].id,
     view: "week",
     shapes,
+    reuseWeights,
   };
+}
+
+/** A muscle whose sets the builder counts otherwise than a suggestion does. */
+export interface CountChange {
+  muscle: Muscle;
+  before: number;
+  after: number;
+}
+
+/**
+ * A suggestion counts each lift for the muscle it was picked for. The builder
+ * counts what a lift trains directly, so a dip counts for chest there too.
+ */
+export function countChanges(plan: Plan): CountChange[] {
+  const { days } = counted(plan);
+  const before = setsByMuscle(days);
+  const after = directSets(days);
+  return muscles
+    .map((muscle) => ({
+      muscle,
+      before: before[muscle] ?? 0,
+      after: after[muscle] ?? 0,
+    }))
+    .filter((c) => c.before !== c.after);
+}
+
+/** "chest 10 → 14 sets, triceps 8 → 6 sets". */
+export const countText = (changes: CountChange[]): string =>
+  changes
+    .map((c) => `${label(c.muscle)} ${c.before} → ${plural(c.after, "set")}`)
+    .join(", ");
+
+/** What goes when a draft is replaced or deleted, in its own words. */
+export function lossOf({ plan }: Draft): string {
+  const lifts = plan.days.flatMap((day) => day.slots).length;
+  return `${plan.name}, ${plural(plan.days.length, "day")} and ${lifts ? plural(lifts, "exercise") : "no exercises yet"}`;
 }

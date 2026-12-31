@@ -8,7 +8,7 @@ const envs = (e) => e.kind !== "reduced";
 const S = [];
 /** What must be on screen, so that no other screen is judged by mistake. */
 const IS = {
-  "setup-start": "Build my own split", "setup-goal": "Choose your goal", "setup-priorities": "Muscle priorities|Set muscle priorities", "setup-all-muscles": "^All muscles", "setup-time": "Plan your time", "setup-weekdays": "Sunday|Sun\\b",
+  "setup-start": "Build my own split|Build from scratch", "setup-goal": "Choose your goal", "setup-priorities": "Muscle priorities|Set muscle priorities", "setup-all-muscles": "^All muscles", "setup-time": "Plan your time", "setup-weekdays": "Sunday|Sun\\b",
   "setup-equipment": "Equipment and effort", "setup-volume-short": "Add \\d+ min|Use Standard", "setup-stations": "Benches, racks", "setup-avoid": "^Exercises to avoid", "setup-review": "Save plan",
   "today-fresh": "Start Upper", "today-month": "Start Upper", "today-eight-lifts": "Start Full body A", "today-long": "Start", "today-offers": "suggested set changes?|Your call", "today-active": "Resume workout", "today-deload": "Deload|deload", "today-block-end": "Start next block", "today-return": "Start Upper",
   "today-row-open": "in reserve", "today-deload-sheet": "Deload timing", "today-discard": "Discard this workout",
@@ -16,7 +16,7 @@ const IS = {
   "summary-partial": "finished", "summary-discomfort": "iscomfort", "summary-full": "finished", "summary-block-end": "Block complete", plan: "Workouts", "plan-swap": "in future plans", "plan-new": "start your new plan", editor: "Save changes", "editor-day": "Remove day", "editor-reorder": "Done",
   history: "Week \\d", "history-exercises": "Latest top set|kg", "history-empty": "No workouts|first workout|nothing", "past-session": "kg", trend: "Total work", "settings-local": "Export backup", "settings-signed-in": "Alex Rivera|Backed up",
   welcome: "Create account", "welcome-invite-only": "Sign in", "sign-up": "Your name", "sign-up-cancelled": "Try again", "sign-in": "^Sign in", join: "Join Formline|invited you to Formline", "join-dead": "doesn’t work|no longer|invite", recover: "Create new passkey", account: "Delete account", people: "Maya Lin", "sync-question": "Choose what to keep",
-  "builder-days": "How many days", "builder-setup-resume": "Resume split", "builder-start-over": "Keep draft", "builder-template": "It names the days", "builder-empty": "Tap a lift to add", "builder-picked": "Review day", "builder-search": "Adding to", "builder-muscle": "All muscles", "builder-day": "Finish and go to Day 2", "builder-day-done": "Go to Day 2", "builder-last-day": "Finish & review week",
+  "builder-days": "How many days", "builder-setup-resume": "Resume split", "builder-start-over": "Keep draft", "builder-template": "It names the days|Choose a template", "builder-empty": "Tap a lift to add", "builder-picked": "Review day", "builder-search": "Adding to", "builder-muscle": "All muscles", "builder-day": "Finish and go to Day 2", "builder-day-done": "Go to Day 2", "builder-last-day": "Finish & review week",
   "builder-order": "Choose a number for", "builder-menu": "Rename this day", "builder-name": "Save name", "builder-copy": "Copy lifts into", "builder-lift": "Smallest weight increase", "builder-lift-move": "goes last", "builder-lift-swap": "Same movement", "builder-lift-moved": "moved to",
   "builder-week": "Started[\\s\\S]*Save plan", "builder-week-full": "Review my week", "builder-week-dated": "Mon|Tue", "builder-week-edit": "Tap a day to move it", "builder-week-place": "Tap its new place", "builder-week-moved": "is now", "builder-week-removed": "removed", "builder-week-muscle": "direct sets? a week", "builder-week-stopped": "or remove the day",
   "builder-review": "Keep it as it is", "builder-review-applied": "Undo", "builder-review-kept": "Suggest again", "builder-review-quiet": "Nothing (else )?to suggest", "builder-replace": "Replace your plan",
@@ -204,10 +204,17 @@ const reorder = async (t) => { await builder(t, "moving"); await t.tap("Reorder 
 const openLift = async (t) => { await builder(t, "day"); await t.tap(lift(t, "Cable Curl"), { settle: 600 }); };
 const filter = (t, name) => t.tap(t.page.getByRole("radiogroup", { name: "Find lifts by" }).locator("label").filter({ hasText: name }));
 const B = (id, also, open) => screen("builder", `builder-${id}`, "S27", also, open);
-B("days", ["I05"], async (t) => { await t.seed(null); await t.tap(/^Build my own/); });
+B("days", ["I05"], async (t) => { await t.seed(null); await t.tap(/^(Build my own|Build from scratch)/); });
 B("setup-resume", [], (t) => t.seed(null, { draft: "states" }));
 B("start-over", ["I06"], async (t) => { await t.seed(null, { draft: "states" }); await t.tap("Delete draft"); });
-B("template", ["I05"], async (t) => { await t.seed(null); await t.tap(/^Build my own/); await t.tap(t.sheet().getByRole("button", { name: "Use a template" })); });
+B("template", ["I05"], async (t) => {
+  await t.seed(null);
+  // Newer builds list the templates straight from the first screen.
+  const direct = t.page.getByRole("button", { name: "Start with a template" });
+  if (await direct.count()) return t.tap(direct);
+  await t.tap(/^Build my own/);
+  await t.tap(t.sheet().getByRole("button", { name: "Use a template" }));
+});
 B("empty", ["I11", "I12"], (t) => builder(t, "blank"));
 B("picked", ["I12"], async (t) => { await builder(t, "blank"); await t.tap(listed(t, "barbell-bench-press")); await t.tap(listed(t, "seated-cable-row")); });
 B("search", ["I16"], async (t) => { await builder(t, "blank"); await filter(t, /^Search$/); await t.page.getByRole("searchbox", { name: "Search lifts" }).fill("curl"); });

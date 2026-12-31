@@ -15,6 +15,16 @@ Formline is in use. What works today is in the [guide](docs/GUIDE.md), and what 
 
 - Rest presets, gym profiles and notes on an exercise, planned after V4
 
+**Personalized split.** Implemented and awaiting review in a pull request. Not released. Requirements PS1 to PS4 are in the [spec](.specs/mvp/spec.md#personalized-split-extension), and the [tasks](.specs/mvp/tasks.md#personalized-split) name the tests.
+
+| Milestone | Check | State |
+|---|---|---|
+| PS1 Experience and volume | Answer three questions, or I’ve never lifted, and see a level and volume without entering weekly sets | Implemented, awaiting review |
+| PS2 Split options and templates | Compare two or three weeks with a reason for the recommended one, and fill a template without its layout changing | Implemented, awaiting review |
+| PS3 Starts, drafts and Back | Reach the three starts from the first screen and New plan, replace a draft only after a yes, and open a suggestion in the builder | Implemented, awaiting review |
+| PS4 First weight | Get a first weight for bench press or back squat from a recent set, with nothing saved | Implemented, awaiting review |
+| Extra-set hold | An extra set is held when steady logged time says the day would run past its limit | Implemented, awaiting review |
+
 **Running it**
 
 - [Not there yet](docs/DEPLOY.md#not-there-yet) in the deploy guide: automatic backups away from Fly.io, e-mail recovery and a second machine

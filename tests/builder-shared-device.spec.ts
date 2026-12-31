@@ -187,7 +187,7 @@ test("training that nobody has claimed is neither copied nor replaced until some
   expect(copy.plan.profile).toEqual(before!.plan.profile);
   await builder.save.click();
   await confirm(shared).click();
-  await expect(shared.button(/^Start /)).toBeVisible();
+  await expect(shared.startWorkout).toBeVisible();
   const after = (await log(shared))!;
   expect(after.blockId).not.toBe(before!.blockId);
   expect(after.history).toEqual(before!.history);

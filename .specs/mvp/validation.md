@@ -295,3 +295,29 @@ Counts are working sets. Minutes are estimates. Monday has little room for extra
 | Two windows | Neither reloads, and the notice names the other window. After it closes, Update now works. | Pass |
 | Layout | The notice covers nothing on Today and in a workout at 320, 390 and 1024 px, with 44 px targets. | Pass |
 | An installed app on a real iPhone or Android phone | Not run. | Untested |
+
+## Personalized split
+
+31 December 2026. Local runs on one Mac at merge `9530d43`, one Playwright worker. Synthetic data only.
+
+| Check | Expected and observed result | Result |
+|---|---|---|
+| PS3 Three starts | `tests/personalized-entry.spec.ts` at 390 × 844 and 320 × 568: on first run and under New plan, Get a personalized split, Start with a template and Build from scratch each open what their label says, with nothing in between. Build from scratch under New plan still offers Copy current plan. | Pass |
+| PS1 Someone who has never lifted | Same file and sizes: I’ve never lifted hides the two follow-up questions, and balanced growth reaches the same Review in three steps and saves. `tests/adjust-in-builder.spec.ts`: clearing how long someone has lifted clears what followed it. | Pass |
+| PS2 Templates | Same file and sizes: a template picked by hand starts as its named, empty days. A template filled around priorities keeps its days through the steps, shows Use a different split, and saves. | Pass |
+| PS2 Split options | `tests/personalized-training.spec.ts` at 320 × 568 and 390 × 844, offline with the server stopped: an advanced lifter specializing on chest compares weeks under Choose a split, the first marked Recommended and each other with its own Instead of sentence naming the recommended week, saves the alternative and starts its first workout on Today, without entering previous volume. | Pass |
+| PS2 Saved plan | Same test: the saved plan has the chosen days, the advanced level and chest as a focus, no recent sets, no experience answers anywhere in the stored data, and no Recommended or Instead of sentence in its notes. | Pass |
+| PS3 Drafts | `tests/personalized-entry.spec.ts` at both sizes: a waiting draft hides no start. A number of days or a template asks Replace your draft?, Keep draft goes back to that choice, and only Replace draft puts the new one in its place. | Pass |
+| PS3 Adjust in builder | `tests/adjust-in-builder.spec.ts` at 390 × 844: the chosen week opens in the builder, and Back closes the week, then returns to the same Review. A draft in progress is named, kept on Keep draft and replaced only on Replace draft. A muscle the builder counts differently is named before it opens. | Pass |
+| PS4 First weight | `tests/personalized-training.spec.ts` at both sizes: the estimate is optional, shows a message for each unusable input (a missing number, a weight of 0 or over 999 kg, 0 reps, more than 10 reps), and is never a logged set. | Pass |
+| Text at 200% | `tests/first-screen.spec.ts` at 320 × 568: the question, a waiting draft and the first step can be read whole at 200% text. | Pass |
+| Review | Two independent reviews (planning logic; screens and state) found 19 issues and an earlier integration review 3. Among them: a comparison sentence saved with the plan; alternatives shown without their reason; a recommendation sentence that could count sets above the target as an advantage, or say the other week fits more when it did not; hidden experience answers still setting the level; I’ve never lifted with a chosen level still planning from zero recent sets; automatic volume reading a leftover schedule; Choose a volume level instead counting as a choice; Optional cut off at 200% text at 320 × 568; a number separated from “sets” at 125% and 150% on Review; a replacement draft that failed to store marking the old one as unsaved; 57 places in the browser specs where Today’s start button was found with a pattern that the new Start with a template button also matched. All fixed and retested. | Fixed |
+| Regression | `npm run check` no errors. `CI=1 npx vitest run --project src` passed 2,305 tests in 85 files. `npm run build` and `npm run test:pwa` (offline, updates, no requests outside the app) passed. `prettier --check` clean on every changed file under `src/` and `tests/`. | Pass |
+| Server and memory | `CI=1 npx vitest run --project server --project load` passed 582 tests in 13 files, before the merge of `main` and again after it. | Pass |
+| Chrome | `npx playwright test --project=chrome --workers=1`: 1,083 passed, 7 skipped, none failed, in 56.6 minutes. | Pass |
+| WebKit | WebKit 2359 through `WEBKIT_EXECUTABLE`, `--workers=1`, on `personalized-entry`, `personalized-training`, `adjust-in-builder`, `first-screen`, `builder-starts`, `builder-entry`, `volume-setup`, `v4-setup`, `setup`, `v3-setup`, `v4-journey` and `workout`: 149 passed, 5 skipped, none failed. | Pass |
+| `tests/builder-suggestions.spec.ts:995` | Timed out on `page.reload` in 3 of 6 repeated runs under machine load, and in 6 of 6 on `main` in the same conditions. It passed in the full Chrome run. Not caused by this work. | Known, not caused here |
+| A real iPhone or Android phone, and the installed app | Not run. | Untested |
+| WebKit for the rest of the browser suite | Not run. Only the 12 spec files above ran in WebKit. | Untested |
+| Safari 15.4 | Not run. WebKit 2359 is newer. | Untested |
+| Whether the suggested volumes and splits suit real people over weeks of training | No training study was run. The rules are the app’s own preferences on top of its existing volume targets. | Untested |

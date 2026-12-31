@@ -18,8 +18,12 @@ import {
   type Draft,
 } from "./model";
 import {
+  copyOf,
   copyPlan,
   copyProblem,
+  countChanges,
+  countText,
+  lossOf,
   templateDays,
   templateDraft,
   templates,
@@ -317,5 +321,41 @@ describe("a plan that a split cannot hold", () => {
     expect(
       changed((plan) => (plan.days[0].slots[1].exerciseId = "leg-press")),
     ).toBe("Day 3 has Leg Press twice.");
+  });
+});
+
+describe("a suggestion taken to the builder", () => {
+  it("is the same copy as of a plan in use, with its weight choice", () => {
+    const plan = rich();
+    const before = structuredClone(plan);
+    const d = copyOf(plan, true);
+    expect(chosen(d.plan)).toEqual(chosen(copyPlan(fresh(rich(), 1000)).plan));
+    expect(d).toMatchObject({ view: "week", reuseWeights: true });
+    expect(copyOf(plan).reuseWeights).toBe(false);
+    expect(new Set([...idsOf(d.plan), ...idsOf(plan)]).size).toBe(14);
+    d.plan.days[0].slots[0].sets = 1;
+    d.plan.profile.excluded.push("back-squat");
+    expect(plan).toEqual(before);
+  });
+
+  it("names every muscle that the builder counts otherwise", () => {
+    // A dip is there for the triceps, and trains the chest directly too.
+    const plan = handPlan({ A: [["dip", 3]], B: [["leg-press", 2]] });
+    const changes = countChanges(plan);
+    expect(changes).toEqual([{ muscle: "chest", before: 0, after: 3 }]);
+    expect(countText(changes)).toBe("chest 0 → 3 sets");
+    expect(countChanges(handPlan({ A: [["leg-press", 2]], B: [] }))).toEqual(
+      [],
+    );
+  });
+});
+
+describe("what a replaced draft loses", () => {
+  it("names the split, its days and its exercises", () => {
+    const d = copyPlan(fresh(rich(), 1000));
+    expect(lossOf(d)).toBe("Winter block, 3 days and 4 exercises");
+    expect(lossOf(createDraft(2, null))).toBe(
+      `${PLAN_NAME}, 2 days and no exercises yet`,
+    );
   });
 });

@@ -354,6 +354,11 @@ export function search(
   quick = false,
   /** What a quick look at the same profile already worked out. */
   tried?: Candidate[],
+  /**
+   * Muscles each position must keep to, as a template names them. Nothing
+   * moves off its day, days never swap, and every position stays offered.
+   */
+  fixed?: Muscle[][],
 ): Search {
   const size = profile.days;
   const limits = Array.from(
@@ -903,15 +908,16 @@ export function search(
       const before = score;
       for (const m of active) {
         // Big muscles keep the split. Small ones can go wherever they suit.
-        const days = LARGE.includes(m)
-          ? training.filter((d) => layout[d].includes(m))
-          : training;
+        const days =
+          fixed || LARGE.includes(m)
+            ? training.filter((d) => layout[d].includes(m))
+            : training;
         for (const row of spreads(week, days, m)) {
           const work = workWith(week, m, row);
           if (within(work)) consider(withRow(week, m, row, work));
         }
       }
-      for (const [a, b] of combinations(training, 2)) {
+      for (const [a, b] of fixed ? [] : combinations(training, 2)) {
         const swapped = { ...week };
         for (const m of active)
           swapped[m] = week[m].map((n, i) =>
@@ -950,7 +956,7 @@ export function search(
     week = round(week, layout, span, grow, 1);
     week = round(week, layout, span, maintain, 1);
     // A split should not leave time unused while a muscle is still short.
-    if (active.some((m) => placed(week, m) < target[m])) {
+    if (!fixed && active.some((m) => placed(week, m) < target[m])) {
       layout = limits.map(() => active);
       for (const muscles of [focus, grow, maintain])
         week = round(week, layout, span && size, muscles, 1);
@@ -972,6 +978,10 @@ export function search(
 
   /** Filled weeks for every split, placed by date or by queue position. */
   function* attempts(dates: TrainingDay[] | undefined): Generator<Filled> {
+    if (fixed) {
+      yield fill(fixed, dates ? 0 : size, 0);
+      return;
+    }
     const seen = new Set<string>();
     // Largest day count first, so ties keep the days the user asked for.
     for (let count = size; count >= Math.min(2, size); count--) {
@@ -1029,7 +1039,7 @@ export function search(
   if (lower && active.length)
     filled.push(
       fill(
-        limits.map(() => active),
+        fixed ?? limits.map(() => active),
         schedule ? 0 : size,
         -1,
         lower.week,
@@ -1051,7 +1061,7 @@ export function search(
       for (let again = 0; again < 2; again++) {
         [week] = improve(week, item.layout);
         // Moving work can open room for sets that did not fit before.
-        const full = limits.map(() => active);
+        const full = fixed ?? limits.map(() => active);
         const before = week;
         for (const muscles of [focus, grow, maintain])
           week = round(week, full, 0, muscles, 1);

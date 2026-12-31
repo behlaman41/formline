@@ -33,11 +33,20 @@ const TEMPLATES: [string, string[]][] = [
 const [, , [FOUR, FOUR_DAYS]] = TEMPLATES;
 
 const countSheet = (app: App) => app.sheet("How many days?");
-const templateSheet = (app: App) => app.sheet("Use a template");
-const useTemplate = (app: App) =>
-  countSheet(app).getByRole("button", { name: "Use a template" });
+/** “Start with a template” opens the list itself, with no count before it. */
+const templateSheet = (app: App) => app.sheet("Choose a template");
+const useTemplate = (app: App) => app.setup.fromTemplate;
 const template = (app: App, title: string) =>
   templateSheet(app).getByRole("button", { name: title });
+const pickMyself = (app: App) => app.button("Pick exercises myself");
+/** A row of the list, then its page, then the empty named days. */
+async function chooseTemplate(app: App, title: string, tap = true) {
+  const press = (target: Locator) => (tap ? target.tap() : target.click());
+  await press(template(app, title));
+  await expect(pickMyself(app)).toBeVisible();
+  await expect(app.button("Fill around my priorities")).toBeVisible();
+  await press(pickMyself(app));
+}
 
 /** The draft exactly as it is stored. */
 const stored = (page: Page) =>
@@ -91,14 +100,13 @@ for (const viewport of phones)
       for (const [title, days] of TEMPLATES) {
         await page.evaluate(() => localStorage.clear());
         await app.reload();
-        await builder.start.tap();
         await useTemplate(app).tap();
+        await expect(countSheet(app)).toHaveCount(0);
+        // Every template, in order, with its title and then each day's name.
         await expect(
-          templateSheet(app).locator(".be-templates").getByRole("button"),
-        ).toHaveText(
-          TEMPLATES.map(([title, days]) => `${title} ${days.join(", ")}`),
-        );
-        await template(app, title).tap();
+          templateSheet(app).getByRole("button", { name: / · \d days/ }),
+        ).toHaveText(TEMPLATES.map(([t, d]) => `${t} ${d.join(", ")}`));
+        await chooseTemplate(app, title);
         await expect(app.heading(days[0])).toBeVisible();
         await expect(page.getByRole("dialog")).toHaveCount(0);
         await expectEmptyDays(builder, days);
@@ -114,9 +122,9 @@ for (const viewport of phones)
       const builder = new BuilderScreen(app);
       await builder.watchHands();
       await app.open();
-      await builder.tap(builder.start);
       await builder.tap(useTemplate(app));
       await builder.tap(template(app, FOUR));
+      await builder.tap(pickMyself(app));
       // The first day’s own shortlist is open already.
       await expect(app.button("Upper")).toHaveAttribute("aria-pressed", "true");
       await expect(builder.row(UPPER[0])).toBeInViewport({ ratio: 1 });
@@ -158,30 +166,35 @@ for (const viewport of phones)
       const builder = new BuilderScreen(app);
       await page.clock.install();
       await app.open();
-      await builder.start.tap();
       await doubleTap(page, useTemplate(app), templateSheet(app));
       await expect(templateSheet(app)).toBeVisible();
       expect(await stored(page)).toBeNull();
-      const back = templateSheet(app).getByRole("button", { name: "Back" });
-      await doubleTap(page, back, countSheet(app));
-      await expect(countSheet(app)).toBeVisible();
-
-      await useTemplate(app).tap();
+      // A double tap on a row opens its page, and starts nothing yet.
+      await doubleTap(page, template(app, FOUR), pickMyself(app));
+      await expect(pickMyself(app)).toBeVisible();
+      expect(await stored(page)).toBeNull();
+      const back = page.getByRole("dialog").getByRole("button", {
+        name: /^Back/,
+      });
+      await doubleTap(page, back, template(app, FOUR));
       await expect(templateSheet(app)).toBeVisible();
+
+      await template(app, FOUR).tap();
+      await expect(pickMyself(app)).toBeVisible();
       // The place of the second view is in the history before Back is pressed.
       await expect
         .poll(() => page.evaluate(() => history.state?.formline?.layer))
         .toBe(2);
       await page.goBack();
-      await expect(countSheet(app)).toBeVisible();
+      await expect(templateSheet(app)).toBeVisible();
       await page.goBack();
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(builder.start).toBeFocused();
+      await expect(useTemplate(app)).toBeFocused();
       expect(await stored(page)).toBeNull();
 
-      await builder.start.tap();
       await useTemplate(app).tap();
-      await doubleTap(page, template(app, FOUR), builder.toDay);
+      await template(app, FOUR).tap();
+      await doubleTap(page, pickMyself(app), builder.toDay);
       await expect(app.heading("Upper A")).toBeVisible();
       await expectEmptyDays(builder, FOUR_DAYS);
     });
@@ -192,14 +205,11 @@ for (const viewport of phones)
       const { page } = app;
       const builder = new BuilderScreen(app);
       await app.open();
-      await builder.start.focus();
-      await page.keyboard.press("Enter");
-      await expect(countSheet(app)).toBeVisible();
       await useTemplate(app).focus();
       await page.keyboard.press("Enter");
       const sheet = templateSheet(app);
       await expect(
-        sheet.getByRole("heading", { name: "Use a template" }),
+        sheet.getByRole("heading", { name: "Choose a template" }),
       ).toBeFocused();
       await sheet.getByRole("button", { name: "Close" }).focus();
       for (const [title] of TEMPLATES) {
@@ -207,13 +217,16 @@ for (const viewport of phones)
         await expect(template(app, title)).toBeFocused();
         await expect(template(app, title)).toBeInViewport({ ratio: 1 });
       }
+      // Into a template's page and out again, one view at a time.
+      await page.keyboard.press("Enter");
+      await expect(pickMyself(app)).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(
-        countSheet(app).getByRole("heading", { name: "How many days?" }),
+        sheet.getByRole("heading", { name: "Choose a template" }),
       ).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(builder.start).toBeFocused();
+      await expect(useTemplate(app)).toBeFocused();
       expect(await stored(page)).toBeNull();
     });
 
@@ -230,17 +243,22 @@ for (const viewport of phones)
         );
         await builder.tap(builder.start);
         await expect(countSheet(app)).toBeVisible();
-        await expectAccess(page, "How many days, with templates");
+        await expectAccess(page, "How many days");
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("dialog")).toHaveCount(0);
         await builder.tap(useTemplate(app));
         await expect(templateSheet(app)).toBeVisible();
-        await expectAccess(page, "Use a template");
-        const words = templateSheet(app).getByText(/^It names the days/);
+        await expectAccess(page, "Choose a template");
+        const words = templateSheet(app).locator("p").first();
         await expect(words).toHaveCSS(
           "font-size",
           text === "200%" ? "32px" : "16px",
         );
         const last = template(app, TEMPLATES.at(-1)![0]);
         await builder.tap(last);
+        await expect(pickMyself(app)).toBeVisible();
+        await expectAccess(page, "A template's page");
+        await builder.tap(pickMyself(app));
         await expect(app.heading("Push A")).toBeVisible();
       });
   });
@@ -253,10 +271,9 @@ test("a template keeps training preferences, and the plan in use as it is", asyn
   const builder = new BuilderScreen(app);
   const before = await builder.saved();
   await builder.askForPlan();
-  await builder.start.tap();
   await useTemplate(app).tap();
   await expect(templateSheet(app)).not.toContainText("replaces");
-  await template(app, FOUR).tap();
+  await chooseTemplate(app, FOUR);
   await expectEmptyDays(builder, FOUR_DAYS);
   await builder.pick(UPPER.slice(0, 1));
   await builder.kept();
@@ -280,9 +297,8 @@ test("a template is there offline, and resumes after the app was closed", async 
   await app.readyOffline();
   await server.stop();
   await expect(fetch(server.url)).rejects.toThrow();
-  await builder.start.tap();
   await useTemplate(app).tap();
-  await template(app, FOUR).tap();
+  await chooseTemplate(app, FOUR);
   await builder.tap(builder.day(2));
   await builder.pick(LOWER.slice(0, 1));
   await builder.kept();
@@ -341,9 +357,9 @@ function inUse(change?: (plan: Plan) => void): State {
 async function restore(app: App, state: State) {
   await app.open();
   await app.chooseBackup({ name: "plan.json", content: exportData(state) });
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
 }
-/** Plan → New plan → Build my own split. */
+/** Plan → New plan → Build from scratch. */
 async function askForStart(app: App) {
   const builder = new BuilderScreen(app);
   await builder.askForPlan();
@@ -529,7 +545,7 @@ test("nothing can be copied before there is a plan", async ({ app }) => {
   const builder = new BuilderScreen(app);
   await app.open();
   await builder.start.tap();
-  await expect(useTemplate(app)).toBeVisible();
+  await expect(countSheet(app)).toBeVisible();
   await expect(copyPlan(app)).toHaveCount(0);
   await expect(countSheet(app)).not.toContainText("copied");
 });
@@ -551,35 +567,43 @@ for (const from of ["template", "copy"] as const)
     const builder = new BuilderScreen(app);
     await builder.askForPlan();
     const before = await stored(page);
+    // The sheet the choice is made on, which Keep draft leads back to.
     const open = async () => {
-      await builder.start.tap();
-      const old = app.sheet("Replace your old draft?");
-      await expect(old).toContainText("Your plan and History stay.");
-      await old.getByRole("button", { name: "Replace draft" }).tap();
-      await expect(countSheet(app)).toContainText(
-        "Choosing a number or copying your plan replaces your old draft.",
-      );
       if (from === "template") {
         await useTemplate(app).tap();
-        await expect(templateSheet(app)).toContainText(
-          "Choosing one replaces your old draft.",
-        );
+        await template(app, FOUR).tap();
+        await expect(pickMyself(app)).toBeVisible();
+      } else {
+        await builder.start.tap();
+        await expect(copyPlan(app)).toBeVisible();
       }
       expect(await stored(page)).toBe(before);
     };
+    const choice = () =>
+      from === "template" ? pickMyself(app) : copyPlan(app);
+    // Looking writes nothing, and closing keeps it.
     await open();
-    const sheet = from === "template" ? templateSheet(app) : countSheet(app);
-    await sheet.getByRole("button", { name: "Close" }).tap();
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).tap();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await stored(page)).toBe(before);
 
+    // Choosing asks first, at the moment it would be written over.
     await open();
-    if (from === "template") {
-      await template(app, FOUR).tap();
-      await expectEmptyDays(builder, FOUR_DAYS);
-    } else {
-      await copyPlan(app).tap();
-      await expect(app.heading("Winter block")).toBeVisible();
-    }
+    await choice().tap();
+    const replace = app.sheet("Replace your draft?");
+    await expect(replace).toContainText(
+      "There is a split here that can’t be opened in this version of Formline.",
+    );
+    await expect(replace).toContainText("Your plan and History stay.");
+    expect(await stored(page)).toBe(before);
+    await replace.getByRole("button", { name: "Keep draft" }).tap();
+    await expect(replace).toHaveCount(0);
+    await expect(choice()).toBeVisible();
+    expect(await stored(page)).toBe(before);
+
+    await choice().tap();
+    await replace.getByRole("button", { name: "Replace draft" }).tap();
+    if (from === "template") await expectEmptyDays(builder, FOUR_DAYS);
+    else await expect(app.heading("Winter block")).toBeVisible();
     expect(await stored(page)).not.toBe(before);
   });

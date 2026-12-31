@@ -399,7 +399,7 @@ test("an empty day keeps a split from being saved", async ({ app }) => {
   await builder.tap(builder.week);
   await builder.save.click();
   await expect(app.page.getByRole("alert")).toContainText("Day 2");
-  await expect(app.button(/^Start /)).toHaveCount(0);
+  await expect(app.startWorkout).toHaveCount(0);
   await builder.kept();
   await app.reload();
   await expect(builder.save).toBeVisible();

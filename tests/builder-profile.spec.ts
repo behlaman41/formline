@@ -458,7 +458,7 @@ accountTest.describe("people with accounts", () => {
       await expectOwnStart(builder);
       // Training goes on meanwhile, and so does the question.
       await shared.tab("Today");
-      await shared.button(/^Start /).click();
+      await shared.startWorkout.click();
       await shared.workout.log(1, { kg: "60", reps: "10", rir: "2" });
       await shared.reload();
       await expect(shared.workout.set(1)).toBeVisible();

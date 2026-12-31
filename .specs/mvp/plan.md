@@ -2,6 +2,8 @@
 
 ## Approach
 
+Personalized splits: ship the three starts and experience intake through the existing setup trail (PS1, PS3), compare plans inside the existing worker and carry the selected result through the existing editor and save gate (PS2, PS3), then offer opt-in first-weight guidance inside the workout (PS4). Keep intake, alternate weeks and weight calculations out of the synced schema. Exercise the journeys on both phone sizes, including Back, unavailable equipment, draft collision, and replacement cancellation.
+
 Build the [shared interfaces](build.md) in parallel, then exercise setup, editing, offline sessions, progression, deload, restore and restart as a single journey. Preserve regression coverage for the earlier rollover issues.
 
 ## Structure

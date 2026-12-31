@@ -47,10 +47,19 @@ import { canMove, play, watchQuietChange } from "../ui/motion";
 import { coverTap } from "../ui/tap";
 import { Mark, SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
-import { GoalGlyph, Sheet, Way } from "./parts";
+import { templates } from "../builder/starts";
+import { defaultVolume } from "../planning/levels";
+import TrainingExperience from "./TrainingExperience";
+import {
+  autoVolume,
+  experienceSummary,
+  isFirstTimer,
+  type ExperienceAnswers,
+} from "./experience";
+import { GoalGlyph, Sheet } from "./parts";
 import { seedSchedule, withoutSchedule } from "./schedule";
 import { START } from "./trail";
-import { applyExtraMinutes } from "./volume-meta";
+import { applyExtraMinutes, volumeNames } from "./volume-meta";
 import { warmPlannerWorker } from "./worker-client";
 import WeekFields from "./WeekFields";
 import Slider from "../ui/Slider";
@@ -647,6 +656,15 @@ export default function Goals({
   onRestore,
   question,
   own,
+  answers,
+  onAnswers,
+  autoStyle,
+  onStyle,
+  volumeChosen,
+  onAutoVolume,
+  templateName,
+  onReleaseTemplate,
+  simple = false,
 }: {
   step: number;
   /** True when returning to Goals from PlanEditor Review. */
@@ -680,13 +698,30 @@ export default function Goals({
   onRestore?: () => void;
   /** Asked before the first step: how to get a plan. */
   question?: { title: string; text?: string };
-  /** The answer to it that leads to a split of one's own. */
+  /** The ways to start a plan, shown on the opening question. */
   own?: ReactNode;
+  /** A new suggestion asks about training experience on its first step. */
+  answers?: ExperienceAnswers;
+  onAnswers?: (answers: ExperienceAnswers) => void;
+  autoStyle?: boolean;
+  onStyle?: (style: Profile["splitStyle"]) => void;
+  volumeChosen?: boolean;
+  onAutoVolume?: () => void;
+  /** A template whose days this suggestion fills. Its day count stays. */
+  templateName?: string;
+  /** Drops the template and carries on with a personalized split. */
+  onReleaseTemplate?: () => void;
+  /** Someone who never lifted and wants balance: no priorities step, fewer choices. */
+  simple?: boolean;
 }) {
   const [tuning, setTuning] = useState(false);
   const [avoiding, setAvoiding] = useState(false);
   const [checking, setChecking] = useState(false);
   const [cleared, setCleared] = useState(false);
+  /** Simple path: style and experience folded away until asked for. */
+  const [more, setMore] = useState(false);
+  /** Simple path: volume is automatic until someone opens it. */
+  const [manualVolume, setManualVolume] = useState(startSection === "volume");
   /** The weekdays chosen for each day count, until they are turned off. */
   const chosen = useRef(new Map<number, TrainingDay[]>());
   const [shortfall, setShortfall] = useState<string | null>(null);
@@ -905,29 +940,49 @@ export default function Goals({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [step, trained, profile.equipment, profile.accessories, profile.excluded],
   );
+  /** The steps shown. A history entry on priorities keeps all four. */
+  const order = simple && step !== 1 ? [0, 2, 3] : [0, 1, 2, 3];
+  const at = order.indexOf(step);
+  const lockedDays = templateName
+    ? (templates.find((t) => t.name === templateName)?.days.length ??
+      profile.days)
+    : null;
   const problem =
     step === 1
       ? musclesProblem(profile)
-      : step === 3 && !profile.equipment.length
-        ? "Choose at least one type of equipment."
-        : gaps.length === trained.length && gaps.length
-          ? "No exercises are left. Add equipment or allow more exercises."
-          : null;
+      : step >= 2 && lockedDays && profile.days !== lockedDays
+        ? `${templateName} has ${lockedDays} days. Choose ${lockedDays} weekdays, or use a different split.`
+        : step === 3 && !profile.equipment.length
+          ? "Choose at least one type of equipment."
+          : gaps.length === trained.length && gaps.length
+            ? "No exercises are left. Add equipment or allow more exercises."
+            : null;
 
+  /** Whether the estimating picker is on screen, the only source of a shortfall. */
+  const picking =
+    step === 3 &&
+    !problem &&
+    profile.goal !== "maintain" &&
+    !templateName &&
+    (!simple || manualVolume);
   useEffect(() => {
-    if (step !== 3 || problem || profile.goal === "maintain") {
+    if (!picking) {
       setShortfall(null);
       setVolBusy(false);
     }
-  }, [step, problem, profile.goal]);
+  }, [picking]);
 
   const next = () => {
     if (problem) return;
-    if (step === 1) {
+    // Priorities that can't be built from send the simple path through that step.
+    const skipping = simple && step === 0;
+    if (skipping && musclesProblem(profile)) return onStep(1);
+    if (step === 1 || skipping) {
       const reconciled = reconcileGoal(profile);
       if (!same(reconciled, profile)) onChange(reconciled);
     }
-    if (step < steps.length - 1) onStep(step + 1);
+    const following = order[at + 1];
+    if (following !== undefined) onStep(following);
     else onFinish();
   };
 
@@ -940,6 +995,107 @@ export default function Goals({
           text: undefined,
         }
       : steps[step];
+
+  /** A template keeps its layout, so its count and style are not asked. */
+  const lock = templateName && (
+    <Field
+      title={templateName}
+      aside={`${lockedDays} days`}
+      note="Formline fills these days around your answers. The template sets how many."
+    >
+      <button
+        type="button"
+        className="fs-secondary"
+        onClick={onReleaseTemplate}
+      >
+        Use a different split
+      </button>
+    </Field>
+  );
+  const styleField = !templateName && (
+    <Field
+      title="Workout style"
+      noteClass="fs-style-note"
+      note={
+        autoStyle
+          ? "Compare layouts for your priorities and available time."
+          : profile.splitStyle === "focused"
+            ? "Group related lifts into push, pull and leg sessions."
+            : "Mix muscle groups across the week to fit your time."
+      }
+    >
+      <Segments<"auto" | "focused" | "flexible">
+        label="Workout style"
+        value={autoStyle ? "auto" : (profile.splitStyle ?? "flexible")}
+        options={[
+          ...(onStyle ? [{ value: "auto" as const, label: "Auto" }] : []),
+          { value: "focused", label: "Focused" },
+          { value: "flexible", label: "Flexible" },
+        ]}
+        onChange={(value) => {
+          const splitStyle = value === "auto" ? undefined : value;
+          if (onStyle) onStyle(splitStyle);
+          else set({ splitStyle });
+        }}
+      />
+    </Field>
+  );
+  const experienceField = (
+    <Field title="Lifting experience">
+      <Segments
+        label="Lifting experience"
+        value={profile.experience}
+        options={[
+          { value: "beginner", label: "Beginner" },
+          { value: "intermediate", label: "Intermediate" },
+          { value: "advanced", label: "Advanced" },
+        ]}
+        onChange={(experience) => set({ experience })}
+      />
+    </Field>
+  );
+  /** Estimates assume a free layout, so a template only offers the levels. */
+  const volumeControl = templateName ? (
+    <Segments<VolumeLevel>
+      label="Training volume"
+      value={profile.volume ?? defaultVolume(profile.experience)}
+      options={(["lean", "standard", "high"] as const).map((v) => ({
+        value: v,
+        label: volumeNames[v],
+      }))}
+      onChange={onPickVolume}
+    />
+  ) : (
+    <VolumePicker
+      profile={profile}
+      suggestedLevel={
+        answers?.duration || answers?.override ? autoVolume(profile) : undefined
+      }
+      manualRecent={manualRecent}
+      logged={logged}
+      usingLogged={usingLogged}
+      scrollContainer={scrollRef}
+      onShortfallChange={setShortfall}
+      onCalculatingChange={setVolBusy}
+      onSelectLevel={onPickVolume}
+      onSelectLogged={onPickLogged}
+      onApplyMinutes={(extra) => onChange(applyExtraMinutes(profile, extra))}
+      onEditTime={() => onStep(2)}
+    />
+  );
+  const keepOther = (on: boolean) => {
+    const { keepOtherVolume: _, ...rest } = profile;
+    onChange(on ? { ...rest, keepOtherVolume: true } : rest);
+  };
+  /** What the answers chose, said once wherever volume is automatic. */
+  const summary = onAnswers && answers && experienceSummary(answers, profile);
+  const starter =
+    answers && isFirstTimer(answers) && !volumeChosen && !usingLogged;
+  const volumeNote = templateName
+    ? "Set totals for this layout appear on Review, once its days are filled."
+    : summary && !simple
+      ? `${summary}.${volumeChosen ? " You chose this volume." : ""}`
+      : undefined;
 
   const restore = onRestore && (
     <button type="button" className="fs-quiet fs-restore" onClick={onRestore}>
@@ -964,7 +1120,7 @@ export default function Goals({
           <span className="fs-brand">Formline</span>
         )}
         <span className="fs-nav-mid" ref={stepMidRef}>
-          {!starting && `Step ${step + 1} of ${steps.length}`}
+          {!starting && `Step ${at + 1} of ${order.length}`}
         </span>
         {aside && (
           <button type="button" className="fs-action" onClick={aside.onClick}>
@@ -977,8 +1133,8 @@ export default function Goals({
           className={`fs-progress ${freshProgress ? "is-entering" : ""}`}
           aria-hidden="true"
         >
-          {steps.map((s, i) => (
-            <i key={s.title} className={i <= step ? "is-on" : ""} />
+          {order.map((s, i) => (
+            <i key={steps[s].title} className={i <= at ? "is-on" : ""} />
           ))}
         </div>
       )}
@@ -995,21 +1151,14 @@ export default function Goals({
 
           {starting && (
             <>
-              <div className="fs-ways">
-                <Way
-                  glyph={<GoalGlyph goal="specialize" />}
-                  title="Suggest a plan"
-                  text="Formline picks lifts for your goal."
-                  onClick={() => onStep(0)}
-                />
-                {own}
-              </div>
+              <div className="fs-ways">{own}</div>
               {restore}
             </>
           )}
 
           {step === 0 && (
             <>
+              {lock}
               <div
                 className="fs-surface fs-goals"
                 role="radiogroup"
@@ -1032,6 +1181,9 @@ export default function Goals({
                   </label>
                 ))}
               </div>
+              {onAnswers && answers && (
+                <TrainingExperience answers={answers} onChange={onAnswers} />
+              )}
               {reuseWeights !== undefined && (
                 <Field title="Starting weights" note="Your history stays.">
                   <Segments
@@ -1074,14 +1226,16 @@ export default function Goals({
 
           {step === 2 && (
             <>
-              <Field title="Days per week">
-                <Segments
-                  label="Days per week"
-                  value={profile.days}
-                  options={numbers([2, 3, 4, 5, 6], profile.days, "days")}
-                  onChange={setDays}
-                />
-              </Field>
+              {lock || (
+                <Field title="Days per week">
+                  <Segments
+                    label="Days per week"
+                    value={profile.days}
+                    options={numbers([2, 3, 4, 5, 6], profile.days, "days")}
+                    onChange={setDays}
+                  />
+                </Field>
+              )}
               {/* Above what it swaps, so it stays under the thumb that toggles it. */}
               <section className="fs-field fs-week">
                 <div className="fs-surface">
@@ -1097,11 +1251,15 @@ export default function Goals({
                           ? {
                               ...profile,
                               schedule: seedSchedule(
-                                profile.days,
+                                lockedDays ?? profile.days,
                                 profile.minutes,
                               ),
+                              ...(lockedDays && { days: lockedDays }),
                             }
-                          : withoutSchedule(profile),
+                          : {
+                              ...withoutSchedule(profile),
+                              ...(lockedDays && { days: lockedDays }),
+                            },
                       );
                     }}
                   />
@@ -1114,6 +1272,13 @@ export default function Goals({
                 {profile.schedule && (
                   <div className="fs-week-body">
                     <WeekFields profile={profile} onChange={onChange} />
+                    {lockedDays && (
+                      <p className="fs-note">
+                        {lockedDays === 2
+                          ? "To move a day, add the new day first."
+                          : "To move a day, turn one off, then turn another on."}
+                      </p>
+                    )}
                     <p className="fs-note">Includes warm-up and rest.</p>
                   </div>
                 )}
@@ -1124,42 +1289,48 @@ export default function Goals({
                   onChange={(minutes) => set({ minutes })}
                 />
               )}
-              <Field
-                title="Workout style"
-                noteClass="fs-style-note"
-                note={
-                  profile.splitStyle === "focused"
-                    ? "Group related lifts into push, pull and leg sessions."
-                    : "Mix muscle groups across the week to fit your time."
-                }
-              >
-                <Segments<"focused" | "flexible">
-                  label="Workout style"
-                  value={profile.splitStyle ?? "flexible"}
-                  options={[
-                    { value: "focused", label: "Focused" },
-                    { value: "flexible", label: "Flexible" },
-                  ]}
-                  onChange={(splitStyle) => set({ splitStyle })}
-                />
-              </Field>
-              <Field title="Lifting experience">
-                <Segments
-                  label="Lifting experience"
-                  value={profile.experience}
-                  options={[
-                    { value: "beginner", label: "Beginner" },
-                    { value: "intermediate", label: "Intermediate" },
-                    { value: "advanced", label: "Advanced" },
-                  ]}
-                  onChange={(experience) => set({ experience })}
-                />
-              </Field>
+              {simple ? (
+                <div className="fs-rows">
+                  <button
+                    type="button"
+                    className="fs-link-row"
+                    aria-expanded={more}
+                    onClick={() => setMore(!more)}
+                  >
+                    <span>
+                      <b>More options</b>
+                      <small>Optional</small>
+                    </span>
+                    <ChevronRight
+                      size={22}
+                      aria-hidden="true"
+                      className={more ? "is-open" : ""}
+                    />
+                  </button>
+                  {more && (
+                    <div className="fs-tuning">
+                      {styleField}
+                      {experienceField}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {styleField}
+                  {experienceField}
+                </>
+              )}
             </>
           )}
 
           {step === 3 && (
             <>
+              {answers && isFirstTimer(answers) && (
+                <p className="fs-lead">
+                  No strength test or maxes needed. Start light: your next
+                  workouts follow the sets you log.
+                </p>
+              )}
               <Field title="Equipment">
                 <div className="ui-chips">
                   {equipment.map((t) => (
@@ -1247,8 +1418,9 @@ export default function Goals({
                   <Field
                     title="Training volume"
                     headingRef={volumeHeading}
+                    note={volumeNote}
                     aside={
-                      volBusy ? (
+                      picking && volBusy ? (
                         <span
                           className="fs-vol-status"
                           role="status"
@@ -1259,32 +1431,92 @@ export default function Goals({
                       ) : undefined
                     }
                   >
-                    <VolumePicker
-                      profile={profile}
-                      manualRecent={manualRecent}
-                      logged={logged}
-                      usingLogged={usingLogged}
-                      scrollContainer={scrollRef}
-                      onShortfallChange={setShortfall}
-                      onCalculatingChange={setVolBusy}
-                      onSelectLevel={onPickVolume}
-                      onSelectLogged={onPickLogged}
-                      onApplyMinutes={(extra) =>
-                        onChange(applyExtraMinutes(profile, extra))
-                      }
-                      onEditTime={() => onStep(2)}
-                    />
+                    {starter && !manualVolume ? (
+                      <>
+                        {simple && <p className="fs-note">{summary}.</p>}
+                        {/* Opening the levels is not a pick: the automatic
+                            one shows as current until another is chosen. */}
+                        <button
+                          type="button"
+                          className="fs-secondary"
+                          onClick={() => setManualVolume(true)}
+                        >
+                          Choose a volume level instead
+                        </button>
+                      </>
+                    ) : starter ? (
+                      <>
+                        {simple && <p className="fs-note">{summary}.</p>}
+                        {volumeControl}
+                      </>
+                    ) : simple ? (
+                      <>
+                        <p className="fs-note">
+                          Set for you:{" "}
+                          {summary ??
+                            volumeNames[
+                              profile.volume ??
+                                defaultVolume(profile.experience)
+                            ]}
+                          .
+                        </p>
+                        <div className="fs-rows">
+                          <button
+                            type="button"
+                            className="fs-link-row"
+                            aria-expanded={manualVolume}
+                            onClick={() => setManualVolume(!manualVolume)}
+                          >
+                            <span>
+                              <b>Choose it myself</b>
+                              <small>Lean, Standard or High</small>
+                            </span>
+                            <ChevronRight
+                              size={22}
+                              aria-hidden="true"
+                              className={manualVolume ? "is-open" : ""}
+                            />
+                          </button>
+                        </div>
+                        {manualVolume && volumeControl}
+                      </>
+                    ) : (
+                      volumeControl
+                    )}
+                    {volumeChosen && onAutoVolume && (
+                      <button
+                        type="button"
+                        className="fs-quiet"
+                        onClick={onAutoVolume}
+                      >
+                        Use automatic volume
+                      </button>
+                    )}
+                    {autoStyle && !templateName && !starter && (
+                      <p className="fs-note">
+                        Estimates use{" "}
+                        {profile.splitStyle === "focused"
+                          ? "Focused"
+                          : "Flexible"}{" "}
+                        workouts. Review compares both styles.
+                      </p>
+                    )}
                   </Field>
                 ))}
               {profile.goal === "specialize" && !problem && (
                 <Field title="Other muscles">
-                  <OtherVolume
-                    profile={profile}
-                    onChange={(on) => {
-                      const { keepOtherVolume: _, ...rest } = profile;
-                      onChange(on ? { ...rest, keepOtherVolume: true } : rest);
-                    }}
-                  />
+                  {templateName ? (
+                    <div className="fs-surface">
+                      <SwitchRow
+                        title="Keep other muscles at full volume"
+                        note="Other growing muscles take fewer sets by default."
+                        checked={!!profile.keepOtherVolume}
+                        onChange={keepOther}
+                      />
+                    </div>
+                  ) : (
+                    <OtherVolume profile={profile} onChange={keepOther} />
+                  )}
                 </Field>
               )}
               <div className="fs-rows">

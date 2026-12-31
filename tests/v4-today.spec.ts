@@ -128,7 +128,7 @@ for (const [width, height] of [
     await setup.next("Equipment and effort");
     await setup.build();
     await app.button("Save plan").click();
-    const start = app.button(/^Start /);
+    const start = app.startWorkout;
     await expect(start).toBeVisible();
     expect(await travel(page)).toBe(0);
     expect((await start.boundingBox())!.height).toBe(48);

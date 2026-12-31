@@ -16,6 +16,14 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - **Block complete** leads to a new plan with **Make a new plan instead**, and Plan leads from a finished block to what comes next.
 - **Plan says when a split is waiting** and resumes it there.
 - **Delete draft** for a split in progress, on the first screen, after New plan and at the end of the week. It says what goes and what stays.
+- **Three ways to start a plan.** The first screen and **Plan → New plan** offer **Get a personalized split**, **Start with a template** and **Build from scratch**. **Restore a backup** stays below them on the first screen.
+- **A template filled around your priorities.** After **Start with a template**, choose a layout, then **Pick exercises myself** for its named, empty days, or **Fill around my priorities** to go through the setup steps with that layout. The template keeps its days and their number. **Use a different split** lets it go. If a day of it can’t be filled, Formline says so instead of using another layout.
+- **Training experience without a test.** The first step of a personalized split asks **How long have you been lifting?**, then how often you train lately and how squats, presses and rows feel, each with **Not sure**. The answers suggest Beginner, Intermediate or Advanced. You can pick another level, and **Use my answers** goes back to theirs. **I’ve never lifted** skips the other two questions, and Formline starts you with fewer sets and builds from there. With balanced growth that path has three steps.
+- **Volume is set for you.** A new plan takes the volume level that suits your experience, or Lean when Standard won’t fit your days and time. Nothing asks for weekly set counts. You can still choose Lean, Standard or High, and **Use automatic volume** goes back.
+- **Compare splits on Review.** A new suggested plan shows two or three different weeks under **Choose a split**, the **Recommended** one first with one sentence on why. Each other week has its own sentence on how its days and sets differ from the recommended one, and **Weekly sets by muscle** lists the totals. The plan you save keeps its usual name, such as Balanced growth, and leaves the comparison on Review. **Workout style** has a new **Auto**, which compares Focused and Flexible weeks for you.
+- **Adjust in builder** on Review opens the suggestion as a split of your own in the builder, and the suggestion stays as it was. If the builder counts some muscles’ sets differently, it says which before it opens.
+- **A first weight for bench press and squat.** The first time you do Barbell Bench Press or Back Squat, with nothing earlier to go by, the target sheet has **Remember a recent set?**. Enter a controlled set from the last four weeks, up to 10 reps, and **Show estimate** suggests a lighter weight for your target reps. It is not saved, not logged and not a max test.
+- **An extra set waits when your workouts run long.** When your last workouts of a day, done as planned, steadily took long enough that one more set would likely go past the day’s time limit, the extra set is held, and Formline says how long those workouts took. You can still add sets yourself.
 
 ### Changed
 
@@ -48,6 +56,9 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Deleting a workout of this week says where it returns in the queue.
 - Back in a workout that you opened from a past one says **Past workout**.
 - Today, the workout and History say exercise, workout and deload throughout, and each explains a deload once as “deload (lighter week)”.
+- **How do you want to start?** and **How do you want to start your new plan?** now offer three starts in place of **Suggest a plan** and **Build my own split**. **Build from scratch** asks **How many days?** and still offers **Copy current plan**. Templates have their own start.
+- A split in progress no longer takes the place of a start. Starting a new one over it asks **Replace your draft?** and names what would go. **Keep draft** goes back to where you were.
+- An offer of an extra set gives the minutes from your logged workout time, when that time is steady.
 
 ### Fixed
 

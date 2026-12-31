@@ -204,7 +204,7 @@ test("Block complete leads to a new plan, and Cancel back to it", async ({
   // The block is over already, so nothing ends it.
   await expect(replacing(app)).not.toContainText("ends the current block");
   await replacing(app).getByRole("button", { name: "Replace plan" }).click();
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   await app.saved();
   expect((await log(app)).blockComplete).toBe(false);
 });
@@ -308,7 +308,7 @@ test("a split waits while a workout is open", async ({ app }) => {
   await builder.back.click();
   await app.button("Cancel").click();
   await app.tab("Today");
-  await app.button(/^Start /).click();
+  await app.startWorkout.click();
   await expect(app.workout.screen).toBeVisible();
   await app.button(/^Today, workout/).click();
   await app.tab("Plan");

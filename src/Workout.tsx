@@ -110,6 +110,8 @@ import {
   Stepper,
 } from "./workout/parts";
 import SetLog from "./workout/SetLog";
+import StartingWeight from "./workout/StartingWeight";
+import { offersStartingWeight } from "./workout/starting-weight";
 import { plannedSlot } from "./workout/swap";
 import "./workout.css";
 
@@ -1276,6 +1278,13 @@ function LiveWorkout({
           entry={entry}
           target={`${goal} ${target}, ${effort} in reserve${eachSide}`}
           previous={previous?.entry ?? null}
+          starting={offersStartingWeight({
+            entry,
+            hasHistory: !!previous,
+            deload: session.deload,
+            swapped: !!swapped,
+            caution,
+          })}
           onClose={() => setOpen(null)}
         />
       )}
@@ -1497,11 +1506,14 @@ function TargetSheet({
   entry,
   target,
   previous,
+  starting,
   onClose,
 }: {
   entry: Entry;
   target: string;
   previous: Entry | null;
+  /** Offer an optional reference for a first weight. */
+  starting: boolean;
   onClose: () => void;
 }) {
   return (
@@ -1526,6 +1538,7 @@ function TargetSheet({
         )}
         <h3>Reps in reserve (RIR)</h3>
         <Notes items={["Reps you could still do. Logging it is optional."]} />
+        {starting && <StartingWeight entry={entry} />}
       </div>
     </Sheet>
   );

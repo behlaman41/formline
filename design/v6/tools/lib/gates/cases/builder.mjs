@@ -1,4 +1,4 @@
-// The split builder: from “Build my own split” to Today (S27), and putting its days
+// The split builder: from “Build from scratch” to Today (S27), and putting its days
 // and lifts somewhere else (I26). The probes are those of “Extension · Split
 // builder” in direction.md.
 import { readWords } from "../words.mjs";
@@ -134,8 +134,8 @@ export async function words(t, id, rows) {
 }
 
 // ------------------------------------------------------------------------- S27
-/** On the first screen. Builds up to 0.9.0 call it “Build my own”. */
-const OWN = /^Build my own( split)?$/;
+/** On the first screen. Older builds call it “Build my own” or “Build my own split”. */
+const OWN = /^(Build my own( split)?|Build from scratch)$/;
 add("entry-setup", "From the first screen of Setup into an empty week, out and back", async (t) => {
   await t.seed(null);
   const own = t.button(OWN);
@@ -154,7 +154,7 @@ add("entry-setup", "From the first screen of Setup into an empty week, out and b
   await tapRow(t, "barbell-bench-press");
   await t.tap("Back", { settle: 800 });
   const resume = t.page.getByRole("button", { name: /^Resume split/ });
-  const told = t.probe("resume-offered", "S27.E S27.C", "Leaving keeps the draft. The first screen offers it with how far it is, and to delete it", async () => ({ resume: flat((await resume.locator("b").allInnerTexts()).join(" ")), kept: flat((await resume.locator("small").allInnerTexts()).join(" ")), over: await t.page.getByRole("button", { name: "Delete draft" }).count() }), (v) => v.resume === "Resume split · 1 of 6 days" && v.kept === "Your unfinished draft, saved on this device." && v.over === 1);
+  const told = t.probe("resume-offered", "S27.E S27.C", "Leaving keeps the draft. The first screen offers it with how far it is, and to delete it", async () => ({ resume: flat((await resume.locator("b").allInnerTexts()).join(" ")), kept: flat((await resume.locator("small").allInnerTexts()).join(" ")), over: await t.page.getByRole("button", { name: "Delete draft" }).count() }), (v) => v.resume === "Resume split · 1 of 6 days" && /^Your unfinished draft, (saved )?on this device\.$/.test(v.kept) && v.over === 1);
   await told.now({ within: 1500 });
   await t.tap(resume, { settle: 900 });
   await told.wrong("in the builder");
@@ -181,7 +181,7 @@ add("entry-plan", "From Plan into the builder, with a plan and a log", async (t)
   const was = JSON.stringify((await t.state()).plan);
   await t.tap("New plan", { settle: 600 });
   await t.tap(OWN, { settle: 600 });
-  const ways = t.probe("ways", "S27.E I26.E", "The sheet offers days, a template and a copy of the plan", async () => (await t.sheet().getByRole("button").allInnerTexts()).map(flat).join(" | "), (v) => /\b2 \| 3 \| 4 \| 5 \| 6\b/.test(v) && /Use a template/.test(v) && /Copy current plan/.test(v));
+  const ways = t.probe("ways", "S27.E I26.E", "The sheet offers days and a copy of the plan; a template is a start of its own", async () => (await t.sheet().getByRole("button").allInnerTexts()).map(flat).join(" | "), (v) => /\b2 \| 3 \| 4 \| 5 \| 6\b/.test(v) && /Copy current plan/.test(v));
   await ways.now();
   await t.tap(t.sheet().getByRole("button", { name: "Copy current plan" }), { settle: 1000 });
   await ways.wrong("once it is answered");

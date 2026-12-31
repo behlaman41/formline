@@ -4,6 +4,15 @@
 
 One person training for muscle growth, logging on their own phone. Success: they get a sensible editable split, complete sessions without a signal, and understand why the next targets changed.
 
+### Personalized split extension
+
+Someone who has never counted weekly sets can choose a personalized split, a template (empty or filled around their priorities), or blank days, then review and save an editable week. The same paths work from New plan. Success is the selected first workout on Today, with History kept and no replacement without confirmation.
+
+- PS1: Ask about duration, recent consistency and familiarity, allow an override and a shorter first-timer path. Infer a starting volume from the answers, available time, days and priorities without requiring logs or strength numbers.
+- PS2: Offer up to three genuinely different feasible weeks, explain the recommendation and any missing work, and honor equipment, order and time constraints. Never silently fill a template with another layout.
+- PS3: Keep the draft, active plan and alternate suggestions distinct. Back, failed writes, incomplete days and missing exercises must have a way out.
+- PS4: An optional recent compound set can inform the first weight for that exercise only. No max test, body statistics, inferred strength rank, AI, new service or silent progression.
+
 ## Requirements
 
 | ID | Requirement |

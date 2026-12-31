@@ -12,6 +12,10 @@ test("specialization builds a focused week, restores the grouped order and keeps
   await setup.choose("Calves priority", "Focus");
   await setup.next("Plan your time");
   await expect(
+    page.getByRole("radio", { name: "Auto", exact: true }),
+  ).toBeChecked();
+  await setup.choose("Workout style", "Focused");
+  await expect(
     page.getByRole("radio", { name: "Focused", exact: true }),
   ).toBeChecked();
   await page.getByRole("switch", { name: /Choose weekdays/ }).check();
@@ -87,7 +91,7 @@ for (const reuse of [false, true]) {
     await setup.toggleEquipment("Bodyweight", false);
     await setup.build();
     await app.setup.replace();
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     await app.saved();
     await page.reload();
     const target = app

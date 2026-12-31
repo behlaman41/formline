@@ -70,6 +70,9 @@ test("default volume follows experience until the user makes a deliberate pick",
   await setup.suggest();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
+  // Time enough for Advanced's Standard too. With less, automatic volume
+  // starts at Lean to fit the time; that case is checked at the end.
+  await page.getByRole("slider", { name: "Time per session" }).fill("80");
   await setup.next("Equipment and effort");
 
   // Intermediate defaults to Standard.
@@ -119,6 +122,19 @@ test("default volume follows experience until the user makes a deliberate pick",
   await setup.choose("Lifting experience", "Beginner");
   await setup.next("Equipment and effort");
   await expect(volumeRadio(page, "Standard")).toBeChecked();
+
+  // Back to automatic: at 60 minutes Advanced's Standard clearly won't fit,
+  // so it starts at Lean, and still never at High.
+  await app.button("Use automatic volume").click();
+  await app.button("Time").click();
+  await page.getByRole("slider", { name: "Time per session" }).fill("60");
+  await setup.choose("Lifting experience", "Advanced");
+  await setup.next("Equipment and effort");
+  await expect(volumeRadio(page, "Lean")).toBeChecked();
+  await expect(volumeRadio(page, "Lean")).toHaveAccessibleName(
+    /suggested for advanced/i,
+  );
+  await expect(volumeRadio(page, "High")).not.toBeChecked();
 });
 
 test("chosen volume persists across review change, save, reload, backup restore and legacy plans stay honest", async ({

@@ -25,7 +25,7 @@ async function weekOf(
     name: "plan.json",
     content: exportData(fresh(plan, 1000)),
   });
-  await expect(app.button(/^Start /)).toBeVisible();
+  await expect(app.startWorkout).toBeVisible();
   const builder = new BuilderScreen(app);
   await builder.askForPlan();
   await builder.tap(builder.start);

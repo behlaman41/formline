@@ -41,3 +41,13 @@ See [validation](validation.md) for test evidence and physical-device checks.
 ## Swapping an exercise
 
 - [x] AC-032 to AC-038. One swap sheet for today or from now on, exclusions that carry into new plans, undo, and a ranking audit (`node research/swaps/check.mjs`).
+
+## Personalized split
+
+Implemented and awaiting review in a pull request. Test results go in [validation](validation.md).
+
+- [x] PS1. Three experience questions with Not sure, an override and a first-timer path. Level and automatic volume from the answers, days and time, with no weekly set counts asked. `src/setup/experience.test.ts`, `src/setup/personalized.test.ts`, `tests/personalized-entry.spec.ts`.
+- [x] PS2. Two or three different weeks, the recommended one first with its reason, and the differences of the others. A template filled in its own layout or not at all. `src/planning/options.test.ts`, `src/setup/SplitChoices.test.ts`, `tests/personalized-training.spec.ts`, `tests/personalized-entry.spec.ts`.
+- [x] PS3. Three starts on the first screen and after New plan, a draft replaced only after a yes, intake kept in the tab but not the alternate weeks, and Adjust in builder with Back to Review. `tests/personalized-entry.spec.ts`, `tests/adjust-in-builder.spec.ts`, `src/setup/draft.test.ts`, `src/builder/starts.test.ts`.
+- [x] PS4. An optional first weight for Barbell Bench Press and Back Squat from a recent set, never saved or logged. `src/workout/starting-weight.test.ts`, `tests/personalized-training.spec.ts`.
+- [x] An extra set held when steady logged time with it would pass the day’s limit. `src/progression-duration.test.ts`.

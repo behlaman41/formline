@@ -48,17 +48,26 @@ Four choices shape the rest:
 
 `generatePlan` in [src/planner.ts](../src/planner.ts) turns a `Profile` (goal, priorities, days, minutes, equipment, volume) into a `Plan`. The work is in [src/planning/](../src/planning/):
 
-| File                   | Does                                                                        |
-| ---------------------- | --------------------------------------------------------------------------- |
-| `dose.ts`, `levels.ts` | How many sets a muscle should get, how long they take, volume levels        |
-| `search.ts`            | Flexible weeks: tries layouts and compares them by a fixed list of criteria |
-| `focused.ts`           | Focused weeks: push, pull and legs first, then days for the priorities      |
-| `solve.ts`             | Runs one of the two and never gives a higher volume level fewer sets        |
-| `calendar.ts`          | Weekdays, and which workouts fall on days in a row                          |
-| `fit.ts`               | Why something did not fit, and how many minutes would be enough             |
-| `explain.ts`           | Names, reasons and warnings in words                                        |
+| File                   | Does                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `dose.ts`, `levels.ts` | How many sets a muscle should get, how long they take, volume levels                                   |
+| `search.ts`            | Flexible weeks: tries layouts and compares them by a fixed list of criteria                            |
+| `focused.ts`           | Focused weeks: push, pull and legs first, then days for the priorities                                 |
+| `solve.ts`             | Runs one of the two and never gives a higher volume level fewer sets                                   |
+| `options.ts`           | Two or three different weeks for one profile, the recommended one first, or a template filled as it is |
+| `calendar.ts`          | Weekdays, and which workouts fall on days in a row                                                     |
+| `fit.ts`               | Why something did not fit, and how many minutes would be enough                                        |
+| `explain.ts`           | Names, reasons and warnings in words                                                                   |
 
-It runs in a web worker during setup ([src/setup/planner.worker.ts](../src/setup/planner.worker.ts)), so the screen keeps answering.
+It runs in a web worker during setup ([src/setup/planner.worker.ts](../src/setup/planner.worker.ts)), so the screen keeps answering. A new plan asks it for `splitOptions`, and Edit plan on the plan in use for `generatePlan`. Without a worker, [src/setup/worker-client.ts](../src/setup/worker-client.ts) runs the same functions on the page.
+
+#### Personalized split
+
+[src/setup/experience.ts](../src/setup/experience.ts) turns three optional answers (how long, how often lately, how familiar the lifts feel) and an override into a level with `suggestedLevel`, which gives none until the first answer is given. `autoVolume` takes the usual volume level for that experience, and lean when standard asks for clearly more sets than the days and minutes can hold by a rough estimate. `capacity` reads days, minutes and weekdays through the planner's own `prepare`. It never picks high. `personalize` applies the level to the profile before it goes to the planner, and the automatic volume unless the person chose one. When the first answer is "never lifted", no level was picked by hand and no volume was chosen, it also sets 0 recent sets for each trained muscle left blank. Setup only does this for a new plan, never in Edit plan.
+
+`splitOptions` in [src/planning/options.ts](../src/planning/options.ts) solves the profile as Flexible and as Focused, adds other named layouts from the flexible search, and keeps up to three weeks that differ in which muscles each day trains. It ranks them by a fixed list: muscles with no direct sets, days used, focus sets missing, all sets missing, big muscles on days in a row, then a preferred style. A recommended week never gives a muscle fewer sets than the one recommended at the volume level below. The first reason of each option is the sentence that explains the recommendation, or for an alternative, "Instead of …" and what it changes. Both quote names from `optionLabels` in `explain.ts`, which Review also uses for the card titles. Review drops that sentence when an option is shown as the plan (`asPlan` in [src/setup/SplitChoices.tsx](../src/setup/SplitChoices.tsx)), so a saved plan never compares itself with weeks nobody can see, and it keeps the plain generated name. Only a template fill adds " · <template> · <n> days" to the name, and `isGeneratedName` accepts only that addition. `planOf` in `planner.ts` names and explains any solved week, so `generatePlan` and `splitOptions` share it.
+
+A template is a fixed layout. `splitOptions(profile, template)` gives `Prepared` a `layout`, one list of allowed muscles per day. `solve` passes it to `search` and skips the focused planner, and `search` then tries only that layout: no muscle moves off its day, days never swap, and no day is dropped. The layout is part of the cache key. A template that cannot fill every day returns no plan, rather than another layout. Its reasons start with `Keeps your … template:`, and remedies that would change days or time leave it out.
 
 ### Builder and review
 
@@ -70,7 +79,9 @@ Two things comment on a draft, and both only suggest. `observations.ts` names si
 
 [src/session.ts](../src/session.ts) is the life of a block: `fresh`, `start`, `finish`, `decide`, `nextBlock`. The next workout is the next unfinished one in the plan. The calendar never moves it, so nobody falls behind.
 
-[src/progression.ts](../src/progression.ts) decides what comes next. `prescribe` gives the target for one exercise from comparable earlier sessions, with its reason. `reviewVolume` offers a set more or fewer, which only counts once the person accepts it. When a workout starts, its targets are copied into it, so what was planned and what was done stay apart.
+[src/progression.ts](../src/progression.ts) decides what comes next. `prescribe` gives the target for one exercise from comparable earlier sessions, with its reason. `reviewVolume` offers a set more or fewer, which only counts once the person accepts it. Before it offers a set more, it checks the day's time limit against logged time when that is reliable: `usualMinutes` in [src/duration.ts](../src/duration.ts) gives the median of the last three to five finished workouts of that day in this block that were done exactly as planned, or nothing when there are fewer or their times spread by more than a third. With nothing, the plan's estimate is used as before. When a workout starts, its targets are copied into it, so what was planned and what was done stay apart.
+
+[src/workout/starting-weight.ts](../src/workout/starting-weight.ts) decides when the target sheet offers a first weight (`offersStartingWeight`: Barbell Bench Press or Back Squat only, nothing logged or targeted for it, no earlier entry, no lighter week, swap or discomfort) and computes it (`startingWeight`: the lower of two rep formulas, never above the set entered, 90% of that, rounded down to the weight step). [StartingWeight.tsx](../src/workout/StartingWeight.tsx) keeps what is typed in component state only.
 
 `src/engine/` is older progression code from an earlier project. The app does not use it. It stays, with its tests, as a reference for the comparison in [research](../research/hypertrophy/05-existing-logic.md).
 
@@ -79,6 +90,12 @@ Two things comment on a draft, and both only suggest. `observations.ts` names si
 [src/storage.ts](../src/storage.ts) is the only way to the log. It keeps one record in IndexedDB and checks everything against one set of rules, whether it comes from the disk, a backup file or the server. Each save has a revision, so a window with an older log cannot overwrite a newer one. A log that cannot be read is put aside and offered as a download, never thrown away. [src/app/saver.ts](../src/app/saver.ts) writes one change at a time and always ends on the newest.
 
 A backup file, a synced document and the stored log hold the same data and pass the same checks.
+
+#### What setup keeps
+
+Setup's choices live in [src/setup/draft.ts](../src/setup/draft.ts), in memory and, for a reload in the same tab, in session storage under `formline.setup`. That copy holds the profile being chosen, the experience answers, the template's name and whether a style was chosen, with the other choices and the step. It never holds a plan, the alternative weeks or what Review was built from, and a stored copy that contains them is ignored. It goes when Setup is finished. None of it is part of the log, a backup or the sync.
+
+Of the intake, a saved plan keeps only what ends up in its `Profile`: the level that came from the answers, the volume level, the style of the chosen week and the other training settings. When the person said they never lifted and chose neither a level nor a volume, that includes 0 recent sets for each trained muscle they left blank. The answers themselves, the weeks that were not chosen and the comparison sentence are never saved. A template fill keeps its `Keeps your … template:` reason. A suggestion opened with Adjust in builder becomes a builder draft in local storage, like any other draft. A draft that replaces another goes through `replaceDraft` in `builder/storage.ts`: if the new one cannot be stored, the previous draft stays as it was. A first-weight entry never leaves its sheet.
 
 ### Screens
 

@@ -17,6 +17,7 @@ import {
   type Target,
 } from "./model";
 import { overlaps, pattern, type usedMuscles } from "./movements";
+import { usualMinutes } from "./duration";
 import { dayMinutes } from "./planner";
 import {
   MAX_SLOT_SETS,
@@ -1449,6 +1450,26 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
   const holds: Hold[] = [];
   // A lift can be there for two muscles. One set more or less is one offer.
   const taken = new Set<string>();
+  // Logged time of the day as planned, from steady comparable workouts of this
+  // block. The plan estimate alone can be well short for someone slower.
+  const observed = new Map<string, ReturnType<typeof usualMinutes>>();
+  const usual = (day: Day) => {
+    if (!observed.has(day.id))
+      observed.set(day.id, usualMinutes(day, state.history, state.blockId));
+    return observed.get(day.id)!;
+  };
+  /** Minutes with one more set, going by logged time when it is reliable:
+   * the usual time plus the estimate of every set reserved or added since. */
+  const likely = (day: Day, slotId: string) => {
+    const planned = state.plan.days.find((d) => d.id === day.id)!;
+    const more = dayMinutes(withSets(day, slotId, 1));
+    const usualTime = usual(planned);
+    return usualTime
+      ? { minutes: usualTime.minutes + more - dayMinutes(planned), usualTime }
+      : { minutes: more, usualTime };
+  };
+  const inTime = ({ day, slot }: { day: Day; slot: Slot }) =>
+    likely(day, slot.id).minutes <= dayLimit(state.plan, day);
   /** At or above the top of the weekly range. */
   const full = (days: Day[], muscle: Muscle) => {
     const { profile } = state.plan;
@@ -1526,7 +1547,9 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
           fits(state, day, slot, delta, cache.uses) &&
           (delta === -1 || !spills(slot)),
       );
-    const [choice] = room
+    // Only a slower logged pace narrows the room an estimate already allows.
+    const timed = delta === 1 ? room.filter(inTime) : room;
+    const [choice] = timed
       .filter(
         ({ slot }) =>
           delta === -1 || !burdens(state, slot, muscle, pass, cache),
@@ -1538,7 +1561,19 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
             b.slot.sets - a.slot.sets,
       );
     if (!choice) {
-      if (room.length)
+      if (room.length && !timed.length) {
+        const { day, slot } = room[0]!;
+        const { usualTime } = likely(day, slot.id);
+        // The usual time is for the plan's day. Say so when sets reserved
+        // since are what leave no room.
+        const planned = state.plan.days.find((d) => d.id === day.id)!;
+        const added = inTime({ day: planned, slot })
+          ? " with the sets already added"
+          : "";
+        explain(
+          `No extra ${label} set for now. Your last ${usualTime!.samples} ${day.name} workouts took about ${usualTime!.minutes} minutes, so${added} another set would likely go past your ${dayLimit(state.plan, day)} minutes for the day. You can still add sets yourself.`,
+        );
+      } else if (timed.length)
         explain(
           `No extra ${label} set for now. The exercises with room also work a muscle that has just had sets added, feels uncomfortable or keeps staying sore.`,
         );
@@ -1578,7 +1613,7 @@ export function reviewVolume(state: State): { offers: Offer[]; holds: Hold[] } {
       delta,
       reason:
         delta === 1
-          ? `You finished all planned ${label} work, found it easy and recovered early. ${change}, about ${Math.round(dayMinutes(withSets(day, slot.id, 1)))} minutes of your ${dayLimit(state.plan, day)} for the day.${effect}`
+          ? `You finished all planned ${label} work, found it easy and recovered early. ${change}, about ${Math.round(likely(choice.day, slot.id).minutes)} minutes of your ${dayLimit(state.plan, day)} for the day.${effect}`
           : `${label[0]!.toUpperCase()}${label.slice(1)} stayed sore twice in a row and ${declined.size ? "performance dropped" : "the workload felt hard"}. ${change}.${effect}`,
     });
   }

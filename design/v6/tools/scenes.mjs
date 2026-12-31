@@ -21,7 +21,7 @@ const ONE_ARM = [
 ];
 
 // The split builder. Its drafts are made in lib/drafts.mjs.
-const OWN = { role: "button", name: /^Build my own/ };
+const OWN = { role: "button", name: /^(Build my own|Build from scratch)/ };
 const LIFTS_BY = { role: "radiogroup", name: "Find lifts by" };
 const pickLift = (id) => ({ tap: { fallbackCss: `[data-pane] button[data-item="${id}"]` }, afterMs: 260 });
 const weekDay = (n, inside) => ({ fallbackCss: `.bw-day[data-item="day-${n}"] ${inside}` });
@@ -84,7 +84,7 @@ function builderMotions() {
 
 /** The four steps of a first plan come after the question how to start. Builds
  *  up to 0.9.0 begin with them. */
-const SUGGEST = { tap: { role: "button", name: "Suggest a plan" }, ifThere: true, afterMs: 500 };
+const SUGGEST = { tap: { role: "button", name: /^(Suggest a plan|Get a personalized split)/ }, ifThere: true, afterMs: 500 };
 const inSteps = ({ fixture, route, setup = [], action }) =>
   fixture === "new" &&
   route === "#/today" &&

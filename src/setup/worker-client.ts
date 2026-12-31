@@ -19,6 +19,7 @@ type WorkerPayload =
   | { kind: "volumeOption"; profile: Profile; level: VolumeLevel }
   | { kind: "volumeCost"; profile: Profile }
   | { kind: "generatePlan"; profile: Profile }
+  | { kind: "splitOptions"; profile: Profile; template?: readonly string[] }
   | { kind: "keepWorkouts"; plan: Plan; profile: Profile }
   | { kind: "planWarnings"; plan: Plan };
 
@@ -75,6 +76,10 @@ async function runFallback(req: WorkerRequest): Promise<unknown> {
     case "generatePlan": {
       const { generatePlan } = await import("../planner");
       return generatePlan(cleanedProfile(req.profile));
+    }
+    case "splitOptions": {
+      const { splitOptions } = await import("../planning/options");
+      return splitOptions(cleanedProfile(req.profile), req.template);
     }
     case "keepWorkouts": {
       const [{ keepWorkouts }, { refresh }] = await Promise.all([
@@ -208,6 +213,18 @@ export function requestGeneratePlan(profile: Profile): Promise<Plan> {
   return dispatch<Plan>({
     kind: "generatePlan",
     profile: cleanedProfile(profile),
+  });
+}
+
+/** Two or three different weeks for the same answers, the recommended one first. */
+export function requestSplitOptions(
+  profile: Profile,
+  template?: readonly string[],
+): Promise<Plan[]> {
+  return dispatch<Plan[]>({
+    kind: "splitOptions",
+    profile: cleanedProfile(profile),
+    template,
   });
 }
 

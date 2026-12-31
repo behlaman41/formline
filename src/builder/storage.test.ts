@@ -143,6 +143,28 @@ describe("a stored draft", () => {
     expect(draftIn(await opened(), "a")).toEqual(next);
   });
 
+  it("keeps the stored one, shown as stored, when a new one cannot replace it", async () => {
+    const m = await opened();
+    const first = some();
+    m.putDraft("a", first, "mark");
+    const before = m.shelfOf("a");
+    full = true;
+    expect(m.replaceDraft("a", createDraft(2, null), null)).toBe(false);
+    expect(m.shelfOf("a")).toEqual({
+      kind: "draft",
+      draft: first,
+      base: "mark",
+      saved: true,
+    });
+    expect(m.shelfOf("a")).toEqual(before);
+    expect(m.draftsAtRisk()).toBe(false);
+    expect(draftIn(await opened(), "a")).toEqual(first);
+    full = false;
+    const next = createDraft(2, null);
+    expect(m.replaceDraft("a", next, null)).toBe(true);
+    expect(draftIn(await opened(), "a")).toEqual(next);
+  });
+
   it("works in memory without any storage, and can be discarded", async () => {
     blocked = true;
     const m = await opened();

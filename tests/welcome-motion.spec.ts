@@ -607,7 +607,7 @@ withoutAccounts(
       expect.objectContaining({ on: "fs-column", by: "script", from: "none" }),
     ]);
     await app.button("Save plan").click();
-    await expect(app.button(/^Start /)).toBeVisible();
+    await expect(app.startWorkout).toBeVisible();
     const ofToday = (moved: Moved[]) =>
       moved.filter(({ on, by }) => /fl-column|td-/.test(on) || /^td-/.test(by));
     // It is really seen: a screen that arrives finishes what moves in it, and
@@ -654,7 +654,7 @@ for (const [name, quiet] of [
       await app.button("Build my plan").click();
       await expect(app.button("Save plan")).toBeVisible({ timeout: 15_000 });
       await app.button("Save plan").click();
-      await expect(app.button(/^Start /)).toBeVisible();
+      await expect(app.startWorkout).toBeVisible();
       expect(await runningSpatialAnimations(page)).toEqual([]);
       expect(
         (await motion(page)).filter(
@@ -677,10 +677,14 @@ withoutAccounts(
     await holdAt(page, ".fs-session-row", 30);
     await app.button("Build my plan").click();
     await held(page);
+    // The split choices above put the days below the screen; scrolled to,
+    // while the screen is still arriving.
+    await rows.last().evaluate((el) => el.scrollIntoView({ block: "end" }));
     const before = await targets(page, ".fs-column");
     const days = await rows.count();
     const name = await rows.last().locator(".fs-session-info b").innerText();
     const row = (await rows.last().boundingBox())!;
+    expect(row.y + row.height).toBeLessThanOrEqual(page.viewportSize()!.height);
     await page.touchscreen.tap(row.x + row.width / 2, row.y + row.height - 3);
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("heading", { name })).toBeVisible();
@@ -829,7 +833,7 @@ withAccounts(
     const second = await phone(bob, "no-preference");
     await second.page.goto(`${site.url}#/signin`);
     await second.app.button("Sign in with a passkey").click();
-    await expect(second.app.button(/^Start /)).toBeVisible({ timeout: 20_000 });
+    await expect(second.app.startWorkout).toBeVisible({ timeout: 20_000 });
     moved = await motion(second.page);
     expect([slides(moved), progress(moved)]).toEqual([1, 0]);
     // Straight on to it: every screen that comes washes in, so Setup would show.

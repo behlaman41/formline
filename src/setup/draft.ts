@@ -2,6 +2,7 @@ import { accessories, muscles } from "../model";
 import type { Muscle, Plan, Profile } from "../model";
 import { checkProfile } from "../storage";
 import type { Confirmed } from "./equipment";
+import { isExperienceAnswers, type ExperienceAnswers } from "./experience";
 import { currentStop, START, type SetupStop, type SetupTrail } from "./trail";
 
 /**
@@ -13,6 +14,9 @@ import { currentStop, START, type SetupStop, type SetupTrail } from "./trail";
  */
 export interface Choices {
   profile: Profile;
+  answers?: ExperienceAnswers;
+  templateName?: string;
+  styleChosen?: boolean;
   confirmed: Confirmed;
   volumeChosen: boolean;
   usingLogged: boolean;
@@ -25,6 +29,16 @@ export interface SetupDraft extends Choices {
   /** Only in memory: a plan that was built or changed, and what it was. */
   plan?: Plan | null;
   origin?: Plan | null;
+  options?: Plan[];
+  reviewedChoices?: Pick<
+    Choices,
+    | "answers"
+    | "templateName"
+    | "styleChosen"
+    | "manualRecent"
+    | "usingLogged"
+    | "volumeChosen"
+  >;
 }
 /** The first plan of this device, a start over damaged data, or the others. */
 export type SetupKind = "first" | "over" | "new" | "edit";
@@ -69,6 +83,15 @@ function check(value: unknown): Choices | null {
   const { stops, cursor } = trail as Record<string, unknown>;
   if (
     !flags.every((flag) => typeof flag === "boolean") ||
+    (value.answers !== undefined && !isExperienceAnswers(value.answers)) ||
+    (value.templateName !== undefined &&
+      typeof value.templateName !== "string") ||
+    (value.styleChosen !== undefined &&
+      typeof value.styleChosen !== "boolean") ||
+    "options" in value ||
+    "plan" in value ||
+    "origin" in value ||
+    "reviewedChoices" in value ||
     !plain(confirmed) ||
     !Object.entries(confirmed).every(
       ([item, has]) => oneOf(accessories, item) && typeof has === "boolean",
@@ -150,7 +173,13 @@ export function writeDraft(id: DraftId, draft: SetupDraft) {
   memory.delete(id.visit);
   memory.set(id.visit, { id, draft });
   if (memory.size > LIMIT) memory.delete(memory.keys().next().value!);
-  const { plan: _plan, origin: _origin, ...choices } = draft;
+  const {
+    plan: _plan,
+    origin: _origin,
+    options: _options,
+    reviewedChoices: _reviewed,
+    ...choices
+  } = draft;
   try {
     sessionStorage.setItem(
       KEY,

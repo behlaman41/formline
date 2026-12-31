@@ -15,7 +15,11 @@ import {
   History as HistoryIcon,
   Settings as Gear,
 } from "lucide-react";
-import { AccountLayer, AccountNotices } from "./account/AccountLayer";
+import {
+  AccountLayer,
+  AccountNotices,
+  WhoseAccount,
+} from "./account/AccountLayer";
 import { Accounts } from "./account/client";
 import type { EnterPage } from "./account/Enter";
 import "./app.css";
@@ -46,6 +50,7 @@ import { OpenWorkout } from "./app/OpenWorkout";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
+import { isSuggestion } from "./sync/made";
 import {
   StorageError,
   acceptVersion,
@@ -58,6 +63,7 @@ import {
   peekState,
   readLink,
   replaceState,
+  savedOnce,
   saveState,
 } from "./storage";
 import type { SaveVersion, StoredLog } from "./storage";
@@ -896,7 +902,9 @@ export default function App() {
           state && !linked
             ? state.active || state.history.length
               ? "training"
-              : "plan"
+              : savedOnce() && isSuggestion(state)
+                ? "suggestion"
+                : "plan"
             : undefined
         }
       />
@@ -1036,6 +1044,7 @@ export default function App() {
               }
               onUpdate={update}
             />
+            {screen === "setup" && !startingOver && <WhoseAccount />}
           </>
         }
       >

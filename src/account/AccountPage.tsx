@@ -1,10 +1,11 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { downloadJson } from "../app/Backup";
+import { downloadJson, Replacing } from "../app/Backup";
+import { planText } from "../app/compare";
 import { Context, useApp } from "../app/context";
 import type { Question } from "../app/context";
 import { dateText } from "../app/data";
-import { go, here } from "../app/route";
+import { go, goBack, here } from "../app/route";
 import { Page, Section } from "../app/ui";
 import { exportData } from "../storage";
 import "./account.css";
@@ -23,10 +24,6 @@ import {
 } from "./parts";
 import { downloadFirst } from "./SyncPrompt";
 import { deviceName, eventText, logSummary, moment } from "./words";
-
-/** In the middle of a sentence. */
-const inText = (log: Parameters<typeof logSummary>[0]) =>
-  logSummary(log).replace(/^[A-Z]/, (first) => first.toLowerCase());
 
 const day = (iso: string) => dateText(Date.parse(iso));
 type Fetch<T> = ReturnType<typeof useFetched<T>>;
@@ -62,12 +59,21 @@ function Manage() {
   const gone = useTask();
   /** Without a plan there is no Settings to go back to, only the way on. */
   const started = useContext(Context) !== null;
+  /** From its first question, which is at the address of Today. */
+  const fromStart = !started && here().from === "today";
   return (
     <Page
       title="Account"
-      back={started ? { page: "settings", label: "Settings" } : undefined}
+      back={
+        started
+          ? { page: "settings", label: "Settings" }
+          : fromStart
+            ? { go: () => goBack("today"), label: "Start" }
+            : undefined
+      }
       footer={
-        !started && (
+        !started &&
+        !fromStart && (
           <button
             className="ui-primary"
             onClick={() => go("today", undefined, true)}
@@ -359,7 +365,15 @@ function Copies({
         );
       setPending({
         title: "Restore this copy?",
-        body: `It has ${inText(state)}. It replaces the log on this device (${inText(shown.state)}) and then the one in your account. We download a backup of this device’s log first.`,
+        detail: (
+          <Replacing
+            current={shown.state}
+            missing="Empty"
+            backup={state}
+            name={`Copy of ${moment(Date.parse(copy.updatedAt))}`}
+          />
+        ),
+        body: "The copy replaces the log on this device and then the one in your account. We download a backup of this device’s log first.",
         action: "Restore this copy",
         danger: true,
         onConfirm: () =>
@@ -461,6 +475,7 @@ export function KeptCopies() {
                   {copy.from === "account" && "From your account: "}
                   {logSummary(copy.state)}
                 </p>
+                <p className="ac-item-detail">{planText(copy.state.plan)}</p>
               </div>
               <div className="ac-item-actions">
                 <button
@@ -545,7 +560,8 @@ interface Leaving {
 function SignOut({ task, disabled }: Leaving) {
   const { accounts, view, ask } = useAccounts();
   const { dirty, empty } = view.sync;
-  const training = !!useContext(Context)?.state.active;
+  const log = useContext(Context)?.state;
+  const training = !!log?.active;
   return (
     <section className="ac-out" aria-label="Sign out">
       <div className="fl-card">
@@ -557,7 +573,9 @@ function SignOut({ task, disabled }: Leaving) {
           onClick={() =>
             ask({
               title: "Sign out?",
-              body: `Your training stays on this device${training ? ", with the workout in progress" : ""}, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
+              body: !log
+                ? "There is no training on this device yet. You’ll need a connection and your passkey to sign in again."
+                : `Your training stays on this device${training ? ", with the workout in progress" : ""}, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
               action: "Sign out",
               danger: true,
               onConfirm: () => void task.run(() => accounts.signOut()),

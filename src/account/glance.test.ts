@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { glance, glanceAt } from "./glance";
+import { glance, stateAt } from "./glance";
 
 const remote = (revision: string, data: unknown) =>
   ({
@@ -8,7 +8,7 @@ const remote = (revision: string, data: unknown) =>
     updatedAt: "2026-12-28T10:00:00.000Z",
     deviceLabel: "iPhone · Safari",
     data,
-  }) as Parameters<typeof glanceAt>[0];
+  }) as Parameters<typeof stateAt>[0];
 
 test("a log that is not there has nothing to show", () => {
   expect(glance(null)).toBeNull();
@@ -25,11 +25,11 @@ test("the account's log is read once for a revision", () => {
       },
     },
   );
-  expect(glanceAt(remote("one", data))).toBeNull();
+  expect(stateAt(remote("one", data))).toBeNull();
   const first = reads;
   expect(first).toBeGreaterThan(0);
-  glanceAt(remote("one", data));
+  stateAt(remote("one", data));
   expect(reads).toBe(first);
-  glanceAt(remote("two", data));
+  stateAt(remote("two", data));
   expect(reads).toBeGreaterThan(first);
 });

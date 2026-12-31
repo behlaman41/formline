@@ -16,6 +16,8 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - **Block complete** leads to a new plan with **Make a new plan instead**, and Plan leads from a finished block to what comes next.
 - **Plan says when a split is waiting** and resumes it there.
 - **Delete draft** for a split in progress, on the first screen, after New plan and at the end of the week. It says what goes and what stays.
+- **For** on an invite notes whom it is for. Only you see it, in the list and before you withdraw one. Invites without it get a short name, so two made in the same minute can be told apart.
+- Before there is a plan, the first screen says whose account you are in and leads to **Account**, where you can sign out.
 
 ### Changed
 
@@ -48,6 +50,12 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Deleting a workout of this week says where it returns in the queue.
 - Back in a workout that you opened from a past one says **Past workout**.
 - Today, the workout and History say exercise, workout and deload throughout, and each explains a deload once as “deload (lighter week)”.
+- **A plan you built or changed is never replaced without a question when you sign in**, also before its first workout. The question shows both plans with their days, and a kept copy shows its plan too.
+- **Two logs that look alike show what differs**, such as the set with another weight, when you choose which to keep and before you restore an earlier copy, a kept copy or a file.
+- Closing **Close without sending?** leads back to the link. If withdrawing the invite fails, **Close and leave it active** says what that does.
+- The offer to update waits until an open question or sheet is closed.
+- In Settings, **Choose what to keep** no longer has a second button for the same thing above it.
+- A message at the top of a small screen no longer covers the screen’s name.
 
 ### Fixed
 

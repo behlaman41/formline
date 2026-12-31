@@ -1,4 +1,5 @@
 import type { State } from "../model";
+import { isSuggestion } from "./made";
 import { nextRevision, type StoredLog, type SyncChanges } from "../storage";
 import { sameJson } from "./document";
 
@@ -146,16 +147,49 @@ export interface Records {
 export const isDirty = ({ log, link }: Pick<Records, "log" | "link">) =>
   log !== null && log.saveId !== link.cleanSaveId;
 
+/** Nobody trained with it, and it never was in an account. */
+const isNew = ({ log, link }: Pick<Records, "log" | "link">) =>
+  log !== null &&
+  link.baseRevision === null &&
+  !log.state.active &&
+  log.state.history.length === 0;
+
 /**
  * Nothing, or a plan straight from Setup, which is nobody's work yet. A plan
  * that came from an account is someone's, however new it is on this device.
  */
-export const isEmpty = ({ log, link }: Pick<Records, "log" | "link">) =>
-  log === null ||
-  (log.first &&
-    link.baseRevision === null &&
-    !log.state.active &&
-    log.state.history.length === 0);
+export const isEmpty = (records: Pick<Records, "log" | "link">) =>
+  records.log === null || (records.log.first && isNew(records));
+
+/** Nothing was decided about the block since its plan was saved. */
+const isUntouched = (state: State) =>
+  state.pass === 1 &&
+  !state.skipDeload &&
+  !state.blockComplete &&
+  state.buildingPasses === state.plan.profile.buildingPasses &&
+  state.nextDayId === state.plan.days[0].id &&
+  state.doneDayIds.length === 0 &&
+  state.resolved.length === 0;
+
+/**
+ * Whether `next` may take the place of the log without a question. Emptiness is
+ * not enough: a plan that someone built or changed is a loss before its first
+ * workout. A suggestion is none, nor is a plan that is in `next` as well.
+ */
+export function givesWay(
+  records: Pick<Records, "log" | "link">,
+  next: State,
+): boolean {
+  if (records.log === null) return true;
+  const { state } = records.log;
+  return (
+    isNew(records) &&
+    isUntouched(state) &&
+    ((records.log.first && isSuggestion(state)) ||
+      (sameJson(state.plan, next.plan) &&
+        sameJson(state.baseline, next.baseline)))
+  );
+}
 
 /**
  * Whether `old` has a finished workout that `next` does not. The ID alone names
@@ -517,7 +551,14 @@ export function applyWrite(records: Records, write: Write): Verdict {
     case "pause":
       if (link.accountId !== write.accountId || link.paused)
         return no("changed");
-      return yes({ paused: write.pause });
+      return yes({
+        paused: write.pause,
+        // Until the answer this plan may be someone else's, as any log here
+        // before the first sign-in. It stays with the device without one.
+        ...(write.pause.kind === "ask" &&
+          log !== null &&
+          isEmpty(records) && { unclaimed: true }),
+      });
 
     case "resume":
       return link.paused?.kind === write.kind
@@ -530,10 +571,10 @@ export function applyWrite(records: Records, write: Write): Verdict {
       const refusal = refuse(saveId);
       if (refusal) return refusal;
       // Nobody was asked, so there must be nothing to lose.
-      const empty = isEmpty(records);
-      if (dirty && !empty) return no("changed");
+      const free = givesWay(records, state);
+      if (dirty && !free) return no("changed");
       const lacking =
-        !empty && log !== null && (dropped || lacksWorkout(state, log.state));
+        !free && log !== null && (dropped || lacksWorkout(state, log.state));
       return yes(
         {
           ...baseFields(remote),

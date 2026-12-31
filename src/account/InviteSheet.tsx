@@ -1,5 +1,5 @@
 import { MessageCircle, Share2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Sheet } from "../app/ui";
 import type { NewInvite } from "./client";
 import { useTask } from "./context";
@@ -11,7 +11,7 @@ import {
   whatsApp,
 } from "./invite";
 import { CopyButton, LinkState, Problem, TaskButton } from "./parts";
-import { noteSent, type Sent } from "./sent";
+import { noteSent, referenceOf, type Sent } from "./sent";
 import { moment } from "./words";
 
 /**
@@ -30,6 +30,8 @@ export function InviteSheet({
   onClose: () => void;
 }) {
   const [words, setWords] = useState(lastWords);
+  /** Whom it is for. Only the admin sees it, and only here. */
+  const [whose, setWhose] = useState("");
   const [invite, setInvite] = useState<NewInvite | null>(null);
   const [sent, setSent] = useState<Sent>("no");
   /** The question about a link that nobody was given. */
@@ -40,6 +42,7 @@ export function InviteSheet({
   const sending = useTask();
   const taking = useTask();
   const canShare = "share" in navigator;
+  const forId = useId();
 
   const open = useRef(true);
   useEffect(() => {
@@ -67,7 +70,7 @@ export function InviteSheet({
   const make = () =>
     void making.run(async () => {
       const made = await create();
-      noteSent(made.id, "no");
+      noteSent(made.id, "no", whose.trim());
       if (open.current) return setInvite(made);
       // Closed meanwhile, so nobody will ever see this link.
       await withdraw(made.id).catch(() => {});
@@ -82,12 +85,10 @@ export function InviteSheet({
       <Sheet
         view="leave"
         title="Close without sending?"
-        // Here Close means it. The list says that this one was not sent.
-        onClose={onClose}
-        onBack={() => setLeaving(false)}
+        // Dismissing a question changes nothing: the link is still there.
+        onClose={() => setLeaving(false)}
         footer={
           <div className="ad-send">
-            <Problem text={taking.error} />
             <TaskButton
               className="ui-danger"
               busy={taking.busy}
@@ -112,10 +113,20 @@ export function InviteSheet({
           </div>
         }
       >
+        <Problem text={taking.error} />
         <p className="ui-panel-text">
           Nobody has this link yet, and it can’t be shown again after this.
           Withdraw it, and create a new one when you need it.
+          {taking.error &&
+            " If you leave it active, you can withdraw it later in the list."}
         </p>
+        {/* Without a connection it is the only way out. It scrolls, because
+            with large text three buttons are taller than a small screen. */}
+        {taking.error && (
+          <button type="button" className="ui-quiet ad-reset" onClick={onClose}>
+            Close and leave it active
+          </button>
+        )}
       </Sheet>
     );
 
@@ -194,15 +205,34 @@ export function InviteSheet({
         <>
           <LinkState sent={sent} />
           <p className="ad-note">
-            For one person, until {moment(Date.parse(invite.expiresAt))}. The
-            link can’t be shown again later.
+            {whose.trim()
+              ? `For ${whose.trim()}`
+              : `Invite ${referenceOf(invite.id, [])}. For one person`}
+            , until {moment(Date.parse(invite.expiresAt))}. The link can’t be
+            shown again later.
           </p>
         </>
       ) : (
-        <p className="ad-note">
-          The link lets in one person, for 14 days. There is none until you
-          create it, and you send it yourself.
-        </p>
+        <>
+          <p className="ad-note">
+            The link lets in one person, for 14 days. There is none until you
+            create it, and you send it yourself.
+          </p>
+          <label className="ac-field ad-for">
+            For (optional)
+            <input
+              value={whose}
+              maxLength={60}
+              autoComplete="off"
+              placeholder="Name"
+              aria-describedby={forId}
+              onChange={(event) => setWhose(event.target.value)}
+            />
+            <small id={forId}>
+              Only you see this, in the list of invites on this device.
+            </small>
+          </label>
+        </>
       )}
       <div className="ad-message">
         <textarea

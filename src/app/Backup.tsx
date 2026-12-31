@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "../account/account.css";
 import type { State } from "../model";
 import { damagedData } from "../storage";
-import { at, dateText, message, plural } from "./data";
+import { compare, onlyIn } from "./compare";
+import { dateText, message, plural } from "./data";
 
 export function downloadJson(json: string, prefix = "formline") {
   const url = URL.createObjectURL(
@@ -21,25 +22,59 @@ export function downloadJson(json: string, prefix = "formline") {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-/** Both logs by name, size and age, before a backup replaces the other. */
+/**
+ * Both logs by name, size and age, and what only one of them has, before a
+ * backup or an earlier copy replaces the other.
+ */
 export const Replacing = ({
   current,
   backup,
   name,
+  missing = "Couldn’t be opened",
 }: {
-  /** Null when it could not be opened. */
   current: State | null;
+  /** What it means that there is no current one. */
+  missing?: string;
   backup: State;
   /** What the other one is, such as "Backup file". */
   name: string;
-}) => (
-  <dl className="ac-logs">
-    <LogLine label="Current log" log={current} />
-    <LogLine label={name} log={backup} />
-  </dl>
-);
+}) => {
+  const apart = useMemo(
+    () => (current ? compare(current, backup) : null),
+    [current, backup],
+  );
+  return (
+    <>
+      <dl className="ac-logs">
+        <LogLine
+          label="Current log"
+          log={current}
+          missing={missing}
+          only={onlyIn(apart?.one, apart?.other)}
+        />
+        <LogLine
+          label={name}
+          log={backup}
+          only={onlyIn(apart?.other, apart?.one)}
+        />
+      </dl>
+      {apart?.note && <p className="ui-panel-text">{apart.note}</p>}
+    </>
+  );
+};
 
-function LogLine({ label, log }: { label: string; log: State | null }) {
+function LogLine({
+  label,
+  log,
+  only,
+  missing,
+}: {
+  label: string;
+  log: State | null;
+  /** What the other one does not have. */
+  only: string[];
+  missing?: string;
+}) {
   const last = log?.history.at(-1);
   return (
     <div>
@@ -49,12 +84,17 @@ function LogLine({ label, log }: { label: string; log: State | null }) {
           <dd>{log.plan.name}</dd>
           <dd>
             {last
-              ? `${plural(log.history.length, "workout")}, latest ${dateText(at(last))}`
+              ? `${plural(log.history.length, "workout")}, latest ${dateText(last.startedAt)}`
               : "No finished workouts"}
           </dd>
+          {only.map((line, i) => (
+            <dd key={i} className="is-only">
+              {line}
+            </dd>
+          ))}
         </>
       ) : (
-        <dd>Couldn’t be opened</dd>
+        <dd>{missing}</dd>
       )}
     </div>
   );

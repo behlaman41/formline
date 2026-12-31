@@ -71,8 +71,16 @@ function place(host: HTMLElement) {
       below &&
       obstructed(pane, high, high + box.offsetHeight, true) < below
     ) {
+      // Not over the name of the screen, if there is room right under it.
+      const name = [...pane.querySelectorAll("h1")].find(visible);
+      const { top = 0, bottom = 0 } = name?.getBoundingClientRect() ?? {};
+      const next = bottom + GAP;
+      const lower =
+        bottom > high &&
+        top < high + box.offsetHeight &&
+        obstructed(pane, next, next + box.offsetHeight, true) < below;
       host.style.bottom = "auto";
-      host.style.top = `${high}px`;
+      host.style.top = `${lower ? next : high}px`;
       return;
     }
   }

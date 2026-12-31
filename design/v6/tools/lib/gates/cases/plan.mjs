@@ -113,6 +113,7 @@ add("undo-expiry", "Undo goes after ten seconds", async (t) => {
 add("allow-again", "Allow an avoided lift again", async (t) => {
   await t.seed("month", { route: "#/plan" });
   await t.tap(planSwap(t), { settle: 600 });
+  await t.tap(t.sheet().getByRole("switch", { name: /^Avoid .* in future plans/ }));
   await t.tap(t.sheet().getByRole("button", { name: /^Use / }), { settle: 700 });
   const excluded = async () => (await t.state()).plan.profile.excluded.length;
   const fold = t.page.locator("summary").filter({ hasText: /Exercises you avoid/ });

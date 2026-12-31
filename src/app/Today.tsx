@@ -26,6 +26,7 @@ import {
   weekdayName,
 } from "./data";
 import { StatusAt } from "../ui/InlineStatus";
+import { LongTitle } from "../builder/LongTitle";
 import { consumeFirstPlanArrival, play, still } from "../ui/motion";
 import { Whole } from "../ui/Whole";
 import { loadable } from "./loadable";
@@ -136,15 +137,20 @@ const useSmall = () =>
     () => matchMedia(SMALL).matches,
   );
 
-/** Four short names fit side by side on a tall phone. Others get a list. */
-const fitTiles = (days: Day[]) =>
-  days.length <= 4 &&
-  days.every(
+/** Four short names fit side by side on a tall phone. Others get a list, and so
+ * does a word that a tile would have to break, which larger text does sooner. */
+const fitTiles = (days: Day[], text: number) => {
+  const letters = [Infinity, Infinity, 20, 13, 10][days.length] ?? 0;
+  return days.every(
     ({ name }) =>
       name.length <= 20 &&
-      (days.length < 4 || name.split(/\s+/).every((word) => word.length <= 10)),
+      name.split(/\s+/).every((word) => word.length * text <= letters),
   );
 
+};
+/** How much larger than usual the text is. */
+const textScale = () =>
+  parseFloat(getComputedStyle(document.documentElement).fontSize) / 16 || 1;
 /** One day of this week, as a tile or a row. A done one leads to its log. */
 function useWeek(onPreview: (day: Day) => void) {
   const { state } = useApp();
@@ -191,8 +197,15 @@ function Week({
   const { done, total, days } = useWeek(onPreview);
   const small = useSmall();
   // With one workout a week there is nothing to choose between.
+  const [text] = useState(textScale);
   if (days.length < 2) return null;
-  if (small || !fitTiles(days.map(({ day }) => day)))
+  if (
+    small ||
+    !fitTiles(
+      days.map(({ day }) => day),
+      text,
+    )
+  )
     return (
       <button className="td-line" aria-haspopup="dialog" onClick={onList}>
         <span>
@@ -345,6 +358,7 @@ function Preview({
   return (
     <div className="td-preview">
       {shown && <DayFacts state={shown} day={day} />}
+      <LongTitle>{`Preview · ${day.name}`}</LongTitle>
       <p className="td-say">
         {state.doneDayIds.includes(day.id) &&
           (shown ? "Done this week. " : "Done for this block. ")}

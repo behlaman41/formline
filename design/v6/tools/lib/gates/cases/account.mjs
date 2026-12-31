@@ -326,7 +326,7 @@ add("backup-file", "Settings: a wrong file, a cancelled and a real replacement",
   await refused.now({ within: 1500 });
   const file = t.fx.mod.exportData(t.fx.states.long);
   await choose(t, file);
-  const asks = t.probe("asks", "S18.E I06.E I25.E", "A good file asks first, with what is here and what would come", async () => (await t.sheet().innerText({ timeout: 300 }).catch(() => "")).replace(/\s+/g, " ").slice(0, 240), (v) => new RegExp(`${t.fx.states.month.history.length} workouts`).test(v) && new RegExp(`${t.fx.states.long.history.length} workouts`).test(v));
+  const asks = t.probe("asks", "S18.E I06.E I25.E", "A good file asks first, with what is here and what would come", async () => (await t.sheet().innerText({ timeout: 300 }).catch(() => "")).replace(/\s+/g, " ").slice(0, 600), (v) => new RegExp(`${t.fx.states.month.history.length} workouts`).test(v) && new RegExp(`${t.fx.states.long.history.length} workouts`).test(v));
   await asks.now();
   await t.tap(t.sheet().getByRole("button", { name: "Cancel" }), { settle: 600 });
   await asks.wrong("after Cancel");

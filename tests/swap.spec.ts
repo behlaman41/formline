@@ -272,7 +272,8 @@ test("a workout follows a lasting swap, offline, and the original can come back"
     .click();
   await app.button("Next exercise").click();
   await expect(app.heading(HIP)).toBeVisible();
-  await expect(workout.weight).not.toHaveValue("99");
+  // What was typed for it comes back with it.
+  await expect(workout.weight).toHaveValue("99");
 
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();

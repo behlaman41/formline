@@ -93,6 +93,8 @@ import {
   type Drafts,
 } from "./workout/drafts";
 import {
+  keepUndo,
+  keptUndo,
   ExerciseList,
   FeedbackCard,
   RestBar,
@@ -198,7 +200,9 @@ function LiveWorkout({
     () => saveQuestion(session, open?.kind === "stop" ? open : null),
     [session, open],
   );
-  const [undo, setUndo] = useState<Undo | null>(null);
+  const [undo, setUndo] = useState(() => keptUndo<Undo>(session));
+  // Someone who looks at another screen and comes back can still undo it.
+  useEffect(() => keepUndo(session, undo), [session, undo]);
   const [error, setError] = useState<Field | null>(null);
   const [dismissed, setDismissed] = useState<Muscle[]>([]);
   // Keeps a card in place after its first answer when work was done out of order.

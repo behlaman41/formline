@@ -3,6 +3,8 @@ import type { Entry, LoggedSet, Session } from "../model";
 import {
   carryDrafts,
   filledFor,
+  keepUndo,
+  keptUndo,
   loadDrafts,
   loadQuestion,
   saveDrafts,
@@ -58,7 +60,7 @@ describe("what was typed for an open set", () => {
     expect(loadDrafts({ ...open(), startedAt: 2 })).toEqual({});
   });
 
-  it("goes with a swap, and does not return when that is undone", () => {
+  it("stays with its exercise through a swap, and returns when that is undone", () => {
     const before = open();
     const after = session([
       entry("a", "push-up", [null, null]),
@@ -67,8 +69,37 @@ describe("what was typed for an open set", () => {
     saveDrafts(before, { "a:0": typed, "b:0": typed }, {});
     expect(loadDrafts(after)).toEqual({ "b:0": typed });
     carryDrafts(before, after);
+    expect(loadDrafts(after)).toEqual({ "b:0": typed });
+    // What is typed for the new one stays with that one.
+    const other: Typed = { kg: "5", limit: null };
+    const all = { "a:0": other, "b:0": typed };
+    saveDrafts(after, all, { "b:0": typed });
     carryDrafts(after, before);
-    expect(loadDrafts(before)).toEqual({ "b:0": typed });
+    expect(loadDrafts(before)).toEqual({ "a:0": typed, "b:0": typed });
+    carryDrafts(before, after);
+    expect(loadDrafts(after)).toEqual(all);
+  });
+
+  it("does not return to another workout, or to a set that is logged", () => {
+    const after = session([
+      entry("a", "push-up", [null, null]),
+      open().entries[1],
+    ]);
+    const swap = () => {
+      saveDrafts(open(), { "a:0": typed, "a:1": typed }, {});
+      carryDrafts(open(), after);
+    };
+    swap();
+    const logged = session([
+      entry("a", BENCH, [done, null]),
+      open().entries[1],
+    ]);
+    carryDrafts(after, logged);
+    expect(loadDrafts(logged)).toEqual({ "a:1": typed });
+    swap();
+    carryDrafts(after, null);
+    carryDrafts(null, { ...open(), startedAt: 2 });
+    expect(kept.size).toBe(0);
   });
 
   it("goes with a finish or discard, and only an undo gives it back", () => {
@@ -111,6 +142,34 @@ describe("what was typed for an open set", () => {
     }
     saveDrafts(open(), { "a:0": { kg: 5 } as unknown as Typed }, {});
     expect(loadDrafts(open())).toEqual({});
+  });
+});
+
+describe("the undo of the last set", () => {
+  const undo = { label: "Set 1 logged" };
+  const after = session([entry("a", BENCH, [done, null])]);
+
+  it("waits while the same workout is as it was left", () => {
+    keepUndo(after, undo);
+    expect(keptUndo(structuredClone(after))).toEqual(undo);
+    // Which exercise is on screen changes nothing about the set.
+    expect(keptUndo({ ...after, index: 1 })).toEqual(undo);
+    keepUndo(after, null);
+    expect(keptUndo(after)).toBeNull();
+  });
+
+  it("goes after any other edit, a swap, a finish or a discard", () => {
+    keepUndo(after, undo);
+    expect(keptUndo(session([entry("a", BENCH, [done, done])]))).toBeNull();
+    expect(keptUndo({ ...after, startedAt: 2 })).toBeNull();
+    const swapped = session([entry("a", "push-up", [done, null])]);
+    carryDrafts(after, swapped);
+    carryDrafts(swapped, after);
+    expect(keptUndo(after)).toBeNull();
+    keepUndo(after, undo);
+    carryDrafts(after, null);
+    carryDrafts(null, after);
+    expect(keptUndo(after)).toBeNull();
   });
 });
 

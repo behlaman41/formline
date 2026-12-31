@@ -22,6 +22,7 @@ import { whenIdle } from "../setup/plan-facts";
 import { afterFrame } from "../ui/frame";
 import { SwitchRow } from "../ui/marks";
 import { Segments } from "../ui/Segmented";
+import { LongTitle } from "../builder/LongTitle";
 import { loadDrafts } from "../workout/drafts";
 import { swapChoices, swapToday } from "../workout/swap";
 import "../workout/swap.css";
@@ -71,8 +72,10 @@ function Choice({
         onPick(item.id);
       }}
     >
-      <span className="swap-choice-name">{item.name}</span>
-      <small>{equipmentOf(item)}</small>
+      <span className="swap-choice-text">
+        <span className="swap-choice-name">{item.name}</span>
+        <small>{equipmentOf(item)}</small>
+      </span>
       <span className="swap-choice-verb">
         <span>{verb}</span>
         <Check size={18} strokeWidth={2.4} aria-hidden />
@@ -280,28 +283,34 @@ export function SwapSheet({
         draw,
       );
     });
-  // One workout may already have another exercise here. The title names the one
-  // this scope replaces, as the button that opened the sheet does.
-  const replaced =
-    !always && entry ? exercise(entry.slot.exerciseId).name : name;
+  // The open workout may already have another exercise here. The title names the
+  // one that is there, as the button that opened the sheet does.
+  const replaced = both ? exercise(entry.slot.exerciseId).name : name;
   const pick = always ? swapEverywhere : swapOnce;
   const verb = always || !starts ? "Use" : "Start";
   const spoken = verb === "Start" ? "Start with" : verb;
+  const kept = typed && `What you typed for ${replaced} stays with it`;
   const says = always
     ? [
-        `Changes ${listed(days)} from now on.`,
+        !both || starts
+          ? `Changes ${listed(days)} from now on.`
+          : replaced === name
+            ? `Changes this workout, and ${listed(days)} from now on.`
+            : `Replaces ${replaced} in this workout, and ${name} in ${listed(days)} from now on.`,
         logged && "This workout stays as it is, because you logged a set.",
+        both && kept && `${kept}. Undo brings it back.`,
       ]
     : starts
       ? [`Starts ${own.name} now, with this swap. Your plan stays the same.`]
       : [
           "Changes only this workout. Your plan stays the same.",
-          typed && "What you typed for it is cleared.",
+          kept && `${kept}. Swapping back brings it back.`,
         ];
 
   return (shown.current = (
     <Sheet title={`Swap ${replaced}`} onClose={onClose} onBack={onBack}>
       <div className={both ? "swap-root is-scoped" : "swap-root"}>
+        <LongTitle>{`Swap ${replaced}`}</LongTitle>
         <div className="swap-scope">
           {both && (
             <Segments<Scope>

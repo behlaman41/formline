@@ -57,11 +57,11 @@
   width: 100%;
   min-height: 60px;
   padding: 9px 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-content: center;
   align-items: center;
-  gap: 1px 12px;
+  gap: 6px 12px;
   border: 0;
   border-radius: 0;
   background: none;
@@ -75,18 +75,26 @@
   outline-offset: -2px;
   border-radius: var(--radius-inner);
 }
+/* As wide as its longest word at least. Where that leaves no room for the
+   button, it goes below, and only a word wider than the row is ever broken. */
+.swap-choice-text {
+  flex: 1 1 0;
+  max-width: 100%;
+}
 .swap-choice-name {
+  display: block;
   font: var(--type-row);
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .swap-choices small {
-  grid-column: 1;
+  display: block;
+  margin-top: 1px;
   font: var(--type-support);
   color: var(--ink-muted);
 }
 /* Looks like the button it is. The whole row can be tapped. */
 .swap-choice-verb {
-  grid-area: 1 / 2 / span 2;
+  margin-left: auto;
   min-width: 60px;
   min-height: 2.125rem;
   padding: 4px 12px;
@@ -177,6 +185,9 @@
    the list keeps the room. */
 .ui-panel:has(.swap-root) {
   container: swap / inline-size;
+}
+.ui-panel:has(> .ui-panel-body .swap-root .be-long-title) {
+  container-name: swap be-long-title;
 }
 @media (max-height: 640px) {
   .swap-scope {

@@ -1481,5 +1481,8 @@ export function acceptVersion(version: SaveVersion | null) {
   known = version ?? undefined;
 }
 
+/** Whether the log on screen is still as it was first saved. */
+export const savedOnce = () => known?.revision === 1;
+
 export const holdsVersion = (version: SaveVersion | null) =>
   known?.revision === version?.revision && known?.saveId === version?.saveId;

@@ -30,8 +30,11 @@ interface Screen {
   onBackup?: () => void;
   own?: OwnLog;
 }
-/** What is on this device and in no account: training, or a plan alone. */
-export type OwnLog = "training" | "plan";
+/**
+ * What is on this device and in no account: training, a plan that someone made,
+ * or a suggestion that nobody has touched.
+ */
+export type OwnLog = "training" | "plan" | "suggestion";
 
 const SHUT = {
   closed: "New accounts are closed.",
@@ -41,8 +44,11 @@ const isShut = (signUp: SignUps | null): signUp is "closed" | "full" =>
   signUp === "closed" || signUp === "full";
 
 /** What becomes of training that is here, said before anyone goes on. */
-const YOU_CHOOSE =
-  "This device has a log of its own. You choose what happens to it next.";
+const YOU_CHOOSE = {
+  training:
+    "This device has a log of its own. You choose what happens to it next.",
+  plan: "This device has a plan of its own. You choose what happens to it next.",
+};
 
 export function Welcome({
   onDone,
@@ -72,7 +78,7 @@ export function Welcome({
             ? undefined
             : "Your log is in the backup file that was just downloaded."
       }
-      detail={own === "training" ? YOU_CHOOSE : undefined}
+      detail={own && own !== "suggestion" ? YOU_CHOOSE[own] : undefined}
       form
       opening={!left}
     >
@@ -136,10 +142,10 @@ export function SignIn({ onDone, onSkip, onBackup, own }: Screen) {
             : "Bring your training to this device."
       }
       detail={
-        own === "training"
-          ? YOU_CHOOSE
-          : own === "plan"
-            ? "If your account has a log, it replaces the plan on this device."
+        own === "suggestion"
+          ? "If your account has a log, it replaces the suggested plan on this device. Settings keeps a copy."
+          : own
+            ? YOU_CHOOSE[own]
             : waiting && !sync.link.signedIn
               ? "Another account opens its own log and leaves this one as it is."
               : isIOS() && isStandalone()

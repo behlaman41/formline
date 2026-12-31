@@ -1,4 +1,5 @@
 import type { State } from "../model";
+import { isSuggestion } from "./made";
 import { nextRevision, type StoredLog, type SyncChanges } from "../storage";
 import { sameJson } from "./document";
 
@@ -146,16 +147,27 @@ export interface Records {
 export const isDirty = ({ log, link }: Pick<Records, "log" | "link">) =>
   log !== null && log.saveId !== link.cleanSaveId;
 
+/** Nobody trained with it, and it never was in an account. */
+const isNew = ({ log, link }: Pick<Records, "log" | "link">) =>
+  log !== null &&
+  link.baseRevision === null &&
+  !log.state.active &&
+  log.state.history.length === 0;
+
 /**
- * Nothing, or a plan straight from Setup, which is nobody's work yet. A plan
- * that came from an account is someone's, however new it is on this device.
+ * Nothing, or a suggestion as Setup saved it, which is nobody's work yet. A plan
+ * that someone built or changed is theirs, also before the first workout, and so
+ * is one that came from an account, however new it is on this device.
  */
-export const isEmpty = ({ log, link }: Pick<Records, "log" | "link">) =>
-  log === null ||
-  (log.first &&
-    link.baseRevision === null &&
-    !log.state.active &&
-    log.state.history.length === 0);
+export const isEmpty = (records: Pick<Records, "log" | "link">) =>
+  records.log === null ||
+  (records.log.first && isNew(records) && isSuggestion(records.log.state));
+
+/** Whether nobody has to be asked before `next` takes the place of the log. */
+export const givesWay = (records: Pick<Records, "log" | "link">, next: State) =>
+  isEmpty(records) ||
+  // Its plan is in there too, and there is nothing else.
+  (isNew(records) && sameJson(records.log!.state.plan, next.plan));
 
 /**
  * Whether `old` has a finished workout that `next` does not. The ID alone names
@@ -530,10 +542,10 @@ export function applyWrite(records: Records, write: Write): Verdict {
       const refusal = refuse(saveId);
       if (refusal) return refusal;
       // Nobody was asked, so there must be nothing to lose.
-      const empty = isEmpty(records);
-      if (dirty && !empty) return no("changed");
+      const free = givesWay(records, state);
+      if (dirty && !free) return no("changed");
       const lacking =
-        !empty && log !== null && (dropped || lacksWorkout(state, log.state));
+        !free && log !== null && (dropped || lacksWorkout(state, log.state));
       return yes(
         {
           ...baseFields(remote),

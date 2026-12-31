@@ -50,6 +50,7 @@ import {
   StorageError,
   acceptVersion,
   changeRecords,
+import { isSuggestion } from "./sync/made";
   exportData,
   holdsVersion,
   importData,
@@ -62,6 +63,7 @@ import {
 } from "./storage";
 import type { SaveVersion, StoredLog } from "./storage";
 import { dropOtherDrafts, forgetSetup } from "./setup/draft";
+  savedOnce,
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
 import { markFirstPlanArrival } from "./ui/motion";
@@ -896,7 +898,9 @@ export default function App() {
           state && !linked
             ? state.active || state.history.length
               ? "training"
-              : "plan"
+              : savedOnce() && isSuggestion(state)
+                ? "suggestion"
+                : "plan"
             : undefined
         }
       />

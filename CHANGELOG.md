@@ -41,6 +41,12 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - **Sign in** in Settings opens the same screen as everywhere else, and **Not now** and signing in lead back to where you were. **Create account** is not offered there while new accounts are closed.
 - Restoring a backup downloads your current log first, as every other way of replacing it does.
 - Only one line at a time stands at the top: a change to your account comes before an update, and an update before a reminder.
+- **Today says which weekday the next workout was planned for**, and in the first week of a plan that planned days wait and any day will do.
+- **A workout belongs to the day you started it.** One finished on another day says “Finished” with that day in History and in its summary.
+- Skipping the last workout of a block says how many workouts were finished and how many skipped.
+- Deleting a workout of this week says where it returns in the queue.
+- Back in a workout that you opened from a past one says **Past workout**.
+- Today, the workout and History say exercise, workout and deload throughout, and each explains a deload once as “deload (lighter week)”.
 
 ### Fixed
 
@@ -54,6 +60,10 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - Leaving a new plan halfway asks first if you had chosen or built something.
 - Choosing weekdays in Edit plan says how to change them.
 - With very large text on a small phone, the two buttons at the top of a setup step no longer overlap.
+- **A swap keeps what you typed.** Weight and reps you had typed but not logged come back with **Undo**, or when you swap back. The sheet says when a swap changes both the open exercise and your plan.
+- **Undo** for the last set you logged is still there after a look at another screen.
+- Back from an open workout to a past one you were editing leads to the same set, still in **Edit**.
+- With very large text, names of exercises and workouts no longer break inside a word on Today, in the list of workouts and in the swap sheet.
 
 ## [0.9.0] - 2026-12-30
 

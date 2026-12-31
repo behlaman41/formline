@@ -697,6 +697,8 @@ test.describe("with motion", () => {
     const column = (await tabs.boundingBox())!;
     const wide = (await bar.boundingBox())!;
     expect(wide.x + wide.width).toBeLessThan(column.x + column.width);
+    await bar.click({ trial: true });
+    await page.setViewportSize({ width: 390, height: 844 });
     await bar.click();
     await expect(app.workout.screen).toBeVisible();
   });

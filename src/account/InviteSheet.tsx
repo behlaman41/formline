@@ -69,6 +69,7 @@ export function InviteSheet({
   };
   const make = () =>
     void making.run(async () => {
+      // What is shown from the tap on. The field waits for the answer.
       const made = await create();
       noteSent(made.id, "no", whose.trim());
       if (open.current) return setInvite(made);
@@ -222,6 +223,7 @@ export function InviteSheet({
             For (optional)
             <input
               value={whose}
+              readOnly={making.busy}
               maxLength={60}
               autoComplete="off"
               placeholder="Name"

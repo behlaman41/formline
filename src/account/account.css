@@ -1003,6 +1003,9 @@
   border-radius: var(--radius-control);
   background: var(--stone);
 }
+.ui-panel-text + .ac-logs {
+  margin-top: var(--space-12);
+}
 .ac-logs > div {
   padding: var(--space-12) 0;
 }
@@ -1026,6 +1029,50 @@
 }
 .ac-logs dt + dd {
   font: var(--type-row);
+  color: var(--ink);
+}
+
+/* Either log, to look through before one of them goes. */
+.ac-inside {
+  margin: var(--space-12) 0;
+}
+.ac-contents {
+  font: var(--type-support);
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+.ac-contents > summary {
+  min-height: 44px;
+  padding: var(--space-12) 0;
+  box-sizing: border-box;
+  font: var(--type-segment);
+  color: var(--ink);
+  cursor: pointer;
+}
+.ac-contents h3 {
+  margin: var(--space-12) 0 0;
+  font: var(--type-row);
+  color: var(--ink);
+}
+.ac-contents p {
+  margin: 0;
+}
+.ac-contents ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ac-contents li {
+  padding: var(--space-8) 0;
+}
+.ac-contents li + li {
+  border-top: 1px solid var(--hairline);
+}
+.ac-contents li > :is(b, span) {
+  display: block;
+}
+.ac-contents b {
+  font: var(--type-unit);
   color: var(--ink);
 }
 

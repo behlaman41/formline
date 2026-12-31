@@ -1,234 +1,400 @@
-import type { Plan, State } from "../model";
+import type { State } from "../model";
 import { CHOSEN_REASON } from "../planning/dose";
 import { fresh, start } from "../session";
-import { refresh } from "../setup/refresh";
 import { documentOf } from "./document";
 import type { Action } from "./run";
+import type { Kept } from "./link";
 import {
   FakeDevice,
   FakeServer,
   NEW_PLAN,
+  withActive,
   withWorkout,
   workouts,
 } from "./testing/world";
 
 /*
- * What becomes of a log that is on a device when someone signs in: every case
- * of the table in docs/ACCOUNTS.md, "First sign-in with existing local data".
+ * What becomes of a log that is on a device when someone signs in, and of what
+ * they add to it: every case of the tables in docs/ACCOUNTS.md, "Whose log it
+ * is". The server and the storage are in memory, the rules are the real ones.
  */
 
 const NOW = 1_800_000_000_000;
 const { plan } = NEW_PLAN;
-const renamed: Plan = refresh(plan, {
-  ...plan,
-  days: plan.days.map((day, i) => (i ? day : { ...day, name: "My day" })),
-});
-const BUILT = fresh({ ...plan, reasons: [CHOSEN_REASON] }, NOW);
-const EDITED = fresh(renamed, NOW);
+const profile = (change: Partial<typeof plan.profile>) =>
+  fresh({ ...plan, profile: { ...plan.profile, ...change } }, NOW);
+const BUILT = fresh(
+  { ...plan, name: "Private split", reasons: [CHOSEN_REASON] },
+  NOW,
+);
 
-/** How each log got here: every save after another. */
+/** What is on the device before anyone signs in, save after save. */
 const LOCAL = {
-  nothing: [],
   "a suggestion": [NEW_PLAN],
-  "a suggestion, a workout begun and discarded": [
-    NEW_PLAN,
-    start(NEW_PLAN, NOW),
-    NEW_PLAN,
+  // The reviewer's: nothing in these says that a person made them.
+  "a suggestion with other building weeks": [
+    profile({ buildingPasses: plan.profile.buildingPasses + 1 }),
+  ],
+  "a suggestion with other reps in reserve": [
+    profile({ rir: plan.profile.rir + 1 }),
+  ],
+  "a suggestion named “Maintenance”": [
+    fresh({ ...plan, name: "Maintenance" }, NOW),
   ],
   "a suggestion without a deload": [
     NEW_PLAN,
     { ...NEW_PLAN, skipDeload: true },
   ],
   "a built plan": [BUILT],
-  "a plan edited in Setup": [EDITED],
-  "a plan edited later": [NEW_PLAN, EDITED],
-  "a suggestion and a workout": [NEW_PLAN, workouts(1)],
-  "a built plan and a workout": [BUILT, withWorkout(BUILT)],
-  "a suggestion and an open workout": [NEW_PLAN, start(NEW_PLAN, NOW)],
+  "a plan that was saved again": [NEW_PLAN, BUILT],
+  "a plan and a workout": [BUILT, withWorkout(BUILT)],
+  "a plan and an open workout": [BUILT, start(BUILT, NOW)],
 } satisfies Record<string, State[]>;
 type Local = keyof typeof LOCAL;
-
-type What =
-  /** Nothing happens, and nothing is uploaded. */
-  | "nothing"
-  /** The account's log comes, without a question. */
-  | "comes"
-  | "which log"
-  | "whose training";
-
-function signIn(local: Local, account: State | null) {
-  const server = new FakeServer();
-  if (account) server.upload("ann", documentOf(account), null);
-  const device = new FakeDevice(server);
-  for (const state of LOCAL[local]) device.save(state);
-  device.signIn("ann", false);
-  return { server, device };
-}
-
-async function outcome(local: Local, account: State | null): Promise<What> {
-  const { server, device } = signIn(local, account);
-  const before = device.state;
-  const held = server.list("ann").length;
-  await device.run();
-  // Whatever happens, nothing of this device's is uploaded before a yes.
-  expect(server.list("ann")).toHaveLength(held);
-  const { paused } = device.link;
-  if (paused) {
-    expect(device.state).toBe(before);
-    expect(["ask", "claim"]).toContain(paused.kind);
-    return paused.kind === "ask" ? "which log" : "whose training";
-  }
-  if (!account) {
-    expect(device.state).toBe(before);
-    return "nothing";
-  }
-  expect(documentOf(device.state!)).toEqual(documentOf(account));
-  // What gave way is still here.
-  if (before && before !== device.state)
-    expect(device.kept.map(({ state }) => state)).toContain(before);
-  return "comes";
-}
+const LOCALS = Object.keys(LOCAL) as Local[];
+/** Nobody trained with it and it was saved once, so nobody asks whose it is. */
+const UNUSED = LOCALS.slice(0, 4).concat("a built plan");
+const isUsed = (local: Local) => !UNUSED.includes(local);
 
 const OTHER = workouts(2);
-/** An account with workouts of the very plan that is on the device. */
-const same = (local: Local) => withWorkout(LOCAL[local][0]);
 
-describe("an account without a log", () => {
-  it.each<[Local, What]>([
-    ["nothing", "nothing"],
-    ["a suggestion", "nothing"],
-    ["a suggestion, a workout begun and discarded", "whose training"],
-    ["a built plan", "nothing"],
-    ["a plan edited in Setup", "nothing"],
-    ["a plan edited later", "whose training"],
-    ["a suggestion and a workout", "whose training"],
-    ["a built plan and a workout", "whose training"],
-    ["a suggestion and an open workout", "whose training"],
-  ])("%s: %s", async (local, what) => {
-    expect(await outcome(local, null)).toBe(what);
-  });
+let server: FakeServer;
+let device: FakeDevice;
+beforeEach(() => {
+  server = new FakeServer();
+  device = new FakeDevice(server);
 });
+const inAccount = (state: State, id = "ann") =>
+  server.upload(id, documentOf(state), server.latest(id)?.revision ?? null);
+const here = (local: Local) => {
+  for (const state of LOCAL[local]) device.save(state);
+  return device.state!;
+};
+const signOut = () => device.write({ type: "signedOut" });
+const states = (kept: Kept[]) => kept.map(({ state }) => state);
+/** The first request for the account's log gets no answer. */
+const offline = (action: Action) =>
+  action.type === "fetch"
+    ? ({ type: "fetched", now: 0, answer: { kind: "unreachable" } } as const)
+    : undefined;
+
+/** Open to whoever holds the device, without a passkey. */
+const expectOpen = (state: State) => {
+  expect(device.link).toMatchObject({ accountId: null, signedIn: null });
+  expect(device.state).toBe(state);
+};
+/** Behind the passkey of its account, and put away for anyone else. */
+const expectClosed = (state: State, id: string) => {
+  expect(device.link).toMatchObject({ accountId: id, signedIn: null });
+  expect(device.state).toBe(state);
+  device.signIn("eve", false);
+  expect(device.state).toBeNull();
+  expect(device.kept.at(-1)).toMatchObject({ accountId: id, away: {} });
+  expect(device.kept.at(-1)!.state).toBe(state);
+  signOut();
+  device.signIn(id, false);
+  expect(device.state).toBe(state);
+};
 
 describe("an account with another log", () => {
-  it.each<[Local, What]>([
-    ["nothing", "comes"],
-    ["a suggestion", "comes"],
-    ["a suggestion, a workout begun and discarded", "comes"],
-    ["a built plan", "which log"],
-    ["a plan edited in Setup", "which log"],
-    ["a plan edited later", "which log"],
-    ["a suggestion and a workout", "which log"],
-    ["a built plan and a workout", "which log"],
-    ["a suggestion and an open workout", "which log"],
-  ])("%s: %s", async (local, what) => {
-    // Its plan is the suggestion, and none of the others.
-    expect(await outcome(local, OTHER)).toBe(what);
+  it("comes to an empty device without a question", async () => {
+    inAccount(OTHER);
+    device.signIn("ann", false);
+    await device.run();
+    expect(documentOf(device.state!)).toEqual(documentOf(OTHER));
+    expect(device.link.paused).toBeNull();
+    expect(device.kept).toEqual([]);
   });
 
-  it("asks about a plan that is in there too, if something was decided about it", async () => {
-    expect(
-      await outcome(
-        "a suggestion without a deload",
-        withWorkout(LOCAL["a suggestion"][0]),
-      ),
-    ).toBe("which log");
-  });
-
-  it("asks about a suggestion that was used, if its plan is not in there", async () => {
-    expect(
-      await outcome(
-        "a suggestion, a workout begun and discarded",
-        withWorkout(EDITED),
-      ),
-    ).toBe("which log");
-  });
-});
-
-describe("an account with the same plan or log", () => {
-  it.each<Local>(["a built plan", "a plan edited in Setup"])(
-    "%s and workouts of it in the account: comes",
-    async (local) => {
-      expect(await outcome(local, same(local))).toBe("comes");
-    },
-  );
-  it.each<Local>([
-    "a built plan",
-    "a plan edited later",
-    "a suggestion and a workout",
-  ])(
-    "%s, the very same log: nothing to ask, nothing replaced",
-    async (local) => {
-      const mine = LOCAL[local].at(-1)!;
-      const { device } = signIn(local, mine);
-      await device.run();
-      expect(device.link.paused).toBeNull();
-      expect(device.state).toBe(mine);
-      expect(device.dirty).toBe(false);
-      expect(device.kept).toEqual([]);
-    },
-  );
-});
-
-describe("a plan made after signing in", () => {
-  it("is backed up once it is used", async () => {
-    for (const plan of [BUILT, EDITED, NEW_PLAN]) {
-      const server = new FakeServer();
-      const device = new FakeDevice(server);
-      device.signIn("ann");
-      device.save(plan);
-      await device.run();
-      expect(server.list("ann")).toHaveLength(0);
-      device.save(withWorkout(plan));
-      await device.run();
-      expect(server.list("ann")).toHaveLength(1);
-    }
-  });
-
-  it("is a question if the account has got another log since", async () => {
-    const server = new FakeServer();
-    const device = new FakeDevice(server);
-    device.signIn("ann");
-    device.save(BUILT);
-    server.upload("ann", documentOf(OTHER), null);
+  it.each(LOCALS)("%s: asks which log, and changes nothing", async (local) => {
+    const mine = here(local);
+    inAccount(OTHER);
+    device.signIn("ann", false);
     await device.run();
     expect(device.link.paused).toMatchObject({ kind: "ask", reason: "first" });
-    expect(device.state).toBe(BUILT);
+    expect(device.state).toBe(mine);
+    expect(device.kept).toEqual([]);
+    expect(server.list("ann")).toHaveLength(1);
+  });
+
+  it.each(LOCALS)(
+    "%s, also if the account has its plan with more workouts",
+    async (local) => {
+      const mine = here(local);
+      inAccount(withWorkout(withWorkout(mine)));
+      device.signIn("ann", false);
+      await device.run();
+      expect(device.link.paused).toMatchObject({ kind: "ask" });
+      expect(device.state).toBe(mine);
+    },
+  );
+
+  it.each(LOCALS)("%s: signing out instead leaves it open", async (local) => {
+    const mine = here(local);
+    inAccount(OTHER);
+    device.signIn("ann", false);
+    await device.run();
+    signOut();
+    expectOpen(mine);
+    // Whoever is next is asked about it as the first one was.
+    device.signIn("bob", false);
+    inAccount(OTHER, "bob");
+    await device.run();
+    expect(device.link.paused).toMatchObject({ kind: "ask" });
+    expect(device.state).toBe(mine);
+  });
+
+  it.each(LOCALS)(
+    "%s: the account’s log is used, and it stays as a copy through every pull",
+    async (local) => {
+      const mine = here(local);
+      inAccount(OTHER);
+      device.signIn("ann", false);
+      await device.run();
+      const { paused } = device.link;
+      if (paused?.kind !== "ask") throw new Error("Not asked");
+      const saveId = device.log!.saveId;
+      const { revision } = paused.remote;
+      const write = { type: "useAccount", revision, saveId, now: 1 } as const;
+      device.busy = false;
+      const { ok } = device.write({ ...write, state: OTHER });
+      // A workout in progress has to be finished first.
+      expect(ok).toBe(!mine.active);
+      if (!ok) return expect(device.state).toBe(mine);
+      let theirs = OTHER;
+      for (let pull = 0; pull < 3; pull++) {
+        inAccount((theirs = withWorkout(theirs)));
+        await device.run();
+        expect(documentOf(device.state!)).toEqual(documentOf(theirs));
+        expect(states(device.kept)).toContain(mine);
+      }
+      // Of what the account had anyway, only the newest is here.
+      expect(device.kept).toHaveLength(2);
+      const { keptAt } = device.kept.find(({ state }) => state === mine)!;
+      device.write({ type: "removeKept", keptAt });
+      expect(states(device.kept)).not.toContain(mine);
+    },
+  );
+});
+
+describe("an account without a log", () => {
+  it.each(LOCALS)("%s: nothing goes up before a yes", async (local) => {
+    const mine = here(local);
+    device.signIn("ann", false);
+    await device.run();
+    expect(device.state).toBe(mine);
+    expect(server.list("ann")).toEqual([]);
+    expect(device.link.paused?.kind ?? null).toBe(
+      isUsed(local) ? "claim" : null,
+    );
+    signOut();
+    expectOpen(mine);
+  });
+
+  it("takes the plan with the first workout someone does there", async () => {
+    here("a built plan");
+    device.signIn("ann", false);
+    await device.run();
+    const trained = withWorkout(device.state!);
+    device.save(trained);
+    await device.run();
+    expect(server.list("ann")).toHaveLength(1);
+    signOut();
+    expectClosed(trained, "ann");
   });
 });
 
-it.each<Local>(["a built plan", "a suggestion and a workout"])(
-  "%s stays with the device if they sign out instead of answering",
-  async (local) => {
-    const { device } = signIn(local, OTHER);
-    const mine = device.state;
+describe("the very same log", () => {
+  it.each(LOCALS)("%s: nothing to ask, nothing replaced", async (local) => {
+    const mine = here(local);
+    inAccount(mine);
+    device.signIn("ann", false);
     await device.run();
-    expect(device.link.paused).toMatchObject({ kind: "ask" });
-    device.write({ type: "signedOut" });
-    expect(device.link).toMatchObject({ accountId: null, paused: null });
+    expect(device.link.paused).toBeNull();
     expect(device.state).toBe(mine);
-  },
-);
-
-it("is theirs for good once they keep it", async () => {
-  const { server, device } = signIn("a built plan", OTHER);
-  const mine = device.state;
-  await device.run();
-  device.keepDevice();
-  await device.run();
-  expect(device.link).toMatchObject({ unclaimed: false, paused: null });
-  expect(server.list("ann").at(-1)!.data).toEqual(documentOf(mine!));
+    expect(device.dirty).toBe(false);
+    expect(device.kept).toEqual([]);
+    signOut();
+    expectClosed(mine, "ann");
+  });
 });
 
-it("does not replace a plan that was edited after the decision to adopt", async () => {
-  const { device } = signIn("a suggestion", OTHER);
+describe("a sign-in whose requests fail", () => {
+  it.each(LOCALS)("%s keeps the owner it had", async (local) => {
+    const mine = here(local);
+    inAccount(OTHER, "asha");
+    device.signIn("asha", false);
+    for (let i = 0; i < 2; i++) await device.run(offline);
+    expect(device.link.paused).toBeNull();
+    signOut();
+    expectOpen(mine);
+    // Nothing of it is put away for Asha when Bob comes.
+    device.signIn("bob", false);
+    expect(device.state).toBe(mine);
+    expect(device.kept).toEqual([]);
+  });
+
+  it.each(LOCALS)("%s, if the session ends by itself", async (local) => {
+    const mine = here(local);
+    device.signIn("asha", false);
+    await device.run(offline);
+    device.cookie = null;
+    await device.run();
+    expectOpen(mine);
+  });
+
+  it.each(LOCALS)("%s, if someone else’s passkey follows", async (local) => {
+    const mine = here(local);
+    device.signIn("asha", false);
+    await device.run(offline);
+    device.signIn("bob", false);
+    expect(device.state).toBe(mine);
+    signOut();
+    expectOpen(mine);
+  });
+});
+
+describe("what is made or trained under an account", () => {
+  /** Up to a question that is put off. */
+  const asked = async () => {
+    await device.run();
+    expect(device.link.paused).not.toBeNull();
+  };
+
+  it("belongs to it, as the reviewer had it: made, asked, put off, trained", async () => {
+    device.signIn("ann", false);
+    device.save(BUILT);
+    await device.run();
+    inAccount(OTHER);
+    await asked();
+    const trained = withWorkout(BUILT);
+    device.save(trained);
+    await device.run();
+    signOut();
+    expectClosed(trained, "ann");
+    // The question is still theirs to answer.
+    expect(device.link.paused).toMatchObject({ kind: "ask" });
+  });
+
+  it("also if nothing was trained", async () => {
+    device.signIn("ann", false);
+    device.save(BUILT);
+    inAccount(OTHER);
+    await asked();
+    signOut();
+    expectClosed(BUILT, "ann");
+  });
+
+  it.each(LOCALS)("%s from before, and then a workout", async (local) => {
+    const mine = here(local);
+    inAccount(OTHER);
+    device.signIn("ann", false);
+    await asked();
+    const trained = withWorkout(mine);
+    device.save(trained);
+    signOut();
+    expectClosed(trained, "ann");
+  });
+
+  it.each(LOCALS)("%s from before, and then an edit", async (local) => {
+    const mine = here(local);
+    device.signIn("ann", false);
+    const edited = { ...mine, skipDeload: !mine.skipDeload };
+    device.save(edited);
+    signOut();
+    expectClosed(edited, "ann");
+  });
+
+  it("a workout that was only begun", async () => {
+    here("a built plan");
+    device.signIn("ann", false);
+    const begun = withActive(device.state!);
+    device.save(begun);
+    signOut();
+    expectClosed(begun, "ann");
+  });
+
+  it("before the first answer of the server, and it is still asked about", async () => {
+    here("a plan and a workout");
+    device.signIn("ann", false);
+    await device.run(offline);
+    const trained = withWorkout(device.state!);
+    device.save(trained);
+    signOut();
+    expectClosed(trained, "ann");
+    await asked();
+    expect(device.link.paused).toMatchObject({ kind: "claim" });
+    expect(server.list("ann")).toEqual([]);
+  });
+
+  it("a file that is restored there", async () => {
+    here("a built plan");
+    device.signIn("ann", false);
+    device.write({
+      type: "restore",
+      accountId: "ann",
+      saveId: device.log!.saveId,
+      uploads: false,
+      state: OTHER,
+      now: 1,
+    });
+    signOut();
+    expectClosed(OTHER, "ann");
+  });
+
+  it("a session that the server ended keeps it open and theirs", async () => {
+    device.signIn("ann", false);
+    device.save(withWorkout(BUILT));
+    device.cookie = null;
+    await device.run();
+    expect(device.link).toMatchObject({
+      accountId: "ann",
+      signedIn: null,
+      endedByServer: true,
+    });
+  });
+});
+
+it("is theirs for good once they keep it", async () => {
+  const mine = here("a built plan");
+  inAccount(OTHER);
+  device.signIn("ann", false);
+  await device.run();
+  device.keepDevice();
+  signOut();
+  expectClosed(mine, "ann");
+  await device.run();
+  expect(server.list("ann").at(-1)!.data).toEqual(documentOf(mine));
+  expect(states(device.kept).map(documentOf)).toContainEqual(documentOf(OTHER));
+});
+
+it("does not replace a plan that was made after the decision to adopt", async () => {
+  inAccount(OTHER);
+  device.signIn("ann", false);
   let changed = false;
   await device.run((action: Action) => {
     if (action.type !== "write" || action.write.type !== "adopt" || changed)
       return;
     changed = true;
-    device.save(EDITED);
+    device.save(BUILT);
   });
   expect(changed).toBe(true);
   expect(device.link.paused).toMatchObject({ kind: "ask" });
-  expect(device.state).toBe(EDITED);
+  expect(device.state).toBe(BUILT);
+});
+
+it("never drops a copy that nothing says the account had", async () => {
+  inAccount(OTHER);
+  device.signIn("ann");
+  await device.run();
+  // As a version set it aside that did not note where it had been.
+  const older = { keptAt: 5, savedAt: 5, unsynced: false, accountId: "ann" };
+  device.kept = [{ ...older, state: BUILT }];
+  let theirs = OTHER;
+  for (let pull = 0; pull < 3; pull++) {
+    inAccount((theirs = withWorkout(theirs)));
+    await device.run();
+  }
+  expect(states(device.kept)).toContain(BUILT);
+  expect(device.kept).toHaveLength(2);
 });

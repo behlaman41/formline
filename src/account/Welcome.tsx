@@ -30,11 +30,8 @@ interface Screen {
   onBackup?: () => void;
   own?: OwnLog;
 }
-/**
- * What is on this device and in no account: training, a plan that someone made,
- * or a suggestion that nobody has touched.
- */
-export type OwnLog = "training" | "plan" | "suggestion";
+/** What is on this device and in no account. */
+export type OwnLog = "training" | "plan";
 
 const SHUT = {
   closed: "New accounts are closed.",
@@ -50,8 +47,6 @@ const YOU_CHOOSE =
 const IF_IT_HAS = {
   training: YOU_CHOOSE,
   plan: "This device has a plan of its own. If your account has a log, you choose which to keep.",
-  suggestion:
-    "If your account has a log, it replaces the suggested plan on this device. Settings keeps a copy.",
 };
 
 export function Welcome({

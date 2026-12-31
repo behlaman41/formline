@@ -276,3 +276,74 @@ it("does not give a signed-out device's damaged log to anyone", async () => {
   const { storage } = await openWindow();
   expect(await storage.damagedData("current")).toBeNull();
 });
+
+/** Writes straight to the store, as damage or another version would. */
+async function put(key: string, change: (value: never) => unknown) {
+  const db = await new Promise<IDBDatabase>((resolve) => {
+    const request = indexedDB.open("formline", 1);
+    request.onsuccess = () => resolve(request.result);
+  });
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction("snapshots", "readwrite");
+    const store = tx.objectStore("snapshots");
+    const reading = store.get(key);
+    reading.onsuccess = () => store.put(change(reading.result as never), key);
+    tx.oncomplete = () => resolve();
+  });
+  db.close();
+}
+
+it("gives a damaged log from before the sign-in to whoever has the device, and no other", async () => {
+  await main.storage.saveState(workouts(1));
+  const ann = { type: "signedIn", account: person("ann"), now: 1 } as const;
+  const out = { type: "signedOut" } as const;
+  await main.store.write(ann);
+  await main.store.write(out);
+  await put("current", (log: object) => ({ ...log, state: "private" }));
+  let { storage } = await openWindow();
+  expect(await storage.damagedData("current")).toContain("private");
+
+  // Damaged while they are signed in, and then replaced: still nobody's.
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  main = await openWindow();
+  await main.storage.saveState(workouts(1));
+  await main.store.write(ann);
+  await put("current", (log: object) => ({ ...log, state: "private" }));
+  const after = await openWindow();
+  await after.storage.loadState().catch(() => {});
+  await after.storage.replaceState(NEW_PLAN);
+  await after.store.write(out);
+  expect(await after.storage.damagedData("previous")).toContain("private");
+
+  // With one save under the account it is that account's.
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  main = await openWindow();
+  await main.storage.saveState(workouts(1));
+  await main.store.write(ann);
+  await main.storage.saveState(workouts(2));
+  await main.store.write(out);
+  await put("current", (log: object) => ({ ...log, state: "private" }));
+  ({ storage } = await openWindow());
+  expect(await storage.damagedData("current")).toBeNull();
+});
+
+it("notes which log was here first for a question an older version left open", async () => {
+  await main.storage.saveState(workouts(1));
+  await main.store.write({
+    type: "signedIn",
+    account: person("ann"),
+    now: 1,
+  });
+  await put("sync", ({ before: _, ...link }: { before: string }) => link);
+  const updated = await openWindow();
+  const { log, link } = await updated.store.read();
+  expect(link).toMatchObject({ unclaimed: true, before: log!.saveId });
+  // It is stored, so a later save does not count as the first.
+  await updated.storage.loadState();
+  await updated.storage.saveState(workouts(2));
+  const later = await (await openWindow()).store.read();
+  expect(later.link.before).toBe(log!.saveId);
+  expect(later.log!.saveId).not.toBe(log!.saveId);
+  await updated.store.write({ type: "signedOut" });
+  expect((await updated.store.read()).link.accountId).toBe("ann");
+});

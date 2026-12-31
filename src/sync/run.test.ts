@@ -1,6 +1,6 @@
 import type { State } from "../model";
 import { documentOf } from "./document";
-import { isEmpty, isOwn, type Link } from "./link";
+import { isEmpty, isOwn, type Link, type Write } from "./link";
 import { type Action, type Event, nextStep, startRun } from "./run";
 import {
   FakeDevice,
@@ -173,20 +173,16 @@ describe("the table", () => {
     expect(laptop.link.baseRevision).toBe(server.latest("ann")!.revision);
   });
 
-  it.each([null, NEW_PLAN])(
-    "200 on a device without data: adopts",
-    async (state) => {
-      phone.save(workouts(2));
-      phone.save(phone.state!);
-      phone.signIn("ann");
-      await phone.run();
-      if (state) laptop.save(state);
-      laptop.signIn("ann");
-      expect((await laptop.run()).outcome).toEqual({ kind: "done" });
-      expect(laptop.state).toEqual(phone.state);
-      expect(laptop.kept).toHaveLength(state ? 1 : 0);
-    },
-  );
+  it("200 on a device without a log: adopts", async () => {
+    phone.save(workouts(2));
+    phone.save(phone.state!);
+    phone.signIn("ann");
+    await phone.run();
+    laptop.signIn("ann");
+    expect((await laptop.run()).outcome).toEqual({ kind: "done" });
+    expect(laptop.state).toEqual(phone.state);
+    expect(laptop.kept).toEqual([]);
+  });
 
   it("200 that is this device's own lost upload: uploads the rest", async () => {
     await bothSynced();
@@ -885,8 +881,15 @@ it("tells the server when going back or restoring a file replaces a log", async 
   expect(uploads((await phone.run()).actions)).toMatchObject([
     { replaces: true },
   ]);
-  phone.write({ type: "replacing" });
-  phone.save(workouts(2));
+  const { saveId } = phone.log!;
+  const restore = { type: "restore", accountId: "ann", now: 6 } as const;
+  const file = { state: workouts(2), uploads: true };
+  // Neither about another log than the one shown, nor another account.
+  for (const other of [{ saveId: "?" }, { saveId, accountId: "bob" }])
+    expect(phone.write({ ...restore, ...file, ...other } as Write).ok).toBe(
+      false,
+    );
+  expect(phone.write({ ...restore, ...file, saveId }).ok).toBe(true);
   expect(uploads((await phone.run()).actions)).toMatchObject([
     { replaces: true },
   ]);

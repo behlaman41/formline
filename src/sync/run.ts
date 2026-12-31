@@ -7,7 +7,6 @@ import type {
 import { documentOf, readDocument, sameJson, uploadBytes } from "./document";
 import {
   type AskReason,
-  givesWay,
   isDirty,
   isEmpty,
   type Link,
@@ -328,7 +327,8 @@ function compare(
           },
           { do: "rest", outcome: { kind: "done" } },
         );
-  if (givesWay(device, state)) return adopt();
+  // There is nothing to ask about on an empty device, and only there.
+  if (log === null) return adopt();
 
   const sameStore = link.storeId === remote.storeId;
   // Before the first answer from any store there is nothing to differ from.

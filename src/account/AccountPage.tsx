@@ -1,12 +1,13 @@
 import { Check, ChevronRight } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
-import { downloadJson, Replacing } from "../app/Backup";
+import { downloadJson, replacing } from "../app/Backup";
 import { planText } from "../app/compare";
 import { Context, useApp } from "../app/context";
 import type { Question } from "../app/context";
 import { dateText } from "../app/data";
 import { go, goBack, here } from "../app/route";
 import { Page, Section } from "../app/ui";
+import type { State } from "../model";
 import { exportData } from "../storage";
 import "./account.css";
 import type { Passkey, Revision } from "./client";
@@ -22,8 +23,15 @@ import {
   TaskButton,
   inOrder,
 } from "./parts";
+import { look } from "./seen";
 import { downloadFirst } from "./SyncPrompt";
-import { deviceName, eventText, logSummary, moment } from "./words";
+import {
+  deviceName,
+  eventText,
+  logSummary,
+  moment,
+  signOutText,
+} from "./words";
 
 const day = (iso: string) => dateText(Date.parse(iso));
 type Fetch<T> = ReturnType<typeof useFetched<T>>;
@@ -348,45 +356,49 @@ function Copies({
     ask(pending);
   }, [pending, task.busy, ask]);
 
+  /** `late`: the answer to this question came after something had changed. */
+  const question = async (
+    copy: Revision,
+    state: State,
+    late = false,
+  ): Promise<Question> => {
+    const shown = await look(accounts);
+    const { accountId } = shown;
+    if (shown.state?.active)
+      throw new AccountError(
+        "active",
+        "Finish the workout in progress on this device first.",
+      );
+    const again = async () => setPending(await question(copy, state, true));
+    return {
+      title: "Restore this copy?",
+      detail: replacing({
+        current: shown.state,
+        missing: "Empty",
+        backup: state,
+        name: `Copy of ${moment(Date.parse(copy.updatedAt))}`,
+        late,
+      }),
+      body: "The copy replaces the log on this device and then the one in your account. We download a backup of this device’s log first.",
+      action: "Restore this copy",
+      danger: true,
+      onConfirm: () =>
+        void task.run(async () => {
+          if (!shown.fresh()) return again();
+          downloadFirst(shown);
+          if (!(await accounts.engine.goBack(accountId, state, shown)))
+            return again();
+          setDone(true);
+        }),
+    };
+  };
   const choose = (copy: Revision, trigger: HTMLButtonElement) => {
     openerRef.current = trigger;
     setBusyWith(copy.revision);
     void task.run(async () => {
       setDone(false);
-      const { accountId } = accounts.engine.view.link;
-      const [state, shown] = [
-        await accounts.revision(copy.revision),
-        await accounts.engine.shown(),
-      ];
-      if (shown.state?.active)
-        throw new AccountError(
-          "active",
-          "Finish the workout in progress on this device first.",
-        );
-      setPending({
-        title: "Restore this copy?",
-        detail: (
-          <Replacing
-            current={shown.state}
-            missing="Empty"
-            backup={state}
-            name={`Copy of ${moment(Date.parse(copy.updatedAt))}`}
-          />
-        ),
-        body: "The copy replaces the log on this device and then the one in your account. We download a backup of this device’s log first.",
-        action: "Restore this copy",
-        danger: true,
-        onConfirm: () =>
-          void task.run(async () => {
-            downloadFirst(shown);
-            if (!(await accounts.engine.goBack(accountId, state, shown)))
-              throw new AccountError(
-                "changed",
-                "Your log changed meanwhile, or it’s in use in another window. Nothing was replaced. Try again.",
-              );
-            setDone(true);
-          }),
-      });
+      const state = await accounts.revision(copy.revision);
+      setPending(await question(copy, state));
     });
   };
 
@@ -559,9 +571,7 @@ interface Leaving {
 
 function SignOut({ task, disabled }: Leaving) {
   const { accounts, view, ask } = useAccounts();
-  const { dirty, empty } = view.sync;
   const log = useContext(Context)?.state;
-  const training = !!log?.active;
   return (
     <section className="ac-out" aria-label="Sign out">
       <div className="fl-card">
@@ -575,7 +585,7 @@ function SignOut({ task, disabled }: Leaving) {
               title: "Sign out?",
               body: !log
                 ? "There is no training on this device yet. You’ll need a connection and your passkey to sign in again."
-                : `Your training stays on this device${training ? ", with the workout in progress" : ""}, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
+                : signOutText(view.sync, !!log.active),
               action: "Sign out",
               danger: true,
               onConfirm: () => void task.run(() => accounts.signOut()),

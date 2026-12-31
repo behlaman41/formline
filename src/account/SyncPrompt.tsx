@@ -1,20 +1,15 @@
 import { ChevronRight } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { downloadJson } from "../app/Backup";
-import { compare, onlyIn, planText } from "../app/compare";
+import { compare, planText, type Comparison } from "../app/compare";
 import { dateText, plural } from "../app/data";
+import { LogContents } from "../app/LogContents";
 import { Sheet } from "../app/ui";
 import { exportData } from "../storage";
 import type { Shown } from "../sync/engine";
 import { afterFrame } from "../ui/frame";
+import type { State } from "../model";
 import type { Account, Link, Pause } from "../sync/link";
 import "./account.css";
 import type { Accounts } from "./client";
@@ -22,6 +17,7 @@ import { useAccounts, useTask } from "./context";
 import { glance, stateAt, type Glance } from "./glance";
 import { AccountError } from "./errors";
 import { Problem, TaskButton } from "./parts";
+import { EARLIER, look as lookAt, type Seen } from "./seen";
 import { deviceName, moment } from "./words";
 
 /** Saves the log as a file before anything takes its place. */
@@ -29,15 +25,23 @@ export function downloadFirst({ state }: Shown) {
   if (state) downloadJson(exportData(state), "formline-before-replacing");
 }
 
-/** Reads this device's side, and again after an answer that came too late. */
-export function useShown(accounts: Accounts, saveKey: string) {
-  const [shown, setShown] = useState<Shown | null>(null);
-  /** It takes a moment, and a sheet opens with all it has to say. */
+/**
+ * Reads this device's side, and again after an answer that came too late. It
+ * is compared to `other` here and not while the sheet is drawn, because a long
+ * log takes a moment.
+ */
+function useShown(accounts: Accounts, saveKey: string, other?: State | null) {
+  const [asked, setAsked] = useState<{
+    shown: Seen;
+    apart: Comparison | null;
+  } | null>(null);
+  /** A sheet opens with all it has to say. */
   const [read, setRead] = useState(false);
-  const look = useCallback(
-    async () => setShown(await accounts.engine.shown()),
-    [accounts],
-  );
+  const look = useCallback(async () => {
+    const shown = await lookAt(accounts);
+    const { state } = shown;
+    setAsked({ shown, apart: state && other ? compare(state, other) : null });
+  }, [accounts, other]);
   useEffect(
     () =>
       void look()
@@ -45,7 +49,23 @@ export function useShown(accounts: Accounts, saveKey: string) {
         .then(() => setRead(true)),
     [look, saveKey],
   );
-  return { shown, look, read };
+  const { busy, error, run } = useTask();
+  /** Does nothing at all if the sheet no longer says how things are. */
+  const settle = (work: (shown: Seen) => Promise<boolean>, done: () => void) =>
+    run(async () => {
+      const { shown } = asked!;
+      if (shown.fresh() && (await work(shown))) return done();
+      await look();
+      throw LATE;
+    });
+  return {
+    shown: asked?.shown ?? null,
+    apart: asked?.apart ?? null,
+    read,
+    busy,
+    error,
+    settle,
+  };
 }
 
 const LATE = new AccountError(
@@ -136,7 +156,7 @@ function Direction({
 }: {
   title: string;
   log: Glance | null;
-  only: string[];
+  only?: string[];
   empty?: string;
   where: string;
   disabled: boolean;
@@ -235,26 +255,19 @@ function WhichLog({
   onClose: () => void;
 }) {
   const { accounts, view } = useAccounts();
-  const { shown, look, read } = useShown(accounts, String(view.sync.dirty));
-  const { busy, error, run } = useTask();
-  const mine = shown?.state ?? null;
   const theirs = stateAt(remote);
-  const apart = useMemo(
-    () => (mine && theirs ? compare(mine, theirs) : null),
-    [mine, theirs],
+  const { shown, apart, read, busy, error, settle } = useShown(
+    accounts,
+    String(view.sync.dirty),
+    theirs,
   );
+  const mine = shown?.state ?? null;
   const untrained = !!mine && !mine.history.length && !mine.active;
   const newerHere =
     reason === "restored" &&
     link.baseUpdatedAt !== null &&
     Date.parse(link.baseUpdatedAt) > Date.parse(remote.updatedAt);
   const training = !!shown?.state?.active && shown.dirty;
-  const settle = (work: () => Promise<boolean>) =>
-    run(async () => {
-      if (await work()) return onClose();
-      await look();
-      throw LATE;
-    });
   if (!read) return null;
   return (
     <Sheet
@@ -272,29 +285,31 @@ function WhichLog({
           <Direction
             title="Keep this device’s log"
             log={glance(mine)}
-            only={onlyIn(apart?.one, apart?.other)}
+            only={apart?.one}
             empty={shown ? "Empty" : "Can’t be read here"}
             where={shown ? changed(shown) : "This device"}
             disabled={busy || !shown}
             onClick={() =>
-              settle(() => accounts.engine.keepDevice(remote, shown!))
+              settle(
+                (seen) => accounts.engine.keepDevice(remote, seen),
+                onClose,
+              )
             }
           >
-            Replaces your account’s log, on other devices too. That log stays in
-            Earlier copies for 30 days, and in Settings here.
+            {`Replaces your account’s log, on other devices too. That log stays in ${EARLIER}. A copy also stays in Settings here until a newer one takes its place.`}
           </Direction>
           <Direction
             title="Use the account’s log"
             log={glance(theirs)}
-            only={onlyIn(apart?.other, apart?.one)}
+            only={apart?.other}
             empty="Can’t be read here"
             where={`Your account, backed up ${whole(Date.parse(remote.updatedAt))} from ${deviceName(remote.deviceLabel)}`}
             disabled={busy || !shown || training}
             onClick={() =>
-              settle(() => {
-                downloadFirst(shown!);
-                return accounts.engine.useAccount(remote, shown!);
-              })
+              settle((seen) => {
+                downloadFirst(seen);
+                return accounts.engine.useAccount(remote, seen);
+              }, onClose)
             }
           >
             {training
@@ -303,6 +318,12 @@ function WhichLog({
           </Direction>
         </div>
         <Problem text={error} />
+        <div className="ac-inside">
+          {mine && <LogContents label="Look at this device’s log" log={mine} />}
+          {theirs && (
+            <LogContents label="Look at the account’s log" log={theirs} />
+          )}
+        </div>
       </div>
     </Sheet>
   );
@@ -317,16 +338,12 @@ function Unclaimed({
   onClose: () => void;
 }) {
   const { accounts, view } = useAccounts();
-  const { shown, look } = useShown(accounts, String(view.sync.dirty));
-  const { busy, error, run } = useTask();
+  const { shown, busy, error, settle } = useShown(
+    accounts,
+    String(view.sync.dirty),
+  );
   const training = !!shown?.state?.active;
   const count = shown?.state?.history.length ?? 0;
-  const settle = (work: () => Promise<boolean>) =>
-    run(async () => {
-      if (await work()) return onClose();
-      await look();
-      throw LATE;
-    });
   return (
     <Sheet
       title="Is this training yours?"
@@ -354,11 +371,16 @@ function Unclaimed({
             />
           </p>
         )}
+        {shown?.state && (
+          <LogContents label="Look at this log" log={shown.state} />
+        )}
         <div className="ac-choices">
           <Choice
             title="Yes, back it up"
             disabled={busy || !shown}
-            onClick={() => settle(() => accounts.engine.claim(account, shown!))}
+            onClick={() =>
+              settle((seen) => accounts.engine.claim(account, seen), onClose)
+            }
           >
             It’s yours, from before you had an account.
           </Choice>
@@ -366,10 +388,10 @@ function Unclaimed({
             title="Start fresh on this device instead"
             disabled={busy || !shown || training}
             onClick={() =>
-              settle(() => {
-                downloadFirst(shown!);
-                return accounts.engine.startFresh(account, shown!);
-              })
+              settle((seen) => {
+                downloadFirst(seen);
+                return accounts.engine.startFresh(account, seen);
+              }, onClose)
             }
           >
             {training

@@ -2,7 +2,7 @@ import { NO_LINK, type Pause } from "../sync/link";
 import type { SyncView } from "../sync/engine";
 import type { Outcome } from "../sync/run";
 import { person, workouts } from "../sync/testing/world";
-import { ago, eventText, logSummary, syncStatus } from "./words";
+import { ago, eventText, logSummary, signOutText, syncStatus } from "./words";
 
 const NOW = Date.parse("2027-01-10T12:00:00Z");
 const MINUTE = 60_000;
@@ -11,6 +11,7 @@ const view = (
 ): SyncView => ({
   dirty: false,
   empty: false,
+  fromBefore: false,
   running: false,
   outcome: { kind: "done" },
   ...change,
@@ -69,4 +70,29 @@ it("leaves out events it does not know", () => {
     "A recovery link was made for your account by the admin",
   );
   expect(eventText({ ...event, type: "something_new" })).toBeNull();
+});
+
+it("says before signing out who can open the log then", () => {
+  const says = (change: Parameters<typeof view>[0], active = false) =>
+    signOutText(view(change), active);
+  expect(says({})).toBe(
+    "Your training stays on this device, and you’ll need a connection and your passkey to open it again.",
+  );
+  expect(says({ dirty: true }, true)).toMatch(
+    /, with the workout in progress, .* They will be when you sign in here again\.$/,
+  );
+  // Here before, and not touched since: open, as it was.
+  const before = { ...NO_LINK, before: "1" };
+  const open = says({ fromBefore: true, dirty: true, link: before });
+  expect(open).toContain("anyone who uses the device can open it");
+  expect(open).not.toContain("passkey");
+  // Here before, and added to: closed, all of it.
+  const mixed = says({ dirty: true, link: before });
+  expect(mixed).toMatch(/also what was here before.*your passkey/);
+  expect(mixed).toMatch(/It isn’t backed up yet\.$/);
+  const paused: Pause = { kind: "claim", account: person("ann") };
+  for (const link of [NO_LINK, before])
+    expect(says({ dirty: true, paused, link: { ...link, paused } })).toMatch(
+      /isn’t backed up until you sign in here again and choose which log to keep\.$/,
+    );
 });

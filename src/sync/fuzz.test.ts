@@ -49,6 +49,10 @@ class Simulation {
   runs = new Map<FakeDevice, [Run, Action]>();
   /** Whose log a device holds, going only by what its person did. */
   owner = new Map<FakeDevice, string | null>();
+  /** What was on a device when someone signed in beside it. */
+  before = new Map<FakeDevice, FakeDevice["log"]>();
+  /** Workouts that were saved while someone was signed in, and by whom. */
+  underPasskey = new Map<number, string>();
   /**
    * Whose log the run on a device has read. If another window signs someone
    * else in, the run goes on with that until the server refuses it.
@@ -78,6 +82,18 @@ class Simulation {
     items[Math.floor(this.next() * items.length)];
 
   save(device: FakeDevice) {
+    this.#save(device);
+    const { signedIn } = device.link;
+    if (signedIn)
+      for (const name of workoutNames(device.state))
+        if (!this.known.has(name)) this.underPasskey.set(name, signedIn.id);
+    for (const name of workoutNames(device.state)) this.known.add(name);
+    // Whatever is saved under an account is that account's.
+    if (this.owner.get(device) === null)
+      this.owner.set(device, device.link.accountId);
+  }
+  known = new Set<number>();
+  #save(device: FakeDevice) {
     const { state } = device;
     if (!state) return device.save(NEW_PLAN);
     if (state.active || this.chance(0.7)) {
@@ -106,6 +122,7 @@ class Simulation {
     const { log, state, dirty, link, kept } = device;
     work();
     const { accountId } = device.link;
+    if (owner === null && accountId) this.before.set(device, log);
     if (owner === null || owner === accountId) {
       expect(device.log).toBe(log);
       return this.own(device, "signedIn");
@@ -135,19 +152,32 @@ class Simulation {
     const { log, link } = device;
     const owner = this.owner.get(device);
     if (!log) this.owner.set(device, link.accountId);
-    else if (owner === null && link.accountId && !link.unclaimed) {
-      // Signing in alone settles it only for an untouched plan.
-      if (by === "signedIn") expect(isEmpty(device)).toBe(true);
-      else
-        expect([
-          "claim",
-          "base",
-          "adopt",
-          "keepDevice",
-          "useAccount",
-          "sending",
-        ]).toContain(by);
-      this.owner.set(device, link.accountId);
+    else if (owner === null && link.accountId) {
+      const settles = ["claim", "base", "keepDevice", "useAccount", "goBack"];
+      if (settles.includes(by)) this.owner.set(device, link.accountId);
+      // Signing in settles nothing, nor does any request that follows.
+      else expect(log).toBe(this.before.get(device));
+    }
+  }
+
+  /**
+   * What was recorded under a passkey is with its account, or behind it. A log
+   * that is open to whoever holds the device has none of it.
+   */
+  nothingOpen() {
+    for (const { state, link, kept } of this.devices) {
+      const open = [
+        ...(link.accountId === null ? [state] : []),
+        ...kept.filter((c) => !c.accountId).map((c) => c.state),
+      ];
+      for (const log of open)
+        for (const name of workoutNames(log))
+          expect(this.underPasskey.get(name)).toBeUndefined();
+      if (link.accountId && !link.unclaimed)
+        for (const name of workoutNames(state)) {
+          const by = this.underPasskey.get(name);
+          if (by) expect(by).toBe(link.accountId);
+        }
     }
   }
 
@@ -215,7 +245,7 @@ class Simulation {
     if (!decided.includes(write.type)) {
       expect(write.type).toBe("adopt");
       this.counts.adopted++;
-      if (!isEmpty({ log, link })) {
+      if (log) {
         expect(dirty).toBe(false);
         expect(write).toMatchObject({ remote: { storeId: link.storeId } });
         // The account had this very log, and what it has now came after.
@@ -227,12 +257,10 @@ class Simulation {
     // The log that was replaced was set aside, and no other only copy went.
     if (log) expect(device.kept.at(-1)!.state).toBe(state);
     for (const copy of kept)
-      if (copy.unsynced)
-        expect(
-          device.kept.some(
-            (now) => now.unsynced && sameJson(now.state, copy.state),
-          ),
-        ).toBe(true);
+      if (copy.unsynced || !copy.uploaded)
+        expect(device.kept.some((now) => sameJson(now.state, copy.state))).toBe(
+          true,
+        );
     return result;
   }
 
@@ -302,6 +330,7 @@ class Simulation {
     const { paused }: Link = device.link;
     if (!asked && paused?.kind === "ask") this.counts.asked++;
     this.nothingLost();
+    this.nothingOpen();
   }
 
   /** Every workout is on a device, set aside on one, or was backed up. */

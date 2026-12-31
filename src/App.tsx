@@ -882,7 +882,7 @@ export default function App() {
       <Enter
         key={`${entering}/${route.id}`}
         page={entering}
-        chosen={route.page === "create"}
+        chosen={isEnterPage(route.page)}
         code={route.id}
         onDone={() => {
           if (gate === "unknown") setUnanswered(true);

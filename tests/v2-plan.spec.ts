@@ -87,7 +87,7 @@ for (const version of ["V1", "V2", "V3"]) {
       await app.page.evaluate(async () => {
         await (await navigator.serviceWorker.ready).update();
       });
-      await expect(app.toast(/An update is ready/)).toBeVisible();
+      await expect(app.toast(/An update with fixes|Fixes ready/)).toBeVisible();
       await server.stop();
       await app.page.close();
       const updated = new App(await context.newPage(), server.url);

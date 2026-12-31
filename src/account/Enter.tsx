@@ -58,9 +58,12 @@ export function Enter({
   useEffect(() => {
     const enough = () => setAsked(true);
     const timer = setTimeout(enough, PATIENCE);
-    void accounts.find(true).finally(enough);
+    // In front of the app, the app has asked already. Asking again would only
+    // put off the answer, and if the question failed because someone is leaving
+    // the page, it would send a request that the browser reports as an error.
+    void (chosen ? accounts.find(true) : accounts.finding).finally(enough);
     return () => clearTimeout(timer);
-  }, [accounts]);
+  }, [accounts, chosen]);
 
   const arrive = async () => {
     // A new device gets its log now, instead of showing Setup for a moment.

@@ -360,7 +360,7 @@ test.describe("signed in", () => {
     // Back leaves Formline, because the link's place was taken over.
     await laptop.page.goBack().catch(() => null);
     expect(laptop.page.url()).not.toContain(code);
-    await expect(laptop.heading("Recover account")).toHaveCount(0);
+    await expect(laptop.heading(/^Recover/)).toHaveCount(0);
   });
 
   test("two logs never interrupt a workout, and the workout is kept", async ({

@@ -1257,7 +1257,7 @@ function Tabbed({ page, id, visit }: Route & { visit: string }) {
         </div>
       </nav>
       {/* Beside the content. Above the tabs it comes with each screen, in Deck. */}
-      {app.state.active && page !== "today" && (
+      {app.state.active && shown !== "today" && (
         <OpenWorkout session={app.state.active} />
       )}
       <Deck

@@ -86,6 +86,45 @@ test("an open workout is in sight on every tab, and Back returns to the one it w
   await expect(app.heading("Day Upper")).toBeVisible();
 });
 
+for (const width of [390, 1000])
+  test(`the address of a deleted workout shows Today with one way to resume at ${width}`, async ({
+    app,
+  }) => {
+    const { page, workout } = app;
+    await page.setViewportSize({ width, height: 844 });
+    await load(app, week());
+    await app.tab("History");
+    await app.button(/Day Upper/).click();
+    await expect(app.heading("Day Upper")).toBeVisible();
+    await app.tab("Today");
+    await app.start("Day Lower");
+    await expect(workout.screen).toBeVisible();
+    await app.button("Today, workout stays open").click();
+    await app.tab("History");
+    await expect(strip(app)).toBeVisible();
+    await app.button(/Day Upper/).click();
+    await app.button("Edit").click();
+    await app.button("Delete workout").click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Delete workout" })
+      .click();
+    await expect(page).toHaveURL(/#\/history$/);
+
+    // Back leads past everything that was open, also what is gone by now.
+    const gone = /#\/session\//;
+    for (let i = 0; i < 6 && !gone.test(page.url()); i++) {
+      const from = page.url();
+      await page.goBack();
+      await expect.poll(() => page.url()).not.toBe(from);
+    }
+    await expect(page).toHaveURL(gone);
+    await expect(app.button("Resume workout")).toBeVisible();
+    await expect(strip(app)).toHaveCount(0);
+    await app.tab("Plan");
+    await expect(strip(app)).toHaveCount(1);
+  });
+
 test("a workout left open since yesterday waits on Today", async ({ app }) => {
   const { page, workout } = app;
   await load(app, open(24 * HOUR));

@@ -15,7 +15,11 @@ import {
   History as HistoryIcon,
   Settings as Gear,
 } from "lucide-react";
-import { AccountLayer, AccountNotices } from "./account/AccountLayer";
+import {
+  AccountLayer,
+  AccountNotices,
+  WhoseAccount,
+} from "./account/AccountLayer";
 import { Accounts } from "./account/client";
 import type { EnterPage } from "./account/Enter";
 import "./app.css";
@@ -46,11 +50,11 @@ import { OpenWorkout } from "./app/OpenWorkout";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
+import { isSuggestion } from "./sync/made";
 import {
   StorageError,
   acceptVersion,
   changeRecords,
-import { isSuggestion } from "./sync/made";
   exportData,
   holdsVersion,
   importData,
@@ -59,11 +63,11 @@ import { isSuggestion } from "./sync/made";
   peekState,
   readLink,
   replaceState,
+  savedOnce,
   saveState,
 } from "./storage";
 import type { SaveVersion, StoredLog } from "./storage";
 import { dropOtherDrafts, forgetSetup } from "./setup/draft";
-  savedOnce,
 import { PushKeeper } from "./push/PushKeeper";
 import { Dialog } from "./ui/Dialog";
 import { markFirstPlanArrival } from "./ui/motion";
@@ -1040,6 +1044,7 @@ export default function App() {
               }
               onUpdate={update}
             />
+            {screen === "setup" && !startingOver && <WhoseAccount />}
           </>
         }
       >

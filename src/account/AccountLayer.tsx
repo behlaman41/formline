@@ -12,6 +12,10 @@ const AccountNotice = loadable(
   () => import("./AccountNotice").then((m) => ({ default: m.AccountNotice })),
   { inline: true },
 );
+const Whose = loadable(
+  () => import("./WhoseAccount").then((m) => ({ default: m.WhoseAccount })),
+  { inline: true },
+);
 const SyncPrompt = loadable(
   () => import("./SyncPrompt").then((m) => ({ default: m.SyncPrompt })),
   { inline: true },
@@ -58,6 +62,17 @@ export function AccountLayer({
 export const AccountNotices = ({ quiet }: { quiet: boolean }) => (
   <Optional>{!quiet && <NoticeGate />}</Optional>
 );
+
+/** Whose account a first plan will be in, below the notices. */
+export const WhoseAccount = () => (
+  <Optional>
+    <WhoseGate />
+  </Optional>
+);
+
+function WhoseGate() {
+  return useAccounts().view.sync.link.signedIn ? <Whose /> : null;
+}
 
 /** Avoids loading account notice UI & CSS unless there is something to show. */
 function NoticeGate() {

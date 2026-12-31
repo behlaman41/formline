@@ -10,6 +10,7 @@ import "./account.css";
 import { CreateInstead, useSignIn } from "./AccountSection";
 import type { SignUps } from "./api";
 import { useAccounts, useFetched, useTask } from "./context";
+import { heldLink, holdLink, type HeldLink } from "./held";
 import { Alone, TaskButton } from "./parts";
 import { hasScreenLock, NO_SCREEN_LOCK } from "./passkeys";
 import { moment } from "./words";
@@ -27,20 +28,51 @@ interface Screen {
   onSkip?: () => void;
   /** Saves this device's log as a file. Absent if there is none. */
   onBackup?: () => void;
+  own?: OwnLog;
 }
+/** What is on this device and in no account: training, or a plan alone. */
+export type OwnLog = "training" | "plan";
 
+const SHUT = {
+  closed: "New accounts are closed.",
+  full: "This Formline is full.",
+};
 const isShut = (signUp: SignUps | null): signUp is "closed" | "full" =>
   signUp === "closed" || signUp === "full";
 
-export function Welcome({ onDone, onSkip, onBackup }: Screen) {
+/** What becomes of training that is here, said before anyone goes on. */
+const YOU_CHOOSE =
+  "This device has a log of its own. You choose what happens to it next.";
+
+export function Welcome({
+  onDone,
+  onSkip,
+  onBackup,
+  own,
+  chosen,
+}: Screen & { chosen: boolean }) {
   const { accounts, view } = useAccounts();
   const { signUp, answered, entering, left } = view;
   // Just signed out, and the server has not said yet whether it takes people.
   const unknown = signUp === null && answered && !entering;
+  const deleted = left === "deleted";
   return (
     <Alone
-      title="Plan and log your workouts"
-      text="An account backs up your log across devices."
+      title={
+        deleted
+          ? "Your account is deleted"
+          : chosen && !isShut(signUp)
+            ? "Create account"
+            : "Plan and log your workouts"
+      }
+      text={
+        !deleted
+          ? "An account backs up your log across devices."
+          : view.sync.empty
+            ? undefined
+            : "Your log is in the backup file that was just downloaded."
+      }
+      detail={own === "training" ? YOU_CHOOSE : undefined}
       form
       opening={!left}
     >
@@ -48,14 +80,12 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
         <div className="ac-actions">
           <p className="ac-closed" role="status">
             <Info size={16} strokeWidth={1.8} aria-hidden />
-            <span>
-              {signUp === "full"
-                ? "This Formline is full."
-                : "New accounts are closed."}{" "}
-              Ask the admin for an invite link.
-            </span>
+            <span>{SHUT[signUp]} Ask the admin for an invite link.</span>
           </p>
-          <button className="ui-primary" onClick={() => go("signin")}>
+          <button
+            className="ui-primary"
+            onClick={() => go("signin", undefined, !!onSkip)}
+          >
             Sign in
           </button>
           <NotNow onSkip={onSkip} />
@@ -83,21 +113,38 @@ export function Welcome({ onDone, onSkip, onBackup }: Screen) {
   );
 }
 
-export function SignIn({ onDone, onSkip, onBackup }: Screen) {
-  const { entering, signUp, left } = useAccounts().view;
+export function SignIn({ onDone, onSkip, onBackup, own }: Screen) {
+  const { view } = useAccounts();
+  const { entering, signUp, left, sync } = view;
   const signIn = useSignIn(async () => {
+    holdLink(null);
     await onDone();
     typed = "";
   });
   const shut = isShut(signUp);
+  /** The log here belongs to an account, and opens for that account only. */
+  const waiting = sync.link.accountId !== null && !sync.empty;
+  const held = heldLink();
   return (
     <Alone
       title="Sign in"
-      text="Bring your training to this device."
+      text={
+        left
+          ? `You’re signed out.${waiting ? " Your training is still on this device." : ""}`
+          : waiting
+            ? "Open the training on this device."
+            : "Bring your training to this device."
+      }
       detail={
-        isIOS() && isStandalone()
-          ? "Made your account in Safari? Sign in with the same passkey."
-          : undefined
+        own === "training"
+          ? YOU_CHOOSE
+          : own === "plan"
+            ? "If your account has a log, it replaces the plan on this device."
+            : waiting && !sync.link.signedIn
+              ? "Another account opens its own log and leaves this one as it is."
+              : isIOS() && isStandalone()
+                ? "Made your account in Safari? Sign in with the same passkey."
+                : undefined
       }
       opening={!left}
     >
@@ -113,27 +160,50 @@ export function SignIn({ onDone, onSkip, onBackup }: Screen) {
           >
             {signIn.error ? "Try again" : "Sign in with a passkey"}
           </TaskButton>
-          {!onSkip && !shut && (
+          {held ? (
             <button
               className="ui-secondary"
               disabled={entering}
-              onClick={() => go("create")}
+              onClick={() => go(held.page, held.code, true)}
             >
-              Create account
+              {held.page === "join" ? "Back to the invite" : "Back to recovery"}
             </button>
+          ) : (
+            !onSkip &&
+            !shut && (
+              <button
+                className="ui-secondary"
+                disabled={entering}
+                onClick={() => go("create")}
+              >
+                Create account
+              </button>
+            )
           )}
           <NotNow onSkip={onSkip} disabled={entering} />
         </div>
       </div>
-      {signIn.noPasskey && (
+      {((shut && !held) || signIn.noPasskey) && (
         <div className="ac-messages">
-          {shut ? (
+          {held?.page === "join" ? (
             <p className="ac-hint">
-              No passkey for Formline on this device? Ask the admin for an
-              invite link.
+              No account yet? Go back to the invite to create it.
             </p>
           ) : (
-            <CreateInstead link={!!onSkip} />
+            !held &&
+            (shut ? (
+              <p className="ac-hint">
+                No account yet? {SHUT[signUp]} Ask the admin for an invite link.
+              </p>
+            ) : (
+              <CreateInstead link={!!onSkip} />
+            ))
+          )}
+          {signIn.noPasskey && held?.page !== "recover" && (
+            <p className="ac-hint">
+              Have an account, but no passkey here? The admin can send you a
+              recovery link.
+            </p>
           )}
         </div>
       )}
@@ -191,6 +261,7 @@ let typed = "";
 
 /** What this device itself refused, or the server before it made anything. */
 const NOTHING_MADE = [
+  "not_begun",
   "cancelled",
   "unsupported",
   "failed",
@@ -220,7 +291,8 @@ export function CreateForm({
   signInText = "Sign in",
   named = true,
   hold = true,
-  linked = false,
+  linked,
+  warning,
   create,
   onDone,
   onSkip,
@@ -233,8 +305,10 @@ export function CreateForm({
   named?: boolean;
   /** Keeps this screen until the log has arrived. */
   hold?: boolean;
-  /** The address has a code in it, which Back must not lead to. */
-  linked?: boolean;
+  /** The address has its code in it, which Back must not lead to. */
+  linked?: HeldLink;
+  /** What it means for whoever is signed in here. */
+  warning?: string | null;
   create: (name: string) => Promise<void>;
   onDone: () => Promise<void>;
   onSkip?: () => void;
@@ -251,11 +325,17 @@ export function CreateForm({
   const noScreenLock = useNoScreenLock();
   const { busy, error, code, run } = useTask();
   const done = async () => {
+    holdLink(null);
     await onDone();
     typed = "";
   };
   const signIn = useSignIn(done);
   const { signedIn } = view.sync.link;
+  const already =
+    warning ??
+    (named && signedIn
+      ? `You’re already signed in as ${signedIn.displayName}. This makes a separate account and signs you out of that one here.`
+      : null);
 
   const failed =
     last !== "create" ? signIn.error : code === "sign_up_limit" ? LIMIT : error;
@@ -308,13 +388,10 @@ export function CreateForm({
         submit();
       }}
     >
-      {named && signedIn && !busy && !signIn.busy && (
+      {already && !busy && !signIn.busy && (
         <p className="ac-warning">
           <TriangleAlert size={16} strokeWidth={1.8} aria-hidden />
-          <span>
-            You’re already signed in as {signedIn.displayName}. This makes a
-            separate account.
-          </span>
+          <span>{already}</span>
         </p>
       )}
       {named && (
@@ -391,7 +468,10 @@ export function CreateForm({
                 type="button"
                 className="ui-secondary"
                 disabled={busy || signIn.busy}
-                onClick={() => go("signin", undefined, linked)}
+                onClick={() => {
+                  if (linked) holdLink(linked);
+                  go("signin", undefined, !!linked);
+                }}
               >
                 {signInText}
               </button>

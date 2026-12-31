@@ -66,11 +66,11 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   const opener = app.button(`Swap ${HIP}`);
   await opener.click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  await expect(sheet).toContainText("Changes Day A and Day B.");
+  await expect(sheet).toContainText("Changes Day A and Day B from now on.");
   // Without an open workout there is nothing for "today" to mean.
-  await expect(sheet.getByRole("radiogroup", { name: "How long" })).toHaveCount(
-    0,
-  );
+  await expect(
+    sheet.getByRole("radiogroup", { name: "What the swap changes" }),
+  ).toHaveCount(0);
   await expect(sheet.getByRole("heading", { level: 3 })).toHaveText([
     "Closest matches",
     "Same muscle, different movement",
@@ -84,9 +84,10 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   );
   await expect(
     sheet.getByRole("switch", {
-      name: `Exclude ${HIP}`,
+      name: `Avoid ${HIP} in future plans`,
     }),
-  ).toBeChecked();
+  ).not.toBeChecked();
+  await expect(sheet).toContainText("Only want this once? Swap it on Today.");
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(opener).toBeFocused();
@@ -97,7 +98,7 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   // Said under the lift it is about. Nothing floats over the screen.
   const said = page.locator(".pl-day-body li", { hasText: BRIDGE });
   await expect(said.getByRole("status")).toContainText(
-    `Replaced ${HIP} in 2 workouts and excluded it`,
+    `Replaced ${HIP} in 2 workouts`,
   );
   await expect(page.locator(".fl-toast")).toHaveCount(0);
   await expect(app.button(`Swap ${BRIDGE}`)).toBeFocused();
@@ -149,8 +150,8 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   await app.start("Day B");
   await app.button("Finish").click();
   await app
-    .sheet("Finish early?")
-    .getByRole("button", { name: /^Finish and skip/ })
+    .sheet("Nothing logged yet")
+    .getByRole("button", { name: "Skip this workout" })
     .click();
   await app.button("Done").click();
   await expect(page.getByText(/^Week 3 of 4/).first()).toBeAttached();
@@ -158,7 +159,7 @@ test("a swap from the Plan tab lasts, keeps the block and can be undone", async 
   await expect(app.region("Targets")).not.toContainText(HIP);
 });
 
-test("a swap from Today keeps the exercise out of new plans until it is allowed", async ({
+test("a swap can keep the exercise out of new plans until it is allowed", async ({
   app,
 }) => {
   const { page, setup } = app;
@@ -172,10 +173,17 @@ test("a swap from Today keeps the exercise out of new plans until it is allowed"
   const opener = lift.getByRole("button", { name: `Swap ${HIP}` });
   await opener.click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  await expect(sheet).toContainText("Only want this once? Start Day A first.");
+  const everywhere = sheet.getByRole("radio", { name: "Every workout" });
+  await everywhere.check();
+  await expect(sheet).toContainText("Changes Day A and Day B from now on.");
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(opener).toBeFocused();
   await opener.click();
+  await everywhere.check();
+  // Only for someone who asks for it.
+  await sheet
+    .getByRole("switch", { name: `Avoid ${HIP} in future plans` })
+    .check();
   await sheet
     .getByRole("button", { name: new RegExp(`^Use ${BRIDGE}`) })
     .click();
@@ -237,7 +245,7 @@ test("a workout follows a lasting swap, offline, and the original can come back"
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  const lasting = sheet.getByRole("radio", { name: "From now on" });
+  const lasting = sheet.getByRole("radio", { name: "Every workout" });
   await expect(sheet.getByRole("switch")).toHaveCount(0);
   await lasting.check();
   await expect(lasting).toBeChecked();
@@ -246,7 +254,7 @@ test("a workout follows a lasting swap, offline, and the original can come back"
     .click();
   await expect(app.heading(BRIDGE)).toBeVisible();
   await expect(app.heading(BRIDGE)).toBeFocused();
-  await expect(page.getByText("Swapped for today")).toHaveCount(0);
+  await expect(page.getByText("Swapped for this workout")).toHaveCount(0);
   await expect(workout.weight).toHaveValue("");
 
   // The message leaves the header free, and its undo survives other work.
@@ -280,14 +288,12 @@ test("a workout follows a lasting swap, offline, and the original can come back"
   await app.button(`Swap ${BRIDGE}`).click();
   const back = app.sheet(`Swap ${BRIDGE}`);
   // The Plan tab starts with the lasting choice.
-  await expect(back.getByRole("radio", { name: "From now on" })).toBeChecked();
   await expect(
-    back.getByRole("button", { name: new RegExp(HIP) }),
-  ).toBeHidden();
-  await back.getByText("Exercises you avoid").click();
-  await back
-    .getByRole("button", { name: new RegExp(`^Allow and use ${HIP}`) })
-    .click();
+    back.getByRole("radio", { name: "Every workout" }),
+  ).toBeChecked();
+  // Nobody said to avoid it, so it is offered like any other.
+  await expect(back.getByText("Exercises you avoid")).toHaveCount(0);
+  await back.getByRole("button", { name: new RegExp(`^Use ${HIP}`) }).click();
   const after = await saved(app);
   expect(lifts(after)).toEqual(lifts(state));
   expect(after.plan.profile.excluded).toEqual([]);
@@ -310,12 +316,14 @@ test("Today can swap the open workout only, and keeps logged sets", async ({
     .getByRole("button", { name: `Swap ${HIP}` })
     .click();
   const sheet = app.sheet(`Swap ${HIP}`);
-  await expect(sheet.getByRole("radio", { name: "Just today" })).toBeChecked();
+  await expect(
+    sheet.getByRole("radio", { name: "This workout" }),
+  ).toBeChecked();
   await sheet
     .getByRole("button", { name: new RegExp(`^Use ${BRIDGE}`) })
     .click();
   await expect(
-    app.page.getByText(`Replaced ${HIP} for today`).first(),
+    app.page.getByText(`Replaced ${HIP} in this workout`).first(),
   ).toBeVisible();
   await expect(app.region("Targets")).toContainText(BRIDGE);
   await app.button("Undo").click();
@@ -325,10 +333,12 @@ test("Today can swap the open workout only, and keeps logged sets", async ({
   await lineup.first().locator("summary").click();
   await app.button("Swap Leg Press").click();
   const press = app.sheet("Swap Leg Press");
-  await expect(press).toContainText("This workout stays unchanged.");
-  await expect(press.getByRole("radiogroup", { name: "How long" })).toHaveCount(
-    0,
+  await expect(press).toContainText(
+    "This workout stays as it is, because you logged a set.",
   );
+  await expect(
+    press.getByRole("radiogroup", { name: "What the swap changes" }),
+  ).toHaveCount(0);
   await press.getByRole("button", { name: /^Use Hack Squat/ }).click();
   await expect(app.region("Targets")).toContainText("Leg Press");
   const after = await saved(app);
@@ -349,8 +359,7 @@ test("the sheet says what the equipment setup hides", async ({ app }) => {
   );
   await sheet.getByRole("button", { name: "Change equipment" }).click();
   await expect(app.heading("Equipment and effort")).toBeVisible();
-  await app.page.getByRole("button", { name: "Back to plan" }).first().click();
-  await app.button("Cancel").click();
+  await app.button("Done").click();
   await expect(app.region("Workouts")).toBeVisible();
 });
 
@@ -422,12 +431,12 @@ for (const [width, height] of [
       await check(name);
       if (name === HIP) {
         const toggle = page.getByRole("dialog").getByRole("switch");
+        await expect(toggle).not.toBeChecked();
+        await toggle.click();
         await expect(toggle).toBeChecked();
+        await check(`${name} switch on`);
         await toggle.click();
         await expect(toggle).not.toBeChecked();
-        await check(`${name} switch off`);
-        await toggle.click();
-        await expect(toggle).toBeChecked();
       }
       const fold = page.getByRole("dialog").locator("summary");
       if (await fold.count()) {
@@ -445,14 +454,14 @@ for (const [width, height] of [
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
     await check("workout today");
-    await page.getByRole("radio", { name: "From now on" }).check();
+    await page.getByRole("radio", { name: "Every workout" }).check();
     await check("workout always");
     const workoutSwitch = page.getByRole("dialog").getByRole("switch");
     await workoutSwitch.click();
-    await expect(workoutSwitch).not.toBeChecked();
-    await check("workout always switch off");
-    await workoutSwitch.click();
     await expect(workoutSwitch).toBeChecked();
+    await check("workout always switch on");
+    await workoutSwitch.click();
+    await expect(workoutSwitch).not.toBeChecked();
     await app.button("Close").click();
 
     // Many alternatives: scroll to bottom and confirm the duration stays reachable.
@@ -463,14 +472,14 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await page.getByRole("radio", { name: "From now on" }).check();
+    await page.getByRole("radio", { name: "Every workout" }).check();
     const dialog = page.getByRole("dialog");
     await dialog.locator(".ui-panel-body").evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
     const dialogBox = (await dialog.boundingBox())!;
     const durationBox = (await dialog
-      .getByRole("radiogroup", { name: "How long" })
+      .getByRole("radiogroup", { name: "What the swap changes" })
       .boundingBox())!;
     expect(durationBox.y).toBeGreaterThanOrEqual(dialogBox.y);
     expect(durationBox.y + durationBox.height).toBeLessThanOrEqual(
@@ -487,7 +496,7 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await page.getByRole("radio", { name: "From now on" }).check();
+    await page.getByRole("radio", { name: "Every workout" }).check();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /^Use / })
@@ -553,16 +562,16 @@ for (const [width, height] of [
     await page.locator(".fl-avoided button").first().scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${dir}/plan-avoided-${width}.png` });
 
-    // 3. Sheet from Plan: close matches + hidden by equipment + switch ON.
+    // 3. Sheet from Plan: close matches + hidden by equipment + switch off, as it starts.
     await app.button(`Swap ${HIP}`).click();
     await page.screenshot({
       path: `${dir}/sheet-plan-close-matches-${width}.png`,
     });
 
-    // 4. Switch toggled OFF.
+    // 4. Switch turned on.
     await page.getByRole("dialog").getByRole("switch").click();
     await page.screenshot({
-      path: `${dir}/sheet-plan-switch-off-${width}.png`,
+      path: `${dir}/sheet-plan-switch-on-${width}.png`,
     });
     await app.button("Close").click();
 
@@ -587,7 +596,7 @@ for (const [width, height] of [
     });
     await app.button("Close").click();
 
-    // 7. Open workout: both durations ("Just today" and "From now on").
+    // 7. Open workout: both durations ("This workout" and "Every workout").
     await app.tab("Today");
     await app.start("Day A");
     await app.button("Next exercise").click();
@@ -596,7 +605,7 @@ for (const [width, height] of [
     await page.screenshot({
       path: `${dir}/sheet-workout-today-${width}.png`,
     });
-    await page.getByRole("radio", { name: "From now on" }).check();
+    await page.getByRole("radio", { name: "Every workout" }).check();
     await page.screenshot({
       path: `${dir}/sheet-workout-always-${width}.png`,
     });
@@ -610,7 +619,7 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await page.getByRole("radio", { name: "From now on" }).check();
+    await page.getByRole("radio", { name: "Every workout" }).check();
     await page
       .getByRole("dialog")
       .locator(".ui-panel-body")
@@ -630,7 +639,7 @@ for (const [width, height] of [
       .click();
     await app.button("Set options").click();
     await app.button(/^Swap exercise/).click();
-    await page.getByRole("radio", { name: "From now on" }).check();
+    await page.getByRole("radio", { name: "Every workout" }).check();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: /^Use / })

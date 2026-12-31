@@ -29,8 +29,7 @@ import {
 } from "../model";
 import { eligibleExercises } from "../planning/dose";
 import { planWarnings } from "../planning/explain";
-import { guardBack } from "../app/route";
-import { Dialog } from "../ui/Dialog";
+import { gymName } from "../builder/lifts";
 import { play } from "../ui/motion";
 import { fit } from "../ui/pane";
 import { Whole } from "../ui/Whole";
@@ -43,7 +42,7 @@ import {
   rankSwaps,
   type Swap,
 } from "./equipment";
-import { numbers, SearchBox } from "./Goals";
+import { numbers, SearchBox, type NavAction } from "./Goals";
 import { orderNote, resetOrder, suggestedOrder } from "./order";
 import { InlineStatus, type Message } from "../ui/InlineStatus";
 import { Segments } from "../ui/Segmented";
@@ -77,8 +76,7 @@ type View =
   | { kind: "pick"; dayId: string; slotId?: string }
   | { kind: "block" }
   | { kind: "why" }
-  | { kind: "name" }
-  | { kind: "discard" };
+  | { kind: "name" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -321,10 +319,11 @@ function withGone<T extends { id: string }>(
 
 export default function PlanEditor({
   plan,
-  dirty,
-  asksOnBack,
+  title,
+  back,
   saveLabel,
-  inUse = false,
+  pending = false,
+  busy = false,
   entrance = "none",
   footerNotice,
   onChange,
@@ -333,21 +332,24 @@ export default function PlanEditor({
   onCancel,
 }: {
   plan: Plan;
-  dirty: boolean;
-  /** Whether the system's Back would leave, not only go a step back. */
-  asksOnBack: boolean;
+  /** Whether this is the plan in use or a new one. */
+  title: "Edit plan" | "Review";
+  /** To whatever came before, by its name. */
+  back?: NavAction;
   saveLabel: string;
-  /** Another plan is in use, and stays that until this one is saved. */
-  inUse?: boolean;
+  /** Saving waits for goals that this plan does not follow yet. */
+  pending?: boolean;
+  busy?: boolean;
   /** How Review came up: with a new plan, as the next step, or at once. */
   entrance?: "built" | "forward" | "none";
-  /** Optional unresolved-shortfall notice carried from Setup above Accept. */
+  /** What Setup has to say about this plan before it is saved. */
   footerNotice?: ReactNode;
   /** exact restores an earlier plan as it was, without marking a new edit. */
   onChange: (plan: Plan, exact?: boolean) => void;
   onSave: () => void;
   /** Returns to the goal questions, at a given step when one is asked for. */
   onGoals: (step?: number, section?: "volume") => void;
+  /** Left out where Back is already the way out. */
   onCancel?: () => void;
 }) {
   const [view, setView] = useState<View | null>(null);
@@ -407,13 +409,6 @@ export default function PlanEditor({
   const opened = useRef(plan);
   useEffect(() => whenIdle(() => void planWarnings(opened.current)), []);
 
-  const isNew = saveLabel !== "Save changes";
-  const leaving = dirty && asksOnBack && !!onCancel;
-  useEffect(
-    () => (leaving ? guardBack(() => setView({ kind: "discard" })) : undefined),
-    [leaving],
-  );
-
   const day =
     view?.kind === "day" || view?.kind === "pick"
       ? plan.days.find((d) => d.id === view.dayId)
@@ -459,7 +454,7 @@ export default function PlanEditor({
   const closeSheet = () => setView(null);
   const save = () => {
     const [empty] = edit.emptyDays(plan);
-    if (!empty) return onSave();
+    if (!empty || pending) return onSave();
     openDay(empty.id);
     setMessage(`Add an exercise to ${empty.name}, or remove the day.`);
   };
@@ -574,21 +569,27 @@ export default function PlanEditor({
   const inDay = view?.kind === "day" || view?.kind === "pick";
   const movingDay = plan.days.find((d) => d.id === moving);
   const volumeLine = volumeSummary(plan);
+  const goal = edit.goalNames[plan.profile.goal];
+  const gym = gymName(plan.profile);
 
   return (
     <div className="fs-page is-plan">
       <header className="fs-nav">
-        <button type="button" className="fs-back" onClick={() => onGoals()}>
-          <ChevronLeft size={22} aria-hidden="true" />
-          Goals
-        </button>
-        <span className="fs-nav-mid">{isNew ? "Review" : "Edit plan"}</span>
+        {back ? (
+          <button type="button" className="fs-back" onClick={back.onClick}>
+            <ChevronLeft size={22} aria-hidden="true" />
+            {back.label}
+          </button>
+        ) : (
+          <span className="fs-brand">Formline</span>
+        )}
+        <span className="fs-nav-mid">{title}</span>
         {onCancel && (
           <button
             type="button"
             className="fs-action"
             aria-description="Leaves without saving"
-            onClick={() => (dirty ? setView({ kind: "discard" }) : onCancel())}
+            onClick={onCancel}
           >
             <X size={18} strokeWidth={1.8} aria-hidden="true" />
             Cancel
@@ -616,6 +617,17 @@ export default function PlanEditor({
             <button
               type="button"
               className="fs-meta"
+              aria-label={`Edit goal: ${goal}`}
+              onClick={() => onGoals()}
+            >
+              <span>
+                Goal: <Whole>{goal}</Whole>
+              </span>
+              <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className="fs-meta"
               aria-label={`Edit time: ${timeFacts(plan)}`}
               onClick={() => onGoals(2)}
             >
@@ -637,6 +649,17 @@ export default function PlanEditor({
                 <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
               </button>
             )}
+            <button
+              type="button"
+              className="fs-meta"
+              aria-label={`Edit equipment: ${gym}`}
+              onClick={() => onGoals(3)}
+            >
+              <span>
+                Equipment: <Whole>{gym}</Whole>
+              </span>
+              <ChevronRight size={16} strokeWidth={1.8} aria-hidden="true" />
+            </button>
           </div>
 
           <button
@@ -826,7 +849,11 @@ export default function PlanEditor({
                       { ...plan, profile: withoutSchedule(plan.profile) },
                       { text: "Weekdays removed", at: "weekdays" },
                     );
-                  else change(startSchedule(plan));
+                  else
+                    change(startSchedule(plan), {
+                      text: "Weekdays set. Tap a workout to change its day.",
+                      at: "weekdays",
+                    });
                 }}
               >
                 {real ? "Remove weekdays" : "Choose weekdays"}
@@ -840,8 +867,15 @@ export default function PlanEditor({
       <footer className="fs-foot">
         <div className="fs-column">
           {footerNotice}
-          <button type="button" className="fs-primary" onClick={save}>
-            {saveLabel}
+          <button
+            type="button"
+            className="fs-primary"
+            disabled={busy}
+            aria-busy={busy || undefined}
+            onClick={save}
+          >
+            {busy && <i className="ui-spinner" aria-hidden="true" />}
+            {busy ? "Updating plan…" : saveLabel}
           </button>
         </div>
       </footer>
@@ -1253,7 +1287,7 @@ export default function PlanEditor({
             </>
           )}
           <h3 className="fs-label">
-            {ownEdits ? "Current schedule" : "How it was built"}
+            {ownEdits ? "Current schedule" : "Why this plan?"}
           </h3>
           <Reasons plan={plan} edited={ownEdits} />
         </Sheet>
@@ -1272,32 +1306,6 @@ export default function PlanEditor({
             onCommit={(name) => change({ ...plan, name })}
           />
         </Sheet>
-      )}
-
-      {view?.kind === "discard" && (
-        <Dialog
-          title={isNew ? "Discard this new plan?" : "Discard your changes?"}
-          body={
-            !isNew
-              ? "Your edits to this plan have not been saved."
-              : `It hasn’t been saved.${inUse ? " Your current plan stays as it is." : ""}`
-          }
-          onClose={closeSheet}
-          actions={
-            <>
-              <button type="button" className="fs-primary" onClick={closeSheet}>
-                {isNew ? "Keep reviewing" : "Keep editing"}
-              </button>
-              <button
-                type="button"
-                className="fs-quiet is-danger"
-                onClick={onCancel}
-              >
-                {isNew ? "Discard new plan" : "Discard changes"}
-              </button>
-            </>
-          }
-        />
       )}
     </div>
   );

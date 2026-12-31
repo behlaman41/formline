@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import { go } from "../app/route";
+import { go, useRoute } from "../app/route";
 import "./account.css";
 import type { AccountsView } from "./client";
 import { DecidingContext, useAccounts } from "./context";
@@ -19,6 +19,10 @@ const barredBy = ({ passkeys, signUp }: AccountsView) =>
 export function AccountNotice() {
   const { accounts, view, decide } = useAccounts();
   const deciding = useContext(DecidingContext);
+  // Not a button to where someone already is.
+  const settings = useRoute().page !== "settings" && (
+    <button onClick={() => go("settings")}>Open Settings</button>
+  );
   const { link, outcome } = view.sync;
   if (view.available === false) return null;
   const paused = link.paused?.kind;
@@ -54,7 +58,7 @@ export function AccountNotice() {
         {view.passkeys ? (
           <button onClick={() => go("signin")}>Sign in</button>
         ) : (
-          <button onClick={() => go("settings")}>Open Settings</button>
+          settings
         )}
       </NoticeBar>
     );
@@ -83,7 +87,7 @@ export function AccountNotice() {
   if (stuck)
     return (
       <NoticeBar tone="attention" text={stuck}>
-        <button onClick={() => go("settings")}>Open Settings</button>
+        {settings}
       </NoticeBar>
     );
   return null;

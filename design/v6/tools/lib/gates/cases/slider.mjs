@@ -361,7 +361,7 @@ async function coldRun(t, kind) {
           B.widest = Math.max(B.widest, B.last ? n - B.last : 0);
           B.last = n;
           if (B.busy === null && (foot() !== was || document.querySelector("[aria-busy=true]"))) B.busy = n;
-          if (/Accept plan/.test(document.querySelector("#root").innerText)) { B.done = n; return; }
+          if (/Save plan/.test(document.querySelector("#root").innerText)) { B.done = n; return; }
         }
         requestAnimationFrame(look);
       };

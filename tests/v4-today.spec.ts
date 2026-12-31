@@ -35,7 +35,7 @@ async function focusedWeek(app: App) {
   await setup.next("Equipment and effort");
   await setup.build();
   const days = await editor.read();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.heading(days[0].name)).toBeVisible();
   return days;
 }
@@ -125,7 +125,7 @@ for (const [width, height] of [
     await setup.next("Plan your time");
     await setup.next("Equipment and effort");
     await setup.build();
-    await app.button("Accept plan").click();
+    await app.button("Save plan").click();
     const start = app.button(/^Start /);
     await expect(start).toBeVisible();
     expect(await travel(page)).toBe(0);
@@ -257,9 +257,10 @@ for (const [width, height] of [
     // Finishing the day turns its place in the week into a way to its log.
     await app.button(/^Workouts · 1 of 4 done/).click();
     await app
-      .button(
-        new RegExp(`${escape(day.name)}.* Done|${escape(day.name)}\\s*Done`),
-      )
+      .sheet("Workouts")
+      .getByRole("button", {
+        name: new RegExp(`${escape(day.name)}\\s*Done`),
+      })
       .click();
     await expect(app.region(lift.name)).toBeVisible();
     await check("session");

@@ -10,6 +10,7 @@ import {
   type MouseEvent,
   type RefObject,
 } from "react";
+import { guardBack } from "../app/route";
 import { fitPane } from "../app/ui";
 import { dayLimit, exercise, hasExercise, type Muscle } from "../model";
 import { dayMinutes, plural, sum, validSets } from "../planning/dose";
@@ -522,6 +523,17 @@ export default function Builder(props: BuilderProps) {
   const closeSearch = () => {
     patch({ filter: "browse", query: "" });
   };
+
+  /* Week and Search each have a way out on screen. The phone's Back takes the
+     same one, and only leaves the builder where the cross would. */
+  const inside = view === "week" ? "week" : searching && "search";
+  const stepOut = useRef(() => {});
+  stepOut.current = () =>
+    inside === "week" ? patch({ view: before.current }) : closeSearch();
+  useEffect(
+    () => (inside ? guardBack(() => stepOut.current()) : undefined),
+    [inside],
+  );
 
   /** With large text the bottom covers part of the list until the header has
       left. A row reached with a keyboard must not stay behind it. */

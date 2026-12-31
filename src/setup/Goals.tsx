@@ -26,6 +26,7 @@ import type { RecentTraining } from "../planning/recent";
 import {
   canAllowCutAdditions,
   clearCutOptIn,
+  goalNames,
   muscleNames,
   musclesProblem,
   reconcileGoal,
@@ -60,17 +61,17 @@ const OtherVolume = loadable(() => import("./OtherVolume"), { inline: true });
 const goals: { id: Profile["goal"]; name: string; text: string }[] = [
   {
     id: "balanced",
-    name: "Balanced growth",
+    name: goalNames.balanced,
     text: "Train each muscle evenly.",
   },
   {
     id: "specialize",
-    name: "Specialize",
+    name: goalNames.specialize,
     text: "Give selected muscles more work.",
   },
   {
     id: "maintain",
-    name: "Maintain",
+    name: goalNames.maintain,
     text: "Keep your progress with fewer sets.",
   },
 ];
@@ -548,6 +549,9 @@ export const SearchBox = ({
   </label>
 );
 
+/** The question has no name of its own, so its Back is only that. */
+export const stepName = (step: number) => steps[step]?.name ?? "Back";
+
 const steps: { name: string; title: string; text?: string; next: string }[] = [
   { name: "Goal", title: "Choose your goal", next: "Continue" },
   {
@@ -611,6 +615,11 @@ const STEP_MOVE_MS = 190;
 const STEP_MIN_MS = 70;
 const STEP_EASE = "cubic-bezier(0.22, 0.7, 0.2, 1)";
 
+export interface NavAction {
+  label: string;
+  onClick: () => void;
+}
+
 export default function Goals({
   step,
   fromReview = false,
@@ -632,8 +641,9 @@ export default function Goals({
   busy = false,
   error,
   onFinish,
-  onLeave,
-  leaveLabel,
+  back,
+  aside,
+  note,
   onRestore,
   question,
   own,
@@ -661,8 +671,12 @@ export default function Goals({
   busy?: boolean;
   error: string | null;
   onFinish: () => void;
-  onLeave?: () => void;
-  leaveLabel: string;
+  /** To whatever came before, by its name. */
+  back?: NavAction;
+  /** The other way out of this step. */
+  aside?: NavAction;
+  /** What these steps change, and when. */
+  note?: string;
   onRestore?: () => void;
   /** Asked before the first step: how to get a plan. */
   question?: { title: string; text?: string };
@@ -941,14 +955,10 @@ export default function Goals({
       }}
     >
       <header className="fs-nav">
-        {step > (question ? START : 0) ? (
-          <button
-            type="button"
-            className="fs-back"
-            onClick={() => onStep(step - 1)}
-          >
+        {back ? (
+          <button type="button" className="fs-back" onClick={back.onClick}>
             <ChevronLeft size={22} aria-hidden="true" />
-            {step ? steps[step - 1].name : "Back"}
+            {back.label}
           </button>
         ) : (
           <span className="fs-brand">Formline</span>
@@ -956,9 +966,9 @@ export default function Goals({
         <span className="fs-nav-mid" ref={stepMidRef}>
           {!starting && `Step ${step + 1} of ${steps.length}`}
         </span>
-        {onLeave && (
-          <button type="button" className="fs-action" onClick={onLeave}>
-            {leaveLabel}
+        {aside && (
+          <button type="button" className="fs-action" onClick={aside.onClick}>
+            {aside.label}
           </button>
         )}
       </header>
@@ -981,6 +991,7 @@ export default function Goals({
             {title}
           </h1>
           {text && <p className="fs-lead">{text}</p>}
+          {note && <p className="fs-lead">{note}</p>}
 
           {starting && (
             <>

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { message } from "../app/data";
 import { ReplacePlan } from "../app/ReplacePlan";
-import { here, leave } from "../app/route";
+import { goBack, here } from "../app/route";
 import type { Plan, State } from "../model";
 import { idbStore } from "../sync/store";
 import Builder from "./Builder";
 import { finalPlan, saveProblem, settle, type Draft } from "./model";
+import { DeleteDraft } from "./Start";
 import { refusalOf, useOwner, useShelf } from "./owner";
 import {
   blockMark,
@@ -56,7 +57,7 @@ export default function Entry({ state, onActivate }: Props) {
   useEffect(() => {
     // Back can land between drawing this and now. Leaving again would then
     // replace the screen it led to.
-    const exit = () => here().page === "build" && leave(parent);
+    const exit = () => here().page === "build" && goBack(parent);
     // An address without a draft, or one that another window finished with. One
     // that came along with the log this very moment counts.
     if (!barred) {
@@ -103,6 +104,7 @@ function Open({
   /** The split that the question is about, as it was then. */
   const [asking, setAsking] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const running = useRef(false);
   const [failed, setFailed] = useState<{
     text: string;
@@ -205,7 +207,8 @@ function Open({
         draft={draft}
         update={update}
         state={state}
-        onExit={() => leave(state ? "plan" : "today")}
+        onExit={() => goBack(state ? "plan" : "today")}
+        onDelete={() => !running.current && setDeleting(true)}
         onSave={save}
         saved={saved}
         error={
@@ -214,6 +217,14 @@ function Open({
         retry={() => (failed ? failed.again() : void retryDraft(owner))}
         saving={saving}
       />
+      {deleting && (
+        <DeleteDraft
+          draft={draft}
+          state={state}
+          owner={owner}
+          onClose={() => setDeleting(false)}
+        />
+      )}
       {asking && state && (
         <ReplacePlan
           first={finalPlan(asking).days[0].name}

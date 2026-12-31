@@ -91,7 +91,9 @@ function YourData() {
         <SyncHelp />
         {undecided && (
           <button className="ui-primary" onClick={decide}>
-            Choose what to keep
+            {link.paused?.kind === "claim"
+              ? "Is this training yours?"
+              : "Choose what to keep"}
           </button>
         )}
         <div className="ac-pair">

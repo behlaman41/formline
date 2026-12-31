@@ -83,8 +83,7 @@ const BOBS = "1 of 2 days";
 async function inviteLink(ann: Device) {
   await ann.tab("Settings");
   await ann.button("Admin").click();
-  await ann.button("Create invite").click();
-  return ann.page.getByTestId("secret-link").innerText();
+  return ann.invite();
 }
 /**
  * Bob joins on a device that has Ann's log, which is put away for her. Returns
@@ -108,7 +107,7 @@ async function signOut(device: Device) {
   await expect(device.heading("Account")).toBeVisible();
   await device.button("Sign out").click();
   await device.confirm("Sign out?", "Sign out");
-  await expect(device.welcome).toBeVisible();
+  await expect(device.closed).toBeVisible();
 }
 
 accountTest.describe("people with accounts", () => {
@@ -139,6 +138,10 @@ accountTest.describe("people with accounts", () => {
         `Resume split · ${ANNS}`,
       );
       await shared.button("Cancel").click();
+      // Plan tells her of it as well.
+      await expect(resume(shared)).toBeVisible();
+      await shared.tab("Settings");
+      await expect(resume(shared)).toHaveCount(0);
       // The watch does see a draft that is shown.
       expect((await words.take()).sort()).toEqual([ANNS, MARK].sort());
       const annsText = (await drafts(shared.page))[ann];
@@ -196,7 +199,7 @@ accountTest.describe("people with accounts", () => {
       await builder.resume(ANNS);
       expect(await words.take()).not.toContain(BOBS);
       await builder.expectLifts([UPPER[0], MARK]);
-      await builder.back.click();
+      await builder.leave();
       expect((await drafts(shared.page))[bob]).toBe(both[bob]);
 
       // And once more the other way, where Ann's log is put away again.
@@ -230,7 +233,7 @@ accountTest.describe("people with accounts", () => {
       const days = await phone.setup.shortPlan(1);
       await builder.askForPlan();
       await annsDraft(builder);
-      await builder.back.click();
+      await builder.leave();
 
       // Training makes a real upload while the draft is there.
       await phone.train(days[0]);
@@ -280,7 +283,7 @@ accountTest.describe("people with accounts", () => {
       const ann = await accountId(shared.page);
       await builder.askForPlan();
       await annsDraft(builder);
-      await builder.back.click();
+      await builder.leave();
       const before = await drafts(shared.page);
 
       const page = await shared.page.context().newPage();
@@ -328,10 +331,9 @@ accountTest.describe("people with accounts", () => {
 
       await shared.page.bringToFront();
       await signOut(shared);
-      const welcome = page.getByRole("heading", {
-        name: "Plan and log your workouts",
-      });
-      await expect(welcome).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
       await expect(other.week).toHaveCount(0);
       // Nor does the address open it, now or after a reload.
       for (const on of [page, shared.page]) {
@@ -339,7 +341,7 @@ accountTest.describe("people with accounts", () => {
         await on.goto(`${site.url}#/build`);
         await on.reload();
         await expect(
-          on.getByRole("heading", { name: "Plan and log your workouts" }),
+          on.getByRole("heading", { name: "Sign in" }),
         ).toBeVisible();
         expect(await words.take()).toEqual([]);
       }
@@ -373,7 +375,7 @@ accountTest.describe("people with accounts", () => {
     if (!draftFirst) {
       await builder.askForPlan();
       await annsDraft(builder);
-      await builder.back.click();
+      await builder.leave();
     }
     const before = await drafts(shared.page);
     expect(Object.keys(before)).toEqual(["device"]);
@@ -425,7 +427,9 @@ accountTest.describe("people with accounts", () => {
         // neither before nor after that person has a plan.
         await shared.reload();
         await builder.expectLifts([UPPER[0], MARK]);
-        await builder.back.click();
+        await builder.leave();
+        await shared.tab("Settings");
+        await expect(resume(shared)).toHaveCount(0);
         const words = await watchWords(shared.page, [ANNS, MARK]);
         await bobJoins(shared);
         await expect(builder.start).toBeEnabled();
@@ -450,7 +454,7 @@ accountTest.describe("people with accounts", () => {
         true,
       );
       const words = await watchWords(shared.page, [ANNS, MARK]);
-      await question.getByRole("button", { name: "Not now" }).click();
+      await question.getByRole("button", { name: "Decide later" }).click();
       await expectOwnStart(builder);
       // Training goes on meanwhile, and so does the question.
       await shared.tab("Today");
@@ -737,7 +741,7 @@ test("only a first plan made here is noted with the split from before it", async
   await app.reload();
   await builder.askForPlan();
   await builder.resume("1 of 3 days");
-  await builder.back.click();
+  await builder.leave();
   const backup = await app.exportBackup();
 
   const restored = await newDevice();

@@ -167,9 +167,17 @@ for (const { name, viewport, font } of LARGE) {
     await enlarge(page);
     const middle = (await page.locator(".fs-nav-mid").boundingBox())!;
     expect(middle.width).toBeLessThanOrEqual(1);
-    const goals = await words(app.button("Goals"));
-    const cancel = await words(app.button("Cancel"));
-    expect(goals.right).toBeLessThanOrEqual(cancel.left);
+    const back = await words(app.button("Plan"));
+    expect(back.right).toBeLessThanOrEqual(
+      await page.evaluate(() => innerWidth),
+    );
+    await app.button(/^Edit goal/).click();
+    await app.setup.next("Set muscle priorities");
+    await app.setup.next("Plan your time");
+    // The widest name of a step beside the way back to the plan.
+    const step = await words(app.button("Priorities"));
+    const editing = await words(app.button("Edit plan"));
+    expect(step.right).toBeLessThanOrEqual(editing.left);
   });
 }
 

@@ -22,7 +22,7 @@ import "./app.css";
 import { DamageDownload, downloadJson, Replacing } from "./app/Backup";
 import { Context, StatusContext, useApp } from "./app/context";
 import type { AppContext, Question } from "./app/context";
-import { message } from "./app/data";
+import { message, wasLeftOpen } from "./app/data";
 import { Deck } from "./app/Deck";
 import type { Card } from "./app/Deck";
 import { isIOS, isStandalone } from "./app/install";
@@ -42,6 +42,7 @@ import type { SaveStatus } from "./app/saver";
 import type { Activate } from "./builder/Entry";
 import { refusalOf } from "./builder/owner";
 import { draftsAtRisk, tieToFirstPlan } from "./builder/storage";
+import { OpenWorkout } from "./app/OpenWorkout";
 import { UpdateNotice } from "./app/UpdateNotice";
 import { hasExercise } from "./model";
 import type { Plan, Session, State } from "./model";
@@ -254,6 +255,11 @@ export default function App() {
     try {
       const saved = await loadState();
       const { page } = here();
+      // One that was left open hours ago is offered on Today, beside the way to
+      // discard it. A reload of the workout itself stays there.
+      const resumes =
+        !!saved?.active &&
+        (page === "workout" || !wasLeftOpen(saved.active, Date.now()));
       // Preload the exact landing screen chunk before revealing the UI so the
       // first rendered frame is complete with zero blank flash.
       const landing = isEnterPage(page)
@@ -262,7 +268,7 @@ export default function App() {
           ? AccountPage.preload()
           : !saved && page !== "build"
             ? Setup.preload()
-            : saved?.active
+            : resumes
               ? ActiveWorkout.preload()
               : page === "history" || page === "exercises"
                 ? History.preload()
@@ -288,7 +294,7 @@ export default function App() {
       setState(saved);
       setLoad({ kind: "ready" });
       if (ACCOUNT_PAGES.includes(page)) return;
-      if (saved?.active) go("workout", undefined, true);
+      if (resumes) go("workout", undefined, true);
       else if ((!saved && page !== "build") || page === "workout")
         go("today", undefined, true);
     } catch (error) {
@@ -439,7 +445,13 @@ export default function App() {
     accounts.subscribe,
     () => accounts.view.ready,
   );
+  const left = useSyncExternalStore(
+    accounts.subscribe,
+    () => accounts.view.left,
+  );
   const locked = load.kind === "ready" && gate === "locked";
+  /** Someone new went on although the server had not answered. */
+  const [unanswered, setUnanswered] = useState(false);
   useEffect(() => {
     if (!locked) return;
     // By now the screens that write these are gone.
@@ -466,12 +478,18 @@ export default function App() {
     load.kind === "ready" &&
     (locked ||
       (gate === "shut" && !training) ||
-      ((gate === "unreached" || gate === "barred") && !state));
+      ((gate === "unreached" || gate === "barred") && !state) ||
+      // Setup would only be there until the answer comes.
+      (gate === "unknown" && !state && !unanswered));
   // An iPhone gives an installed app storage of its own, so whoever put it on
   // the Home Screen made their account in Safari, and signs in here.
   const entering = isEnterPage(route.page)
     ? route.page
-    : gated && (isIOS() && isStandalone() ? "signin" : "create");
+    : gated &&
+      // Signed out, or a log that waits for the account it belongs to.
+      ((locked && left !== "deleted") || (isIOS() && isStandalone())
+        ? "signin"
+        : "create");
   useEffect(() => {
     // An address that someone typed is not enough. A workout stays held once
     // it is finished, until its summary opens.
@@ -553,7 +571,11 @@ export default function App() {
 
   const backup = useCallback(
     () =>
-      attempt(() => latest.current && downloadJson(exportData(latest.current))),
+      attempt(() => {
+        // What went wrong with another file is over.
+        setNotice(null);
+        if (latest.current) downloadJson(exportData(latest.current));
+      }),
     [attempt],
   );
   const restore = useCallback(() => file.current?.click(), []);
@@ -563,40 +585,48 @@ export default function App() {
     const chosen = input.files?.[0];
     if (!chosen) return;
     try {
-      const backup = importData(await chosen.text());
-      const current = latest.current;
-      const { link } = accounts.engine.view;
-      // While a question about the logs is open, nothing is uploaded.
-      const uploads =
-        !!current && link.baseRevision !== null && link.paused === null;
-      const replace = () => {
-        // Asked for before the save, so it is written before it.
-        if (uploads) void accounts.engine.replacing().catch(() => {});
-        // A temporary read failure doesn't tell us whether the log is damaged.
-        commit(backup, load.kind === "failed" && isCorrupt(load.error));
-        setLoad({ kind: "ready" });
-        setStartingOver(false);
-        go(backup.active ? "workout" : "today", undefined, true);
-        setNotice({ text: "Backup restored", afterSave: true });
-      };
-      if (!current && load.kind === "ready") replace();
-      else
-        setQuestion({
-          title: "Replace this device’s log?",
-          detail: <Replacing current={current} backup={backup} />,
-          body: current
-            ? `${current.active ? "The workout in progress is replaced too. " : ""}Export a backup first if you might want your current log back.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
-            : "The backup replaces the data that couldn’t be opened.",
-          action: "Replace log",
-          danger: true,
-          onConfirm: replace,
-        });
+      replaceLog(importData(await chosen.text()), "Backup file");
     } catch (error) {
       setNotice({ text: `${message(error)} Nothing was changed.` });
     } finally {
       input.value = "";
     }
   };
+
+  /** The one way to put another log in place of the one that is here. */
+  const replaceLog = (backup: State, name: string) => {
+    const current = latest.current;
+    const { link } = accounts.engine.view;
+    // While a question about the logs is open, nothing is uploaded.
+    const uploads =
+      !!current && link.baseRevision !== null && link.paused === null;
+    const replace = () => {
+      if (current)
+        downloadJson(exportData(current), "formline-before-replacing");
+      // Asked for before the save, so it is written before it.
+      if (uploads) void accounts.engine.replacing().catch(() => {});
+      // A temporary read failure doesn't tell us whether the log is damaged.
+      commit(backup, load.kind === "failed" && isCorrupt(load.error));
+      setLoad({ kind: "ready" });
+      setStartingOver(false);
+      go(backup.active ? "workout" : "today", undefined, true);
+      setNotice({ text: "Backup restored", afterSave: true });
+    };
+    if (!current && load.kind === "ready") replace();
+    else
+      setQuestion({
+        title: "Replace this device’s log?",
+        detail: <Replacing current={current} backup={backup} name={name} />,
+        body: current
+          ? `${current.active ? "The workout in progress is replaced too. " : ""}We download a backup of your current log first.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
+          : "The backup replaces the data that couldn’t be opened.",
+        action: "Replace log",
+        danger: true,
+        onConfirm: replace,
+      });
+  };
+  const replacer = useRef(replaceLog);
+  replacer.current = replaceLog;
 
   const updateWorkout = (session: Session) => {
     const current = latest.current;
@@ -648,18 +678,19 @@ export default function App() {
         state,
         act,
         ask: setQuestion,
-        begin: () =>
+        begin: (change = (started) => started) =>
           withSession(({ start }) =>
             attempt(() => {
               const current = latest.current;
               if (!current) return;
-              commit(start(current, Date.now()));
+              commit(change(start(current, Date.now())));
               setNotice(null);
               go("workout");
             }),
           ),
         backup,
         restore,
+        replaceLog: (log, name) => replacer.current(log, name),
       },
     [state, act, attempt, backup, restore, commit, withSession],
   );
@@ -670,11 +701,8 @@ export default function App() {
         commit(
           fresh(plan, Date.now(), latest.current ?? undefined, reuseWeights),
         );
-        go("today", undefined, true);
-        setNotice({
-          text: "New plan started. Your history is still here.",
-          afterSave: true,
-        });
+        // Today shows the new plan by itself, as after a split of one's own.
+        leave("today");
       }),
     );
 
@@ -787,7 +815,9 @@ export default function App() {
     if (planning || draftsAtRisk())
       setQuestion({
         title: "Update now?",
-        body: "What you’ve entered here isn’t saved yet, and updating clears it. You can finish first and update later.",
+        body: draftsAtRisk()
+          ? "Your split couldn’t be saved, and updating clears its latest changes. You can finish first and update later."
+          : "Your answers are kept. Changes to a plan that you haven’t saved are lost. You can finish first and update later.",
         action: "Update now",
         danger: true,
         onConfirm: () => void once(),
@@ -842,14 +872,33 @@ export default function App() {
     const linked = accounts.engine.view.link.accountId !== null;
     const leave = () =>
       go(latest.current?.active ? "workout" : "today", undefined, true);
+    /** To the screen that led here. A link leaves its code behind instead. */
+    const back = () => {
+      const { from } = here();
+      if (!from || route.id || isEnterPage(from)) leave();
+      else goBack("today");
+    };
     view = (
       <Enter
         key={`${entering}/${route.id}`}
         page={entering}
+        chosen={isEnterPage(route.page)}
         code={route.id}
-        onDone={leave}
-        onSkip={gated || undecided ? undefined : leave}
+        onDone={() => {
+          if (gate === "unknown") setUnanswered(true);
+          // Settings says what came of it.
+          if (!gated && here().from === "settings") back();
+          else leave();
+        }}
+        onSkip={gated || undecided ? undefined : back}
         onBackup={state && !linked ? backup : undefined}
+        own={
+          state && !linked
+            ? state.active || state.history.length
+              ? "training"
+              : "plan"
+            : undefined
+        }
       />
     );
   } else if (undecided) view = <Loading />;
@@ -908,28 +957,12 @@ export default function App() {
                     (day) =>
                       !current.plan.days.some((old) => old.id === day.id),
                   );
-                  if (
-                    replacing &&
-                    !current.blockComplete &&
-                    current.history.some(
-                      (log) =>
-                        log.blockId === current.blockId &&
-                        log.pass === current.pass &&
-                        log.deload,
-                    )
-                  ) {
-                    setQuestion({
-                      title: "End your lighter week?",
-                      body: "You’ve already logged part of this lighter week. Replacing every workout starts a new block at week 1. Your logged workouts stay in history. Cancel to keep editing.",
-                      action: "Start new block",
-                      onConfirm: () => startPlan(plan),
-                    });
-                    return;
-                  }
+                  // They have said yes to a new plan, which begins its own block.
+                  if (replacing) return startPlan(plan, true);
                   const revised = revise(current, plan);
                   const ended = revised.blockComplete && !current.blockComplete;
                   commit(revised);
-                  // “Change the plan first” leads back to the next block.
+                  // “Edit the plan first” leads back to the next block.
                   const between =
                     revised.blockComplete && here().from === "today";
                   leave(ended || between ? "today" : "plan");
@@ -1084,7 +1117,7 @@ function Routed({
         state={state}
         onChange={onChange}
         onFinish={onFinish}
-        onExit={() => leave("today")}
+        onExit={() => goBack("today")}
       />
     ));
   if (page === "new" && !state.active)
@@ -1093,7 +1126,7 @@ function Routed({
         key="new"
         hasHistory={state.history.length > 0}
         onSave={onNew}
-        onCancel={() => leave("plan")}
+        onCancel={() => goBack("plan")}
       />
     );
   if (page === "edit" && !state.active)
@@ -1223,6 +1256,10 @@ function Tabbed({ page, id, visit }: Route & { visit: string }) {
           ))}
         </div>
       </nav>
+      {/* Today says it itself, with the way to discard it. */}
+      {app.state.active && page !== "today" && (
+        <OpenWorkout session={app.state.active} />
+      )}
       <Deck
         tabs={TAB_NAMES}
         shown={shown}

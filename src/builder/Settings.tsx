@@ -16,6 +16,7 @@ import {
   canAllowCutAdditions,
   clearCutOptIn,
   clearOtherVolume,
+  goalNames,
   muscleNames,
 } from "../setup/edit";
 import {
@@ -45,7 +46,6 @@ import {
   type BuilderProps,
 } from "./model";
 import {
-  goalNames,
   levelNames,
   listed,
   lower,

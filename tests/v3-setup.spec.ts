@@ -54,7 +54,7 @@ test("specialization builds a focused week, restores the grouped order and keeps
   await reset.click();
   expect(await sheet.lifts()).toEqual(push.lifts);
   await sheet.done();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.tab("Plan");
   const workouts = app.region("Workouts");
   await expect(workouts.getByRole("button", { expanded: true })).toHaveCount(1);
@@ -87,10 +87,7 @@ for (const reuse of [false, true]) {
     await setup.toggleEquipment("Bodyweight", false);
     await setup.build();
     await app.setup.replace();
-    await app.expectNotice(
-      "New plan started. Your history is still here.",
-      app.button(/^Start /),
-    );
+    await expect(app.button(/^Start /)).toBeVisible();
     await app.saved();
     await page.reload();
     const target = app

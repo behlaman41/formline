@@ -10,7 +10,7 @@ async function openEditor(app: App) {
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
   await setup.build();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.tab("Plan");
   await app.button("Edit plan and goals").click();
   await expect(app.button("Save changes")).toBeVisible();
@@ -260,7 +260,7 @@ test("a change to the deload is told at the block it changes", async ({
 }) => {
   const { page } = app;
   await openEditor(app);
-  await app.button("Cancel").click();
+  await app.button("Plan").click();
   await app.region("Block").getByRole("button").click();
   await page
     .getByRole("dialog")
@@ -347,7 +347,8 @@ for (const reducedMotion of ["reduce", "no-preference"] as const)
       const [first] = await editor.dayNames();
       const day = await editor.openDay(first);
       await (await day.rename("Heavy day")).done();
-      await app.button("Cancel").click();
+      // The way back at the top left: Edit plan has no Cancel beside it now.
+      await app.button("Plan").click();
       await app
         .sheet("Discard your changes?")
         .getByRole("button", { name: "Discard changes" })

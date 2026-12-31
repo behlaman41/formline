@@ -31,9 +31,12 @@ export interface AppContext {
     draw?: (show: () => void) => void,
   ) => void;
   ask: (question: Question) => void;
-  begin: () => void;
+  /** Starts the next workout. `change` is made to it before it is shown. */
+  begin: (change?: (started: State) => State) => void;
   backup: () => void;
   restore: () => void;
+  /** Asks, and then puts this log in place of the one on this device. */
+  replaceLog: (log: State, name: string) => void;
 }
 
 export const Context = createContext<AppContext | null>(null);

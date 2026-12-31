@@ -139,7 +139,7 @@ test("a draft changes nothing on Today, in the plan or in a backup", async ({
   await builder.askForPlan();
   await shortSplit(builder);
   await builder.kept();
-  await builder.back.click();
+  await builder.leave();
 
   await app.tab("Today");
   await expect(app.button(`Start ${two.name}`)).toBeVisible();
@@ -173,7 +173,7 @@ test("an address does not open the builder during a workout", async ({
   await builder.askForPlan();
   await shortSplit(builder);
   await builder.kept();
-  await builder.back.click();
+  await builder.leave();
   await app.tab("Today");
   await app.start(two.name);
   await app.saved();
@@ -216,7 +216,7 @@ test("replacing a block asks once, in red, and Cancel keeps both", async ({
   await expect(builder.save).toBeVisible();
   await app.page.keyboard.press("Escape");
   await app.button(/^(Back to )?Day \d$/).click();
-  await builder.back.click();
+  await builder.leave();
   expect((await app.exportBackup()).data).toEqual(before.data);
 
   await builder.askForPlan();
@@ -245,30 +245,25 @@ test("replacing a block asks once, in red, and Cancel keeps both", async ({
   await expect(builder.start).toBeVisible();
 });
 
-test("a draft is replaced only when someone says so", async ({ app }) => {
+test("a draft goes only when someone says so, and makes room for another", async ({
+  app,
+}) => {
   const builder = new BuilderScreen(app);
   const resume = app.button("Resume split · 1 of 2 days");
   await app.open();
   await builder.open(2);
   await builder.pick(UPPER.slice(0, 1));
   await builder.back.click();
-  const question = app.sheet("Start the draft over?");
-  await app.button("Start the draft over").click();
+  const question = app.sheet("Delete this draft?");
+  await app.button("Delete draft").click();
   await question.getByRole("button", { name: "Keep draft" }).click();
   await expect(resume).toBeVisible();
 
-  // Choosing to replace it and then closing the sheet has replaced nothing.
-  await app.button("Start the draft over").click();
-  await question.getByRole("button", { name: "Start over" }).click();
-  await expect(app.sheet("How many days?")).toBeVisible();
-  await app
-    .sheet("How many days?")
-    .getByRole("button", { name: "Close" })
-    .click();
-  await expect(resume).toBeVisible();
-
-  await app.button("Start the draft over").click();
-  await question.getByRole("button", { name: "Start over" }).click();
+  await app.button("Delete draft").click();
+  await expect(question).toContainText("A split of 2 days with 1 lift.");
+  await question.getByRole("button", { name: "Delete draft" }).click();
+  await expect(resume).toHaveCount(0);
+  await builder.start.click();
   await app
     .sheet("How many days?")
     .getByRole("button", { name: "3 days", exact: true })
@@ -329,14 +324,13 @@ test("a plan that cannot be stored keeps the block and the draft", async ({
   const alert = app.page.getByRole("alert");
   await expect(alert).toBeVisible();
   await expect(builder.save).toBeVisible();
-  await expect(app.toast(/New plan started/)).toHaveCount(0);
 
   // The app is opened again before it could be stored. Both are still there.
   await storage.mend();
   await app.reload();
   await expect(builder.save).toBeVisible();
   await app.button(/^(Back to )?Day \d$/).click();
-  await builder.back.click();
+  await builder.leave();
   await app.tab("Today");
   await expect(app.button(`Start ${two.name}`)).toBeVisible();
   expect((await app.exportBackup()).data).toEqual(before.data);

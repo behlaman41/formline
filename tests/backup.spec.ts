@@ -223,7 +223,7 @@ test("Back from starting over on a damaged log leads to what it said", async ({
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
   await setup.build();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.button(/^Start /)).toBeVisible();
   await app.reload();
   await expect(app.button(/^Start /)).toBeVisible();

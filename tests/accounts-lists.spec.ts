@@ -95,8 +95,8 @@ test("an invite made while the list is loading is in the list", async ({
   });
   await ann.tab("Settings");
   await ann.button("Admin").click();
-  await ann.button("Create invite").click();
-  await ann.sheet("Send invite").getByRole("button", { name: "Close" }).click();
+  await ann.invite();
+  await ann.handOver();
   const listed = ann.page.getByRole("button", { name: /^Withdraw the invite/ });
   await expect(listed).toHaveCount(1);
   // The old answer does not take it away again.
@@ -111,11 +111,8 @@ test("nothing on People moves when lists come out of order", async ({
   const ann = await admin(site, device);
   await ann.button("Admin").click();
   for (let made = 1; made <= 2; made++) {
-    await ann.button("Create invite").click();
-    await ann
-      .sheet("Send invite")
-      .getByRole("button", { name: "Close" })
-      .click();
+    await ann.invite();
+    await ann.handOver();
     await expect(
       ann.page.getByRole("button", { name: /^Withdraw the invite/ }),
     ).toHaveCount(made);

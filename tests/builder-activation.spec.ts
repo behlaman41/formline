@@ -468,13 +468,14 @@ test.describe("training that may be someone else's", () => {
     const { builder, before, draft } = await bobsDraft(app, UNCLAIMED);
     await app
       .sheet("Is this training yours?")
-      .getByRole("button", { name: "Not now" })
+      .getByRole("button", { name: "Decide later" })
       .click();
 
     // Neither the address nor the button opens it beside that log.
     await page.evaluate(() => (location.hash = "#/build"));
-    await expect(page).toHaveURL(/#\/plan$/);
+    await expect(page).toHaveURL(/#\/today$/);
     await expect(builder.save).toHaveCount(0);
+    await app.tab("Plan");
     await app.button("New plan").click();
     await app.button("Resume split · 2 of 2 days").click();
     const why = app.sheet("Whose training is this?");
@@ -483,8 +484,13 @@ test.describe("training that may be someone else's", () => {
     await why.getByRole("button", { name: "Cancel" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
-    // Nor does a new one start from it.
-    await app.button("Start the draft over").click();
+    // The draft itself is Bob's to keep or to delete.
+    await app.button("Delete draft").click();
+    const gone = app.sheet("Delete this draft?");
+    await gone.getByRole("button", { name: "Keep draft" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await app.button("Cancel").click();
+    await app.button("Resume split · 2 of 2 days").click();
     await expect(why).toBeVisible();
     await expect(app.button("Copy current plan")).toHaveCount(0);
     expect(await log(page)).toEqual(before);

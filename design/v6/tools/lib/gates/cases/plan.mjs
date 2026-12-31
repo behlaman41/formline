@@ -25,11 +25,12 @@ async function swapRun(t) {
   await t.settle(200);
   const still = await t.anchors("still", "S12.C I22.C S16.C", "After swap and Undo the row is where it was", { row: swap });
   await t.tap(swap, { settle: 600 });
-  const ready = t.probe("scope-before", "S12.E I22.E", "Before anything is chosen the sheet names the workouts it changes and what excluding means", async () => (await t.sheet().innerText()).replace(/\s+/g, " ").slice(0, 200), (v) => /Changes \w/.test(v) && /Exclude/.test(v));
+  const ready = t.probe("scope-before", "S12.E I22.E", "Before anything is chosen the sheet names the workouts it changes and what excluding means", async () => (await t.sheet().innerText()).replace(/\s+/g, " ").slice(0, 200), (v) => /Changes \w/.test(v) && /in future plans/.test(v));
   ready.judgeOnly("a sheet that only lists lifts", `Swap ${name} Use Dumbbell Bench Press`);
   await ready.now();
   const done = t.probe("applied", "S12.E I22.E S16.E", "The swap changes the plan and excludes the old lift, as the switch said", both, (v) => v.plan === "changed" && v.excluded === 1);
   await done.wrong("before choosing");
+  await t.tap(t.sheet().getByRole("switch"), { settle: 250 });
   await t.tap(t.sheet().getByRole("button", { name: /^Use / }), { settle: 700 });
   await done.now();
   const where = t.probe("said-there", "I19.E I19.C I22.E", "The message sits in the list at the lift, not over the screen, with Undo", async () => ({ inline: await t.page.locator("main .ui-status").count(), floating: await t.page.locator(".fl-toast").count(), undo: await said(t).count() }), (v) => v.inline === 1 && v.floating === 0 && v.undo === 1);
@@ -49,7 +50,7 @@ add("swap-text200", "Swap at 200 % text", swapRun, { envs: (e) => Boolean(e.text
 add("swap-keep", "Swap without excluding", async (t) => {
   await t.seed("month", { route: "#/plan" });
   await t.tap(planSwap(t), { settle: 600 });
-  const sw = t.sheet().getByRole("switch", { name: /^Exclude / });
+  const sw = t.sheet().getByRole("switch", { name: /^Avoid .* in future plans/ });
   const was = await text(t);
   const none = t.probe("not-excluded", "S12.E I22.E I15.E", "With the switch off the swap happens and the old lift stays allowed", async () => ({ excluded: (await t.state()).plan.profile.excluded.length, changed: (await text(t)) !== was }), (v) => v.excluded === 0 && v.changed);
   await none.wrong("before choosing");
@@ -62,6 +63,7 @@ add("swap-avoided", "Choosing a lift that was excluded", async (t) => {
   await t.seed("month", { route: "#/plan" });
   const before = await t.state();
   await t.tap(planSwap(t), { settle: 600 });
+  await t.tap(t.sheet().getByRole("switch", { name: /^Avoid .* in future plans/ }), { settle: 250 });
   await t.tap(t.sheet().getByRole("button", { name: /^Use / }), { settle: 700 });
   const after = await t.state();
   const [out] = after.plan.profile.excluded;
@@ -221,9 +223,9 @@ add("editor-cancel", "Leaving with changes", async (t) => {
   await t.tap(liftRows(t).nth(1));
   await t.tap(t.sheet().getByRole("button", { name: "More sets" }));
   await t.tap(t.sheet().getByRole("button", { name: "Done" }), { settle: 600 });
-  const ask = t.probe("asks", "S17.E I06.E", "Leaving with changes asks first, by Cancel and by the phone’s Back", async () => (await t.sheet().innerText({ timeout: 300 }).catch(() => "")).split("\n")[0], (v) => /Discard your changes/.test(v));
+  const ask = t.probe("asks", "S17.E I06.E", "Leaving with changes asks first, by the way back to Plan and by the phone’s Back", async () => (await t.sheet().innerText({ timeout: 300 }).catch(() => "")).split("\n")[0], (v) => /Discard your changes/.test(v));
   await ask.wrong("before leaving");
-  await t.tap("Cancel");
+  await t.tap("Plan");
   await ask.now({ within: 600 });
   await t.tap(t.sheet().getByRole("button", { name: "Keep editing" }));
   const stays = t.probe("keep-editing", "S17.E", "“Keep editing” keeps the editor open", async () => ({ days: await sessions(t).count(), save: await t.button("Save changes").count() }), (v) => v.days === n && v.save === 1);

@@ -364,7 +364,7 @@ add("already-skipped", "All sets done or skipped", async (t) => {
   await words.now();
 });
 
-add("swap-today", "Just today, restore, from now on", async (t) => {
+add("swap-today", "This workout, restore, every workout", async (t) => {
   await start(t);
   const planned = async () => (await t.state()).plan.days[0].slots[0].exerciseId;
   const open = async () => (await t.state()).active.entries[0].slot.exerciseId;
@@ -375,15 +375,15 @@ add("swap-today", "Just today, restore, from now on", async (t) => {
     if (scope) await t.tap(t.sheet().getByRole("radio", { name: scope }), { settle: 250 });
   };
   const both = async () => ({ plan: (await planned()) === plan0 ? "same" : "changed", open: (await open()) === open0 ? "same" : "changed", excluded: (await t.state()).plan.profile.excluded.length });
-  await go("From now on");
-  const words = t.probe("scope-said", "S12.E I22.E", "Changing the length changes the sentence about what happens", async () => (await t.sheet().locator(".swap-scope p").first().innerText()).trim(), (v) => /plan stays the same/i.test(v));
-  await words.wrong("with “From now on” chosen");
-  const still = await t.anchors("scope-still", "S12.C I22.C", "Switching the length twice leaves the choices of length in place", { scope: t.sheet().getByRole("radiogroup") });
-  await t.tap(t.sheet().getByRole("radio", { name: "Just today" }), { settle: 300 });
+  await go("Every workout");
+  const words = t.probe("scope-said", "S12.E I22.E", "Changing the scope changes the sentence about what happens", async () => (await t.sheet().locator(".swap-scope p").first().innerText()).trim(), (v) => /plan stays the same/i.test(v));
+  await words.wrong("with “Every workout” chosen");
+  const still = await t.anchors("scope-still", "S12.C I22.C", "Switching the scope twice leaves its choices in place", { scope: t.sheet().getByRole("radiogroup") });
+  await t.tap(t.sheet().getByRole("radio", { name: "This workout" }), { settle: 300 });
   await words.now();
   await still.prove();
   await still.now();
-  const today = t.probe("today-only", "S12.E I22.E", "“Just today” changes the open workout, not the plan, and excludes nothing", both, (v) => v.open === "changed" && v.plan === "same" && v.excluded === 0);
+  const today = t.probe("today-only", "S12.E I22.E", "“This workout” changes the open workout, not the plan, and excludes nothing", both, (v) => v.open === "changed" && v.plan === "same" && v.excluded === 0);
   await today.wrong("before choosing");
   await t.tap(t.sheet().getByRole("button", { name: /^Use / }));
   await today.now({ within: 1200 });
@@ -392,8 +392,8 @@ add("swap-today", "Just today, restore, from now on", async (t) => {
   await restored.wrong("while swapped");
   await t.tap(t.sheet().getByRole("button", { name: /^Restore / }));
   await restored.now({ within: 1200 });
-  await go("From now on");
-  const lasting = t.probe("lasting", "S12.E I22.E", "“From now on” changes both", both, (v) => v.open === "changed" && v.plan === "changed");
+  await go("Every workout");
+  const lasting = t.probe("lasting", "S12.E I22.E", "“Every workout” changes both", both, (v) => v.open === "changed" && v.plan === "changed");
   await lasting.wrong("before choosing");
   await t.tap(t.sheet().getByRole("button", { name: /^Use / }));
   await lasting.now({ within: 1200 });

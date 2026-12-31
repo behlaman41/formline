@@ -152,11 +152,11 @@ test("chosen volume persists across review change, save, reload, backup restore 
   await expect(leanLine).toBeVisible();
   const leanSets = Number((await leanLine.innerText()).match(/(\d+) sets/)![1]);
   expect(leanSets).toBeLessThan(highSets);
-  // Lean fits completely, so no unresolved shortfall banner sits above Accept plan.
+  // Lean fits completely, so no unresolved shortfall banner sits above Save plan.
   await expect(page.locator(".fs-review-gap")).toHaveCount(0);
 
   // Accept, verify on Plan tab, reload, and round-trip through backup restore.
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.tab("Plan");
   await expect(page.getByText(`Lean · ${leanSets} sets/week`)).toBeVisible();
 
@@ -193,15 +193,15 @@ test("chosen volume persists across review change, save, reload, backup restore 
   await expect(
     legacyDevice.page.getByText(/(Lean|Standard|High) · \d+ sets\/week/i),
   ).toHaveCount(0);
-  await legacyDevice.button("Goals").click();
+  await legacyDevice.button(/^Edit goal/).click();
   await legacyDevice.setup.next("Set muscle priorities");
   await legacyDevice.setup.next("Plan your time");
   await legacyDevice.setup.next("Equipment and effort");
   await legacyDevice.page
-    .getByRole("button", { name: "Back to plan" })
+    .getByRole("button", { name: "Back to editing" })
     .first()
     .click();
-  await legacyDevice.button("Cancel").click();
+  await legacyDevice.button("Plan").click();
   expect(
     planIn((await legacyDevice.exportBackup()).data).profile.volume,
   ).toBeUndefined();
@@ -319,7 +319,7 @@ test("unresolved shortfall carries into Review above Accept and Adjust returns t
   await expect(gap).toContainText(/81 of 82 sets fit/);
   await expect(gap).toContainText(/Calves\s+9\s+of\s+10/);
   const gapBox = (await gap.boundingBox())!;
-  const acceptBox = (await app.button("Accept plan").boundingBox())!;
+  const acceptBox = (await app.button("Save plan").boundingBox())!;
   expect(gapBox.y).toBeLessThan(acceptBox.y);
 
   // Adjust jumps directly back to Step 4 Training volume.
@@ -507,7 +507,7 @@ for (const [width, height] of [
     expect(changeBox.width).toBeGreaterThanOrEqual(44);
 
     // Plan tab with one-line volume summary
-    await app.button("Accept plan").click();
+    await app.button("Save plan").click();
     await app.tab("Plan");
     await expect(page.getByText(/Standard · \d+ sets\/week/)).toBeVisible();
     expect(await sideways(page), "plan tab").toEqual([]);
@@ -578,7 +578,7 @@ test("capture webkit screenshots for design review", async ({
     await setup.build();
     await page.screenshot({ path: `${dir}/review-volume-${width}.png` });
 
-    await device.button("Accept plan").click();
+    await device.button("Save plan").click();
     await device.tab("Plan");
     await page.screenshot({ path: `${dir}/plan-tab-volume-${width}.png` });
   }

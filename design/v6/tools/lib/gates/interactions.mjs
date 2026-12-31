@@ -121,7 +121,7 @@ export const interactions = [
   { id: "editor-reorder", rows: "S17 I20", rest: 480, open: async (t) => { await t.seed("month", { route: "#/edit" }); await t.tap("Reorder"); }, step: (t, i) => ({ target: role(t, "button", i % 2 ? /^Move Upper earlier/ : /^Move Upper later/), accept: changes(() => [...document.querySelectorAll(".fs-session, .fs-session-row")].map((el) => el.innerText.slice(0, 30)).join("|")) }) },
   {
     id: "swap-scope", rows: "S12 I22 I11", open: async (t) => { await workout("workoutFresh")(t); await t.tap("Set options"); await t.tap(/^Swap exercise/, { settle: 600 }); },
-    step: (t, i) => ({ target: role(t, "radio", i % 2 ? "Just today" : "From now on", t.sheet()), accept: changes(checked) }),
+    step: (t, i) => ({ target: role(t, "radio", i % 2 ? "This workout" : "Every workout", t.sheet()), accept: changes(checked) }),
   },
   {
     id: "swap-apply", rows: "S12 I22 I19", reps: 10, rest: 520, open: (t) => t.seed("month", { route: "#/plan" }),
@@ -138,7 +138,7 @@ export const interactions = [
   { id: "to-sign-in", rows: "S19 S20 S21 I25", rest: 480, open: (t) => account(t, { state: null, mode: "open", route: "#/create" }), step: (t, i) => (i % 2 ? { target: t.page.getByRole("button", { name: /Create (an )?account|Back|New here/ }).first(), accept: when(() => !/^Sign in/.test(document.querySelector("h1")?.textContent ?? "Sign in")) } : { target: role(t, "button", "Sign in"), accept: heading("^Sign in") }) },
   { id: "settings-open-account", rows: "S18 S24 I03", rest: 480, open: (t) => account(t, { route: "#/settings" }), step: (t, i) => (i % 2 ? { target: t.page.locator(".fl-back"), accept: heading("^Settings") } : { target: t.page.getByRole("button", { name: /Manage account|Account|Alex Rivera/ }).or(t.page.getByRole("link", { name: /Manage account|Account|Alex Rivera/ })).first(), accept: heading("Account|Alex") }) },
   { id: "sync-question", rows: "S26 I24", rest: 480, open: (t) => account(t, { route: "#/today", paused: { kind: "ask", reason: "both" } }).then(() => t.tap(t.sheet().getByRole("button", { name: "Decide later" }), { settle: 700 })), step: (t, i) => (i % 2 ? { target: role(t, "button", "Decide later", t.sheet()), accept: dialogs(false) } : { target: role(t, "button", "Choose"), accept: dialogs(true) }) },
-  { id: "review-build", rows: "S05 I04", reps: 6, rest: 600, open: setup(3), each: async (t) => { await setup(3)(t); await t.settle(1800); }, step: (t) => ({ target: role(t, "button", "Build my plan"), accept: when(() => /Accept plan/.test(document.querySelector("#root")?.innerText ?? "") || Boolean(document.querySelector("[aria-busy=true], .fs-primary[disabled]")) || /Building|Working/.test(document.querySelector(".fs-foot")?.innerText ?? "")) }) },
+  { id: "review-build", rows: "S05 I04", reps: 6, rest: 600, open: setup(3), each: async (t) => { await setup(3)(t); await t.settle(1800); }, step: (t) => ({ target: role(t, "button", "Build my plan"), accept: when(() => /Save plan/.test(document.querySelector("#root")?.innerText ?? "") || Boolean(document.querySelector("[aria-busy=true], .fs-primary[disabled]")) || /Building|Working/.test(document.querySelector(".fs-foot")?.innerText ?? "")) }) },
   // The split builder, with as much in it as anyone would put there.
   {
     id: "builder-pick", rows: "S27 I12", open: (t) => builder(t, "longLifts"),

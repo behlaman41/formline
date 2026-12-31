@@ -152,6 +152,13 @@
   }
 }
 
+/* One line at a time. An update can be put off, and then the other comes back.
+   A change to the account that may be someone else's work comes before both. */
+.ui-notices:has(.is-update) .ac-notice.is-attention,
+.ui-notices:has(.is-problem) .ac-notice.is-update {
+  display: none;
+}
+
 /* ── Entry: what it is about, and below it a sheet with what to do ── */
 
 .ui-stage > .fl-alone.ac-enter {
@@ -674,6 +681,7 @@
 .ac-item-actions {
   margin-left: calc(-1 * var(--space-8));
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-8);
 }
 .ac-danger.ac-danger:not(:disabled) {
@@ -1066,6 +1074,30 @@
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
+/* Where the link has got to. */
+.ad-state,
+.ac-back-in {
+  margin: 0 0 var(--space-8);
+  display: flex;
+  gap: var(--space-8);
+  font: var(--type-segment);
+  color: var(--ink);
+  text-wrap: pretty;
+}
+.ad-state > svg,
+.ac-back-in > svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--ink-rest);
+}
+.ad-state[data-tone="good"] > svg,
+.ac-back-in > svg {
+  color: var(--moss);
+}
+.ac-back-in {
+  margin: var(--space-16) 0 0;
+  font: var(--type-support);
+}
 /* Words that can be changed and a link that cannot, as one message. */
 .ad-message {
   margin-top: var(--space-12);
@@ -1098,6 +1130,11 @@
   color: var(--moss);
   -webkit-user-select: all;
   user-select: all;
+}
+.ad-message p.is-to-come {
+  color: var(--ink-muted);
+  -webkit-user-select: none;
+  user-select: none;
 }
 .ad-reset {
   margin: var(--space-4) 0 0 calc(-1 * var(--space-8));

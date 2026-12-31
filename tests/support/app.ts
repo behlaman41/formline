@@ -219,7 +219,7 @@ class SetupScreen {
   }
   /** Takes a suggested plan in place of the one in use. */
   async replace() {
-    await this.app.button("Accept plan").click();
+    await this.app.button("Save plan").click();
     await this.app
       .sheet("Replace your plan?")
       .getByRole("button", { name: "Replace plan" })
@@ -280,7 +280,7 @@ class SetupScreen {
 
   async build() {
     await this.app.button("Build my plan").click();
-    await expect(this.app.button("Accept plan")).toBeVisible();
+    await expect(this.app.button("Save plan")).toBeVisible();
   }
 
   /**
@@ -314,7 +314,7 @@ class SetupScreen {
       days.push({ name, lifts: await day.lifts() });
       await day.done();
     }
-    await app.button("Accept plan").click();
+    await app.button("Save plan").click();
     await expect(app.heading(names[0])).toBeVisible();
     return days;
   }

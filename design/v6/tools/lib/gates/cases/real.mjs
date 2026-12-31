@@ -152,8 +152,8 @@ add("recover", "Recovering an account, all the way", async (t) => {
   await visit(t, link);
   await back.wrong("the form, opened by its link");
   const dead = t.probe("used-up", "S23.E", "The link works once", async () => ({ heading: await heading(t), passkeys: (await site.passkeys(friend)).length }), (v) => /doesn’t work/.test(v.heading) && v.passkeys === 2);
-  await dead.wrong("before trying");
-  await t.tap("Create new passkey", { settle: 500 });
+  dead.judgeOnly("still working", { heading: "Recover account", passkeys: 2 });
+  if (await t.button("Create new passkey").count()) await t.tap("Create new passkey", { settle: 500 });
   await dead.now({ within: 3000 });
 });
 
@@ -258,9 +258,12 @@ add("lists-changed", "Lists that change while they are loading", async (t) => {
   await open(t, "#/people");
   const listed = t.probe("new-invite", "S25.E I24.E", "An invite made while the list was still loading is in the list", async () => ({ server: accepted(await admin.get("/api/invites")).invites.filter((i) => i.status === "open").length, shown: await t.page.getByRole("button", { name: /^Withdraw the invite/ }).count() }), (v) => v.server === 1 && v.shown === 1, { proxy: "The server’s own answer, held back for 2.5 s" });
   await listed.wrong("before making it");
-  await t.tap("Create invite", { settle: 0 });
+  await t.tap("Create invite", { settle: 400 });
+  if (await t.button("Create link").count()) await t.tap("Create link", { settle: 0 });
   await t.visible(t.sheet(/^(Invite link|Send invite)$/));
   await t.tap(t.button("Close", t.sheet()), { settle: 500 });
+  // Nobody has the link, so newer versions ask. Here Close means it.
+  if (await t.sheet("Close without sending?").count()) await t.tap(t.button("Close", t.sheet()), { settle: 500 });
   await t.page.waitForTimeout(2600);
   await listed.now({ within: 1500 });
 });
@@ -376,6 +379,7 @@ add("people", "One name twice, a link for one of several people, and a full site
   account = phone.account;
   await right.now();
   await t.tap(t.button("Close", t.sheet()), { settle: 500 });
+  if (await t.button("Close without sending").count()) await t.tap("Close without sending", { settle: 500 });
   const full = t.probe("full", "S25.E", "At the limit, People says how many there are and that only invites work", async () => (await t.region("New accounts").innerText()).replace(/\s+/g, " "), (v) => /3 of 3 (accounts|places used)/.test(v) && /full/i.test(v), { budget: "limit set to 3 accounts" });
   full.judgeOnly("below the limit", "Anyone can create an account 2 of 3 accounts. No invite needed.");
   await full.now();
@@ -388,7 +392,7 @@ add("people", "One name twice, a link for one of several people, and a full site
 
 /** Nothing of a log may be seen or reached: no tabs, no download, no list. */
 const closed = async (t) => ({ heading: await heading(t), tabs: await t.page.getByRole("navigation", { name: "Main" }).count(), download: await t.page.getByRole("button", { name: /download/i }).count(), rows: await t.page.locator("[data-item]").count() });
-const isClosed = (v) => /Plan and log your workouts|^Sign in/.test(v.heading) && !v.tabs && !v.download && !v.rows;
+const isClosed = (v) => /Plan and log your workouts|^Sign in|account is deleted/.test(v.heading) && !v.tabs && !v.download && !v.rows;
 
 add("sign-out", "Signing out closes the log, signing in opens it again", async (t) => {
   const { site, admin, keys } = await start(t);
@@ -428,7 +432,7 @@ add("other-person", "Somebody else on a phone with a log", async (t) => {
   const link = await site.invite(admin);
   await signIn(t, keys, admin, "#/history");
   const want = t.fx.states.month.history.length;
-  const own = t.probe("nothing-shown", "S26.E I24.E S22.E", "Whoever joins on this phone starts from the beginning, sees nothing of the other log and is not asked about it", async () => ({ who: await t.page.evaluate(() => fetch("/api/session").then((r) => (r.ok ? r.json() : null)).then((x) => x?.account.displayName ?? "nobody")), workouts: (await t.db())?.state?.history?.length ?? 0, rows: await t.page.locator("[data-item]").count(), sheets: await t.sheet().count(), heading: await heading(t) }), (v) => v.who === "Noor" && !v.workouts && !v.rows && !v.sheets && /goal/i.test(v.heading), { proxy: passkeyProxy(t) });
+  const own = t.probe("nothing-shown", "S26.E I24.E S22.E", "Whoever joins on this phone starts from the beginning, sees nothing of the other log and is not asked about it", async () => ({ who: await t.page.evaluate(() => fetch("/api/session").then((r) => (r.ok ? r.json() : null)).then((x) => x?.account.displayName ?? "nobody")), workouts: (await t.db())?.state?.history?.length ?? 0, rows: await t.page.locator("[data-item]").count(), sheets: await t.sheet().count(), heading: await heading(t) }), (v) => v.who === "Noor" && !v.workouts && !v.rows && !v.sheets && /goal|want to start/i.test(v.heading), { proxy: passkeyProxy(t) });
   await own.wrong("with the first person’s log open");
   await t.page.evaluate((hash) => (location.hash = hash), new URL(link).hash);
   await t.page.getByRole("textbox", { name: "Your name" }).fill("Noor");

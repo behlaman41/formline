@@ -13,6 +13,12 @@ import { scheduleWith, scheduleWithout } from "./schedule";
 export const MAX_DAYS = 6;
 export const MAX_SETS = 10;
 
+/** What each goal is called, wherever it is chosen or shown. */
+export const goalNames: Record<Profile["goal"], string> = {
+  balanced: "Balanced growth",
+  specialize: "Specialize",
+  maintain: "Maintain",
+};
 export const muscleNames: Record<Muscle, string> = {
   chest: "Chest",
   back: "Back",

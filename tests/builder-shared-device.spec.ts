@@ -61,7 +61,7 @@ async function unclaimed(shared: Device) {
 async function notNow(shared: Device) {
   const question = shared.sheet(QUESTION);
   await expect(question).toBeVisible();
-  await question.getByRole("button", { name: "Not now" }).click();
+  await question.getByRole("button", { name: "Decide later" }).click();
   await expect(shared.page.getByRole("dialog")).toHaveCount(0);
 }
 
@@ -81,7 +81,7 @@ test("a split that someone else makes and saves leaves the first person's traini
   await builder.open(3);
   await builder.pick(UPPER.slice(1, 3));
   await builder.kept();
-  await builder.back.click();
+  await builder.leave();
   const anns = {
     log: await log(shared),
     draft: await draftOf(shared, ann),
@@ -128,7 +128,7 @@ test("a split that someone else makes and saves leaves the first person's traini
   await builder.resume("1 of 3 days");
   await builder.toDay.tap();
   await builder.expectLifts(UPPER.slice(1, 3));
-  await builder.back.click();
+  await builder.leave();
   await shared.signOut();
 
   await shared.passkeys.replace(bobsKeys);
@@ -163,13 +163,13 @@ test("training that nobody has claimed is neither copied nor replaced until some
   await expect(shared.setup.asksAgain).toBeVisible();
 
   await page.evaluate(() => (location.hash = "#/build"));
-  await expect(page).toHaveURL(/#\/plan$/);
+  await expect(page).toHaveURL(/#\/new$/);
   await expect(builder.week.or(builder.save)).toHaveCount(0);
   expect(await draftOf(shared, bob)).toBeNull();
   expect(await draftOf(shared, "device")).toBeNull();
   expect(await log(shared)).toEqual(before);
 
-  // Saying whose it is starts from there, over Plan, and then all of it works.
+  // Saying whose it is starts from there, over the question, and then all of it works.
   await builder.askForPlan();
   await builder.start.click();
   await why.getByRole("button", { name: "Answer now" }).click();

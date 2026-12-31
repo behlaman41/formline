@@ -74,9 +74,12 @@ export interface SignUpSettings {
  *   keeps it open, and is told why it is not backed up.
  * - `unreached`: nobody is, but the server does not answer. Whoever has a log
  *   here must be able to train.
+ * - `unknown`: whether this site has accounts could not be found out in time.
+ *   Whoever has a log here has it open. A new device hears that nobody answered.
  * - `wait`: not known yet. It never lasts longer than PATIENCE.
  */
-export type Gate = "open" | "locked" | "shut" | "barred" | "unreached" | "wait";
+export type Gate =
+  "open" | "locked" | "shut" | "barred" | "unreached" | "unknown" | "wait";
 
 export interface AccountsView {
   /**
@@ -95,8 +98,8 @@ export interface AccountsView {
   signUp: SignUps | null;
   /** An account is being made. Its screen stays until that is over. */
   entering: boolean;
-  /** Someone signed out during this visit, and nobody signed in since. */
-  left: boolean;
+  /** Someone signed out here in this visit, or deleted their account. */
+  left: false | "out" | "deleted";
   sync: SyncView;
   /** From the server in this visit. Null while offline. */
   me: SessionInfo | null;
@@ -183,13 +186,13 @@ export class Accounts {
   getGate = (): Gate => {
     const { available, ready, asked, answered, entering, sync } = this.view;
     const { passkeys, signUp, left } = this.view;
-    const linked = left || sync.link.accountId !== null;
+    const linked = !!left || sync.link.accountId !== null;
     if (entering) return linked ? "locked" : "shut";
     // Asking someone who may be signed in to make an account would be wrong.
     if (available === false || this.#unreadable) return "open";
     if (sync.link.signedIn || sync.link.endedByServer) return "open";
     if (linked) return "locked";
-    if (!ready || available === null) return asked ? "open" : "wait";
+    if (!ready || available === null) return asked ? "unknown" : "wait";
     if (answered)
       return passkeys && signUp !== "closed" && signUp !== "full"
         ? "shut"
@@ -205,7 +208,7 @@ export class Accounts {
     if (before && !signedIn && !endedByServer) {
       this.view.answered = true;
       this.view.signUp = null;
-      this.view.left = true;
+      this.view.left = this.#deleting ? "deleted" : "out";
       void this.find();
     }
     if (signedIn) this.view.left = false;
@@ -254,6 +257,7 @@ export class Accounts {
     this.engine.stop();
   }
 
+  #deleting = false;
   #asking = 0;
   #offlineTimer: ReturnType<typeof setTimeout> | undefined;
   #online = () => {
@@ -287,7 +291,12 @@ export class Accounts {
    * Finds out whether this site has accounts and takes new ones. A remembered
    * no is not asked about again, unless `again` is set.
    */
-  async find(again = false): Promise<void> {
+  find(again = false): Promise<void> {
+    return (this.finding = this.#find(again));
+  }
+  /** Over once the latest question is, for whoever only waits for it. */
+  finding: Promise<void> = Promise.resolve();
+  async #find(again: boolean): Promise<void> {
     // Only the latest question may answer. An earlier one that fails late,
     // such as a request that hung, would otherwise undo what is known since.
     const mine = ++this.#asking;
@@ -357,9 +366,12 @@ export class Accounts {
     passkey: (options: unknown) => Promise<unknown>,
     { extra = {}, signedIn = false } = {},
   ): Promise<Record<string, unknown>> {
-    const { options } = accept(
-      await this.#send("POST", `${path}/options`, start, signedIn),
-    );
+    const begun = await this.#send("POST", `${path}/options`, start, signedIn);
+    const refusal = begun.status === 200 ? null : errorFrom(begun);
+    // Nobody can have an account or a passkey from a step that never began.
+    if (refusal?.code === "unreachable")
+      throw new AccountError("not_begun", refusal.message);
+    const { options } = accept(begun);
     const response = await passkey(options);
     const finish = () =>
       this.#send("POST", path, { response, ...extra }, signedIn);
@@ -449,6 +461,14 @@ export class Accounts {
   async signIn(): Promise<void> {
     await this.#enter("/api/sign-in", {}, provePasskey);
   }
+  /** Whose account a recovery link opens. It uses nothing up. */
+  async recovers(code: string): Promise<string | null> {
+    const { options } = accept(
+      await this.#send("POST", "/api/recover/options", { code }, false),
+    );
+    const { user } = options as { user?: { displayName?: unknown } };
+    return typeof user?.displayName === "string" ? user.displayName : null;
+  }
   async recover(code: string): Promise<void> {
     await this.#enter("/api/recover", { code }, createPasskey);
   }
@@ -461,7 +481,10 @@ export class Accounts {
     const { account } = await this.#ceremony(path, start, passkey).catch(
       (error: unknown) => {
         // Then a log that is on this device opens, as at a launch without it.
-        if (error instanceof AccountError && error.code === "unreachable")
+        if (
+          error instanceof AccountError &&
+          ["unreachable", "not_begun"].includes(error.code)
+        )
           this.#set({ answered: false });
         throw error;
       },
@@ -543,7 +566,12 @@ export class Accounts {
   /** Local data stays, here and on every other device. */
   async deleteAccount(): Promise<void> {
     await this.#proven(() => this.#change("DELETE", "/api/account"));
-    await this.engine.signedOut();
+    this.#deleting = true;
+    try {
+      await this.engine.signedOut();
+    } finally {
+      this.#deleting = false;
+    }
   }
 
   async passkeys(): Promise<Passkey[]> {

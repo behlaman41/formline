@@ -9,11 +9,11 @@ const S = [];
 /** What must be on screen, so that no other screen is judged by mistake. */
 const IS = {
   "setup-start": "Build my own split", "setup-goal": "Choose your goal", "setup-priorities": "Muscle priorities|Set muscle priorities", "setup-all-muscles": "^All muscles", "setup-time": "Plan your time", "setup-weekdays": "Sunday|Sun\\b",
-  "setup-equipment": "Equipment and effort", "setup-volume-short": "Add \\d+ min|Use Standard", "setup-stations": "Benches, racks", "setup-avoid": "^Exercises to avoid", "setup-review": "Accept plan",
+  "setup-equipment": "Equipment and effort", "setup-volume-short": "Add \\d+ min|Use Standard", "setup-stations": "Benches, racks", "setup-avoid": "^Exercises to avoid", "setup-review": "Save plan",
   "today-fresh": "Start Upper", "today-month": "Start Upper", "today-eight-lifts": "Start Full body A", "today-long": "Start", "today-offers": "suggested set changes?|Your call", "today-active": "Resume workout", "today-deload": "Deload|deload", "today-block-end": "Start next block", "today-return": "Start Upper",
   "today-row-open": "in reserve", "today-deload-sheet": "Deload timing", "today-discard": "Discard this workout",
-  "workout-fresh": "Log set 1", "workout-logging": "Log set 2", "workout-one-arm": "One side", "workout-unequal": "left[\\s\\S]*right", "workout-caution": "iscomfort", "workout-done": "of \\d+ sets logged", "workout-rest": "Rest\\s*\\d:", "workout-options": "options", "finish-early": "Finish early", "finish-all": "Finish workout\\?", "swap-in-workout": "Just today",
-  "summary-partial": "finished", "summary-discomfort": "iscomfort", "summary-full": "finished", "summary-block-end": "Block complete", plan: "Workouts", "plan-swap": "Exclude", "plan-new": "start your new plan", editor: "Save changes", "editor-day": "Remove day", "editor-reorder": "Done",
+  "workout-fresh": "Log set 1", "workout-logging": "Log set 2", "workout-one-arm": "One side", "workout-unequal": "left[\\s\\S]*right", "workout-caution": "iscomfort", "workout-done": "of \\d+ sets logged", "workout-rest": "Rest\\s*\\d:", "workout-options": "options", "finish-early": "Finish early", "finish-all": "Finish workout\\?", "swap-in-workout": "This workout",
+  "summary-partial": "finished", "summary-discomfort": "iscomfort", "summary-full": "finished", "summary-block-end": "Block complete", plan: "Workouts", "plan-swap": "in future plans", "plan-new": "start your new plan", editor: "Save changes", "editor-day": "Remove day", "editor-reorder": "Done",
   history: "Week \\d", "history-exercises": "Latest top set|kg", "history-empty": "No workouts|first workout|nothing", "past-session": "kg", trend: "Total work", "settings-local": "Export backup", "settings-signed-in": "Alex Rivera|Backed up",
   welcome: "Create account", "welcome-invite-only": "Sign in", "sign-up": "Your name", "sign-up-cancelled": "Try again", "sign-in": "^Sign in", join: "Join Formline|invited you to Formline", "join-dead": "doesn’t work|no longer|invite", recover: "Create new passkey", account: "Delete account", people: "Maya Lin", "sync-question": "Choose what to keep",
   "builder-days": "How many days", "builder-setup-resume": "Resume split", "builder-start-over": "Keep draft", "builder-template": "It names the days", "builder-empty": "Tap a lift to add", "builder-picked": "Review day", "builder-search": "Adding to", "builder-muscle": "All muscles", "builder-day": "Finish and go to Day 2", "builder-day-done": "Go to Day 2", "builder-last-day": "Finish & review week",
@@ -74,7 +74,7 @@ screen("setup", "setup-review", "S05", [], async (t) => {
   await setupTo(t, 3);
   await t.settle(1500);
   await t.tap("Build my plan", { settle: 0 });
-  await t.visible(t.button("Accept plan"), 15000);
+  await t.visible(t.button("Save plan"), 15000);
 });
 // Today
 for (const [name, state] of [["today-fresh", "fresh"], ["today-month", "month"], ["today-eight-lifts", "eightLifts"], ["today-long", "long"], ["today-offers", "offers"]])
@@ -206,7 +206,7 @@ const filter = (t, name) => t.tap(t.page.getByRole("radiogroup", { name: "Find l
 const B = (id, also, open) => screen("builder", `builder-${id}`, "S27", also, open);
 B("days", ["I05"], async (t) => { await t.seed(null); await t.tap(/^Build my own/); });
 B("setup-resume", [], (t) => t.seed(null, { draft: "states" }));
-B("start-over", ["I06"], async (t) => { await t.seed(null, { draft: "states" }); await t.tap("Start the draft over"); });
+B("start-over", ["I06"], async (t) => { await t.seed(null, { draft: "states" }); await t.tap("Delete draft"); });
 B("template", ["I05"], async (t) => { await t.seed(null); await t.tap(/^Build my own/); await t.tap(t.sheet().getByRole("button", { name: "Use a template" })); });
 B("empty", ["I11", "I12"], (t) => builder(t, "blank"));
 B("picked", ["I12"], async (t) => { await builder(t, "blank"); await t.tap(listed(t, "barbell-bench-press")); await t.tap(listed(t, "seated-cable-row")); });

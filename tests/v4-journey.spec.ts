@@ -30,7 +30,7 @@ test("a focused week survives an offline substitution and returns to the planned
   const [day] = await editor.read();
   expect(day.name).toBe("Push");
   expect(day.lifts).toHaveLength(5);
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.button("Start Push")).toBeVisible();
   await capture("today");
   await app.start(day.name);
@@ -55,7 +55,9 @@ test("a focused week survives an offline substitution and returns to the planned
   await app.button("Set options").click();
   await app.button(/^Swap exercise/).click();
   const sheet = app.sheet(`Swap ${second}`);
-  await expect(sheet.getByRole("radio", { name: "Just today" })).toBeChecked();
+  await expect(
+    sheet.getByRole("radio", { name: "This workout" }),
+  ).toBeChecked();
   const replacement = sheet.getByRole("button", { name: /^Use / }).first();
   const name = (await replacement.locator(".swap-choice-name").textContent())!;
   await capture("swap");
@@ -66,10 +68,13 @@ test("a focused week survives an offline substitution and returns to the planned
   await expect(fetch(server.url)).rejects.toThrow();
   await app.reload();
   await expect(app.heading(name)).toBeVisible();
-  await expect(page.getByText("Swapped for today")).toBeVisible();
+  await expect(page.getByText("Swapped for this workout")).toBeVisible();
   await app.button(/Show all exercises$/).click();
-  await app.button(/^Swap exercise/).click();
-  await sheet.getByRole("button", { name: /Restore/ }).click();
+  await app.button(new RegExp(`^Swap ${name}`)).click();
+  await app
+    .sheet(`Swap ${name}`)
+    .getByRole("button", { name: /Restore/ })
+    .click();
   await expect(app.heading(second)).toBeVisible();
   await app.button("Previous exercise").click();
   await workout.set(2).click();
@@ -105,7 +110,7 @@ test("a bodyweight substitution keeps added kilos separate from the planned lift
   await page.getByRole("switch", { name: /Choose weekdays/ }).check();
   await setup.next("Equipment and effort");
   await setup.build();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.start("Push");
   // Beside the number, and again where the set is committed once it has one.
   const each = page.getByText("kg each", { exact: true });

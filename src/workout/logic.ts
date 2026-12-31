@@ -415,6 +415,16 @@ export function bestSet(entry: Entry): LoggedSet | null {
   );
 }
 
+/** Reps in reserve as they are asked for. Null is an honest answer. */
+export const RIR_OPTIONS = [
+  [0, "0"],
+  [1, "1"],
+  [2, "2"],
+  [3, "3"],
+  [4, "4+"],
+  [null, "Not sure"],
+] as const;
+
 export const STOP_REASONS = [
   ["effort", "Reached my target effort"],
   ["failure", "Couldn’t do another rep"],

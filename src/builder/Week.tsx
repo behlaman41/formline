@@ -403,7 +403,8 @@ export default function Week({
   onBack,
   ...builder
 }: BuilderProps & { onBack: () => void }) {
-  const { draft, state, onSave, saved, error, retry, saving } = builder;
+  const { draft, state, onSave, onDelete, saved, error, retry, saving } =
+    builder;
   const [view, setView] = useState<View | null>(null);
   /** Order and removal are a mode, so a tap never both opens and moves. */
   const [editing, setEditing] = useState(false);
@@ -1126,6 +1127,16 @@ export default function Week({
               </Section>
             </div>
           )}
+
+          <button
+            type="button"
+            className="ui-quiet be-delete"
+            data-moves="delete"
+            disabled={saving}
+            onClick={onDelete}
+          >
+            Delete draft
+          </button>
         </div>
       </Page>
 

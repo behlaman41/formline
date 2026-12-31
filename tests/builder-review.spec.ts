@@ -42,7 +42,7 @@ async function second(context: BrowserContext, app: App) {
 }
 const dialogs = (page: Page) => page.getByRole("dialog");
 /**
- * The places that open sheets have in the browser's history. They follow the
+ * The places that Week, whose Back leads to a day, and open sheets have in the browser's history. They follow the
  * screen within a frame. A test that goes back sooner than any hand can would
  * only take back the place of a sheet that has just closed.
  */
@@ -98,7 +98,7 @@ test.describe("a lift opened from Worth checking", () => {
       );
       await listed();
       await open();
-      await placed(page, 2);
+      await placed(page, 3);
       await page.goBack();
       await listed();
       await open();
@@ -113,12 +113,16 @@ test.describe("a lift opened from Worth checking", () => {
       await expect(dialogs(page)).toHaveCount(0);
       await expect(more).toBeFocused();
       await expect(builder.save).toBeVisible();
-      // No step of a sheet is left, so the next Back leaves the builder.
+      // No step of a sheet is left, so Back leads to a day and then out.
       await builder.kept();
+      await placed(page, 1);
+      await page.goBack();
+      await expect(builder.save).toBeHidden();
+      await expect(builder.week).toBeVisible();
       await placed(page, 0);
       await page.goBack();
-      await expect(page).toHaveURL(/#\/plan$/);
-      await expect(app.button("New plan")).toBeVisible();
+      await expect(page).toHaveURL(/#\/new$/);
+      await expect(app.setup.asksAgain).toBeVisible();
     });
 });
 
@@ -368,7 +372,7 @@ for (const width of [320, 390])
     );
     await app.reload();
     const asked = app.sheet("Is this training yours?");
-    await builder.tap(asked.getByRole("button", { name: "Not now" }));
+    await builder.tap(asked.getByRole("button", { name: "Decide later" }));
     await builder.askForPlan();
     await builder.tap(builder.start);
     const why = app.sheet("Whose training is this?");
@@ -597,5 +601,7 @@ test("settings opened from Worth checking lead back to the list", async ({
   await expect(row).toBeFocused();
   await builder.kept();
   await page.goBack();
-  await expect(app.button("New plan")).toBeVisible();
+  await expect(builder.week).toBeVisible();
+  await page.goBack();
+  await expect(app.setup.asksAgain).toBeVisible();
 });

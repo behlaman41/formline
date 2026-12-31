@@ -1,9 +1,10 @@
 import { Check, ChevronRight } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { downloadJson } from "../app/Backup";
+import { Context, useApp } from "../app/context";
 import type { Question } from "../app/context";
 import { dateText } from "../app/data";
-import { go } from "../app/route";
+import { go, here } from "../app/route";
 import { Page, Section } from "../app/ui";
 import { exportData } from "../storage";
 import "./account.css";
@@ -59,8 +60,32 @@ function Manage() {
   const shown = inOrder([passkeys, devices, copies, events].map(isSettled));
   const out = useTask();
   const gone = useTask();
+  /** Without a plan there is no Settings to go back to, only the way on. */
+  const started = useContext(Context) !== null;
   return (
-    <Page title="Account" back={{ page: "settings", label: "Settings" }}>
+    <Page
+      title="Account"
+      back={started ? { page: "settings", label: "Settings" } : undefined}
+      footer={
+        !started && (
+          <button
+            className="ui-primary"
+            onClick={() => go("today", undefined, true)}
+          >
+            Continue to Formline
+          </button>
+        )
+      }
+    >
+      {here().id === "recovered" && (
+        <p className="ac-back-in" role="status">
+          <Check size={16} strokeWidth={2.25} aria-hidden />
+          <span>
+            You’re back in, with a new passkey. Remove any passkey you don’t
+            have any more, and sign out any device that isn’t yours.
+          </span>
+        </p>
+      )}
       <Who />
       {/* Up here it never waits for a list, and none can push it around. */}
       <SignOut task={out} disabled={gone.busy} />
@@ -238,16 +263,24 @@ function Devices({
                       busy={one.busy && leaving === device.id}
                       doing="Signing out…"
                       disabled={one.busy || all.busy}
-                      onClick={() => {
-                        setLeaving(device.id);
-                        void one.run(async () => {
-                          try {
-                            await accounts.signOutDevice(device.id);
-                          } finally {
-                            await from.reload();
-                          }
-                        });
-                      }}
+                      onClick={() =>
+                        ask({
+                          title: `Sign out ${deviceName(device.deviceLabel)}?`,
+                          body: `Signed in ${day(device.createdAt)}, last used ${day(device.lastUsedAt)}. Its log stays on it and can still be opened there. It stops backing up, and gets nothing new, until someone signs in on it again.`,
+                          action: "Sign out device",
+                          danger: true,
+                          onConfirm: () => {
+                            setLeaving(device.id);
+                            void one.run(async () => {
+                              try {
+                                await accounts.signOutDevice(device.id);
+                              } finally {
+                                await from.reload();
+                              }
+                            });
+                          },
+                        })
+                      }
                     >
                       Sign out
                     </TaskButton>
@@ -266,7 +299,7 @@ function Devices({
             onClick={() =>
               ask({
                 title: "Sign out everywhere?",
-                body: "Every device is signed out, this one too. Training logs stay on the devices. Changes that weren’t backed up wait there until you sign in again.",
+                body: "Every device is signed out, this one too. Logs stay on the devices. Here yours opens again once you sign in. On the others it can still be opened. Changes that weren’t backed up wait there until you sign in again.",
                 action: "Sign out everywhere",
                 danger: true,
                 onConfirm: () =>
@@ -404,6 +437,7 @@ function Copies({
  */
 export function KeptCopies() {
   const { accounts, view, ask } = useAccounts();
+  const { replaceLog } = useApp();
   const { accountId, cleanSaveId, baseRevision, signedIn } = view.sync.link;
   const { data, reload } = useFetched(
     () => accounts.kept(),
@@ -414,8 +448,7 @@ export function KeptCopies() {
   return (
     <Section title="Kept on this device">
       <p className="ac-over">
-        Logs that were replaced. To go back to one, download it and restore it
-        as a backup.
+        Logs that were replaced on this device.
         {signedIn && " Other accounts that sign in here don’t see yours."}
       </p>
       <div className="fl-card">
@@ -430,6 +463,12 @@ export function KeptCopies() {
                 </p>
               </div>
               <div className="ac-item-actions">
+                <button
+                  className="ui-quiet"
+                  onClick={() => replaceLog(copy.state, "Kept copy")}
+                >
+                  Restore
+                </button>
                 <button
                   className="ui-quiet"
                   onClick={() =>
@@ -506,6 +545,7 @@ interface Leaving {
 function SignOut({ task, disabled }: Leaving) {
   const { accounts, view, ask } = useAccounts();
   const { dirty, empty } = view.sync;
+  const training = !!useContext(Context)?.state.active;
   return (
     <section className="ac-out" aria-label="Sign out">
       <div className="fl-card">
@@ -517,7 +557,7 @@ function SignOut({ task, disabled }: Leaving) {
           onClick={() =>
             ask({
               title: "Sign out?",
-              body: `Your training stays on this device, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
+              body: `Your training stays on this device${training ? ", with the workout in progress" : ""}, and you’ll need a connection and your passkey to open it again.${dirty && !empty ? " Your latest changes aren’t backed up yet. They will be when you sign in here again." : ""}`,
               action: "Sign out",
               danger: true,
               onConfirm: () => void task.run(() => accounts.signOut()),

@@ -83,6 +83,8 @@ export type BuilderProps = {
   state: State | null;
   onExit: () => void;
   onSave: () => void;
+  /** Asks first. */
+  onDelete: () => void;
   /** Whether the newest changes are on the device, not only in this window. */
   saved: boolean;
   error?: string;

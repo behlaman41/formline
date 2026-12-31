@@ -1063,9 +1063,13 @@ test("only the draft changes, and Save asks for none of it", async ({
   await app.reload();
   await expect(builder.save).toBeVisible();
   await app.page.goBack();
+  await expect(builder.save).toBeHidden();
+  await expect(builder.week).toBeVisible();
+  await app.page.goBack();
   await expect(app.button("Resume split · 6 of 6 days")).toBeVisible();
   await expect(app.button("Start Push A")).toHaveCount(0);
   await builder.resume("6 of 6 days");
+  await builder.tap(builder.week);
   await builder.tap(builder.save);
   await expect(app.button("Start Push A")).toBeVisible();
   const state = await builder.saved();

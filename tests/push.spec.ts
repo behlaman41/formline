@@ -251,6 +251,23 @@ test("a no is respected, and Settings says how to change it", async ({
   expect(site.seen.some(({ path }) => path === "/api/push/device")).toBe(false);
 });
 
+test("closing the question leaves the switch off and says how to go on", async ({
+  site,
+  device,
+}) => {
+  await withPush(site);
+  const one = await device();
+  await browserWithPush(one.page, "default");
+  await join(site, one);
+  await one.tab("Settings");
+  await rest(one).click();
+  await expect(section(one).getByRole("alert")).toHaveText(
+    "Notifications are still off. Turn this on again and choose Allow.",
+  );
+  await expect(rest(one)).not.toBeChecked();
+  await expect(rest(one)).toBeEnabled();
+});
+
 test("a switch that could not be turned on stays off and says why", async ({
   site,
   device,

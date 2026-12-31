@@ -144,7 +144,7 @@ test("reordering is separate from opening a day and keeps weekday limits", async
   await expect(app.button(/^6-week block, 5 building/)).toBeVisible();
   await app.button(/^Edit time/).click();
   await expect(app.heading("Plan your time")).toBeVisible();
-  await app.button("Back to review").click();
+  await app.button("Review").click();
   expect(await editor.dayNames()).toEqual([two, three, one]);
 });
 
@@ -176,7 +176,7 @@ test("days close to the limit say so, and the notes match the Plan tab", async (
     .getByRole("listitem")
     .allInnerTexts();
   await sheet.getByRole("button", { name: "Done" }).click();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.tab("Plan");
   const fold = page.getByRole("group").filter({ hasText: /^Plan notes/ });
   await expect(fold).toContainText(`Plan notes · ${notes.length}`);
@@ -376,12 +376,12 @@ test("browser Back and Forward preserve every choice across Setup steps and revi
 
   // Build -> Review -> system Back -> Step 4 -> system Forward -> Review.
   await setup.build();
-  await expect(app.button("Accept plan")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
   await back(page);
   await expect(app.heading("Equipment and effort")).toBeVisible();
   await expect(leanRadio).toBeChecked();
   await page.goForward();
-  await expect(app.button("Accept plan")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
 });
 
 test("New plan setup preserves choices across system Back/Forward and cancels cleanly", async ({
@@ -401,19 +401,10 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   await slider.fill("85");
   await expect(slider).toHaveAttribute("aria-valuetext", "85 minutes");
 
-  // Back through every Setup step and out to Plan, then Forward all the way back.
+  // Back through every step, then Forward all the way back.
   await back(page);
   await expect(app.heading("Choose your focus")).toBeVisible();
   await back(page);
-  await expect(app.heading("Choose your goal")).toBeVisible();
-  await back(page);
-  await expect(setup.asksAgain).toBeVisible();
-  await back(page);
-  await expect(app.button("New plan")).toBeVisible();
-
-  await page.goForward();
-  await expect(setup.asksAgain).toBeVisible();
-  await page.goForward();
   await expect(app.heading("Choose your goal")).toBeVisible();
   await expect(
     page
@@ -430,9 +421,37 @@ test("New plan setup preserves choices across system Back/Forward and cancels cl
   await expect(app.heading("Plan your time")).toBeVisible();
   await expect(slider).toHaveValue("85");
 
+  // Back out of the question would lose the answers, so it asks and keeps them.
+  const discard = app.sheet("Discard your choices?");
+  for (const title of ["Choose your focus", "Choose your goal"]) {
+    await back(page);
+    await expect(app.heading(title)).toBeVisible();
+  }
+  await back(page);
+  await expect(setup.asksAgain).toBeVisible();
+  await back(page);
+  await discard.getByRole("button", { name: "Keep going" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await app.button(/^Suggest a plan/).click();
+  await expect(
+    page
+      .getByRole("radiogroup", { name: "Goal" })
+      .getByRole("radio", { name: /^Specialize/ }),
+  ).toBeChecked();
+  await setup.next("Choose your focus");
+  await expect(setup.focusTile("Chest")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
   // Cancel from deep inside Setup unwinds cleanly back to Plan.
+  await setup.next("Plan your time");
   await app.button("Cancel").click();
+  await discard.getByRole("button", { name: "Discard choices" }).click();
   await expect(app.button("New plan")).toBeVisible();
+  await page.goBack();
+  await expect(app.button("New plan")).toHaveCount(0);
+  await expect(setup.asksAgain).toHaveCount(0);
 });
 
 test("Restore link aligns left and Priorities Off tiles center name and Off together", async ({
@@ -495,7 +514,7 @@ test("Back leaves the review of a new plan, one step at a time", async ({
   await expect(app.heading("Equipment and effort")).toBeVisible();
   await settled(page);
   await page.goForward();
-  await expect(app.button("Accept plan")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
   expect(await editor.dayNames()).toEqual(days);
   for (const title of [
     "Equipment and effort",
@@ -508,7 +527,12 @@ test("Back leaves the review of a new plan, one step at a time", async ({
   }
   await back(page);
   await expect(setup.asksAgain).toBeVisible();
+  // The built plan waits until here, and goes only when someone says so.
   await back(page);
+  await app
+    .sheet("Discard this new plan?")
+    .getByRole("button", { name: "Discard new plan" })
+    .click();
   await expect(app.button("New plan")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -553,7 +577,7 @@ for (const [what, title] of [
     }, what === "going a step back");
     await page.waitForTimeout(1500);
     await expect(app.heading(title)).toBeVisible();
-    await expect(app.button("Accept plan")).toHaveCount(0);
+    await expect(app.button("Save plan")).toHaveCount(0);
     if (title === "Plan your time") await setup.next("Equipment and effort");
     else await expect(barbell).not.toBeChecked();
     await expect(app.button("Build my plan")).toBeEnabled();
@@ -662,7 +686,7 @@ test("a reload in the middle of Setup keeps the choices and the step", async ({
   ])
     await setup.next(title);
   await setup.build();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(app.button(/^Start /)).toBeVisible();
   expect(await kept(page)).toBeNull();
 
@@ -682,6 +706,10 @@ test("a reload in the middle of Setup keeps the choices and the step", async ({
   await back(page);
   await expect(page.getByRole("radio", { name: /^Maintain/ })).toBeChecked();
   await app.button("Cancel").click();
+  await app
+    .sheet("Discard your choices?")
+    .getByRole("button", { name: "Discard choices" })
+    .click();
   await expect(app.button("New plan")).toBeVisible();
   expect(await kept(page)).toBeNull();
   await another();
@@ -874,13 +902,13 @@ for (const [width, height] of [
     await build();
     await check("Review");
     await reorder("Review");
-    await app.button("Accept plan").click();
+    await app.button("Save plan").click();
     await app.tab("Plan");
     await app.button("Edit plan and goals").click();
     await expect(app.button("Save changes")).toBeVisible();
     await check("Edit plan");
     await reorder("Edit plan");
-    await app.button("Cancel").click();
+    await app.button("Plan").click();
     await app.setup.another();
     await build();
     await check("New plan");
@@ -951,7 +979,7 @@ test("the same choices with and without weekdays give the same plan", async ({
     .count();
   await setup.next("Equipment and effort");
   await app.button("Update plan").click();
-  await expect(app.button("Accept plan")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
   expect(chosen).toBe(4);
   // Only the names of the days differ.
   await expect(places).toHaveText(["Mon", "Tue", "Thu", "Fri"]);
@@ -959,7 +987,7 @@ test("the same choices with and without weekdays give the same plan", async ({
   expect(await editor.read()).toEqual(plan);
 
   // What was accepted is what Review said.
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.tab("Plan");
   await app.button("Edit plan and goals").click();
   await expect(places).toHaveText(["Mon", "Tue", "Thu", "Fri"]);

@@ -64,6 +64,7 @@ import {
   recoverySource,
   replaceEntry,
   REST_MS,
+  RIR_OPTIONS,
   step,
   STOP_REASONS,
   STOP_SHORT,
@@ -75,7 +76,8 @@ import {
 import { isCaution, More, Notes, Reason, Rows, sentences } from "./notes";
 import { Mark } from "./ui/marks";
 import { play } from "./ui/motion";
-import { answerOverlay } from "./app/route";
+import { dayText, wasLeftOpen } from "./app/data";
+import { answerOverlay, backName, leave } from "./app/route";
 import { warmSummary } from "./app/warm";
 import { StatusAt, useStatusPlace } from "./ui/InlineStatus";
 import { useFit } from "./ui/pane";
@@ -108,7 +110,9 @@ const DOUBLE_TAP_MS = 500;
 const DOUBLE_TAP_PX = 24;
 
 type Open =
-  | { kind: "exercises" | "options" | "finish" | "target" }
+  | { kind: "exercises" | "finish" | "target" }
+  /** Its title repeats the words that led here. */
+  | { kind: "options"; title?: string }
   | { kind: "stop"; entry: number; set: number }
   | null;
 
@@ -127,17 +131,10 @@ const RECOVERY = [
   ["early", "Ready early"],
 ] as const;
 
-const RIR_OPTIONS = [
-  [0, "0"],
-  [1, "1"],
-  [2, "2"],
-  [3, "3"],
-  [4, "4+"],
-  [null, "Not sure"],
-] as const;
-
 /** Swapping is wired by the app. Without it, nothing about it is shown. */
 type Props = WorkoutProps & {
+  /** Ends it without a trace. Its day stays next. */
+  onDiscard: () => void;
   /** `back` returns to the sheet that the swap was chosen in. */
   onSwap?: (index: number, back: () => void) => void;
 };
@@ -180,6 +177,7 @@ function LiveWorkout({
   onChange,
   onExit,
   onFinish,
+  onDiscard,
   onSwap,
 }: Props & { session: Session }) {
   const [picked, setPicked] = useState<{ slot: string; set: number } | null>(
@@ -236,6 +234,13 @@ function LiveWorkout({
     latest.current = next;
     onChange(next);
   };
+
+  // Where Back leads, which is where the workout was opened from.
+  const [origin] = useState(() => {
+    const name = backName("today");
+    // A past workout. Its name says nothing in an open one.
+    return !name || name === "Workout" ? "Back" : name;
+  });
 
   const { entries } = session;
   const at = Math.min(session.index, entries.length - 1);
@@ -495,18 +500,18 @@ function LiveWorkout({
       session={session}
       onClose={() => setOpen(null)}
       onFinish={finish}
-      onExit={onExit}
+      onDiscard={onDiscard}
       onFeedback={setFeedback}
     />
   );
-  const title = `${session.name}, ${session.deload ? "lighter week" : `week ${session.pass}`}`;
+  const title = `${session.name}, ${session.deload ? "deload week" : `week ${session.pass}`}`;
 
   if (!entry)
     return (
       <main className="workout" aria-label="Active workout">
         <header className="wk-nav">
           <button type="button" className="wk-back" onClick={onExit}>
-            <ChevronLeft size={22} aria-hidden /> Today
+            <ChevronLeft size={22} aria-hidden /> {origin}
           </button>
         </header>
         <div className="wk-empty">
@@ -532,9 +537,11 @@ function LiveWorkout({
         onSwap(at, () => setOpen(open));
       }}
     >
-      Swap exercise<small>Just today or from now on</small>
+      {open?.kind === "exercises" ? `Swap ${item.name}` : "Swap exercise"}
+      <small>In this workout or every workout</small>
     </button>
   );
+  const ways = swapButton ? "Swap or skip" : "Skip or end";
   const current = entry.sets[selected];
   const key = `${slotId}:${selected}`;
   const base = editing ? draftFor(entry, selected) : null;
@@ -761,7 +768,7 @@ function LiveWorkout({
     if (!previous)
       return entry.target.kg === null && !bodyweight
         ? "Choose a weight you can control."
-        : "First time logging this lift.";
+        : "First time logging this exercise.";
     if (!isLogged(previousSet)) return `No set ${selected + 1} last time.`;
     const diff = kg === null ? 0 : kg - previousSet.kg;
     // The target, the row and the fields say these numbers already.
@@ -822,11 +829,11 @@ function LiveWorkout({
         <button
           type="button"
           className="wk-back"
-          aria-label="Today, workout stays open"
+          aria-label={`${origin}, workout stays open`}
           onClick={onExit}
         >
           <ChevronLeft size={22} aria-hidden />
-          <span>Today</span>
+          <span>{origin}</span>
         </button>
         <button
           type="button"
@@ -907,7 +914,7 @@ function LiveWorkout({
               type="button"
               className="wk-target wk-num"
               aria-haspopup="dialog"
-              aria-label={`${goal} ${target}, ${effort} in reserve${eachSide}. ${swapped ? "Swapped for today. " : ""}Show details`}
+              aria-label={`${goal} ${target}, ${effort} in reserve${eachSide}. ${swapped ? "Swapped for this workout. " : ""}Show details`}
               onClick={(event) => {
                 // WebKit does not focus the tapped button before showModal.
                 event.currentTarget.focus({ preventScroll: true });
@@ -919,7 +926,7 @@ function LiveWorkout({
                   {goal} <b>{target}</b> · {`${effort}\u00A0RIR`}
                   {eachSide} <Info size={16} aria-hidden />
                 </span>
-                {swapped && <small>Swapped for today</small>}
+                {swapped && <small>Swapped for this workout</small>}
               </span>
             </button>
             {/* A swap for good can still be undone from the next exercise. */}
@@ -950,10 +957,10 @@ function LiveWorkout({
                     aria-haspopup="dialog"
                     onClick={(event) => {
                       event.currentTarget.focus({ preventScroll: true });
-                      setOpen({ kind: "options" });
+                      setOpen({ kind: "options", title: ways });
                     }}
                   >
-                    {swapButton ? "Swap or skip" : "Skip or end"}
+                    {ways}
                   </button>
                 )}
               </div>
@@ -1236,8 +1243,12 @@ function LiveWorkout({
       </p>
 
       {open?.kind === "exercises" && (
-        <Sheet title="Today’s exercises" onClose={() => setOpen(null)}>
-          <p className="wk-note">{title}</p>
+        <Sheet title="Exercises" onClose={() => setOpen(null)}>
+          <p className="wk-note">
+            {title}
+            {wasLeftOpen(session, Date.now()) &&
+              `. Started ${dayText(session.startedAt)}.`}
+          </p>
           <ExerciseList session={session} onPick={goTo} />
           {editing && swapButton && (
             <div className="wk-actions">{swapButton}</div>
@@ -1256,7 +1267,7 @@ function LiveWorkout({
 
       {open?.kind === "options" && editing && (
         <Sheet
-          title={`Set ${selected + 1} options`}
+          title={open.title ?? `Set ${selected + 1} options`}
           onClose={() => setOpen(null)}
         >
           <div className="wk-actions">
@@ -1510,14 +1521,14 @@ function FinishSheet({
   session,
   onClose,
   onFinish,
-  onExit,
+  onDiscard,
   onFeedback,
 }: {
   state: State;
   session: Session;
   onClose: () => void;
   onFinish: () => void;
-  onExit: () => void;
+  onDiscard: () => void;
   onFeedback: (muscle: Muscle, patch: object) => void;
 }) {
   const [rehearsal, setRehearsal] = useState<ReactNode>(null);
@@ -1538,6 +1549,32 @@ function FinishSheet({
   // Keep a muscle on screen after its first answer.
   const [muscles] = useState(() => unaskedMuscles(session));
   const sets = (count: number) => `${count} ${count === 1 ? "set" : "sets"}`;
+  if (!logged)
+    return (
+      <Sheet
+        title="Nothing logged yet"
+        onClose={onClose}
+        footer={
+          <>
+            <button type="button" className="wk-primary" onClick={onClose}>
+              Keep training
+            </button>
+            <button type="button" className="wk-secondary" onClick={onDiscard}>
+              Discard workout
+            </button>
+            <button type="button" className="wk-warn" onClick={onFinish}>
+              Skip this workout
+            </button>
+          </>
+        }
+      >
+        <p className="wk-note">
+          Discard it and {session.name} stays next. Skip it to move on without
+          it. History then shows it as skipped.
+        </p>
+        {rehearsal}
+      </Sheet>
+    );
   return (
     <Sheet
       title={open ? "Finish early?" : "Finish workout?"}
@@ -1574,10 +1611,11 @@ function FinishSheet({
           <button
             type="button"
             className="wk-secondary wk-later"
-            onClick={onExit}
+            onClick={() => leave("today")}
           >
             Save for later
           </button>
+          <p className="wk-note">It stays open on Today, as it is now.</p>
           <More title={`${open} remaining ${open === 1 ? "set" : "sets"}`}>
             <Rows
               label="Remaining sets"

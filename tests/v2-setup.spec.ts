@@ -80,7 +80,7 @@ test("real weekdays carry their own limits into the editor and survive a reload"
     "Sun",
   ]);
   expect(await editor.dayNames()).toEqual([names[0], names[2], names[1]]);
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.reload();
   const { data } = await app.exportBackup();
   expect(planIn(data).profile).toMatchObject({
@@ -95,7 +95,7 @@ test("real weekdays carry their own limits into the editor and survive a reload"
   // Keeping workouts keeps their days, and the choice says so.
   await app.tab("Plan");
   await app.button("Edit plan and goals").click();
-  await app.button("Goals").click();
+  await app.button(/^Edit goal/).click();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
   await setup.choose("Training days a week", "4");
@@ -141,7 +141,7 @@ test("a gym is a visible assumption and dumbbells alone claim nothing", async ({
     /Bench|Incline|Pullover|Pull-Up|Dip|Ab Wheel/,
   );
 
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   const { data } = await app.exportBackup();
   expect(planIn(data).profile.accessories).toEqual(["support"]);
 });
@@ -182,7 +182,7 @@ test("a focus the equipment cannot train needs an explicit yes", async ({
   await question
     .getByRole("button", { name: "Continue without quads" })
     .click();
-  await expect(app.button("Accept plan")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).not.toContainText(
     /quads/i,
   );
@@ -190,7 +190,7 @@ test("a focus the equipment cannot train needs an explicit yes", async ({
   expect(lifts.some((l) => l.muscle === "Quads")).toBe(false);
   expect(lifts.some((l) => l.muscle === "Chest")).toBe(true);
   // The answer was given once and is not asked again.
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await expect(question).toBeHidden();
   await expect(app.button(/^Start /)).toBeVisible();
 });
@@ -223,7 +223,7 @@ test("a chosen isolation opener stays until that day is reset", async ({
   expect(await order(day)).toEqual(chosen);
   await expect(reset).toBeVisible();
   await day.done();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.reload();
 
   // New goals around the same workouts leave the order alone.
@@ -232,7 +232,7 @@ test("a chosen isolation opener stays until that day is reset", async ({
   day = await editor.openDay(target.name);
   expect(await order(day)).toEqual(chosen);
   await day.done();
-  await app.button("Goals").click();
+  await app.button(/^Edit goal/).click();
   await page.getByRole("switch", { name: /calorie deficit/ }).check();
   await setup.next("Set muscle priorities");
   await setup.next("Plan your time");
@@ -321,13 +321,13 @@ test("full volume for other muscles shows its cost before it is chosen", async (
       .filter((lift) => lift.muscle === "Biceps")
       .reduce((sum, lift) => sum + lift.sets, 0),
   ).toBe(16);
-  await app.button("Goals").click();
+  await app.button(/^Edit goal/).click();
   await setup.next("Specialize");
   await setup.next("Plan your time");
   await setup.next("Equipment and effort");
   await full.check();
   await app.button("Update plan").click();
-  await expect(app.button("Accept plan")).toBeVisible();
+  await expect(app.button("Save plan")).toBeVisible();
   expect(await total()).toBe(usual + added);
 });
 
@@ -339,7 +339,7 @@ test("a plan from before the new questions opens unchanged", async ({
   await toTime(app);
   await setup.next("Equipment and effort");
   await setup.build();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   const { data } = await app.exportBackup();
   for (const plan of [data.state.plan, data.state.baseline] as SavedPlan[])
     delete plan.profile.accessories;
@@ -351,7 +351,7 @@ test("a plan from before the new questions opens unchanged", async ({
   });
   await old.tab("Plan");
   await old.button("Edit plan and goals").click();
-  await old.button("Goals").click();
+  await old.button(/^Edit goal/).click();
   await old.setup.next("Set muscle priorities");
   await old.setup.next("Plan your time");
   await old.setup.next("Equipment and effort");
@@ -363,8 +363,11 @@ test("a plan from before the new questions opens unchanged", async ({
   await stationsSheet.getByRole("button", { name: "Close" }).click();
   // Looking is not answering.
   await expect(row).toContainText("Not set");
-  await old.page.getByRole("button", { name: "Back to plan" }).first().click();
-  await old.button("Cancel").click();
+  await old.page
+    .getByRole("button", { name: "Back to editing" })
+    .first()
+    .click();
+  await old.button("Plan").click();
   expect(planIn((await old.exportBackup()).data)).toEqual(data.state.plan);
 });
 
@@ -387,10 +390,10 @@ test("changing a weekday without reordering updates the spacing and limits", asy
   await expect(why.getByText(/Tue \d+ of 45 min/)).toBeVisible();
   await expect(why.getByText(/Every workout has at least/)).toBeHidden();
   await why.getByRole("button", { name: "Done" }).click();
-  await app.button("Accept plan").click();
+  await app.button("Save plan").click();
   await app.reload();
   await app.tab("Plan");
-  await app.page.getByText("Why this split?").click();
+  await app.page.getByText("Why this plan?").click();
   await expect(app.page.getByText(/Tue \d+ of 45 min/)).toBeVisible();
   await expect(app.page.getByText(/Every workout has at least/)).toBeHidden();
   await app.page.getByText("Original suggestion before your edits").click();

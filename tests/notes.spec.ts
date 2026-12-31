@@ -62,16 +62,16 @@ for (const [width, height] of [
       // Two lists under names of their own. Neither is an alarm.
       await expect(sheet.getByRole("heading", { level: 3 })).toHaveText([
         "Worth checking",
-        "How it was built",
+        "Why this plan?",
       ]);
       expect(await spills(page)).toEqual([]);
       await sheet.getByRole("button", { name: "Done" }).click();
       await expect(opener).toBeFocused();
-      await app.button("Accept plan").click();
+      await app.button("Save plan").click();
 
       // The saved plan presents the same text the same way.
       await app.tab("Plan");
-      for (const title of ["Plan notes", "Why this split?"]) {
+      for (const title of ["Plan notes", "Why this plan?"]) {
         const fold = page.getByRole("group").filter({ hasText: title });
         const summary = fold.locator("summary");
         expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(

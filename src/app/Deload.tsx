@@ -18,7 +18,7 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
   if (!under && (state.skipDeload || state.buildingPasses !== state.pass))
     options.push({
       when: "next",
-      label: "Go lighter next week",
+      label: "Deload next week",
       note: `Finish week ${state.pass}, then deload.`,
       done: "Deload moved to next week",
     });
@@ -34,7 +34,7 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
       when: "skip",
       label: under ? "End the block now" : "Skip the deload",
       note: under
-        ? "Leave the rest of this lighter week."
+        ? "Leave the rest of this deload week."
         : `The block ends after week ${state.buildingPasses}.`,
       done: under ? "Block ended" : "Deload skipped",
     });
@@ -42,8 +42,8 @@ export function DeloadSheet({ onClose }: { onClose: () => void }) {
   const now = state.skipDeload
     ? `No deload is planned. The block ends after week ${state.buildingPasses}.`
     : under
-      ? "You’re in the lighter week now."
-      : `Your lighter week comes after week ${state.buildingPasses}.`;
+      ? "You’re in the deload week now."
+      : `Your deload week comes after week ${state.buildingPasses}.`;
 
   return (
     <Sheet title="Deload timing" onClose={onClose}>

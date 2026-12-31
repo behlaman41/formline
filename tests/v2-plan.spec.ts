@@ -87,7 +87,7 @@ for (const version of ["V1", "V2", "V3"]) {
       await app.page.evaluate(async () => {
         await (await navigator.serviceWorker.ready).update();
       });
-      await expect(app.toast(/An update is ready/)).toBeVisible();
+      await expect(app.toast(/An update with fixes|Fixes ready/)).toBeVisible();
       await server.stop();
       await app.page.close();
       const updated = new App(await context.newPage(), server.url);
@@ -231,18 +231,19 @@ test("replacing all workouts during a deload requires a new block and keeps hist
   await app.chooseBackup({ name: "deload.json", content: exportData(state) });
   await app.tab("Plan");
   await app.button("Edit plan and goals").click();
-  await app.button("Goals").click();
+  await app.button(/^Edit goal/).click();
   await app.setup.next("Set muscle priorities");
   await app.setup.next("Plan your time");
   await app.setup.choose("Training days a week", "3");
   await app.setup.next("Equipment and effort");
   await app.button("Update plan").click();
   await app.button("Replace with a new suggestion").click();
-  await app.button("Save changes").click();
-  const prompt = app.sheet("End your lighter week?");
+  await app.button("Save plan").click();
+  const prompt = app.sheet("Replace your plan?");
+  await expect(prompt).toContainText("This ends the current block.");
   await prompt.getByRole("button", { name: "Cancel" }).click();
-  await app.button("Save changes").click();
-  await prompt.getByRole("button", { name: "Start new block" }).click();
+  await app.button("Save plan").click();
+  await prompt.getByRole("button", { name: "Replace plan" }).click();
   await app.reload();
   const saved = (await app.exportBackup()).data.state;
   expect(saved.history).toEqual(state.history);

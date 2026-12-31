@@ -331,15 +331,37 @@ test.describe("with motion", () => {
     app,
   }) => {
     const { page } = app;
+    // Before the app listens, so it also hears a click that the app stops.
+    await page.addInitScript(() => {
+      const heard: string[] = [];
+      Object.assign(window, { heard });
+      for (const type of ["pointerdown", "pointerup", "pointercancel", "click"])
+        addEventListener(type, () => heard.push(type), true);
+      addEventListener("touchmove", (event) =>
+        Object.assign(window, { stopped: event.defaultPrevented }),
+      );
+    });
+    const heard = () =>
+      page.evaluate(() => Reflect.get(window, "heard") as string[]);
     await open(app);
     const finger = new Finger(page);
     await flick(finger, "next");
     await expect(current(page)).toHaveText("History");
     await expect(page.locator(".ui-tapped")).toHaveCount(0);
     await expect(page.locator("main")).toHaveCount(1);
+    // Or Chrome takes the finger for one that scrolls, and glides on. On Linux
+    // that swallows the tap, on a Mac it does not.
+    expect(await page.evaluate(() => Reflect.get(window, "stopped"))).toBe(
+      true,
+    );
     const [x, y] = middle(page);
     // Within the time in which a double tap would still be caught.
+    const before = (await heard()).length;
     await page.touchscreen.tap(x - 70, y + 6);
+    // Tells whether the browser made no click, or the app dropped it.
+    await expect
+      .poll(async () => (await heard()).slice(before))
+      .toEqual(["pointerdown", "pointerup", "click"]);
     await expect.poll(() => hash(page)).toMatch(/^#\/session\//);
   });
 

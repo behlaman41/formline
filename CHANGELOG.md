@@ -47,6 +47,8 @@ Every push to `main` goes live once its checks pass, so a release here is a name
 - On a new phone, the first question of the setup no longer shows for a moment while a slow server wakes up, and then makes way for creating an account.
 - **Update now?** says what really happens: your answers in the setup are kept, and unsaved changes to a plan are lost.
 - Closing the phone’s question about notifications without an answer says that they are still off, instead of nothing.
+- In Chrome, a tap right after a swipe between the tabs is no longer ignored.
+- Going back to a workout that was deleted shows Today with one way to resume an open workout, not two.
 
 ### Fixed
 

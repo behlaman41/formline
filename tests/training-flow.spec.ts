@@ -571,6 +571,10 @@ test("a look at the open workout does not end the editing of a past one", async 
   }
   // Opened from the list again, it is only read.
   await app.button("History").click();
+  // The screen gives it the focus in its first frame. Playwright scrolls to what
+  // it is about to click, and WebKit stops drawing a row of History that a
+  // script scrolls to before that frame. A finger only finds what is drawn.
+  await expect(app.button(/Day Upper/)).toBeFocused();
   await app.button(/Day Upper/).click();
   await expect(app.button("Edit")).toBeVisible();
 });

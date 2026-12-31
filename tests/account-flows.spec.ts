@@ -402,13 +402,15 @@ test("an invite: words, link, sent, and the list says how far it got", async ({
     "Withdrawn",
   );
 
-  // Closing it anyway leaves it in the list, as what it is.
+  // Closing the question is not closing the link, whose words it asks about.
   await app.button("Create invite").click();
   await app.button("Create link").click();
-  await expect(code(app)).toBeVisible();
+  const other = await code(app).innerText();
   await page.keyboard.press("Escape");
   await unsent.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(openInvites(app)).toContainText(["Not sent"]);
+  await expect(code(app)).toHaveText(other);
+  await expect(app.sheet("Send invite")).toContainText("Nobody has it yet");
+  await app.handOver();
 
   // Copied, it says so there and in the list, and closes without a question.
   await app.button("Create invite").click();
@@ -419,12 +421,9 @@ test("an invite: words, link, sent, and the list says how far it got", async ({
   await app.button("Close").click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(openInvites(app)).toContainText([
-    /Copied, not used yet|Not sent/,
-    /Copied, not used yet|Not sent/,
+    "Copied, not used yet",
+    "Copied, not used yet",
   ]);
-  await expect(openInvites(app).getByText("Copied, not used yet")).toHaveCount(
-    1,
-  );
 
   // Used, it is a person.
   await person(site).join(codeIn(sent), "Eve");
@@ -433,7 +432,7 @@ test("an invite: words, link, sent, and the list says how far it got", async ({
   await expect(page.getByRole("list", { name: "Past invites" })).toContainText(
     "Used by Eve",
   );
-  await expect(openInvites(app)).toContainText(["Not sent"]);
+  await expect(openInvites(app)).toHaveCount(1);
 });
 
 test("closing while the link is made leaves no invite that nobody saw", async ({
@@ -526,7 +525,7 @@ test("a plan without training hears what signing in does to it", async ({
   await app.button("Sign in").click();
   await expect(
     app.page.getByText(
-      "If your account has a log, it replaces the plan on this device.",
+      "This device has a plan of its own. You choose what happens to it next.",
     ),
   ).toBeVisible();
   await expect(app.button(/^Download a backup/)).toBeVisible();

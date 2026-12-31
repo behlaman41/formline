@@ -192,7 +192,7 @@ export class FakeDevice {
     this.cookie = id;
     const now = 1_800_000_000_000;
     const verdict = this.write({ type: "signedIn", account: person(id), now });
-    if (claims) this.link = { ...this.link, unclaimed: false };
+    if (claims) this.link = { ...this.link, unclaimed: false, before: null };
     return verdict;
   }
 

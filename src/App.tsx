@@ -15,11 +15,16 @@ import {
   History as HistoryIcon,
   Settings as Gear,
 } from "lucide-react";
-import { AccountLayer, AccountNotices } from "./account/AccountLayer";
+import {
+  AccountLayer,
+  AccountNotices,
+  WhoseAccount,
+} from "./account/AccountLayer";
 import { Accounts } from "./account/client";
 import type { EnterPage } from "./account/Enter";
+import { EARLIER, look } from "./account/seen";
 import "./app.css";
-import { DamageDownload, downloadJson, Replacing } from "./app/Backup";
+import { DamageDownload, downloadJson, replacing } from "./app/Backup";
 import { Context, StatusContext, useApp } from "./app/context";
 import type { AppContext, Question } from "./app/context";
 import { message, wasLeftOpen } from "./app/data";
@@ -585,46 +590,84 @@ export default function App() {
     const chosen = input.files?.[0];
     if (!chosen) return;
     try {
-      replaceLog(importData(await chosen.text()), "Backup file");
+      await replaceLog(importData(await chosen.text()), "Backup file");
     } catch (error) {
-      setNotice({ text: `${message(error)} Nothing was changed.` });
+      notReplaced(error);
     } finally {
       input.value = "";
     }
   };
 
-  /** The one way to put another log in place of the one that is here. */
-  const replaceLog = (backup: State, name: string) => {
-    const current = latest.current;
-    const { link } = accounts.engine.view;
-    // While a question about the logs is open, nothing is uploaded.
-    const uploads =
-      !!current && link.baseRevision !== null && link.paused === null;
-    const replace = () => {
-      if (current)
-        downloadJson(exportData(current), "formline-before-replacing");
-      // Asked for before the save, so it is written before it.
-      if (uploads) void accounts.engine.replacing().catch(() => {});
-      // A temporary read failure doesn't tell us whether the log is damaged.
-      commit(backup, load.kind === "failed" && isCorrupt(load.error));
+  /**
+   * The one way to put another log in place of the one that is here. The answer
+   * counts for what was asked: `late` asks again, after something had changed.
+   */
+  const replaceLog = async (backup: State, name: string, late = false) => {
+    const said = () => {
       setLoad({ kind: "ready" });
       setStartingOver(false);
       go(backup.active ? "workout" : "today", undefined, true);
       setNotice({ text: "Backup restored", afterSave: true });
     };
-    if (!current && load.kind === "ready") replace();
-    else
+    if (load.kind !== "ready") {
       setQuestion({
         title: "Replace this device’s log?",
-        detail: <Replacing current={current} backup={backup} name={name} />,
-        body: current
-          ? `${current.active ? "The workout in progress is replaced too. " : ""}We download a backup of your current log first.${uploads ? " This also replaces the log in your account, on your other devices too. The account’s log stays under Earlier copies for 30 days." : ""}`
-          : "The backup replaces the data that couldn’t be opened.",
+        detail: replacing({ current: null, backup, name }),
+        body: "The backup replaces the data that couldn’t be opened.",
         action: "Replace log",
         danger: true,
-        onConfirm: replace,
+        onConfirm: () => {
+          // A temporary read failure doesn't tell us whether the log is damaged.
+          commit(backup, load.kind === "failed" && isCorrupt(load.error));
+          said();
+        },
       });
+      return;
+    }
+    if (!latest.current) {
+      commit(backup);
+      said();
+      return;
+    }
+    await refresh.current();
+    const current = latest.current;
+    if (!current) return replaceLog(backup, name);
+    const seen = await look(accounts);
+    if (!saver.idle() || !holdsVersion(seen.version))
+      throw new Error("Your last change isn’t saved yet. Try again.");
+    const replace = async () => {
+      const again = () => replaceLog(backup, name, true);
+      if (!seen.fresh() || latest.current !== current || !saver.idle())
+        return again();
+      downloadJson(exportData(current), "formline-before-replacing");
+      activating.current = true;
+      let version: SaveVersion | null;
+      try {
+        version = await accounts.engine.restore(backup, seen);
+        if (version) {
+          carryDrafts(current.active, backup.active);
+          acceptVersion(version);
+          latest.current = backup;
+          setState(backup);
+        }
+      } finally {
+        activating.current = false;
+      }
+      if (!version) return again();
+      said();
+      accounts.engine.saved(false);
+    };
+    setQuestion({
+      title: "Replace this device’s log?",
+      detail: replacing({ current, backup, name, late }),
+      body: `${current.active ? "The workout in progress is replaced too. " : ""}We download a backup of your current log first, and keep a copy in Settings.${seen.uploads ? ` This also replaces the log in your account, on your other devices too. The account’s log stays under ${EARLIER}.` : ""}`,
+      action: "Replace log",
+      danger: true,
+      onConfirm: () => void replace().catch(notReplaced),
+    });
   };
+  const notReplaced = (error: unknown) =>
+    setNotice({ text: `${message(error)} Nothing was changed.` });
   const replacer = useRef(replaceLog);
   replacer.current = replaceLog;
 
@@ -690,7 +733,8 @@ export default function App() {
           ),
         backup,
         restore,
-        replaceLog: (log, name) => replacer.current(log, name),
+        replaceLog: (log, name) =>
+          void replacer.current(log, name).catch(notReplaced),
       },
     [state, act, attempt, backup, restore, commit, withSession],
   );
@@ -1036,6 +1080,7 @@ export default function App() {
               }
               onUpdate={update}
             />
+            {screen === "setup" && !startingOver && <WhoseAccount />}
           </>
         }
       >

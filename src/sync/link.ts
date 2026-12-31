@@ -55,6 +55,11 @@ export interface Link {
    * belongs in this account. Nothing is uploaded until then.
    */
   unclaimed: boolean;
+  /**
+   * The save that was here when they signed in, until someone decides about it.
+   * It keeps the owner it had: the device. See `predates`.
+   */
+  before: string | null;
   storeId: string | null;
   baseRevision: string | null;
   baseUpdatedAt: string | null;
@@ -85,6 +90,7 @@ export const NO_LINK: Link = {
   version: 1,
   accountId: null,
   unclaimed: false,
+  before: null,
   storeId: null,
   baseRevision: null,
   baseUpdatedAt: null,
@@ -102,6 +108,7 @@ export const NO_LINK: Link = {
 /** What has to be known about a log to go on with it where it was left. */
 type Place = Pick<
   Link,
+  | "unclaimed"
   | "storeId"
   | "baseRevision"
   | "baseUpdatedAt"
@@ -120,6 +127,11 @@ export interface Kept {
   savedAt: number;
   /** It may hold something the account does not. Only the person removes it. */
   unsynced: boolean;
+  /**
+   * The account had this very log. Only such a copy ever makes room by itself.
+   * Absent in copies from before this was noted, so those stay.
+   */
+  uploaded?: true;
   /** Whether it was this device's log or the account's. Older ones: device. */
   from?: "device" | "account";
   /** Whose it is. Nobody else is shown it. Null or absent: not known. */
@@ -146,16 +158,31 @@ export interface Records {
 export const isDirty = ({ log, link }: Pick<Records, "log" | "link">) =>
   log !== null && log.saveId !== link.cleanSaveId;
 
+/** Nobody trained with it, and it never was in an account. */
+const isNew = ({ log, link }: Pick<Records, "log" | "link">) =>
+  log !== null &&
+  link.baseRevision === null &&
+  !log.state.active &&
+  log.state.history.length === 0;
+
 /**
  * Nothing, or a plan straight from Setup, which is nobody's work yet. A plan
  * that came from an account is someone's, however new it is on this device.
  */
-export const isEmpty = ({ log, link }: Pick<Records, "log" | "link">) =>
-  log === null ||
-  (log.first &&
-    link.baseRevision === null &&
-    !log.state.active &&
-    log.state.history.length === 0);
+export const isEmpty = (records: Pick<Records, "log" | "link">) =>
+  records.log === null || (records.log.first && isNew(records));
+
+/**
+ * Whether the log is still the very one that was here before the sign-in, with
+ * nobody having said whose it is. One save under the account ends that: what
+ * was made or trained there belongs to it, with whatever it was added to.
+ */
+export const predates = ({ log, link }: Pick<Records, "log" | "link">) =>
+  log !== null && link.before === log.saveId;
+
+/** Whether a log that takes the place of this one replaces the account's too. */
+export const goesUp = ({ log, link }: Pick<Records, "log" | "link">) =>
+  log !== null && link.baseRevision !== null && link.paused === null;
 
 /**
  * Whether `old` has a finished workout that `next` does not. The ID alone names
@@ -170,9 +197,10 @@ function lacksWorkout(next: State, old: State): boolean {
 
 /**
  * The rule for how long copies stay. One that may hold something the account
- * does not is never removed here, whatever their number or age: the person does
- * that. If the device is full, the whole change fails and nothing is replaced.
- * Of the others only the newest stays. Identical copies are kept once. Each
+ * does not, or that is not known to have been in it, is never removed here,
+ * whatever their number or age: the person does that. If the device is full, the
+ * whole change fails and nothing is replaced. Of the others only the newest
+ * stays. Identical copies are kept once. Each
  * account has its own, and a log that was put away is not one of them.
  */
 function keep(kept: Kept[], copy: Kept): Kept[] {
@@ -186,7 +214,9 @@ function keep(kept: Kept[], copy: Kept): Kept[] {
   while (kept.some((other) => other.keptAt === keptAt)) keptAt++;
   return [
     ...kept.filter(
-      (other) => !touches(other) || (other.unsynced && !same.includes(other)),
+      (other) =>
+        !touches(other) ||
+        ((other.unsynced || !other.uploaded) && !same.includes(other)),
     ),
     {
       ...copy,
@@ -295,8 +325,18 @@ export type Write =
       state: State;
       now: number;
     }
-  /** A backup file is about to replace the log, and with it the account's. */
-  | { type: "replacing" }
+  /**
+   * A file or a kept copy takes the place of the log. All but `state` and `now`
+   * is what the question showed. `uploads`: the account's log goes as well.
+   */
+  | {
+      type: "restore";
+      accountId: string | null;
+      saveId: string | null;
+      uploads: boolean;
+      state: State;
+      now: number;
+    }
   | { type: "sawSecurity"; accountId: string; at: string }
   | { type: "removeKept"; keptAt: number };
 
@@ -321,6 +361,7 @@ const baseFields = ({ storeId, revision, updatedAt }: Base) => ({
 /** What is no longer known when the data goes to another account, or to none. */
 const NO_BASE = {
   unclaimed: false,
+  before: null,
   storeId: null,
   baseRevision: null,
   baseUpdatedAt: null,
@@ -344,7 +385,8 @@ function putAway({ log, link, kept }: Records, now: number): Kept[] {
   if (!log) return owned;
   let keptAt = now;
   while (kept.some((copy) => copy.keptAt === keptAt)) keptAt++;
-  const { storeId, baseRevision, baseUpdatedAt, sent, replacing } = link;
+  const { unclaimed, storeId, baseRevision, baseUpdatedAt } = link;
+  const { sent, replacing } = link;
   const { lastSyncAt, lastUploadAt, seenSecurityAt } = link;
   return [
     ...owned,
@@ -355,6 +397,7 @@ function putAway({ log, link, kept }: Records, now: number): Kept[] {
       from: "device",
       accountId,
       away: {
+        unclaimed,
         storeId,
         baseRevision,
         baseUpdatedAt,
@@ -406,7 +449,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
     changes: { ...others, link: { ...link, ...change } },
   });
   /** Nobody has said yet whose a log is that was here before the account. */
-  const owner = link.unclaimed ? null : link.accountId;
+  const owner = predates(records) ? null : link.accountId;
   /** The log about to be replaced. Only a copy the account has too may go. */
   const setAside = (now: number, unsynced: boolean): { kept?: Kept[] } => {
     if (!log) return {};
@@ -416,6 +459,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
         keptAt: now,
         savedAt,
         unsynced,
+        ...(!unsynced && { uploaded: true }),
         from: "device",
         accountId: owner,
         state,
@@ -440,12 +484,14 @@ export function applyWrite(records: Records, write: Write): Verdict {
           paused: link.paused?.kind === "account" ? null : link.paused,
         });
       // The data is nobody's yet, or there is none.
-      if (link.accountId === null || link.unclaimed)
+      if (link.accountId === null || predates(records))
         return yes({
           ...NO_BASE,
           ...signedIn,
           accountId: account.id,
           unclaimed: !isEmpty(records),
+          // Whatever becomes of the first requests, this keeps its owner.
+          before: log?.saveId ?? null,
         });
       // It is someone else's. They must find it as they left it, and nobody
       // else may see it, change it or have it in their account.
@@ -475,8 +521,8 @@ export function applyWrite(records: Records, write: Write): Verdict {
           write.byServer === true &&
           (link.signedIn !== null || link.endedByServer),
       };
-      // Whoever signed in did not say that the data here is theirs.
-      if (link.unclaimed)
+      // Whoever signed in did not say that this is theirs, and added nothing.
+      if (predates(records))
         return yes({ ...NO_BASE, ...signedOut, accountId: null });
       return yes({
         ...signedOut,
@@ -509,6 +555,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
         sent: null,
         replacing: null,
         unclaimed: false,
+        before: null,
         ...(clean && { lastSyncAt: write.now }),
         ...(write.uploaded && { lastUploadAt: write.now }),
       });
@@ -517,7 +564,12 @@ export function applyWrite(records: Records, write: Write): Verdict {
     case "pause":
       if (link.accountId !== write.accountId || link.paused)
         return no("changed");
-      return yes({ paused: write.pause });
+      return yes({
+        paused: write.pause,
+        // Until the answer a plan from before may be someone else's too.
+        ...(write.pause.kind === "ask" &&
+          predates(records) && { unclaimed: true }),
+      });
 
     case "resume":
       return link.paused?.kind === write.kind
@@ -529,11 +581,10 @@ export function applyWrite(records: Records, write: Write): Verdict {
       if (link.accountId !== accountId || link.paused) return no("changed");
       const refusal = refuse(saveId);
       if (refusal) return refusal;
-      // Nobody was asked, so there must be nothing to lose.
-      const empty = isEmpty(records);
-      if (dirty && !empty) return no("changed");
+      // Nobody was asked, so the account must have all of it.
+      if (dirty) return no("changed");
       const lacking =
-        !empty && log !== null && (dropped || lacksWorkout(state, log.state));
+        log !== null && (dropped || lacksWorkout(state, log.state));
       return yes(
         {
           ...baseFields(remote),
@@ -541,6 +592,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
           sent: null,
           replacing: null,
           unclaimed: false,
+          before: null,
           lastSyncAt: now,
         },
         { state, ...setAside(now, lacking) },
@@ -561,6 +613,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
           sent: null,
           replacing: revision,
           unclaimed: false,
+          before: null,
           paused: null,
         },
         {
@@ -590,6 +643,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
           sent: null,
           replacing: null,
           unclaimed: false,
+          before: null,
           paused: null,
           lastSyncAt: write.now,
         },
@@ -602,7 +656,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
       if (paused?.kind !== "claim" || paused.account.id !== write.accountId)
         return no("changed");
       if (!shown(write.saveId)) return no("changed");
-      return yes({ unclaimed: false, paused: null });
+      return yes({ unclaimed: false, before: null, paused: null });
     }
 
     case "startFresh": {
@@ -612,7 +666,7 @@ export function applyWrite(records: Records, write: Write): Verdict {
       const refusal = refuse(write.saveId);
       if (refusal) return refusal;
       return yes(
-        { unclaimed: false, paused: null },
+        { unclaimed: false, before: null, paused: null },
         { state: null, ...setAside(write.now, true) },
       );
     }
@@ -630,8 +684,16 @@ export function applyWrite(records: Records, write: Write): Verdict {
       );
     }
 
-    case "replacing":
-      return yes({ replacing: link.baseRevision });
+    case "restore": {
+      // A workout in progress may go. The question says so.
+      if (link.accountId !== write.accountId || !shown(write.saveId))
+        return no("changed");
+      if (goesUp(records) !== write.uploads) return no("changed");
+      return yes(write.uploads ? { replacing: link.baseRevision } : {}, {
+        state: write.state,
+        ...setAside(write.now, true),
+      });
+    }
 
     case "sawSecurity":
       if (link.accountId !== write.accountId) return no("changed");

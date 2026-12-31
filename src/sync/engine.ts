@@ -1,4 +1,4 @@
-import { StorageError } from "../storage";
+import { type SaveVersion, StorageError } from "../storage";
 import type {
   FetchAnswer,
   SessionAnswer,
@@ -7,12 +7,14 @@ import type {
 } from "./answers";
 import {
   type Account,
+  goesUp,
   isDirty,
   isEmpty,
   isOwn,
   type Kept,
   type Link,
   NO_LINK,
+  predates,
   type Records,
   type Remote,
   type Write,
@@ -65,6 +67,8 @@ export interface SyncView {
   dirty: boolean;
   /** There is nothing to back up yet. */
   empty: boolean;
+  /** The log was here before they signed in, and stays open without them. */
+  fromBefore: boolean;
   running: boolean;
   /** How the last run in this window ended. */
   outcome: Outcome | null;
@@ -76,6 +80,10 @@ export interface Shown {
   savedAt: number | null;
   state: State | null;
   dirty: boolean;
+  /** Whose it is, and whether a log in its place replaces theirs too. */
+  accountId: string | null;
+  uploads: boolean;
+  version: SaveVersion | null;
 }
 
 interface Message {
@@ -147,6 +155,7 @@ export class SyncEngine {
     link: NO_LINK,
     dirty: false,
     empty: true,
+    fromBefore: false,
     running: false,
     outcome: null,
   };
@@ -219,7 +228,7 @@ export class SyncEngine {
   /** After every local save. Never waits for anything. */
   saved(finishedWorkout = false): void {
     if (this.view.link.accountId === null) return;
-    this.#set({ dirty: true, empty: false });
+    this.#set({ dirty: true, empty: false, fromBefore: false });
     this.ask(finishedWorkout ? "now" : "save");
   }
 
@@ -278,12 +287,21 @@ export class SyncEngine {
   }
 
   /**
-   * Call it right before saving a log that replaces this one as a whole, so
-   * the server keeps what the account had. Writes happen in the order asked.
+   * Puts a file or a kept copy in place of the log that was shown, also without
+   * an account. The window shows it once this says that it is stored.
    */
-  async replacing(): Promise<void> {
-    if (this.view.link.accountId === null) return;
-    this.#show((await this.#store.write({ type: "replacing" })).records);
+  async restore(state: State, shown: Shown): Promise<SaveVersion | null> {
+    const { accountId, saveId, uploads } = shown;
+    const now = Date.now();
+    const written = await this.#change({
+      type: "restore",
+      accountId,
+      saveId,
+      uploads,
+      state,
+      now,
+    });
+    return written.ok ? written.records.log!.version : null;
   }
 
   /** The same person, with a new name for example. */
@@ -315,10 +333,26 @@ export class SyncEngine {
   // window does not let go of the lock, they throw InUse.
   // -------------------------------------------------------------------------
 
+  /**
+   * Whether an answer would still do what the question said, as far as this
+   * window knows. For what has to happen on the tap, before anything is read.
+   */
+  still({ accountId, saveId, uploads }: Shown): boolean {
+    const { link } = this.view;
+    return (
+      link.accountId === accountId &&
+      uploads ===
+        (saveId !== null && link.baseRevision !== null && link.paused === null)
+    );
+  }
+
   /** This device's side of a question, or of going back to an earlier copy. */
   async shown(): Promise<Shown> {
     const { log, link } = await this.#store.read();
     return {
+      accountId: link.accountId,
+      uploads: goesUp({ log, link }),
+      version: log?.version ?? null,
       saveId: log?.saveId ?? null,
       savedAt: log?.savedAt ?? null,
       state: log?.state ?? null,
@@ -571,6 +605,7 @@ export class SyncEngine {
       link: records.link,
       dirty: isDirty(records),
       empty: isEmpty(records),
+      fromBefore: predates(records),
     });
   }
 

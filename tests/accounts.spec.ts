@@ -444,7 +444,8 @@ test("going back to an earlier copy", async ({ site, device }) => {
   );
   await copies.getByRole("button", { name: /^Restore this copy/ }).click();
   const confirm = ann.sheet("Restore this copy?");
-  await expect(confirm).toContainText("It has 1 workout,");
+  await expect(confirm).toContainText(/Current log.*2 workouts, latest /s);
+  await expect(confirm).toContainText(/Copy of .*1 workout, latest /s);
   const saved = await ann.downloading(() =>
     confirm.getByRole("button", { name: "Restore this copy" }).click(),
   );

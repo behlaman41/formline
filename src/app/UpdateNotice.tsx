@@ -195,7 +195,13 @@ export function UpdateNotice({
   // The other two texts say what to do instead. They look like the same notice,
   // without the light and without a button that stands out: it is not the way.
   const offer = !busy && before !== version;
-  const shown = !!version && asking && !hidden;
+  const wanted = !!version && asking && !hidden;
+  /** It never comes behind a question, where it reads as part of that. One that
+      was there before stays, so nothing on the screen moves. */
+  const covered = useSyncExternalStore(watchOverlays, overlayOpen);
+  const [arrived, setArrived] = useState(false);
+  if (arrived !== wanted && !(wanted && covered)) setArrived(wanted);
+  const shown = wanted && arrived;
   const { bar, greeted } = useArrival(version, shown, offer);
 
   if (!shown) return null;

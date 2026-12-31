@@ -1190,7 +1190,7 @@ export function damagedData(
       [source === "current" ? CURRENT : DAMAGED, LINK, DAMAGED_OF],
     );
     if (record === undefined) return null;
-    const owner = source === "current" ? ownerOf(link) : of;
+    const owner = source === "current" ? ownerOf(link, record) : of;
     if (typeof owner === "string" && owner !== viewerOf(link)) return null;
     if (source === "current") {
       // Another window may already have repaired the log.
@@ -1208,17 +1208,30 @@ export function damagedData(
 
 const newSaveId = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
 
-/** The account that the log on this device belongs to, or null. */
-const ownerOf = (link: unknown): string | null => {
-  const { accountId, unclaimed } = (link ?? {}) as Record<string, unknown>;
-  return typeof accountId === "string" && !unclaimed ? accountId : null;
+/**
+ * The account that the log in `record` belongs to, or null. The one save that
+ * was here before the sign-in is the device's, until someone decides about it.
+ */
+const ownerOf = (link: unknown, record: unknown): string | null => {
+  const { accountId, unclaimed, before } = (link ?? {}) as Record<
+    string,
+    unknown
+  >;
+  if (typeof accountId !== "string") return null;
+  // Older versions did not note which save that was.
+  if (before === undefined) return unclaimed ? null : accountId;
+  const { saveId } = (record ?? {}) as Record<string, unknown>;
+  return before !== null && before === saveId ? null : accountId;
 };
 /** Who the app is open for. A session that the server ended still counts. */
 const viewerOf = (link: unknown): string | null => {
-  const { signedIn, endedByServer } = (link ?? {}) as Record<string, unknown>;
+  const { signedIn, endedByServer, accountId } = (link ?? {}) as Record<
+    string,
+    unknown
+  >;
   return (
     (signedIn as { id: string } | null | undefined)?.id ??
-    (endedByServer ? ownerOf(link) : null)
+    (endedByServer && typeof accountId === "string" ? accountId : null)
   );
 };
 
@@ -1227,10 +1240,10 @@ const viewerOf = (link: unknown): string | null => {
  * the old data was. Without this, sync would put it over that copy unasked.
  * What was set aside belongs to whoever the log belonged to.
  */
-function forgetBase(store: IDBObjectStore) {
+function forgetBase(store: IDBObjectStore, damaged: unknown) {
   const request = store.get(LINK);
   request.onsuccess = () => {
-    store.put(ownerOf(request.result), DAMAGED_OF);
+    store.put(ownerOf(request.result, damaged), DAMAGED_OF);
     if (request.result)
       store.put(
         {
@@ -1300,7 +1313,7 @@ function write(state: State, replace: boolean, clone = true): Promise<void> {
               )
                 throw error;
               store.put(current, DAMAGED);
-              forgetBase(store);
+              forgetBase(store, current);
             }
           }
           // Permission to replace covers unreadable data only. A log this window
@@ -1480,6 +1493,9 @@ export function peekState(): Promise<StoredLog | null> {
 export function acceptVersion(version: SaveVersion | null) {
   known = version ?? undefined;
 }
+
+/** Names the save that this window last read or wrote. */
+export const heldSave = () => known?.saveId;
 
 export const holdsVersion = (version: SaveVersion | null) =>
   known?.revision === version?.revision && known?.saveId === version?.saveId;

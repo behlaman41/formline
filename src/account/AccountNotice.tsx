@@ -19,14 +19,16 @@ const barredBy = ({ passkeys, signUp }: AccountsView) =>
 export function AccountNotice() {
   const { accounts, view, decide } = useAccounts();
   const deciding = useContext(DecidingContext);
+  const inSettings = useRoute().page === "settings";
   // Not a button to where someone already is.
-  const settings = useRoute().page !== "settings" && (
+  const settings = !inSettings && (
     <button onClick={() => go("settings")}>Open Settings</button>
   );
   const { link, outcome } = view.sync;
   if (view.available === false) return null;
   const paused = link.paused?.kind;
-  if (paused === "ask" || paused === "claim")
+  // Settings asks the same in its own place.
+  if ((paused === "ask" || paused === "claim") && !inSettings)
     return (
       <NoticeBar
         tone="attention"

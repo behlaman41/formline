@@ -458,7 +458,7 @@ test.describe("with motion", () => {
       .toEqual([slide, ...light, slide, ...light]);
   });
 
-  test("the light waits for a sheet to close", async ({ app, server }) => {
+  test("the offer waits for a sheet to close", async ({ app, server }) => {
     const { page } = app;
     await watchMotion(page);
     const [day] = await app.setup.shortPlan(1);
@@ -469,12 +469,36 @@ test.describe("with motion", () => {
     const sheet = page.getByRole("dialog");
     await expect(sheet).toBeVisible();
     await download(app, server);
-    await expect(page.locator(".ac-notice.is-update")).toBeVisible();
-    await page.waitForTimeout(500);
-    expect(await motion(page)).toEqual([slide]);
+    // Longer than it takes to look for one.
+    await page.waitForTimeout(2_500);
+    await expect(page.locator(".ac-notice.is-update")).toHaveCount(0);
+    expect(await motion(page)).toEqual([]);
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect.poll(() => motion(page)).toEqual([slide, ...light]);
+  });
+
+  test("“Sets kept” is never said above a question about deleting sets", async ({
+    app,
+    server,
+  }) => {
+    const [day] = await app.setup.shortPlan(1);
+    await app.readyOffline();
+    await app.start(day.name);
+    await app.workout.log(1, { kg: "60", reps: "8", rir: "2" });
+    await app.page.goBack();
+    await app.button("Discard workout").click();
+    const question = app.sheet("Discard this workout?");
+    await expect(question).toBeVisible();
+    await download(app, server);
+    await app.page.waitForTimeout(2_500);
+    await expect(question).toContainText("will be deleted");
+    await expect(app.page.getByText("Sets kept")).toHaveCount(0);
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await expect(notice(app)).toContainText("Fixes ready. Sets kept.");
+    // Once there, it stays where it is under the next question.
+    await app.button("Discard workout").click();
+    await expect(notice(app)).toBeVisible();
   });
 
   test("what someone reads stays put when the offer arrives", async ({

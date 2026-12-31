@@ -465,6 +465,7 @@ One record per browser, in the same IndexedDB database as the training data:
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `accountId`     | The account the local data is linked to, or null if it never was                                                                                                                                     |
 | `unclaimed`     | The data was here before anyone signed in, and nobody has said yet that it belongs in this account. Nothing is uploaded until then                                                                   |
+| `before`        | The `saveId` that was here at the sign-in, until someone decides about it. While the log still has it, the log keeps the owner it had, which is the device. Any save under the account ends that     |
 | `storeId`       | The store that `baseRevision` came from, or null                                                                                                                                                     |
 | `baseRevision`  | The revision the local data was made from, or null                                                                                                                                                   |
 | `baseUpdatedAt` | Its `updatedAt`, or null                                                                                                                                                                             |
@@ -476,7 +477,7 @@ One record per browser, in the same IndexedDB database as the training data:
 
 `dirty` must change in **the same transaction** as the training data. The simplest way that cannot be forgotten is to derive it: `storage.ts` gives every save a new `saveId`, so store the `saveId` that matches the base as `cleanSaveId`, and define `dirty` as "the stored `saveId` is another one". Below, _clear `dirty`_ then means "set `cleanSaveId` to the `saveId` that was uploaded or written".
 
-A device whose data was never synced has `accountId: null` and `dirty: true`, unless it only holds an untouched plan from Setup, which counts as no data. A plan that came from an account is data, also without a workout.
+A device whose data was never synced has `accountId: null` and `dirty: true`, unless it only holds a plan straight from Setup, without a workout. That is not uploaded before it is used, and nobody is asked whose it is. But it is not nothing: whatever plan a device holds, another log only takes its place after a question. Nothing in a plan proves that nobody changed it. A plan that came from an account is data, also without a workout. [Whose log it is](#whose-log-it-is) has every case.
 
 ### The welcome screen
 
@@ -520,9 +521,10 @@ Beside the log, the device keeps copies of logs that were replaced. Each has the
 | Copy                                                                                                              | How long it stays                             |
 | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
 | It may have something the account does not: a person replaced it, or the log that took its place lacks part of it | Until the person removes it, whatever happens |
-| The log before a routine update, which the account has in full                                                    | Until the next copy is made                   |
+| It is not known to have been in the account (`uploaded` is not set), such as every copy an older version made     | Until the person removes it, whatever happens |
+| The account had this very log: the one before a routine update, or the account’s own that a person replaced       | Until the next copy of this kind is made      |
 
-There is no limit on the number or age of the first kind, because a limit would drop the only copy of a workout without anyone knowing. Two identical copies are kept once. If the device has no room for a copy, the whole transaction fails and nothing is replaced.
+There is no limit on the number or age of the first two kinds, because a limit would drop the only copy of a workout without anyone knowing. Two identical copies are kept once. If the device has no room for a copy, the whole transaction fails and nothing is replaced.
 
 ### Definitions
 
@@ -533,14 +535,24 @@ There is no limit on the number or age of the first kind, because a limit would 
   2. If a workout is active, wait until it is finished, and then start again with a new `GET`.
   3. In **one** read-write transaction: read the current record again. If its `saveId` is not the one the decision was based on, or `dirty` is set now although it was not then, or `accountId` changed, abort and start again. Otherwise set the current data aside as a safety copy, write the new data, set the base fields and clear `dirty`. The copy stays until the person removes it if `baseReplaced` is true, or if the local data has a finished workout that the document lacks.
   4. Tell the other tabs.
-- **To ask** is: set `paused`, stop syncing, change nothing, and show both sides with date, device and number of workouts. The choices are to keep this device's data, to keep the account's data or, where the app can do it without dropping a logged workout, to combine them. Not answering is fine and keeps everything as it is. Then:
-  - keep this device's data: in one transaction set the account's version aside as a safety copy, set the base fields and `replacing` to the version **that was shown**, set `dirty` and clear `paused`. Then run, which uploads with `If-Match` and `Formline-Replaces`. That survives a restart, and the other version stays in `/revisions` for 30 days;
+- **To ask** is: set `paused`, stop syncing, change nothing, and show both sides with date, device and number of workouts, and how they differ (see [below](#telling-two-logs-apart)). The question before an earlier copy, a kept copy or a file takes the place of a log shows the same. The choices are to keep this device's data, to keep the account's data or, where the app can do it without dropping a logged workout, to combine them. Not answering is fine and keeps everything as it is. Then:
+  - keep this device's data: in one transaction set the account's version aside as a safety copy, set the base fields and `replacing` to the version **that was shown**, set `dirty` and clear `paused`. Then run, which uploads with `If-Match` and `Formline-Replaces`. That survives a restart, and the other version stays in `/revisions` [for up to 30 days](#get-apisyncrevisions-and-get-apisyncrevisionsrevision);
   - keep the account's data: adopt the version that was shown. As the person decided it, this may replace `dirty` data, but only the data that was shown to them. The safety copy stays until the person removes it;
   - combine: save the combined data, and in the same transaction set the base fields to the fetched version, set `dirty` and clear `paused`. Then run.
 
-  Every answer names the `saveId` and the revision that were shown. If either is another one now, nothing changes and the person looks again. If something else arrived on the server meanwhile, the run finds it and asks again.
+  Every answer names the `saveId` and the revision that were shown. If either is another one now, nothing changes and the person looks again. If something else arrived on the server meanwhile, the run finds it and asks again. What this window already knows is checked on the tap, before the backup is downloaded, so the file is the log that goes (`src/account/seen.ts`). The transaction then checks the rest, such as a change in another window.
 
-- **To restore** an earlier copy or a backup file on a linked device is to save it as a local change and set `replacing` to `baseRevision`. Say before that it also replaces the account's log.
+- **To restore** a backup file or a kept copy is one transaction too. If the `saveId`, the `accountId` and whether it reaches the account are still what the question showed, it sets the log aside as a safety copy that stays, writes the other one and sets `replacing` to `baseRevision`. If not, nothing changes and the question comes again with the new comparison. An earlier copy works the same way. Say before that it also replaces the account's log. A log that cannot be read has nothing to compare. It is replaced after the question, and its damaged data is kept aside.
+
+#### Telling two logs apart
+
+`src/app/compare.ts` first goes through both logs and names **every** difference, and then puts the few that fit into words.
+
+- **The same** is only said of equal documents. **All its workouts are in the other log too** is only said if each of them is there, equal in every field.
+- **What counts:** workouts, their sets with effort and the reason for stopping, exercises and their order, when a workout was begun and finished or that it is still open, days with their name and place, the length of the block and whether it has a deload, the goal, and the place in the block. Differences that have no words, such as feedback, equipment or priorities, are counted.
+- **At most** two workouts that both have, two that only one has, or one beside a pair, and two lines about the plan. The rest is a number: “And 3 more differences”.
+- Two workouts are only taken for the same one if their ID is. One that only one log has comes with a set to know it by. If two would read the same, the line says more, down to the millisecond a workout was begun. No line stands on both sides.
+- Under the comparison both logs can be opened and read, with every day and every set (`src/app/LogContents.tsx`).
 
 ### Who syncs
 
@@ -567,7 +579,7 @@ A run is started by every launch, by coming back online or into view, a while af
 | `204`  | The device has no data                                                                                                      | Done                                                                                                     |
 | `200`  | The document is newer than this app, or invalid                                                                             | `paused: "update_needed"`                                                                                |
 | `200`  | The document equals the local data                                                                                          | Set the base fields from the answer and clear `dirty`, if the `saveId` is unchanged. Done                |
-| `200`  | The device has no data of its own                                                                                           | Adopt                                                                                                    |
+| `200`  | The device has no data of its own, or only what may give way (above)                                                        | Adopt                                                                                                    |
 | `200`  | The document equals `sent`, and nothing was adopted since                                                                   | It is this device's own upload. Set the base fields, keep `dirty`, forget `sent`, upload with `If-Match` |
 | `200`  | **All** of: not `dirty`, `storeId` is the stored one, `baseStatus` is `ancestor`, `updatedAt` is not before `baseUpdatedAt` | Adopt                                                                                                    |
 | `200`  | Anything else                                                                                                               | Both sides may have something the other lacks. Combine without loss, or **ask**                          |
@@ -617,6 +629,45 @@ The person who signs in may not be the one who trained here, so nothing is uploa
 2. **Start fresh.** Download the log as a file, set it aside as a safety copy and leave the device empty.
 3. **Decide later.** Nothing changes, and nothing is uploaded. Signing out makes the data nobody's again.
 
+#### Whose log it is
+
+Three rules decide every case, and `src/sync/first-sign-in.test.ts` tests each row below with nine kinds of log, from an untouched suggestion to a plan with an open workout:
+
+1. If the device holds a plan and the account's log is not the very same, ask. No plan is taken for one that nobody cares about.
+2. What was made or trained while signed in belongs to that account, with whatever it was added to. Only a log that was here before, and that nothing was saved over since, stays the device's.
+3. A request that failed decides nothing.
+
+What a sign-in does:
+
+| On the device before                  | Account has no log                          | Account has another log | Account has the very same log |
+| ------------------------------------- | ------------------------------------------- | ----------------------- | ----------------------------- |
+| Nothing                               | Nothing happens                             | It comes                |                               |
+| A plan, saved once, no workouts       | It stays. It goes up with its first workout | Which log?              | Nothing to ask                |
+| A plan that was saved again           | Whose training?                             | Which log?              | Nothing to ask                |
+| A plan with a workout, or an open one | Whose training?                             | Which log?              | Nothing to ask                |
+
+What the answer does:
+
+| Answer to “Which log?”   | On the device                         | In the account | Kept                                                                                     |
+| ------------------------ | ------------------------------------- | -------------- | ---------------------------------------------------------------------------------------- |
+| Keep this device's log   | It stays                              | Replaced by it | The account's: here until a newer copy of that kind, and in Earlier copies up to 30 days |
+| Use the account's log    | Replaced. Not while a workout is open | As it was      | The device's: as a file, and here until someone removes it. No later update takes it     |
+| Decide later, or nothing | As it was                             | As it was      | Nothing goes                                                                             |
+
+Whose the log is after signing out, and so who can open it:
+
+| Before the sign-in | While signed in                                                                  | After signing out                                                                        |
+| ------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| A log              | Nothing was saved: put off, no answer, or no plan needed a question              | The device's, as before. Opens without a passkey. The next person is asked anew          |
+| A log              | Every request failed, or the session ended by itself                             | The same                                                                                 |
+| A log              | They said it is theirs, kept it, or it was the very same                         | The account's. Opens with its passkey only                                               |
+| A log              | A workout, an open workout, an edit or a restored file, question answered or not | The account's, all of it. An open question waits with it, and nothing goes up until then |
+| Nothing            | A plan or workouts, also with an open question about another device's log        | The account's, all of it. The question waits with it                                     |
+
+The question before signing out says which of these it is. When someone else signs in, a log that is the account's is [put away](#events) with everything about it, and one that is the device's is asked about again.
+
+A record that an older version wrote has no `before`. If `unclaimed` is set there, the save that is there when this version first reads it counts as the one from before.
+
 ```mermaid
 sequenceDiagram
   participant D as Device
@@ -643,7 +694,7 @@ sequenceDiagram
         D->>D: The account's log to a safety copy
         D->>S: PUT, If-Match: "A", Formline-Replaces: "A"
         S-->>D: 200, revision B
-        Note over S: A can be fetched from /revisions for 30 days
+        Note over S: A can be fetched from /revisions for up to 30 days
       end
     end
   end
@@ -743,7 +794,7 @@ What this is meant to withstand:
 | An admin reading training data in the app  | No endpoint returns it. The operator of the server still can                                                                                                                                                                                          |
 | Large or slow requests                     | Strangers can send 16 KB, after the rate limit. One upload and one download per account, which wait on the disk and not in memory. Documents are checked without building them in memory. 200 connections, with time limits                           |
 | Filling the disk without uploads           | 50 sessions, 20 passkeys and 500 entries about passkeys per account. [DEPLOY.md](DEPLOY.md#what-bounds-the-volume) has the sum                                                                                                                        |
-| Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for 30 days, and a reserve of free space                                                                                                                           |
+| Faulty or hostile uploads                  | 60 an hour and 12 MB per account, old copies from each hour and day, replaced ones for up to 30 days, and a reserve of free space                                                                                                                     |
 | Secrets in logs                            | Only method, path, status and time are logged. Codes travel in bodies and after `#`, never in paths                                                                                                                                                   |
 | A flaw in the server process               | It runs without root and cannot change its own code                                                                                                                                                                                                   |
 

@@ -1,4 +1,4 @@
-import { at, dateText, plural } from "../app/data";
+import { dateText, plural } from "../app/data";
 import type { State } from "../model";
 import type { SecurityEvent } from "../sync/answers";
 import type { SyncView } from "../sync/engine";
@@ -88,7 +88,7 @@ export function logSummary(state: State | null): string {
   if (!state) return "Empty";
   const last = state.history.at(-1);
   const workouts = last
-    ? `${plural(state.history.length, "workout")}, the latest on ${dateText(at(last))}`
+    ? `${plural(state.history.length, "workout")}, the latest on ${dateText(last.startedAt)}`
     : "No finished workouts";
   return `${workouts}${state.active ? ", and one in progress" : ""}`;
 }
@@ -116,4 +116,23 @@ export function eventText({ type, by, passkeyName }: SecurityEvent) {
     default:
       return null;
   }
+}
+
+/** What becomes of the log on this device once nobody is signed in. */
+export function signOutText(
+  { link, dirty, empty, fromBefore }: SyncView,
+  active: boolean,
+): string {
+  const whole = active ? ", with the workout in progress" : "";
+  if (fromBefore)
+    return `The log on this device was here before you signed in, and it isn’t in your account. It stays on this device${whole}, and anyone who uses the device can open it.`;
+  // It was here first, and then something was added under the account.
+  const mixed = link.before !== null;
+  const text = mixed
+    ? `The log on this device is put away${whole}, also what was here before you signed in, because you added to it with your account. You’ll need a connection and your passkey to open it again.`
+    : `Your training stays on this device${whole}, and you’ll need a connection and your passkey to open it again.`;
+  if (link.paused?.kind === "ask" || link.paused?.kind === "claim")
+    return `${text} It isn’t backed up until you sign in here again and choose which log to keep.`;
+  if (!dirty || empty) return text;
+  return `${text} ${mixed ? "It isn’t backed up yet." : "Your latest changes aren’t backed up yet. They will be when you sign in here again."}`;
 }

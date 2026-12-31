@@ -527,6 +527,9 @@ class World {
 
   /** Logs that sync put in place. All others were saved by a person. */
   bySync = new WeakSet<object>();
+  /** Workouts saved while someone was signed in, and by whom. */
+  underPasskey = new Map<number, string>();
+  known = new Set<number>();
   /**
    * Whoever's log it is when someone saves agrees to have it there. Read in the
    * transaction of the save, as another window can upload right after it.
@@ -535,6 +538,11 @@ class World {
     if (this.bySync.has(state)) return;
     store.get("sync").addEventListener("success", (event) => {
       const link = (event.target as IDBRequest<Link | undefined>).result;
+      for (const name of workoutNames(state)) {
+        if (!this.known.has(name) && link?.signedIn)
+          this.underPasskey.set(name, link.signedIn.id);
+        this.known.add(name);
+      }
       if (link?.accountId && !link.unclaimed)
         for (const name of workoutNames(state))
           this.allow(link.accountId, name);
@@ -571,7 +579,26 @@ class World {
         this.allow(next.accountId!, name);
 
     const after = (changes.kept as Kept[] | undefined) ?? kept;
-    const owned = link.accountId !== null && !link.unclaimed;
+    const here = changes.state === undefined ? log?.state : changes.state;
+    const open = [
+      next.accountId === null ? here : null,
+      ...after.filter((c) => !c.accountId).map((c) => c.state),
+    ];
+    for (const state of open)
+      for (const name of workoutNames(state ?? null))
+        if (this.underPasskey.has(name))
+          wrong("something recorded under a passkey is open without one");
+    for (const copy of kept)
+      if (
+        write.type !== "removeKept" &&
+        !copy.away &&
+        !copy.uploaded &&
+        ![...after.map((c) => c.state), changes.state].some((state) =>
+          sameJson(state, copy.state),
+        )
+      )
+        wrong("a copy that the account never had was dropped");
+    const owned = link.accountId !== null && link.before !== log?.saveId;
     if (owned && link.accountId !== next.accountId) {
       if (log) {
         // Saved here just now, before anyone could say whose it is.
@@ -605,7 +632,7 @@ class World {
       const copies = changes.kept as Kept[];
       if (copies?.at(-1)?.state !== log.state)
         wrong("the replaced log was not set aside");
-      if (write.type === "adopt" && !isEmpty(records)) {
+      if (write.type === "adopt") {
         const base = this.server.ever.find(
           ({ revision }) => revision === link.baseRevision,
         );
